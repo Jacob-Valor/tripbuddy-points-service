@@ -3,8 +3,12 @@ name: ci
 on:
   pull_request:
     branches: [develop, uat, main]
+    # `edited` re-runs only plan-sync, so fixing the PR body clears it.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [develop, uat, main]
+  schedule:
+    - cron: '0 20 * * *' # 03:00 Lao time; vulncheck only
 
 permissions:
   contents: read
@@ -12,22 +16,25 @@ permissions:
 # Lint, sqlc and workflow/Dockerfile/script linting run inside the nix dev shell, so their versions
 # come only from flake.lock. The setup-go jobs (test, tidy, vulncheck) read the Go version from go.mod.
 
+# A PR body edit must not cancel the full run of the same PR, so it gets its own group.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event.action == 'edited' && 'edited' || 'run' }}
   cancel-in-progress: true
 
 jobs:
   nix:
+    if: github.event_name != 'schedule' && github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3
       - name: nix flake check (dev shell builds, nix files formatted)
         run: nix flake check
-      - name: Lint, sqlc diff, workflows, Dockerfile, scripts
+      - name: Lint, sqlc diff, workflows, Dockerfile, scripts, eval harness
         run: nix develop --command make lint sqlc-diff lint-ci
 
   test:
+    if: github.event_name != 'schedule' && github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -46,6 +53,7 @@ jobs:
           if-no-files-found: warn
 
   tidy:
+    if: github.event_name != 'schedule' && github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -55,6 +63,7 @@ jobs:
       - run: make tidy-check
 
   docker:
+    if: github.event_name != 'schedule' && github.event.action != 'edited'
     runs-on: ubuntu-latest
     env:
       # Throwaway CI values; the API rejects secrets under 32 chars or equal to each other.
@@ -77,6 +86,7 @@ jobs:
         run: docker compose -f docker/compose.yaml down -v
 
   vulncheck:
+    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -84,3 +94,17 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make vulncheck
+
+  # A code change must update the intent's plan.md, or the PR body says why not (AGENTS.md "Pull requests").
+  plan-sync:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: "plan.md updated, or `Plan: n/a — <reason>` in the PR body"
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/plan-sync.sh "origin/$BASE_REF"

@@ -1,0 +1,84 @@
+# An intent.md merged into develop is accepted (intent/README.md). For each accepted intent without a
+# spec.md, the agent drafts one with /spec and opens a draft PR for the product owner and tech lead.
+name: spec-on-intent
+
+on:
+  push:
+    branches: [develop]
+    paths: ['intent/*/intent.md']
+
+concurrency:
+  group: spec-on-intent
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  spec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check for ANTHROPIC_API_KEY
+        id: key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY not available; skipping spec drafting."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Install the agent
+        if: steps.key.outputs.present == 'true'
+        run: npm install -g @anthropic-ai/claude-code@2.1.330
+      - name: Draft spec.md and open a draft PR per new intent
+        if: steps.key.outputs.present == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BEFORE" HEAD -- 'intent/*/intent.md')
+          else
+            changed=$(git diff-tree --no-commit-id --name-only -r HEAD -- 'intent/*/intent.md')
+          fi
+          start=$(git rev-parse HEAD)
+          for f in $changed; do
+            dir=$(dirname "$f")
+            name=$(basename "$dir")
+            [[ "$name" =~ ^[0-9]{4}-[A-Za-z0-9._-]+$ ]] || { echo "::notice::skipping $dir (not an intent folder)"; continue; }
+            [ -f "$f" ] || continue                 # intent deleted
+            [ ! -f "$dir/spec.md" ] || { echo "$dir already has spec.md"; continue; }
+            branch="spec/$name"
+            if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+              echo "::notice::$branch already has an open PR; skipping."; continue
+            fi
+            git checkout -q -B "$branch" "$start"
+            claude -p "/spec $dir" \
+              --allowedTools "Read,Grep,Glob,Write(intent/**)" \
+              --output-format json > "$RUNNER_TEMP/$name.json"
+            git add -A intent
+            stray=$(git status --porcelain | grep -v " $dir/spec.md\$" || true)
+            if [ ! -f "$dir/spec.md" ] || [ -n "$stray" ]; then
+              echo "::warning::/spec for $dir did not produce exactly $dir/spec.md; no PR opened. Changes: ${stray:-none}"
+              git reset -q --hard "$start"; git clean -fdq; continue
+            fi
+            git commit -qm "docs(intent): spec for $name"
+            git push -q --force-with-lease origin "$branch"
+            gh pr create --draft --base develop --head "$branch" \
+              --title "docs(intent): spec for $name" \
+              --body "$(printf 'Intent: %s\n\nDraft spec written by %s (spec-on-intent.yml) after %s/intent.md was accepted.\n\nReview: product owner for scope, tech lead for design; resolve every **Area of concern** with its named policy owner before marking ready.\n\nAI-assisted: yes' "$dir" "\`claude -p \"/spec $dir\"\`" "$dir")"
+          done
