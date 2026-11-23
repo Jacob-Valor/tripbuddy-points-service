@@ -1,6 +1,7 @@
 # Spec: Buddy Point ledger and first earn path (from intent.md 2026-11-19)
-Status: accepted retroactively by the author (zhang, 2026-11-23); pending product-owner and
-tech-lead sign-off (money change). Skills applied: ledger-money-rules.
+Status: written by the author after the code (zhang, 2026-11-23); not yet accepted — pending
+product-owner and tech-lead sign-off (money change) through the merge of its PR. Skills applied:
+ledger-money-rules.
 
 > Process exception: the code was written before this spec. This spec describes what the code and
 > `docs/events.md` implement, so the chain intent → spec → plan → code is complete. Recorded in

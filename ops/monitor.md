@@ -54,6 +54,16 @@ mismatch, dead-letter age (lives in tripbuddy-backend).
   number in `ONCALL_PHONES`, then sets `escalated_at`. If every SMS fails, it is retried on the
   next run; if at least one went out, the alert counts as escalated and failed numbers are not
   retried (failures are logged by position, `phone_index`, never by number). No voice call yet.
+- **Band breach → intent:** when an alert **opens** (not on repeats or resolves) and
+  `GITHUB_DISPATCH_TOKEN` and `GITHUB_REPOSITORY` are set, the monitor sends a `band-breach`
+  repository dispatch with `rule`, `severity`, `fingerprint`, `summary` and `opened_at`. Nothing
+  identifying leaves the service: for per-user rules (`cap_streak`) the fingerprint is the rule plus
+  a 12-hex hash of the full fingerprint and the summary omits the subject. A failed dispatch logs a
+  warning (`breach dispatch failed`) and never delays the page. Unset (dev, log sink): no dispatch.
+  `.github/workflows/band-breach.yml` then diagnoses it read-only (no database access from CI) with
+  the `write-intent` skill and opens a draft PR (label `band-breach`, body with `Intent:` and
+  `Fingerprint:` lines) adding an `intent.md` with `Origin: monitor`, unless an open `band-breach`
+  PR has the same fingerprint. Which rules feed it: `ops/bands.yaml` (`live_in: cmd/monitor`).
 
 ```sql
 SELECT rule, fingerprint, severity, summary, opened_at, acked_by, escalated_at, resolved_at
@@ -76,6 +86,8 @@ FROM monitor_alerts ORDER BY opened_at DESC LIMIT 20;
 | `RUNBOOK_URL` | telegram sink | — | link in P1 messages (this file or `kill-switches.md` on GitHub) |
 | `TELEGRAM_API_URL`, `TELBIZ_API_URL` | no | `https://api.telegram.org`, `https://api.telbiz.la` | override base URL (tests) |
 | `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
+| `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPOSITORY` | no (both or neither) | — | both set → `band-breach` dispatch when an alert opens; `GITHUB_REPOSITORY` is `owner/name`; the token (never logged) needs permission to create repository dispatches there |
+| `GITHUB_API_URL` | no | `https://api.github.com` | override base URL (tests, GitHub Enterprise) |
 
 ## Setup
 

@@ -68,6 +68,9 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | `db/queries/monitor.sql` reads only `v_*` views and writes only `monitor_*` tables | `TestQueriesUseViewsOnly`, `TestRelationPattern` (`internal/monitor/pgstore`) |
 | Monitor env: defaults, required settings per sink, Lao phone check; reconcile env | `TestLoadMonitor`, `TestLoadReconcile` (`internal/config`) |
 | `cmd/monitor`: log sink without credentials, end to end with fake Telegram/Telbiz incl. second instance waiting on the advisory lock, fails fast on a bad database, ack name | `TestLogSinkRunsWithoutCredentials`, `TestTelegramLifecycleAndSingleInstance`, `TestRunFailsFast`, `TestWho` |
+| Band-breach dispatch: only when an alert opens (not on repeat or resolve); a failed dispatch is a warning and the page still goes out; per-user subject withheld (hashed fingerprint, public summary) | `TestDispatchOnOpenOnly`, `TestDispatchFailureIsAWarning`, `TestBreachEventWithholdsSubject` (`internal/monitor`); `TestBreachDispatchOnOpenOnly`, `TestBreachDispatchFailureStillPages`, `TestBreachDispatchUnreachable` (`cmd/monitor`, fake GitHub) |
+| GitHub dispatch client: request shape and auth, error statuses, `owner/name` repository check | `TestDispatch`, `TestDispatchErrors`, `TestValidRepository` (`internal/platform/github`) |
+| `ops/bands.yaml` and the monitor agree: every `live_in: cmd/monitor` rule exists in `monitor.Default` and every rule is listed | `TestBandsMatchRules`, `TestRulesListsEveryRule` (`internal/monitor`) |
 
 ## Unit
 

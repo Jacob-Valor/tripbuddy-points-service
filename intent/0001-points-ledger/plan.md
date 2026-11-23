@@ -1,25 +1,28 @@
 # Plan: Buddy Point ledger and first earn path (from spec.md 2026-11-23)
-Status: accepted retroactively by the author (zhang, 2026-11-23); pending product-owner and
-tech-lead sign-off (money change).
+Status: written by the author after the code (zhang, 2026-11-23) to describe it; not yet accepted —
+pending product-owner and tech-lead sign-off (money change) through the merge of its PR.
 
 > Process exception: written after the code, to describe it (see `docs/lessons.md`).
 
 ## Files that change
+Updated after 0003 (paths only).
 - `db/migrations/00001_ledger.sql` — tables, append-only trigger, indexes.
 - `db/migrations/00002_post_decisions.sql` — per-day post count in its own table.
 - `db/migrations/00003_entry_sign_payload_hash.sql` — amount sign CHECK, event payload hash.
 - `db/roles.sql` — `points_app` runtime role (ops script, run after `make migrate`).
-- `db/queries/ledger.sql` → `internal/store/` (sqlc, generated).
+- `db/queries/ledger.sql` → `internal/ledger/pgrepo/ledgerdb/` (sqlc, generated).
 - `db/embed.go` — migrations embedded for `cmd/migrate`.
 - `internal/earn/` — `Settings`, `Default`, `LaoDay`, `DecidePost` (pure rules).
 - `internal/ledger/` — `Service.HandleEvent`, `Service.Wallet`, `Repo`/`Tx` ports, business errors.
-- `internal/ledger/pgrepo/` — pgx + sqlc implementation of the ports.
+- `internal/ledger/pgrepo/` — pgx + sqlc implementation of the ports; pool limits and retryable
+  errors (`lock_timeout`, `statement_timeout`) in `internal/platform/pgutil/` since 0003.
 - `internal/platform/authn/` — JWT and event HMAC verification.
 - `internal/platform/httpx/` — envelope, request id, error mapping.
-- `internal/api/` — chi router and handlers for the three routes.
-- `internal/config/` — env config.
+- `internal/api/` — `router.go`, `events.go`, `wallet.go`: chi router and handlers for the three routes.
+- `internal/config/` — `api.go` (API env), `migrate.go` (migration URL).
 - `cmd/api`, `cmd/migrate` — composition only.
-- `internal/arch_test.go` — keeps `internal/earn` and `internal/ledger` free of HTTP/SQL imports.
+- `internal/arch_test.go` — keeps `internal/earn` and `internal/ledger` free of HTTP/SQL imports
+  (since 0003: the forbidden-edge table).
 - `Makefile`, `.golangci.yml`, CI, `docs/events.md`.
 
 ## Order of work

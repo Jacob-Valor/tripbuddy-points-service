@@ -104,7 +104,10 @@ if both secrets are equal. Generate one with `openssl rand -hex 32`.
 | `make cover` | tests with coverage → `coverage.out` |
 | `make cover-check` | coverage floor for `internal/earn` and `internal/ledger` (`EARN_COVER_MIN`, `LEDGER_COVER_MIN`); what CI runs |
 | `make lint` | `golangci-lint run` |
-| `make lint-ci` | `actionlint` (workflows) + `hadolint Dockerfile` + `shellcheck` (scripts, evals) |
+| `make lint-ci` | `actionlint` (workflows) + `hadolint Dockerfile` + `shellcheck` (scripts, evals) + `eval-harness` |
+| `make eval-harness` | `evals/harness_test.sh`: grades stand-in agents to prove `evals/run.sh` works (no model) |
+| `make plan-sync` | `scripts/plan-sync.sh $(BASE)` (default `develop`): the CI check that a code change updates the `plan.md` of each `Intent:` line in `PR_BODY`, or that `PR_BODY` says `Plan: n/a — <reason>` ([AGENTS.md](AGENTS.md) "Pull requests") |
+| `make hooks` | once per clone: `git config core.hooksPath .githooks` (pre-push refuses `develop`/`uat`/`main`, and `prod-*`/`uat-*` tags unless `RELEASE_APPROVAL` is set) |
 | `make vulncheck` | `go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...` |
 | `make vet` | `go vet ./...` |
 | `make sqlc` | regenerate the sqlc packages (`ledgerdb`, `killswitchdb`, `monitordb`) from `db/queries` |
@@ -128,7 +131,16 @@ is enough; compares every wallet with its ledger and exits 1 on any mismatch. Fr
 
 CI (`.github/workflows/ci.yml`) runs the same compose stack and `scripts/smoke.sh`: build, migrate,
 roles, `/healthz`, a signed `post.created`, the wallet read with a JWT, the `earn.rule.post` kill
-switch (off → `paused`, on → `awarded`), the monitor container, then `/reconcile`.
+switch (off → `paused`, on → `awarded`), the monitor container, then `/reconcile`. On pull requests
+it also runs `plan-sync`; `vulncheck` also runs nightly.
+
+Workflows that run Claude (each skips with a notice without `ANTHROPIC_API_KEY`; none approves or
+merges): `agent-evals.yml` (eval suite, [evals/README.md](evals/README.md)), `ai-review.yml`
+(advisory PR review against [REVIEW.md](REVIEW.md) and the linked intent), `spec-on-intent.yml`
+(draft spec PR after an intent merges), `band-breach.yml` (draft intent PR when the monitor opens an
+alert, [ops/monitor.md](ops/monitor.md)), `security-scan.yml` (weekly money/auth review and
+govulncheck). How agents are gated (hooks, permissions, pre-push, managed settings):
+[AGENTS.md](AGENTS.md#hooks-and-permissions).
 
 ## Endpoints
 
@@ -184,10 +196,13 @@ internal/platform         authn (JWT, HMAC), httpx (envelope), pgutil, telegram 
 internal/testpg           testcontainers Postgres for integration tests
 internal/arch_test.go     forbidden import edges between packages
 …/*db                     sqlc output (generated, never edit)
-docs/                     events contract, product spec source, must-test list, lessons
+docs/                     events contract, product spec source, must-test list, lessons, managed settings template
 intent/                   intent → spec → plan per change
 ops/                      control bands, runbooks (reconcile, kill switches, monitor)
-evals/                    regression cases for the agent configuration
-docker/                   local compose stack (Postgres + migrate + roles + API)
-scripts/                  smoke test, event signer, dev JWT, kill switch, coverage floors
+evals/                    regression cases for the agent configuration; harness self-test and fixtures
+docker/                   local compose stack (Postgres + migrate + roles + API + monitor)
+scripts/                  smoke test, event signer, dev JWT, kill switch, plan-sync, coverage floors
+.claude/                  Claude Code hooks, permissions, skills, subagents, commands
+.githooks/                pre-push guard for every tool (`make hooks`)
+.github/workflows/        CI, agent evals, AI review, spec-on-intent, band-breach, security scan
 ```

@@ -2,13 +2,16 @@
 Status: draft, written before the code. Accepted by: pending tech lead (money change). Code written after spec (2026-11-23).
 
 ## Files that change
+Updated after 0003 (paths only).
 - Kill switches: `db/migrations/00004_kill_switches.sql`, `db/queries/kill_switches.sql`,
-  `db/roles.sql`, `internal/ledger` (Tx port + service), `internal/ledger/pgrepo`, `internal/api`
-  (admin routes), `internal/platform/authn` (signature helper reuse), `internal/config`
-  (`ADMIN_SECRET`), `scripts/kill-switch.sh`.
+  `db/roles.sql`, `internal/killswitch` (keys, validation, List/Set service, port),
+  `internal/killswitch/pgrepo` (+ sqlc `killswitchdb`), `internal/ledger` (`Switches` port, checked
+  before the event transaction), `internal/api/admin_switches.go` (admin routes),
+  `internal/platform/authn` (signature helper reuse), `internal/config/api.go` (`ADMIN_SECRET`),
+  `scripts/kill-switch.sh`.
 - Monitor: `db/migrations/00005_monitor.sql`, `db/queries/monitor.sql`, `internal/monitor`,
-  `internal/monitor/pgstore`, `internal/platform/telegram`, `internal/platform/telbiz`,
-  `cmd/monitor`, `internal/arch_test.go`.
+  `internal/monitor/pgstore` (+ sqlc `monitordb`; reads the 0003 views), `internal/config/monitor.go`,
+  `internal/platform/telegram`, `internal/platform/telbiz`, `cmd/monitor`, `internal/arch_test.go`.
 - Tooling and docs: `Dockerfile` (`/monitor`), `docker/compose.yaml` (`monitor`, log sink),
   `.env.example`, `docker/.env.example`, `.github/workflows/ci.yml` smoke, `Makefile`,
   `README.md`, `AGENTS.md`, `docs/events.md` (`paused`), `docs/must-test.md`,

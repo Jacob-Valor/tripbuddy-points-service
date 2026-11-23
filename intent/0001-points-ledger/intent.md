@@ -1,7 +1,7 @@
 # Intent: Buddy Point ledger and first earn path
 Author: zhang (TripBuddy). Origin: idea. Record: BuddyPoint draft 11 (tripbuddy-point/).
-Status: accepted retroactively by the author (zhang, 2026-11-23); pending product-owner and
-tech-lead sign-off (money change).
+Status: draft (zhang, 2026-11-23); not yet accepted — pending product-owner and tech-lead sign-off
+(money change) through the merge of its PR.
 
 ## Problem
 Buddy Points need a ledger that can't lose or double-pay points before anyone earns (Phase 0a).

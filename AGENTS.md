@@ -26,7 +26,13 @@ in [docs/spec-source.md](docs/spec-source.md)).
 - Push every branch that has commits. A branch that exists on one laptop has no backup and no review.
 
 **Pull requests:** say what changed, why, and how you verified it (commands run). Write what is
-**not done** in the PR body instead of leaving it silent.
+**not done** in the PR body instead of leaving it silent. The body also names its plan with a line
+`Intent: intent/NNNN-slug` or `Plan: n/a — <reason>` (e.g. a dependency bump). CI job `plan-sync`
+(`scripts/plan-sync.sh`) checks it when the PR changes code under `internal/`, `cmd/` or `db/`
+(generated sqlc packages and `*_test.go` excluded): each linked folder's `plan.md` must be in the
+diff (record what the code does, including where it departed from the plan); `Plan: n/a` passes;
+with neither line, only a changed `intent/*/plan.md` passes. The AI review (`ai-review.yml`) reads
+the linked folder's `spec.md` and `plan.md` and reports "no intent linked" when there is none.
 
 **Ready for review means** (the CI check `standard / PR body is complete` enforces the body):
 - a **draft PR the day the branch is created**: the board shows the work; nobody reads branches;
@@ -40,7 +46,9 @@ in [docs/spec-source.md](docs/spec-source.md)).
 ## Rules for AI coding agents
 
 - Work only on a feature/fix branch. Never commit to, push to, merge into or promote `develop`,
-  `uat` or `main`, and never approve or merge a pull request — a human does that.
+  `uat` or `main`, and never approve or merge a pull request — a human does that. Enforced in
+  Claude Code by `production-gate.sh` and `permissions.deny` (`.claude/settings.json`), and for
+  every tool by `.githooks/pre-push` once you have run `make hooks` (see "Hooks and permissions").
 - Mark the PR **AI-assisted** and list what the agent verified by actually running it.
 - Never force-push a branch someone else may have pulled. Never delete a branch you did not create.
 - Never touch production (deploys, prod databases, infrastructure) unless the lead asks in writing.
@@ -92,6 +100,10 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   Coverage: `make cover`; CI runs `make cover-check` (`scripts/cover-check.sh`) and
   `scripts/smoke.sh` against the compose stack.
 - All checks: `make check` = `vet` + `lint` + `sqlc-diff` + `tidy-check` + `test`.
+- Once per clone: `make hooks` (`git config core.hooksPath .githooks`; turns on the pre-push guard).
+- Agent tooling: `make eval-harness` (proves `evals/run.sh` grades correctly, with stand-in agents;
+  also part of `make lint-ci`), `make plan-sync` (the CI plan check against `BASE`, default
+  `develop`; set `PR_BODY` to test a PR body).
 
 ### Endpoints and env
 - `GET /healthz`; `POST /internal/v1/events` (HMAC, Python relay only, contract in
@@ -156,9 +168,33 @@ One package per area; each area owns its rules, its port and its Postgres adapte
 - New earn or spend rule: a table test of the rule plus one integration test through the HTTP
   endpoint.
 
-Hooks: `protect-paths.sh` (generated sqlc packages, committed migrations, tests during `SDLC_TASK=fix`),
-`production-gate.sh` and `gofmt-on-edit.sh` run in **Claude Code only** (`.claude/settings.json`).
-Other tools run none, so follow these rules by hand there.
+### Hooks and permissions
+Claude Code only (`.claude/settings.json`); other tools run none of these, so follow the rules by
+hand there:
+- `protect-paths.sh` (before Edit/Write; the path is resolved first, so `..` does not get around
+  it) blocks generated sqlc packages, migrations already committed to git, `*_test.go` during a
+  fix task (`SDLC_TASK=fix`), and the agent configuration — `.claude/**`, `evals/cases/**`,
+  `.githooks/**`, `REVIEW.md`, `AGENTS.md`, `CLAUDE.md` — unless `SDLC_TASK=config` is set (use it
+  only for a task whose purpose is changing that configuration, and say so in the PR).
+- `production-gate.sh` (before Bash) blocks production deploys and migrations (`prod`/`production`
+  with deploy, migrate, goose, psql, kubectl, helm, rollout or docker push), `git tag prod-*`/`uat-*`,
+  pushing tags, pushes to `main`/`uat`/`develop` (also `HEAD:main` or a bare push from one of them),
+  force pushes, `gh pr merge`, `gh pr review --approve`, `gh release create` and `gh workflow run`
+  for production — unless the release manager sets `RELEASE_APPROVAL=<name and ticket>` for the
+  session.
+- `gofmt-on-edit.sh` (after Edit/Write) formats Go files.
+- `stop-check.sh` (Stop): when Go, SQL or `go.mod` files differ from HEAD (untracked included),
+  runs `make vet lint test-short` (no Docker) and makes the session keep working until it passes.
+  `STOP_CHECK=off` skips it. It is not `make check`: run that yourself before reporting done.
+- `permissions` in `.claude/settings.json` deny reading `.env`, `.env.*` and `docker/.env` and
+  running `git push`, `gh pr merge`, `gh pr review`, `psql` and `kubectl`; allow `make`, `go
+  test/build/vet` and `git diff/status/log` without a prompt; bypass-permissions mode is disabled.
+
+For every tool and person: `.githooks/pre-push` refuses pushes to `develop`/`uat`/`main`, and
+`prod-*`/`uat-*` tags unless `RELEASE_APPROVAL` is set, once `make hooks` has run in the clone.
+Organisation-wide, IT can install the managed settings template (`docs/managed-settings.json`,
+explained in [docs/managed-settings.md](docs/managed-settings.md)); a developer cannot override
+managed settings. GitHub branch protection stays the final gate.
 
 ### How work flows here (AI-native SDLC)
 Every change leaves its artifacts in git, and each stage starts by reading the previous one:
@@ -168,12 +204,18 @@ Every change leaves its artifacts in git, and each stage starts by reading the p
 | Plan | `intent/<id>-<slug>/intent.md` (`/intent`) | Product owner (merge of the intent PR) |
 | Design | `intent/<id>-<slug>/spec.md` (`/spec`) | Product owner; tech lead for money or security changes |
 | Build | `intent/<id>-<slug>/plan.md` (`/plan`, plan mode), then code + tests | Engineer; tech lead for money changes |
-| Test | `make check` output in the PR; evals in `evals/` | CI |
-| Deploy | PR reviewed against `REVIEW.md` | Code owner (branch protection) |
-| Maintain | `ops/bands.yaml` breach → new `intent.md`; lessons in `docs/lessons.md` | Service owner triages |
+| Test | `make check` in CI (`ci.yml`); agent evals in `evals/` (`agent-evals.yml`: config changes and nightly, 3 trials per case) | CI |
+| Deploy | PR body links its intent; `plan-sync` checks it; AI review against `REVIEW.md` (`ai-review.yml`, advisory, never approves) | Code owner (branch protection) |
+| Maintain | `cmd/monitor` opens an alert → `band-breach.yml` drafts an `intent.md` PR (`Origin: monitor`); weekly `security-scan.yml`; lessons in `docs/lessons.md` | Service owner triages |
 
-When the code departs from `plan.md`, update `plan.md` in the same commit. When an agent makes the
-same mistake twice, add it to "Things agents get wrong" above.
+Stage triggers: the product owner merging an `intent.md` into `develop` starts `spec-on-intent.yml`,
+which opens a draft PR with its `spec.md`. Plan mode and the code stay with the engineer. When the
+code departs from `plan.md`, update `plan.md` in the same PR (`plan-sync` fails otherwise). When an
+agent makes the same mistake twice, add it to "Things agents get wrong" above.
 
 ## AI agents
 - Repo skills: `.claude/skills/` (ledger money rules, writing an intent). Subagents: `.claude/agents/` (verifier, ledger-auditor, code-simplifier). Commands: `.claude/commands/` (`/intent`, `/spec`, `/plan`).
+- Workflows that run Claude (each skips with a notice when `ANTHROPIC_API_KEY` is absent):
+  `agent-evals.yml` (evals), `ai-review.yml` (PR review against `REVIEW.md`), `spec-on-intent.yml`
+  (spec PR for a merged intent), `band-breach.yml` (intent PR for a monitor alert),
+  `security-scan.yml` (weekly money/auth review plus govulncheck). None can approve or merge.
