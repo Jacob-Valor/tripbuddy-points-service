@@ -8,6 +8,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telbiz"
 )
 
@@ -34,6 +35,16 @@ type Monitor struct {
 	TelegramAPIURL string        `env:"TELEGRAM_API_URL" envDefault:"https://api.telegram.org"`
 	TelbizAPIURL   string        `env:"TELBIZ_API_URL" envDefault:"https://api.telbiz.la"`
 	LogLevel       slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
+	// Band-breach loop: with both set, every newly opened alert is sent as a repository_dispatch
+	// (band-breach.yml writes the draft intent). Both unset: no dispatch (dev, log sink).
+	GitHubDispatchToken string `env:"GITHUB_DISPATCH_TOKEN"`
+	GitHubRepository    string `env:"GITHUB_REPOSITORY"`
+	GitHubAPIURL        string `env:"GITHUB_API_URL" envDefault:"https://api.github.com"`
+}
+
+// Dispatches reports whether newly opened alerts are sent to GitHub.
+func (c Monitor) Dispatches() bool {
+	return c.GitHubDispatchToken != "" && c.GitHubRepository != ""
 }
 
 // LoadMonitor reads and validates Monitor from the environment.
@@ -79,6 +90,12 @@ func (c Monitor) validate() error {
 		}
 	default:
 		errs = append(errs, fmt.Errorf("MONITOR_SINK must be %q or %q", SinkLog, SinkTelegram))
+	}
+	switch {
+	case (c.GitHubDispatchToken == "") != (c.GitHubRepository == ""):
+		errs = append(errs, errors.New("GITHUB_DISPATCH_TOKEN and GITHUB_REPOSITORY are set together or not at all"))
+	case c.GitHubRepository != "" && !github.ValidRepository(c.GitHubRepository):
+		errs = append(errs, errors.New("GITHUB_REPOSITORY must be owner/name"))
 	}
 	return errors.Join(errs...)
 }

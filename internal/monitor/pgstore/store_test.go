@@ -164,9 +164,10 @@ func TestAlertRows(t *testing.T) {
 	t0 := lao(2026, 11, 23, 10, 0)
 	b := monitor.Breach{Fingerprint: "rows:test", Rule: monitor.RuleWalletLedgerMismatch, Severity: monitor.P1, Summary: "2 wallets"}
 
-	for range 2 {
-		if err := s.OpenAlert(ctx, b, t0); err != nil {
-			t.Fatal(err)
+	for i, want := range []bool{true, false} {
+		opened, err := s.OpenAlert(ctx, b, t0)
+		if err != nil || opened != want {
+			t.Fatalf("open #%d: opened %v, err %v; want %v", i+1, opened, err, want)
 		}
 	}
 	active := activeByFingerprint(t, s, b.Fingerprint)
@@ -210,7 +211,7 @@ func TestAlertRows(t *testing.T) {
 	}
 
 	// Breached again: a new row; a never-announced alert drops out of ActiveAlerts once resolved.
-	must(t, s.OpenAlert(ctx, b, t1.Add(2*time.Hour)))
+	mustOpen(t, s, b, t1.Add(2*time.Hour))
 	again := activeByFingerprint(t, s, b.Fingerprint)
 	if len(again) != 1 || again[0].ID == a.ID {
 		t.Fatalf("reopened %+v", again)
@@ -220,7 +221,7 @@ func TestAlertRows(t *testing.T) {
 		t.Fatalf("%d active after resolving an unannounced alert", n)
 	}
 	// The log sink has no message: chat and message ids stay NULL.
-	must(t, s.OpenAlert(ctx, monitor.Breach{Fingerprint: "rows:log", Rule: "r", Severity: monitor.P2, Summary: "s"}, t0))
+	mustOpen(t, s, monitor.Breach{Fingerprint: "rows:log", Rule: "r", Severity: monitor.P2, Summary: "s"}, t0)
 	l := activeByFingerprint(t, s, "rows:log")[0]
 	must(t, s.MarkNotified(ctx, l.ID, t0, monitor.MessageRef{}))
 	var chat *int64
@@ -248,6 +249,13 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func mustOpen(t *testing.T, s *pgstore.Store, b monitor.Breach, at time.Time) {
+	t.Helper()
+	if opened, err := s.OpenAlert(context.Background(), b, at); err != nil || !opened {
+		t.Fatalf("open %s: opened %v, err %v", b.Fingerprint, opened, err)
 	}
 }
 

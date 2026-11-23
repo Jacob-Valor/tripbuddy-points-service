@@ -2,6 +2,8 @@ package monitor
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,8 +18,9 @@ type Store interface {
 	Metrics(ctx context.Context, s Settings, now time.Time) (Metrics, error)
 	// ActiveAlerts returns open alerts and resolved ones whose "resolved" message is still owed.
 	ActiveAlerts(ctx context.Context) ([]Alert, error)
-	// OpenAlert inserts an alert; a no-op when one with the same fingerprint is already open.
-	OpenAlert(ctx context.Context, b Breach, now time.Time) error
+	// OpenAlert inserts an alert and reports whether it did: false when one with the same
+	// fingerprint is already open.
+	OpenAlert(ctx context.Context, b Breach, now time.Time) (bool, error)
 	TouchAlert(ctx context.Context, t Touch, now time.Time) error
 	ResolveAlert(ctx context.Context, id int64, now time.Time) error
 	MarkNotified(ctx context.Context, id int64, now time.Time, msg MessageRef) error
@@ -39,11 +42,41 @@ type Sink interface {
 	Escalate(ctx context.Context, a Alert) error
 }
 
+// BreachEvent is what leaves the service when an alert opens (GitHub repository_dispatch, which
+// starts .github/workflows/band-breach.yml): no user ids, no secrets.
+type BreachEvent struct {
+	Rule     string   `json:"rule"`
+	Severity Severity `json:"severity"`
+	// Fingerprint is the rule, plus a short hash of the full fingerprint for per-user rules, so
+	// the workflow can dedupe without learning the user id.
+	Fingerprint string    `json:"fingerprint"`
+	Summary     string    `json:"summary"`
+	OpenedAt    time.Time `json:"opened_at"`
+}
+
+// Event is the public form of b, opened at openedAt.
+func (b Breach) Event(openedAt time.Time) BreachEvent {
+	fp := b.Rule
+	if b.Subject != "" {
+		sum := sha256.Sum256([]byte(b.Fingerprint))
+		fp += ":" + hex.EncodeToString(sum[:6])
+	}
+	return BreachEvent{Rule: b.Rule, Severity: b.Severity, Fingerprint: fp, Summary: b.PublicSummary, OpenedAt: openedAt.UTC()}
+}
+
+// Dispatcher reports newly opened alerts outside the paging path (band-breach intent loop).
+type Dispatcher interface {
+	Dispatch(ctx context.Context, e BreachEvent) error
+}
+
 // Monitor runs the rules and the alert lifecycle.
 type Monitor struct {
 	Settings Settings
 	Store    Store
 	Sink     Sink
+	// Dispatch is optional (nil: no dispatch). It runs after the tick's pages went out, and a
+	// failure is only logged.
+	Dispatch Dispatcher
 	Now      func() time.Time
 	Log      *slog.Logger
 }
@@ -62,9 +95,14 @@ func (m *Monitor) Tick(ctx context.Context) error {
 		return fmt.Errorf("active alerts: %w", err)
 	}
 	changes := Sync(result, active)
+	var opened []Breach
 	for _, b := range changes.Open {
-		if err := m.Store.OpenAlert(ctx, b, now); err != nil {
+		ok, err := m.Store.OpenAlert(ctx, b, now)
+		if err != nil {
 			return fmt.Errorf("open alert %s: %w", b.Fingerprint, err)
+		}
+		if ok {
+			opened = append(opened, b)
 		}
 		m.Log.Warn("alert opened", slog.String("fingerprint", b.Fingerprint), slog.String("severity", string(b.Severity)))
 	}
@@ -90,8 +128,25 @@ func (m *Monitor) Tick(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	m.dispatch(ctx, opened, now)
 	m.Log.Info("monitor tick", slog.Int("breaches", len(result.Breaches)), slog.Int("opened", len(changes.Open)), slog.Int("resolved", len(changes.Resolve)))
 	return errors.Join(errs...)
+}
+
+// dispatch reports each newly opened alert; a failure is a warning and is not retried (the alert
+// itself is paged and stored either way).
+func (m *Monitor) dispatch(ctx context.Context, opened []Breach, now time.Time) {
+	if m.Dispatch == nil {
+		return
+	}
+	for _, b := range opened {
+		e := b.Event(now)
+		if err := m.Dispatch.Dispatch(ctx, e); err != nil {
+			m.Log.Warn("breach dispatch failed", slog.String("fingerprint", e.Fingerprint), slog.Any("error", err))
+			continue
+		}
+		m.Log.Info("breach dispatched", slog.String("fingerprint", e.Fingerprint))
+	}
 }
 
 func (m *Monitor) deliver(ctx context.Context, d Delivery, now time.Time) error {

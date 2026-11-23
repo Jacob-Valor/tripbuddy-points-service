@@ -22,6 +22,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telbiz"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telegram"
 )
@@ -73,6 +74,9 @@ func run(ctx context.Context, cfg config.Monitor, log *slog.Logger, d deps) erro
 	settings := monitor.Default
 	settings.Interval, settings.AckTimeout = cfg.Interval, cfg.AckTimeout
 	m := &monitor.Monitor{Settings: settings, Store: st, Sink: monitor.LogSink{Log: log}, Now: d.now, Log: log}
+	if cfg.Dispatches() {
+		m.Dispatch = dispatcher{c: github.New(cfg.GitHubAPIURL, cfg.GitHubDispatchToken, nil), repo: cfg.GitHubRepository}
+	}
 	var tg *monitor.Telegram
 	if cfg.Sink == config.SinkTelegram {
 		tg = &monitor.Telegram{
@@ -100,7 +104,8 @@ func run(ctx context.Context, cfg config.Monitor, log *slog.Logger, d deps) erro
 		return fmt.Errorf("monitor lock: %w", err)
 	}
 	defer lock.Release(context.WithoutCancel(ctx))
-	log.Info("monitor lock acquired", slog.String("sink", cfg.Sink), slog.Duration("interval", cfg.Interval))
+	log.Info("monitor lock acquired", slog.String("sink", cfg.Sink), slog.Duration("interval", cfg.Interval),
+		slog.Bool("breach_dispatch", cfg.Dispatches()))
 
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -112,6 +117,19 @@ func run(ctx context.Context, cfg config.Monitor, log *slog.Logger, d deps) erro
 	wg.Wait()
 	log.Info("monitor stopped")
 	return err
+}
+
+// breachEventType is the repository_dispatch type band-breach.yml listens for.
+const breachEventType = "band-breach"
+
+// dispatcher sends newly opened alerts to GitHub (band-breach.yml).
+type dispatcher struct {
+	c    *github.Client
+	repo string
+}
+
+func (d dispatcher) Dispatch(ctx context.Context, e monitor.BreachEvent) error {
+	return d.c.Dispatch(ctx, d.repo, breachEventType, e)
 }
 
 // bot adapts the Telegram client to monitor.Bot.

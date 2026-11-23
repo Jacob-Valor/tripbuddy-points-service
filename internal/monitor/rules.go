@@ -147,7 +147,14 @@ type Breach struct {
 	Rule        string
 	Severity    Severity
 	Summary     string
+	// Subject is the user (or other id) the breach is about; empty for service-wide rules.
+	Subject string
+	// PublicSummary is Summary without the subject: what may leave the service (BreachEvent).
+	PublicSummary string
 }
+
+// Rules lists every rule id Evaluate can raise; ops/bands.yaml names each one (bands_test.go).
+var Rules = []string{RulePointsSpike, RuleWalletLedgerMismatch, RulePointsDayHigh, RuleCapStreak, RuleEventsStalled}
 
 // Result is one evaluation. Rules in Skipped were not checked (outside their hours): their open
 // alerts are left as they are instead of being resolved.
@@ -159,28 +166,32 @@ type Result struct {
 // Evaluate applies every rule to m at now.
 func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 	r := Result{Skipped: map[string]bool{}}
-	add := func(rule string, sev Severity, subject, summary string) {
+	// public is the summary without the subject; "" means summary carries none.
+	add := func(rule string, sev Severity, subject, summary, public string) {
 		fp := rule
 		if subject != "" {
 			fp += ":" + subject
 		}
-		r.Breaches = append(r.Breaches, Breach{Fingerprint: fp, Rule: rule, Severity: sev, Summary: summary})
+		if public == "" {
+			public = summary
+		}
+		r.Breaches = append(r.Breaches, Breach{Fingerprint: fp, Rule: rule, Severity: sev, Summary: summary, Subject: subject, PublicSummary: public})
 	}
 
 	days := int64(s.SpikeHistoryDays)
 	if m.EarnSpikeWindow > s.SpikeMinPoints && m.EarnSpikeWindow*days > s.SpikeFactor*m.EarnSpikeHistory {
 		add(RulePointsSpike, P1, "", fmt.Sprintf("%d earn points in the last %s; same hour over the previous %d days averaged %d.",
-			m.EarnSpikeWindow, s.SpikeWindow, days, m.EarnSpikeHistory/days))
+			m.EarnSpikeWindow, s.SpikeWindow, days, m.EarnSpikeHistory/days), "")
 	}
 
 	if m.MismatchedWallets > 0 {
-		add(RuleWalletLedgerMismatch, P1, "", fmt.Sprintf("%d wallets disagree with the ledger (run `/reconcile`).", m.MismatchedWallets))
+		add(RuleWalletLedgerMismatch, P1, "", fmt.Sprintf("%d wallets disagree with the ledger (run `/reconcile`).", m.MismatchedWallets), "")
 	}
 
 	days = int64(s.DayHighHistoryDays)
 	if m.EarnToday > s.DayHighMinPoints && m.EarnToday*100*days > s.DayHighPercent*m.EarnDayHistory {
 		add(RulePointsDayHigh, P2, "", fmt.Sprintf("%d earn points so far today (Lao); the previous %d days averaged %d a day.",
-			m.EarnToday, days, m.EarnDayHistory/days))
+			m.EarnToday, days, m.EarnDayHistory/days), "")
 	}
 
 	users := make([]string, 0, len(m.CappedDays))
@@ -190,7 +201,8 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 	slices.Sort(users)
 	for _, u := range users {
 		if longestRun(m.CappedDays[u]) >= s.CapStreakDays {
-			add(RuleCapStreak, P2, u, fmt.Sprintf("User %s reached the %d/day cap on %d Lao days in a row.", u, s.DailyCap, s.CapStreakDays))
+			add(RuleCapStreak, P2, u, fmt.Sprintf("User %s reached the %d/day cap on %d Lao days in a row.", u, s.DailyCap, s.CapStreakDays),
+				fmt.Sprintf("A user reached the %d/day cap on %d Lao days in a row (user id withheld; see monitor_alerts).", s.DailyCap, s.CapStreakDays))
 		}
 	}
 
@@ -198,7 +210,7 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 		r.Skipped[RuleEventsStalled] = true
 	} else if !m.LastEventAt.IsZero() && now.Sub(m.LastEventAt) > s.StallAfter {
 		add(RuleEventsStalled, P2, "", fmt.Sprintf("No events for %s (last at %s Lao).",
-			now.Sub(m.LastEventAt).Truncate(time.Minute), m.LastEventAt.In(earn.Lao).Format("2006-01-02 15:04")))
+			now.Sub(m.LastEventAt).Truncate(time.Minute), m.LastEventAt.In(earn.Lao).Format("2006-01-02 15:04")), "")
 	}
 	return r
 }

@@ -110,14 +110,14 @@ func (s *Store) ActiveAlerts(ctx context.Context) ([]monitor.Alert, error) {
 	return out, nil
 }
 
-func (s *Store) OpenAlert(ctx context.Context, b monitor.Breach, now time.Time) error {
+func (s *Store) OpenAlert(ctx context.Context, b monitor.Breach, now time.Time) (bool, error) {
 	_, err := s.q.InsertMonitorAlert(ctx, monitordb.InsertMonitorAlertParams{
 		Fingerprint: b.Fingerprint, Rule: b.Rule, Severity: string(b.Severity), Summary: b.Summary, At: ts(now),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // already open
+		return false, nil // already open
 	}
-	return err
+	return err == nil, err
 }
 
 func (s *Store) TouchAlert(ctx context.Context, t monitor.Touch, now time.Time) error {

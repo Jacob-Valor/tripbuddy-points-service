@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telegram"
 )
 
@@ -26,7 +27,8 @@ func setTelegramEnv(t *testing.T) {
 
 func TestLoadMonitor(t *testing.T) {
 	for _, k := range []string{"MONITOR_INTERVAL", "ACK_TIMEOUT", "TELEGRAM_API_URL", "TELBIZ_API_URL", "LOG_LEVEL",
-		"TELEGRAM_BOT_TOKEN", "TELEGRAM_ONCALL_CHAT_ID", "TELEGRAM_P2_CHAT_ID", "ONCALL_PHONES", "TELBIZ_CLIENT_ID", "TELBIZ_SECRET", "RUNBOOK_URL"} {
+		"TELEGRAM_BOT_TOKEN", "TELEGRAM_ONCALL_CHAT_ID", "TELEGRAM_P2_CHAT_ID", "ONCALL_PHONES", "TELBIZ_CLIENT_ID", "TELBIZ_SECRET", "RUNBOOK_URL",
+		"GITHUB_DISPATCH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_API_URL"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
 	}
@@ -34,9 +36,29 @@ func TestLoadMonitor(t *testing.T) {
 	t.Setenv("MONITOR_SINK", "log")
 	cfg, err := config.LoadMonitor()
 	if err != nil || cfg.Sink != config.SinkLog || cfg.Interval != 5*time.Minute || cfg.AckTimeout != 15*time.Minute ||
-		cfg.TelegramAPIURL != telegram.DefaultURL || cfg.TelbizAPIURL != "https://api.telbiz.la" {
+		cfg.TelegramAPIURL != telegram.DefaultURL || cfg.TelbizAPIURL != "https://api.telbiz.la" ||
+		cfg.Dispatches() || cfg.GitHubAPIURL != github.DefaultURL {
 		t.Fatalf("log sink without credentials: %+v %v", cfg, err)
 	}
+
+	// Band-breach dispatch: both settings or neither; the repository is owner/name.
+	t.Setenv("GITHUB_REPOSITORY", "paperplanehq/tripbuddy-points-service")
+	if _, err := config.LoadMonitor(); err == nil || !strings.Contains(err.Error(), "set together") {
+		t.Errorf("repository without token: %v", err)
+	}
+	t.Setenv("GITHUB_DISPATCH_TOKEN", "ghp_secret-dispatch-token")
+	if cfg, err := config.LoadMonitor(); err != nil || !cfg.Dispatches() {
+		t.Errorf("dispatch config: %v %v", cfg.Dispatches(), err)
+	}
+	t.Setenv("GITHUB_REPOSITORY", "not a repo")
+	if _, err := config.LoadMonitor(); err == nil || !strings.Contains(err.Error(), "owner/name") || strings.Contains(err.Error(), "ghp_secret") {
+		t.Errorf("bad repository: %v", err)
+	}
+	t.Setenv("GITHUB_REPOSITORY", "")
+	if _, err := config.LoadMonitor(); err == nil || !strings.Contains(err.Error(), "set together") {
+		t.Errorf("token without repository: %v", err)
+	}
+	t.Setenv("GITHUB_DISPATCH_TOKEN", "")
 
 	// The default sink is telegram, and it refuses to start without its settings.
 	t.Setenv("MONITOR_SINK", "")

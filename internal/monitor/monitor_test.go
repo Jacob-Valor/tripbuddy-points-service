@@ -49,20 +49,20 @@ func (s *memStore) ActiveAlerts(context.Context) ([]Alert, error) {
 	return out, s.fail["ActiveAlerts"]
 }
 
-func (s *memStore) OpenAlert(_ context.Context, b Breach, now time.Time) error {
+func (s *memStore) OpenAlert(_ context.Context, b Breach, now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.fail["OpenAlert"]; err != nil {
-		return err
+		return false, err
 	}
 	for _, a := range s.alerts {
 		if a.Fingerprint == b.Fingerprint && a.ResolvedAt.IsZero() {
-			return nil
+			return false, nil
 		}
 	}
 	s.alerts = append(s.alerts, Alert{ID: int64(len(s.alerts) + 1), Fingerprint: b.Fingerprint, Rule: b.Rule,
 		Severity: b.Severity, Summary: b.Summary, OpenedAt: now, LastSeenAt: now})
-	return nil
+	return true, nil
 }
 
 func (s *memStore) TouchAlert(_ context.Context, t Touch, now time.Time) error {
@@ -575,5 +575,103 @@ func TestLogSink(t *testing.T) {
 	}
 	if a := r.store.alerts[0]; a.Message != (MessageRef{}) || a.EscalatedAt.IsZero() || a.ResolveNotifiedAt.IsZero() {
 		t.Errorf("alert %+v", a)
+	}
+}
+
+type fakeDispatcher struct {
+	events []BreachEvent
+	err    error
+}
+
+func (f *fakeDispatcher) Dispatch(_ context.Context, e BreachEvent) error {
+	f.events = append(f.events, e)
+	return f.err
+}
+
+func TestDispatchOnOpenOnly(t *testing.T) {
+	r := newRig(monday10)
+	d := &fakeDispatcher{}
+	r.m.Dispatch = d
+	r.store.metrics.MismatchedWallets = 2
+	r.tick(t)
+	if len(d.events) != 1 || len(r.bot.sent) != 1 {
+		t.Fatalf("open: %d dispatches, %d pages", len(d.events), len(r.bot.sent))
+	}
+	want := BreachEvent{Rule: RuleWalletLedgerMismatch, Severity: P1, Fingerprint: RuleWalletLedgerMismatch,
+		Summary: "2 wallets disagree with the ledger (run `/reconcile`).", OpenedAt: monday10}
+	if d.events[0] != want {
+		t.Errorf("event %+v, want %+v", d.events[0], want)
+	}
+	// Repeat: no dispatch. Resolve and reopen: a new alert, a new dispatch.
+	r.clock.advance(5 * time.Minute)
+	r.tick(t)
+	if len(d.events) != 1 {
+		t.Fatalf("repeat dispatched: %d", len(d.events))
+	}
+	r.store.metrics.MismatchedWallets = 0
+	r.tick(t)
+	r.store.metrics.MismatchedWallets = 1
+	r.tick(t)
+	if len(d.events) != 2 {
+		t.Fatalf("reopen: %d dispatches", len(d.events))
+	}
+
+	// The insert found the fingerprint already open (OpenAlert false): not a new alert, no dispatch.
+	r2 := newRig(monday10)
+	d2 := &fakeDispatcher{}
+	r2.m.Dispatch, r2.m.Store = d2, alreadyOpen{r2.store}
+	r2.store.metrics.MismatchedWallets = 1
+	r2.tick(t)
+	if len(d2.events) != 0 {
+		t.Errorf("dispatched an alert the store did not open: %+v", d2.events)
+	}
+}
+
+// alreadyOpen is a store whose insert always finds the alert already open.
+type alreadyOpen struct{ *memStore }
+
+func (alreadyOpen) OpenAlert(context.Context, Breach, time.Time) (bool, error) { return false, nil }
+
+func TestDispatchFailureIsAWarning(t *testing.T) {
+	r := newRig(monday10)
+	r.m.Dispatch = &fakeDispatcher{err: errors.New("github down")}
+	r.store.metrics.MismatchedWallets = 1
+	r.tick(t) // no error: dispatch never fails the tick
+	if len(r.bot.sent) != 1 {
+		t.Fatalf("page not sent: %+v", r.bot.sent)
+	}
+	if !strings.Contains(r.log.String(), "level=WARN msg=\"breach dispatch failed\"") || !strings.Contains(r.log.String(), "github down") {
+		t.Errorf("log: %s", r.log.String())
+	}
+}
+
+func TestBreachEventWithholdsSubject(t *testing.T) {
+	res := Default.Evaluate(monday10, Metrics{LastEventAt: monday10, CappedDays: map[string][]time.Time{
+		"secret-user-77": {date(2026, 11, 20), date(2026, 11, 21), date(2026, 11, 22)},
+		"other-user":     {date(2026, 11, 20), date(2026, 11, 21), date(2026, 11, 22)},
+	}})
+	if len(res.Breaches) != 2 {
+		t.Fatalf("breaches %+v", res.Breaches)
+	}
+	a, b := res.Breaches[0].Event(monday10), res.Breaches[1].Event(monday10)
+	for _, e := range []BreachEvent{a, b} {
+		if strings.Contains(e.Fingerprint+e.Summary, "user") && !strings.Contains(e.Summary, "A user") {
+			t.Errorf("subject in event %+v", e)
+		}
+		if strings.Contains(e.Fingerprint+e.Summary, "secret-user-77") || strings.Contains(e.Fingerprint+e.Summary, "other-user") {
+			t.Errorf("user id in event %+v", e)
+		}
+		if !strings.HasPrefix(e.Fingerprint, RuleCapStreak+":") || len(e.Fingerprint) != len(RuleCapStreak)+13 || e.Severity != P2 {
+			t.Errorf("event %+v", e)
+		}
+	}
+	if a.Fingerprint == b.Fingerprint {
+		t.Error("two users share one public fingerprint")
+	}
+	if again := res.Breaches[0].Event(monday10.Add(time.Hour)); again.Fingerprint != a.Fingerprint {
+		t.Error("public fingerprint is not stable")
+	}
+	if !strings.Contains(res.Breaches[0].Summary, "secret-user-77") && !strings.Contains(res.Breaches[1].Summary, "secret-user-77") {
+		t.Error("the on-call summary lost the user id")
 	}
 }
