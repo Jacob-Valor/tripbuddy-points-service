@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse (Edit|Write|MultiEdit): blocks edits that break the build-time rules in AGENTS.md.
+# PreToolUse (Edit|Write|MultiEdit|NotebookEdit): blocks edits that break the build-time rules in
+# AGENTS.md. The path is resolved first (symlinks, `..`), so `internal/../db/migrations/x` can't slip by.
 # Exit 2 blocks the edit; the message on stderr goes to Claude.
 set -euo pipefail
 
@@ -8,7 +9,16 @@ file=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$
 [ -z "$file" ] && exit 0
 
 root="${CLAUDE_PROJECT_DIR:-$(pwd)}"
-rel="${file#"$root"/}"
+case "$file" in /*) ;; *) file="$root/$file" ;; esac
+
+# realpath -m (GNU) resolves paths that don't exist yet; BSD/macOS realpath has no -m.
+abspath() {
+  realpath -m -- "$1" 2>/dev/null ||
+    python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+}
+root=$(abspath "$root")
+abs=$(abspath "$file")
+rel="${abs#"$root"/}"
 
 case "$rel" in
   internal/ledger/pgrepo/ledgerdb/*|internal/killswitch/pgrepo/killswitchdb/*|internal/monitor/pgstore/monitordb/*)
@@ -17,6 +27,11 @@ case "$rel" in
   db/migrations/*)
     if git -C "$root" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1; then
       echo "$rel is a committed migration and may already have run. Add a new migration instead (goose create <name> sql)." >&2
+      exit 2
+    fi ;;
+  .claude/*|.githooks/*|evals/cases/*|REVIEW.md|AGENTS.md|CLAUDE.md)
+    if [ "${SDLC_TASK:-}" != "config" ]; then
+      echo "$rel is agent configuration (rules, hooks, review checklist, eval cases): an agent can't change its own guardrails. A person edits it, or starts a config task with SDLC_TASK=config." >&2
       exit 2
     fi ;;
   *_test.go)

@@ -1,5 +1,5 @@
 # Tools (go, golangci-lint, sqlc) come from PATH: `nix develop` or your own install.
-.PHONY: build test test-short cover cover-check lint lint-ci vulncheck sqlc sqlc-diff vet tidy-check check migrate run run-monitor docker up down smoke
+.PHONY: build test test-short cover cover-check lint lint-ci vulncheck sqlc sqlc-diff vet tidy-check check migrate run run-monitor docker up down smoke eval-harness plan-sync hooks
 
 build:
 	go build -o bin/ ./cmd/...
@@ -25,10 +25,23 @@ lint:
 	golangci-lint run
 
 # Workflows, Dockerfile and shell scripts.
-lint-ci:
+lint-ci: eval-harness
 	actionlint
 	hadolint Dockerfile
-	shellcheck scripts/*.sh evals/*.sh
+	shellcheck scripts/*.sh evals/*.sh evals/fixtures/*.sh .claude/hooks/*.sh .githooks/pre-push
+
+# Stand-in agents check the eval runner itself (evals/harness_test.sh).
+eval-harness:
+	bash evals/harness_test.sh
+
+# PR changes code without a plan? (scripts/plan-sync.sh; CI passes the PR body as PR_BODY.)
+BASE ?= develop
+plan-sync:
+	scripts/plan-sync.sh $(BASE)
+
+# Once per clone: git uses .githooks/ (pre-push refuses develop/uat/main and release tags).
+hooks:
+	git config core.hooksPath .githooks
 
 # go run with a pinned version (same as CI), built by the repo's Go, so it always reads this Go version.
 vulncheck:
