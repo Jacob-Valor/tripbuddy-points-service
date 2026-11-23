@@ -1,0 +1,27 @@
+version: "2"
+# One generated package per area, next to the adapter that uses it. All read the same schema.
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/ledger.sql
+    gen:
+      go:
+        package: ledgerdb
+        out: internal/ledger/pgrepo/ledgerdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/kill_switches.sql
+    gen:
+      go:
+        package: killswitchdb
+        out: internal/killswitch/pgrepo/killswitchdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/monitor.sql
+    gen:
+      go:
+        package: monitordb
+        out: internal/monitor/pgstore/monitordb
+        sql_package: pgx/v5

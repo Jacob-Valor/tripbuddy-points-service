@@ -1,0 +1,9 @@
+.git
+.direnv
+bin
+docs
+intent
+evals
+.claude
+docker
+scripts

@@ -1,0 +1,46 @@
+name: update-flake-lock
+
+# nixpkgs-unstable moves daily; this turns each bump into a reviewed PR that CI tests (ci.yml runs
+# lint and sqlc inside the new dev shell) instead of silent drift.
+on:
+  schedule:
+    - cron: "0 2 * * 1" # Monday 09:00 Lao time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3
+      - uses: DeterminateSystems/update-flake-lock@a2bbe0274e3a0c4194390a1e445f734c597ebc37 # v24
+        with:
+          base: develop
+          branch: chore/update-flake-lock
+          commit-msg: "chore(nix): update flake.lock"
+          pr-title: "chore(nix): update flake.lock"
+          pr-labels: dependencies
+          pr-body: |
+            ## What changed
+            Weekly `nix flake update` of nixpkgs-unstable (dev shell tools: Go, golangci-lint, sqlc, goose, Postgres client, linters).
+
+            ```
+            {{ env.GIT_COMMIT_MESSAGE }}
+            ```
+
+            ## How I verified it
+            - Commands: CI on this PR (`nix flake check`; `make lint sqlc-diff lint-ci` inside the new shell)
+            - iOS: not a mobile change
+            - Android: not a mobile change
+            - Screenshots: not a UI change
+
+            ## Risk
+            Tool versions in the dev shell change. If golangci-lint, sqlc, actionlint or hadolint moved, bump the
+            matching pins in `ci.yml` (test, tidy, vulncheck jobs use setup-go) and `agent-evals.yml` in this PR.
+            Run `make check` locally before merging.
+
+            AI-assisted: no (automated by DeterminateSystems/update-flake-lock)

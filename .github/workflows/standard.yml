@@ -1,0 +1,24 @@
+# Copy to .github/workflows/standard.yml in every paperplanehq repo. App repos add `with: mobile: true`
+# under `uses:`. Keep `permissions` and `secrets: inherit`: without them the reusable workflow cannot start.
+# `concurrency` cancels the previous run of the same PR when a new push arrives (billed minutes).
+name: standard
+
+on:
+  pull_request:
+    branches: [develop, uat, main]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [develop, uat, main]
+
+concurrency:
+  group: standard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  standard:
+    uses: paperplanehq/paperplane-engineering/.github/workflows/standard-checks.yml@v1
+    secrets: inherit
