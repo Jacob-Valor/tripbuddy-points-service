@@ -1,0 +1,199 @@
+// Package pgrepo implements ledger.Repo with pgx and sqlc (ledgerdb, from db/queries/ledger.sql).
+package pgrepo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo/ledgerdb"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
+)
+
+type Repo struct {
+	pool *pgxpool.Pool
+	q    *ledgerdb.Queries
+}
+
+var _ ledger.Repo = (*Repo)(nil)
+
+func New(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool, q: ledgerdb.New(pool)} }
+
+func (r *Repo) Ping(ctx context.Context) error { return r.pool.Ping(ctx) }
+
+func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
+	return busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
+		return fn(txRepo{q: r.q.WithTx(t)})
+	}))
+}
+
+func (r *Repo) InSnapshot(ctx context.Context, fn func(ledger.Reader) error) error {
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	return busy(ctx, pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
+		return fn(reader{q: r.q.WithTx(t)})
+	}))
+}
+
+// busy marks retryable database errors with ledger.ErrBusy.
+func busy(ctx context.Context, err error) error {
+	if pgutil.Retryable(ctx, err) {
+		return fmt.Errorf("%w: %w", ledger.ErrBusy, err)
+	}
+	return err
+}
+
+type reader struct{ q *ledgerdb.Queries }
+
+func (r reader) GetWallet(ctx context.Context, userID string) (ledger.Wallet, bool, error) {
+	w, err := r.q.GetWallet(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ledger.Wallet{}, false, nil
+	}
+	if err != nil {
+		return ledger.Wallet{}, false, err
+	}
+	return toWallet(w), true, nil
+}
+
+func (r reader) LockedPoints(ctx context.Context, userID string, now time.Time) (int, error) {
+	n, err := r.q.LockedPoints(ctx, ledgerdb.LockedPointsParams{UserID: userID, Now: ts(now)})
+	return int(n), err
+}
+
+func (r reader) WalletMismatches(ctx context.Context) ([]ledger.WalletMismatch, error) {
+	rows, err := r.q.WalletMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.WalletMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.WalletMismatch{
+			UserID:               row.UserID,
+			WalletBalance:        int(row.WalletBalance),
+			LedgerBalance:        int(row.LedgerBalance),
+			WalletLastActivityAt: optTime(row.WalletLastActivityAt),
+			LedgerLastActivityAt: optTime(row.LedgerLastActivityAt),
+		})
+	}
+	return out, nil
+}
+
+type txRepo struct{ q *ledgerdb.Queries }
+
+func (t txRepo) InsertInboundEvent(ctx context.Context, e ledger.InboundEvent) (bool, error) {
+	n, err := t.q.InsertInboundEvent(ctx, ledgerdb.InsertInboundEventParams{
+		EventID: e.EventID, Type: e.Type, Payload: e.Payload, PayloadSha256: e.PayloadSHA256,
+	})
+	return n == 1, err
+}
+
+func (t txRepo) StoredInboundEvent(ctx context.Context, eventID string) (ledger.StoredEvent, error) {
+	row, err := t.q.GetInboundEvent(ctx, eventID)
+	if err != nil {
+		return ledger.StoredEvent{}, err
+	}
+	if row.Result == nil {
+		return ledger.StoredEvent{}, fmt.Errorf("inbound event %s has no stored result", eventID)
+	}
+	return ledger.StoredEvent{Result: row.Result, PayloadSHA256: row.PayloadSha256}, nil
+}
+
+func (t txRepo) CompleteInboundEvent(ctx context.Context, c ledger.InboundCompletion) error {
+	return t.q.CompleteInboundEvent(ctx, ledgerdb.CompleteInboundEventParams{EventID: c.EventID, Result: c.Result})
+}
+
+func (t txRepo) LockWallet(ctx context.Context, userID string) (ledger.Wallet, error) {
+	if err := t.q.EnsureWallet(ctx, userID); err != nil {
+		return ledger.Wallet{}, err
+	}
+	w, err := t.q.LockWallet(ctx, userID)
+	return toWallet(w), err
+}
+
+func (t txRepo) PostDecidedBefore(ctx context.Context, userID, postID string) (bool, error) {
+	return t.q.PostDecidedBefore(ctx, ledgerdb.PostDecidedBeforeParams{UserID: userID, PostID: postID})
+}
+
+func (t txRepo) CountQualifiedPostsOnDay(ctx context.Context, userID string, day time.Time) (int, error) {
+	n, err := t.q.CountQualifiedPostsOnDay(ctx, ledgerdb.CountQualifiedPostsOnDayParams{UserID: userID, ActionDay: date(day)})
+	return int(n), err
+}
+
+func (t txRepo) RecordPostDecision(ctx context.Context, d ledger.PostDecision) error {
+	return t.q.InsertPostDecision(ctx, ledgerdb.InsertPostDecisionParams{
+		UserID: d.UserID, PostID: d.PostID, ActionDay: date(d.ActionDay),
+		Qualified: d.Qualified, Outcome: d.Outcome, EventID: d.EventID,
+	})
+}
+
+func (t txRepo) SumCountingEarnOnDay(ctx context.Context, userID string, day time.Time, categories []string) (int, error) {
+	n, err := t.q.SumCountingEarnOnDay(ctx, ledgerdb.SumCountingEarnOnDayParams{
+		UserID: userID, ActionDay: date(day), Categories: categories,
+	})
+	return int(n), err
+}
+
+func (t txRepo) InsertEntry(ctx context.Context, e ledger.NewEntry) (ledger.Entry, bool, error) {
+	amount, err := int4(e.Amount)
+	if err != nil {
+		return ledger.Entry{}, false, err
+	}
+	p := ledgerdb.InsertEntryParams{
+		UserID: e.UserID, Type: e.Type, Category: pgtype.Text{String: e.Category, Valid: e.Category != ""},
+		Amount: amount, RuleKey: e.RuleKey, ActionDay: date(e.ActionDay), FundedBy: e.FundedBy,
+		Reason: e.Reason, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: ts(e.CreatedAt),
+	}
+	if e.SpendableAfter != nil {
+		p.SpendableAfter = ts(*e.SpendableAfter)
+	}
+	row, err := t.q.InsertEntry(ctx, p)
+	if errors.Is(err, pgx.ErrNoRows) { // ON CONFLICT (rule_key) DO NOTHING: already applied
+		return ledger.Entry{}, false, nil
+	}
+	if err != nil {
+		return ledger.Entry{}, false, err
+	}
+	return ledger.Entry{ID: row.ID, CreatedAt: row.CreatedAt.Time}, true, nil
+}
+
+func (t txRepo) ApplyToWallet(ctx context.Context, userID string, amount int, activityAt *time.Time) error {
+	a, err := int4(amount)
+	if err != nil {
+		return err
+	}
+	p := ledgerdb.ApplyToWalletParams{UserID: userID, Amount: a}
+	if activityAt != nil {
+		p.ActivityAt = ts(*activityAt)
+	}
+	return t.q.ApplyToWallet(ctx, p)
+}
+
+func toWallet(w ledgerdb.Wallet) ledger.Wallet {
+	return ledger.Wallet{UserID: w.UserID, Balance: int(w.Balance), LastActivityAt: optTime(w.LastActivityAt)}
+}
+
+func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+
+func date(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
+
+func optTime(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	u := t.Time.UTC()
+	return &u
+}
+
+// int4 refuses values the integer column cannot hold instead of wrapping them.
+func int4(v int) (int32, error) {
+	if v < -1<<31 || v > 1<<31-1 {
+		return 0, fmt.Errorf("amount %d out of int4 range", v)
+	}
+	return int32(v), nil
+}

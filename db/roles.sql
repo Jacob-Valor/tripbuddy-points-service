@@ -1,0 +1,30 @@
+-- Ops script, not a migration. Run as the schema owner after every `make migrate` (idempotent):
+--   psql "$MIGRATE_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/roles.sql
+--   psql "$MIGRATE_DATABASE_URL" -c "ALTER ROLE points_app PASSWORD '<from the secret store>'"
+-- points_app is the API's runtime role (DATABASE_URL). It owns nothing, so it cannot ALTER, DROP or
+-- disable the append-only trigger, and it can only append to the ledger.
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'points_app') THEN
+        CREATE ROLE points_app LOGIN;
+    END IF;
+END
+$$;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM points_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM points_app;
+
+GRANT USAGE ON SCHEMA public TO points_app;
+GRANT SELECT, INSERT ON point_entries, fraud_write_offs, post_decisions, inbound_events TO points_app;
+GRANT UPDATE ON inbound_events TO points_app;
+-- INSERT creates a missing wallet; UPDATE also covers SELECT … FOR UPDATE.
+GRANT SELECT, INSERT, UPDATE ON wallets TO points_app;
+-- Kill switches (00004): the admin API upserts switches; the audit table is append-only.
+GRANT SELECT, INSERT, UPDATE ON kill_switches TO points_app;
+GRANT SELECT, INSERT ON kill_switch_changes TO points_app;
+-- Monitor (00005): cmd/monitor also runs as points_app; it reads the ledger only through the views.
+GRANT SELECT, INSERT, UPDATE ON monitor_alerts, monitor_state TO points_app;
+-- Reporting views (00006), read by cmd/monitor and cmd/reconcile.
+GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch TO points_app;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;

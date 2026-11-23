@@ -1,0 +1,92 @@
+-- The monitor reads the ledger only through the v_* views of migration 00006, plus its own
+-- monitor_* tables (checked by internal/monitor/pgstore TestQueriesUseViewsOnly).
+
+-- name: MonitorEarnBetween :one
+-- Earn points created in [from_at, to_at).
+SELECT COALESCE(sum(amount), 0)::bigint AS earned
+FROM v_earn_entries
+WHERE created_at >= sqlc.arg(from_at)::timestamptz AND created_at < sqlc.arg(to_at)::timestamptz;
+
+-- name: MonitorCappedUserDays :many
+-- (user, Lao day) pairs whose counting earn reached the daily cap on or after since_day. An entry is
+-- created at most a few minutes before its action day starts, so created_since (a bit before
+-- since_day starts) only narrows the scan to the time index.
+SELECT user_id, action_day
+FROM v_earn_entries
+WHERE category = ANY (sqlc.arg(categories)::text[])
+  AND action_day >= sqlc.arg(since_day)::date
+  AND created_at >= sqlc.arg(created_since)::timestamptz
+GROUP BY user_id, action_day
+HAVING sum(amount) >= sqlc.arg(daily_cap)::int
+ORDER BY user_id, action_day;
+
+-- name: MonitorLastEventSince :one
+-- Latest event received at or after since; NULL when none.
+SELECT max(received_at)::timestamptz AS last_received_at
+FROM v_inbound_events
+WHERE received_at >= sqlc.arg(since)::timestamptz;
+
+-- name: MonitorMismatchedWallets :one
+SELECT count(*)::int AS mismatched FROM v_wallet_ledger_mismatch;
+
+-- name: InsertMonitorAlert :one
+-- No row when an alert with this fingerprint is already open.
+INSERT INTO monitor_alerts (fingerprint, rule, severity, summary, opened_at, last_seen_at)
+VALUES (sqlc.arg(fingerprint), sqlc.arg(rule), sqlc.arg(severity), sqlc.arg(summary), sqlc.arg(at), sqlc.arg(at))
+ON CONFLICT (fingerprint) WHERE resolved_at IS NULL DO NOTHING
+RETURNING *;
+
+-- name: TouchMonitorAlert :exec
+UPDATE monitor_alerts SET last_seen_at = sqlc.arg(at), summary = sqlc.arg(summary)
+WHERE id = sqlc.arg(id) AND resolved_at IS NULL;
+
+-- name: ResolveMonitorAlert :exec
+UPDATE monitor_alerts SET resolved_at = sqlc.arg(at)
+WHERE id = sqlc.arg(id) AND resolved_at IS NULL;
+
+-- name: ActiveMonitorAlerts :many
+-- Alerts with work left: open, or resolved after being announced with the "resolved" message unsent.
+SELECT * FROM monitor_alerts
+WHERE resolved_at IS NULL OR (notified_at IS NOT NULL AND resolve_notified_at IS NULL)
+ORDER BY id;
+
+-- name: GetMonitorAlert :one
+SELECT * FROM monitor_alerts WHERE id = $1;
+
+-- name: MarkMonitorAlertNotified :exec
+UPDATE monitor_alerts
+SET notified_at = sqlc.arg(at), chat_id = sqlc.narg(chat_id), message_id = sqlc.narg(message_id)
+WHERE id = sqlc.arg(id);
+
+-- name: MarkMonitorAlertResolveNotified :exec
+UPDATE monitor_alerts SET resolve_notified_at = sqlc.arg(at) WHERE id = sqlc.arg(id);
+
+-- name: MarkMonitorAlertEscalated :exec
+UPDATE monitor_alerts SET escalated_at = sqlc.arg(at) WHERE id = sqlc.arg(id);
+
+-- name: AckMonitorAlert :one
+-- No row when the alert does not exist or was already acknowledged.
+UPDATE monitor_alerts SET acked_at = sqlc.arg(at), acked_by = sqlc.arg(acked_by)
+WHERE id = sqlc.arg(id) AND acked_at IS NULL
+RETURNING *;
+
+-- name: GetMonitorState :one
+SELECT value FROM monitor_state WHERE key = $1;
+
+-- name: SetMonitorState :exec
+INSERT INTO monitor_state (key, value, updated_at) VALUES ($1, $2, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;
+
+-- name: TryMonitorLock :one
+-- Single-instance lock for cmd/monitor, held by the session until released or disconnected.
+SELECT pg_try_advisory_lock(sqlc.arg(key)::bigint) AS locked;
+
+-- name: MonitorLockHeld :one
+SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_locks
+    WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND objsubid = 1
+      AND ((classid::bigint << 32) | objid::bigint) = sqlc.arg(key)::bigint
+) AS held;
+
+-- name: ReleaseMonitorLock :one
+SELECT pg_advisory_unlock(sqlc.arg(key)::bigint) AS released;

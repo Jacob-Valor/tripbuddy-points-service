@@ -1,0 +1,253 @@
+// Package pgstore implements monitor.Store with pgx and sqlc (monitordb, from db/queries/monitor.sql),
+// plus the single-instance advisory lock. It reads the ledger only through the v_* views.
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore/monitordb"
+)
+
+type Store struct{ q *monitordb.Queries }
+
+var _ monitor.Store = (*Store)(nil)
+
+func New(pool *pgxpool.Pool) *Store { return &Store{q: monitordb.New(pool)} }
+
+// PoolConfig parses dsn for the monitor: a few connections (the lock holds one for the process
+// life) and a statement timeout roomy enough for the full reconcile.
+func PoolConfig(dsn string) (*pgxpool.Config, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.MaxConns = 4
+	rp := cfg.ConnConfig.RuntimeParams
+	rp["application_name"] = "points-monitor"
+	rp["lock_timeout"] = "5s"
+	rp["statement_timeout"] = "60s"
+	rp["idle_in_transaction_session_timeout"] = "15s"
+	return cfg, nil
+}
+
+func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+
+func (s *Store) earnBetween(ctx context.Context, w monitor.Window) (int64, error) {
+	return s.q.MonitorEarnBetween(ctx, monitordb.MonitorEarnBetweenParams{FromAt: ts(w.From), ToAt: ts(w.To)})
+}
+
+func (s *Store) Metrics(ctx context.Context, set monitor.Settings, now time.Time) (monitor.Metrics, error) {
+	var m monitor.Metrics
+	var err error
+	spike, history := set.SpikeWindows(now)
+	if m.EarnSpikeWindow, err = s.earnBetween(ctx, spike); err != nil {
+		return m, fmt.Errorf("spike window: %w", err)
+	}
+	for _, w := range history {
+		n, err := s.earnBetween(ctx, w)
+		if err != nil {
+			return m, fmt.Errorf("spike history: %w", err)
+		}
+		m.EarnSpikeHistory += n
+	}
+	today, days := set.DayWindows(now)
+	if m.EarnToday, err = s.earnBetween(ctx, today); err != nil {
+		return m, fmt.Errorf("today: %w", err)
+	}
+	if m.EarnDayHistory, err = s.earnBetween(ctx, days); err != nil {
+		return m, fmt.Errorf("day history: %w", err)
+	}
+
+	mismatched, err := s.q.MonitorMismatchedWallets(ctx)
+	if err != nil {
+		return m, fmt.Errorf("reconcile: %w", err)
+	}
+	m.MismatchedWallets = int(mismatched)
+
+	since := set.CapStreakSince(now)
+	rows, err := s.q.MonitorCappedUserDays(ctx, monitordb.MonitorCappedUserDaysParams{
+		Categories: set.CountingCategories,
+		SinceDay:   pgtype.Date{Time: since, Valid: true},
+		// since is a Lao date; its first instant is 7 h earlier in UTC; an hour more covers clock skew.
+		CreatedSince: ts(since.Add(-8 * time.Hour)),
+		DailyCap:     int32(set.DailyCap), //nolint:gosec // a small configured constant
+	})
+	if err != nil {
+		return m, fmt.Errorf("capped days: %w", err)
+	}
+	m.CappedDays = map[string][]time.Time{}
+	for _, r := range rows {
+		m.CappedDays[r.UserID] = append(m.CappedDays[r.UserID], r.ActionDay.Time)
+	}
+
+	last, err := s.q.MonitorLastEventSince(ctx, ts(set.StallSince(now)))
+	if err != nil {
+		return m, fmt.Errorf("last event: %w", err)
+	}
+	if last.Valid {
+		m.LastEventAt = last.Time
+	}
+	return m, nil
+}
+
+func (s *Store) ActiveAlerts(ctx context.Context) ([]monitor.Alert, error) {
+	rows, err := s.q.ActiveMonitorAlerts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]monitor.Alert, len(rows))
+	for i, r := range rows {
+		out[i] = toAlert(r)
+	}
+	return out, nil
+}
+
+func (s *Store) OpenAlert(ctx context.Context, b monitor.Breach, now time.Time) error {
+	_, err := s.q.InsertMonitorAlert(ctx, monitordb.InsertMonitorAlertParams{
+		Fingerprint: b.Fingerprint, Rule: b.Rule, Severity: string(b.Severity), Summary: b.Summary, At: ts(now),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // already open
+	}
+	return err
+}
+
+func (s *Store) TouchAlert(ctx context.Context, t monitor.Touch, now time.Time) error {
+	return s.q.TouchMonitorAlert(ctx, monitordb.TouchMonitorAlertParams{At: ts(now), Summary: t.Summary, ID: t.ID})
+}
+
+func (s *Store) ResolveAlert(ctx context.Context, id int64, now time.Time) error {
+	return s.q.ResolveMonitorAlert(ctx, monitordb.ResolveMonitorAlertParams{At: ts(now), ID: id})
+}
+
+func (s *Store) MarkNotified(ctx context.Context, id int64, now time.Time, msg monitor.MessageRef) error {
+	return s.q.MarkMonitorAlertNotified(ctx, monitordb.MarkMonitorAlertNotifiedParams{
+		At: ts(now), ID: id,
+		ChatID:    pgtype.Int8{Int64: msg.ChatID, Valid: msg.ChatID != 0},
+		MessageID: pgtype.Int8{Int64: msg.MessageID, Valid: msg.MessageID != 0},
+	})
+}
+
+func (s *Store) MarkResolveNotified(ctx context.Context, id int64, now time.Time) error {
+	return s.q.MarkMonitorAlertResolveNotified(ctx, monitordb.MarkMonitorAlertResolveNotifiedParams{At: ts(now), ID: id})
+}
+
+func (s *Store) MarkEscalated(ctx context.Context, id int64, now time.Time) error {
+	return s.q.MarkMonitorAlertEscalated(ctx, monitordb.MarkMonitorAlertEscalatedParams{At: ts(now), ID: id})
+}
+
+func (s *Store) AckAlert(ctx context.Context, id int64, by string, now time.Time) (monitor.Alert, bool, error) {
+	row, err := s.q.AckMonitorAlert(ctx, monitordb.AckMonitorAlertParams{At: ts(now), AckedBy: pgtype.Text{String: by, Valid: true}, ID: id})
+	if err == nil {
+		return toAlert(row), true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return monitor.Alert{}, false, err
+	}
+	row, err = s.q.GetMonitorAlert(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return monitor.Alert{}, false, monitor.ErrNotFound
+	}
+	if err != nil {
+		return monitor.Alert{}, false, err
+	}
+	return toAlert(row), false, nil
+}
+
+func (s *Store) State(ctx context.Context, key string) (string, bool, error) {
+	v, err := s.q.GetMonitorState(ctx, key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return v, true, nil
+}
+
+func (s *Store) SetState(ctx context.Context, key, value string) error {
+	return s.q.SetMonitorState(ctx, monitordb.SetMonitorStateParams{Key: key, Value: value})
+}
+
+func toAlert(r monitordb.MonitorAlert) monitor.Alert {
+	return monitor.Alert{
+		ID:                r.ID,
+		Fingerprint:       r.Fingerprint,
+		Rule:              r.Rule,
+		Severity:          monitor.Severity(r.Severity),
+		Summary:           r.Summary,
+		OpenedAt:          r.OpenedAt.Time,
+		LastSeenAt:        r.LastSeenAt.Time,
+		NotifiedAt:        r.NotifiedAt.Time,
+		Message:           monitor.MessageRef{ChatID: r.ChatID.Int64, MessageID: r.MessageID.Int64},
+		AckedAt:           r.AckedAt.Time,
+		AckedBy:           r.AckedBy.String,
+		EscalatedAt:       r.EscalatedAt.Time,
+		ResolvedAt:        r.ResolvedAt.Time,
+		ResolveNotifiedAt: r.ResolveNotifiedAt.Time,
+	}
+}
+
+// lockKey identifies the monitor's advisory lock ("pointsmo").
+const lockKey int64 = 0x706f696e74736d6f
+
+// Lock is the single-instance lock: a session advisory lock held on one dedicated connection.
+type Lock struct{ conn *pgxpool.Conn }
+
+// TryLock takes the lock if free; nil, nil when another session holds it.
+func TryLock(ctx context.Context, pool *pgxpool.Pool) (*Lock, error) {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := monitordb.New(conn).TryMonitorLock(ctx, lockKey)
+	if err != nil || !ok {
+		conn.Release()
+		return nil, err
+	}
+	return &Lock{conn: conn}, nil
+}
+
+// WaitLock retries TryLock every retry until it gets the lock or ctx ends; waiting is called once.
+func WaitLock(ctx context.Context, pool *pgxpool.Pool, retry time.Duration, waiting func()) (*Lock, error) {
+	for first := true; ; first = false {
+		l, err := TryLock(ctx, pool)
+		if err != nil || l != nil {
+			return l, err
+		}
+		if first {
+			waiting()
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(retry):
+		}
+	}
+}
+
+// Check fails when the lock's session is gone (connection lost: another instance may now run).
+func (l *Lock) Check(ctx context.Context) error {
+	held, err := monitordb.New(l.conn).MonitorLockHeld(ctx, lockKey)
+	if err != nil {
+		return fmt.Errorf("monitor lock: %w", err)
+	}
+	if !held {
+		return errors.New("monitor lock: no longer held")
+	}
+	return nil
+}
+
+// Release unlocks and returns the connection to the pool.
+func (l *Lock) Release(ctx context.Context) {
+	_, _ = monitordb.New(l.conn).ReleaseMonitorLock(ctx, lockKey)
+	l.conn.Release()
+}
