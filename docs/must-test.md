@@ -1,0 +1,95 @@
+# Must-test: money and security paths
+
+Each path below must keep a test that fails if the rule breaks. Removing or weakening one of these
+tests needs the tech lead's approval in the PR. A new write path adds its row here in the same PR.
+
+Integration tests (`internal/ledger/pgrepo`, `internal/killswitch/pgrepo`, `internal/monitor/pgstore`,
+`cmd/api`, `cmd/monitor`, `cmd/reconcile`) run on
+testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `make test` runs them.
+
+## Ledger and earn (integration, `internal/ledger/pgrepo`)
+
+| Path / rule | Proven by |
+|---|---|
+| Signed HTTP event → service → Postgres → JWT wallet read | `TestHTTPEventToWallet` |
+| `post.created` pays points; wallet shows balance, locked and spendable | `TestEventToWallet` |
+| Same `event_id` twice → one entry, second reply `duplicate: true` | `TestDuplicateEventID` |
+| Same `event_id` delivered concurrently → one entry | `TestConcurrentSameEventID` |
+| Same `event_id` with a different body → 422, nothing written | `TestEventIDReusedWithDifferentPayload` |
+| Same post under a new `event_id` → paid once (`rule_key`, `post_decisions`) | `TestSamePostNewEventID` |
+| A post that did not qualify stays decided (no later payout) | `TestNonQualifyingPostStaysDecided` |
+| Concurrent posts of one user on one day: 3 × 10 + 2 × 5 = 40, no deadlock | `TestConcurrentPostsSameDay` |
+| Daily cap of 150 in counting categories (play excluded) | `TestDailyCap` |
+| Daily limits use the Lao day (UTC+7) of `occurred_at`, incl. late delivery | `TestLaoDayBoundary` (pgrepo and earn) |
+| Lock window and activity run from write time, not `occurred_at` | `TestLateDeliveryLocksFromWriteTime` |
+| Per-day post count does not depend on `inbound_events` retention | `TestPostCountSurvivesInboundEventCleanup` |
+| `point_entries` is append-only (UPDATE/DELETE rejected by trigger) | `TestPointEntriesAppendOnly` |
+| Runtime role `points_app` cannot rewrite the ledger or drop the trigger | `TestRuntimeRoleCannotRewriteLedger` |
+| Amount sign matches entry type (B.1) | `TestEntrySignByType` |
+| A wallet balance never goes below 0 (CHECK) | `TestBalanceNeverNegative` |
+| A failure mid-transaction rolls back entry and wallet | `TestFailureMidTransactionRollsBack` |
+| Lock timeout → 503 `SERVICE_BUSY`, retry succeeds after release | `TestHTTPBusyWalletReturns503` |
+| Migrations roll down and up cleanly | `TestMigrationsDownAndUpAgain` |
+| Lock window and activity share one DB write instant per transaction | `TestEntryCreatedAtDrivesLockAndActivity` |
+| Re-encoded redelivery (key order, whitespace) is a duplicate; changed value → 422 | `TestHTTPRedeliveryReencoded` |
+| Caller gone while the wallet is locked → logged 499, not 503, nothing written | `TestHTTPClientGoneIsNotBusy` |
+| Every table and reporting view has the runtime grants `points_app` needs | `TestEveryTableHasRuntimeGrants` |
+| Wallet vs ledger (`v_wallet_ledger_mismatch`): clean database passes, corrupted wallet cache is reported | `TestReconcileWallets` |
+| `/reconcile` as `points_app`: clean → exit 0, corrupted wallet → exit 1; arguments, missing or unreachable `DATABASE_URL` → error | `TestReconcile`, `TestUsageErrors` (`cmd/reconcile`) |
+| `ledger.Reconcile`: summary of balance and last-activity mismatches, reader errors returned | `TestReconcile` (`internal/ledger`, unit) |
+| `occurred_at` > 5 min ahead or > 7 days old → 422, nothing stored, corrected re-send with the same `event_id` books | `TestHTTPOccurredAtOutOfWindow` |
+| Shutdown drains an in-flight request (blocked on a wallet lock) and refuses new connections | `TestShutdownDrainsInFlightRequest` (`cmd/api`) |
+
+## Kill switches (intent 0002)
+
+| Path / rule | Proven by |
+|---|---|
+| Switch `earn.rule.post` / `earn.category.create` off → signed event gets `paused`, amount 0, no entry, post decided; on again → later posts earn, the paused post never does | `TestHTTPKillSwitchPausesEarning` (integration, `internal/ledger/pgrepo`), `TestEarnPausedBySwitch` (`internal/ledger`) |
+| Signed admin API: list, off/on, audit row per change; bad key or short reason → 422 `VALIDATION_ERROR`; events secret → 401 `INVALID_SIGNATURE` | `TestHTTPKillSwitchAdmin` (integration, `internal/ledger/pgrepo`) |
+| `kill_switch_changes` is append-only (owner: trigger rejects UPDATE, DELETE, TRUNCATE; `points_app`: no privilege) | `TestAuditAppendOnly` (integration, `internal/killswitch/pgrepo`) |
+| Postgres adapter: save + audit row together, list, `Off`; a rejected key writes neither; lock timeout → busy | `TestSaveListOff`, `TestBusySave` (integration, `internal/killswitch/pgrepo`) |
+| Key grammar (`earn.rule.<rule>`, `earn.category.<…>`, `redeem.*`, `payout.all`, `game.*`); the keys the ledger checks are valid | `TestValidKey`, `TestLedgerPauseKeys` (`internal/killswitch`) |
+| Set switch: upsert + audit together, reason ≥ 5 runes, rollback on repo error; list | `TestSet`, `TestList` (`internal/killswitch`) |
+| Admin handlers: list, put, wrong secret / stale / unsigned → 401, bad body → 422 | `TestListKillSwitches`, `TestPutKillSwitch`, `TestKillSwitchRejects` (`internal/api`) |
+
+## Monitor (intent 0002)
+
+| Path / rule | Proven by |
+|---|---|
+| Each rule's breach and non-breach (`points_spike`, `wallet_ledger_mismatch`, `points_day_high`, `cap_streak`, `events_stalled`) | `TestEvaluateRules` (`internal/monitor`) |
+| Spike and Lao-day windows; P2 window 08:00–18:00 Mon–Fri Lao | `TestWindows`, `TestInP2Window` (`internal/monitor`) |
+| Lifecycle: open → repeat (no message) → resolve; one open alert per fingerprint | `TestSync` (`internal/monitor`) |
+| Deliveries: P1 at once, P2 held outside the window, no ack → one SMS after `ACK_TIMEOUT`, resolved message | `TestDeliveries` (`internal/monitor`) |
+| Alert texts: runbook link, Acknowledge button, "Acknowledged by …" | `TestTexts` (`internal/monitor`) |
+| Monitor loop on fakes: open → repeat → resolve; ack via Telegram callback; P1 unacked → one SMS per phone; all SMS failed → retried, partial → escalated, numbers never logged; P2 held outside the window; stall left open overnight; tick, poll and run errors; log sink | `TestOpenRepeatResolve`, `TestAckViaCallback`, `TestEscalationOncePerPhone`, `TestEscalationPartialAndTotalFailure`, `TestP2HeldOutsideWindow`, `TestStallLeftOpenOvernight`, `TestTickErrors`, `TestPollErrors`, `TestPollLoopRetriesUntilCancelled`, `TestRun`, `TestLogSink` (`internal/monitor`) |
+| Telegram client: Bot API methods, errors never carry the token, TLS verified | `TestMethods`, `TestErrorsNeverCarryTheToken`, `TestDefaultClientVerifiesTLS` (`internal/platform/telegram`) |
+| Telbiz client: Lao phone normalisation, OAuth + `newtransaction` SMS, expired token retried once, errors | `TestNormalisePhone`, `TestSendSMS`, `TestExpiredTokenRetriedOnce`, `TestErrors` (`internal/platform/telbiz`) |
+| Monitor queries as `points_app` on Postgres: rule metrics (Lao day, spike hour, cap streak, mismatched wallets, last event), alert rows (one open per fingerprint, ack, escalate, resolve), Telegram offset in `monitor_state`, advisory lock held by one session | `TestMetrics`, `TestAlertRows`, `TestState`, `TestLock` (`internal/monitor/pgstore`, integration) |
+| `db/queries/monitor.sql` reads only `v_*` views and writes only `monitor_*` tables | `TestQueriesUseViewsOnly`, `TestRelationPattern` (`internal/monitor/pgstore`) |
+| Monitor env: defaults, required settings per sink, Lao phone check; reconcile env | `TestLoadMonitor`, `TestLoadReconcile` (`internal/config`) |
+| `cmd/monitor`: log sink without credentials, end to end with fake Telegram/Telbiz incl. second instance waiting on the advisory lock, fails fast on a bad database, ack name | `TestLogSinkRunsWithoutCredentials`, `TestTelegramLifecycleAndSingleInstance`, `TestRunFailsFast`, `TestWho` |
+
+## Unit
+
+| Path / rule | Proven by |
+|---|---|
+| Earn rule: phone, place tag, media, caption, brackets, cap | `TestDecidePost` (`internal/earn`) |
+| Event validation in the service (ids, type, data fields) | `TestHandleEventRejects`, `TestHandleEventInvalidBody` (`internal/ledger`) |
+| Service write path on a fake repo: books the post, day brackets, duplicates, `rule_key` already booked → already applied, rollback on repo error; wallet view | `TestHandleEventBooksPost`, `TestHandleEventDayBrackets`, `TestHandleEventDuplicates`, `TestHandleEventEntryAlreadyBooked`, `TestHandleEventRollsBackOnRepoError`, `TestWallet` (`internal/ledger`) |
+| HMAC over `<timestamp>.<body>`, 300 s window | `TestEventSignature` (`internal/platform/authn`) |
+| JWT: HS256 only, `type = access`, `sub`, expiry | `TestVerifyAccess` (`internal/platform/authn`) |
+| Event endpoint: bad/missing signature, tampered body or timestamp, ±301 s, 64 KiB limit, `X-Event-Id` mismatch, bad JSON | `TestPostEventRejects`, `TestPostEventAtSizeLimitIsRead` |
+| Unknown event type → 422 `UNKNOWN_EVENT_TYPE` | `TestPostEventUnknownType` |
+| Wallet JWT: none/garbage/wrong secret/expired/no exp/refresh/no type/no sub/`none` alg | `TestWalletAuth` |
+| Envelope on success, errors and 404 | `TestPostEventSuccessEnvelope`, `TestWalletOK`, `TestNotFoundIsEnveloped` |
+| Health check: 200 up, 503 when DB down | `TestHealthz` |
+| Secrets ≥ 32 chars, distinct, no `change-me`; defaults; migrate URL fallback | `TestLoadRejects`, `TestLoadDefaults`, `TestLoadOverrides`, `TestLoadMigrate` |
+| Package boundaries: forbidden import edges table; domain packages (`earn`, `ledger`, `killswitch`, `monitor`) reach no HTTP, SQL, adapter or test helper; only `cmd/*` wires adapters and pgx stays in adapters; `testpg` never in binaries | `TestForbiddenEdges`, `TestDomainStaysPure`, `TestOnlyCmdWiresAdapters`, `TestNoTestHelpersInBinaries` (`internal`) |
+| Ledger errors → HTTP status/code (422, 503 `SERVICE_BUSY`, 500); client gone is not 503 | `TestLedgerErrorMapping`, `TestClientGoneIsNot503` (`internal/api`) |
+| Envelope: success, error, request id, unknown errors hidden as 500 | `TestWriteSuccess`, `TestWriteError`, `TestWriteErrorHidesUnknownErrors`, `TestRequestID` (`internal/platform/httpx`) |
+| `cmd/api`: fails without a database or with a bad URL or a taken port, serves `/healthz`, stops on cancel and on SIGTERM | `TestNewServerFailsWithoutDatabase`, `TestRunRejectsBadDatabaseURL`, `TestRunFailsWhenPortTaken`, `TestNewServerServesHealthz`, `TestRunStopsGracefully`, `TestSIGTERMStopsRun`, `TestMainServesUntilSIGTERM` |
+| `occurred_at` window bounds: exact bounds accepted, 1 ns past rejected, nothing written | `TestHandleEventOccurredAtWindow` (`internal/ledger`) |
+| `cmd/migrate`: subcommands and usage errors | `TestCommands`, `TestUsageErrors` |
+
+Not yet built, so no test yet: take-backs clamping at 0 with the rest to `fraud_write_offs`, spend,
+second approver. Each lands with its test when its intent is built.

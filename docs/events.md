@@ -1,0 +1,201 @@
+# Events: tripbuddy-backend (Python) → points-service (Go)
+
+The Python backend owns users, posts and reviews. When something that can move points happens, it
+tells this service through a **transactional outbox** and a **relay**. This file is the contract;
+both sides change it in the same PR pair.
+
+```
+request handler ──(same DB transaction)──▶ posts row + points_outbox row
+relay job ──POST /internal/v1/events (HMAC)──▶ points-service ──▶ ledger
+```
+
+## 1. Outbox (tripbuddy-backend)
+
+Table `points_outbox`, written **in the same database transaction** as the business change (the
+post insert). If the post commits, the event exists; if it rolls back, there is no event.
+
+| Column | Type | Notes |
+|---|---|---|
+| `event_id` | text PK | UUID v4, generated at insert; never reused |
+| `type` | text | e.g. `post.created` |
+| `occurred_at` | timestamptz | UTC time of the business change |
+| `body` | text | the full request body (§3), serialized once at insert; the relay sends these exact bytes on every attempt |
+| `attempts` | integer, default 0 | delivery attempts so far |
+| `next_attempt_at` | timestamptz | when the relay may try again |
+| `last_error` | text null | last status code or network error (no body, no secrets) |
+| `delivered_at` | timestamptz null | set on a 200 |
+| `dead_at` | timestamptz null | set when moved to dead-letter |
+| `created_at` | timestamptz | default `now()` |
+
+## 2. Relay job (tripbuddy-backend)
+
+- Polls rows with `delivered_at IS NULL AND dead_at IS NULL AND next_attempt_at <= now()` in batches
+  of [50], ordered by `created_at`, claimed with `FOR UPDATE SKIP LOCKED` so several workers can run.
+- Sends one HTTP request per event (below), timeout [5 s].
+- **200** → set `delivered_at`.
+- **Retryable** (network error, timeout, any 5xx, 429) → `attempts += 1`,
+  `next_attempt_at = now() + min(2^attempts × 1 s, 15 min) × random(0.5, 1.5)` (exponential
+  backoff with jitter).
+- **Not retryable** (any 4xx except 429) → dead-letter at once; it is a bug on one side.
+- After [12] attempts (≈ a day) → dead-letter.
+- **Dead-letter** lives in Python (`dead_at` set, row kept). The admin portal lists and re-queues
+  dead items (clear `dead_at`, reset `attempts`). This service keeps no dead-letter.
+
+Ordering is not guaranteed; the service handles events in any order.
+
+## 3. Request
+
+```
+POST /internal/v1/events
+Content-Type: application/json
+X-Event-Id: <event_id, must equal body.event_id>
+X-Timestamp: <unix seconds when the request was signed>
+X-Signature: sha256=<lowercase hex HMAC-SHA256(EVENTS_SECRET, "<X-Timestamp>.<raw body>")>
+X-Request-Id: <optional, echoed in the response>
+```
+
+- The HMAC covers the exact bytes sent: sign the body after serializing it, never re-serialize.
+- The timestamp must be within **300 s** of the service clock (replay window). Re-sign on each
+  retry.
+- Body at most **64 KiB**.
+
+Body:
+
+```json
+{
+  "event_id": "7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10",
+  "type": "post.created",
+  "occurred_at": "2026-11-23T03:15:00Z",
+  "data": { "...": "per type, below" }
+}
+```
+
+## 4. Responses
+
+Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
+
+| Status | `error.code` | Meaning | Relay |
+|---|---|---|---|
+| 200 | — | Applied (`message: "Event processed"`), or a duplicate (`data.duplicate: true`, `message: "Event already processed"`) | delivered |
+| 401 | `INVALID_SIGNATURE` | Missing/bad signature or timestamp outside 300 s | dead-letter (check secret, clocks) |
+| 413 | `PAYLOAD_TOO_LARGE` | Body over 64 KiB | dead-letter |
+| 422 | `VALIDATION_ERROR` | Bad JSON, missing field, header/body `event_id` mismatch, an `event_id` already received with a different body, or `occurred_at` outside the window (more than [5 min] ahead of the service clock: "occurred_at is in the future"; more than [7 days] old: "occurred_at is too old") | dead-letter; nothing is stored, so after fixing the clock or body the same `event_id` can be re-sent |
+| 422 | `UNKNOWN_EVENT_TYPE` | Type not handled by this version | dead-letter |
+| 429 | — | Rate limited (if Caddy rate-limits the route) | retry |
+| 503 | `SERVICE_BUSY` | Lock timeout, statement timeout, deadlock or serialization failure (SQLSTATE 55P03, 57014, 40P01, 40001); nothing written; `Retry-After: 1` | retry |
+| other 5xx / network | — | Service or DB down | retry |
+
+200 `data` (EventResult):
+
+```json
+{
+  "event_id": "7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10",
+  "type": "post.created",
+  "outcome": "awarded",
+  "amount": 10,
+  "rule_key": "post:p_123:earn:u_42:1",
+  "entry_id": 981,
+  "action_day": "2026-11-23",
+  "duplicate": false
+}
+```
+
+`outcome` is one of `awarded`, `phone_unverified`, `no_place_tag`, `no_new_media`,
+`caption_too_short`, `daily_post_limit`, `daily_cap_reached`, `already_processed`, `paused`. A post
+that earns 0 is still a 200: the event was handled.
+
+`paused` means a kill switch (`earn.rule.post` or `earn.category.create`, see
+`ops/kill-switches.md`) was off when the event was processed: amount 0, no ledger entry, and the
+post is recorded as decided (not qualified). It is **never paid later**, even after the switch is
+turned back on, and it does not use a daily bracket slot. The relay must not resend it.
+
+## 5. Idempotency
+
+Two layers, both inside the one write transaction:
+
+1. **`event_id`** — stored in `inbound_events` with a SHA-256 of the body in canonical JSON form
+   (key order and whitespace do not matter). A second delivery of the same id and the same content
+   returns the stored result with `duplicate: true` and writes nothing. The same id with different
+   content is a 422 `VALIDATION_ERROR` ("event_id reused with a different payload"). The outbox
+   should still store and resend the exact body bytes: the HMAC is over the raw bytes.
+2. **`rule_key`** — unique on `point_entries`
+   (`{source_type}:{source_id}:{type}:{user_id}:{seq}`, e.g. `post:p_123:earn:u_42:1`), plus
+   `post_decisions` (PK `user_id, post_id`): a post is decided once. A later `post.created` for the
+   same `post_id` under a new event id (e.g. after an edit) earns nothing, whether the first
+   decision qualified or not; it gets `already_processed`.
+
+The relay may therefore retry freely.
+
+## 6. Event catalogue
+
+### `post.created` — live
+
+Sent when a post is published (not on draft save or edit).
+
+```json
+{
+  "event_id": "7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10",
+  "type": "post.created",
+  "occurred_at": "2026-11-23T03:15:00Z",
+  "data": {
+    "post_id": "p_123",
+    "user_id": "u_42",
+    "place_tagged": true,
+    "new_media_count": 2,
+    "caption_length": 48,
+    "phone_verified": true
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `post_id` | required, non-empty; the Python `posts.id` |
+| `user_id` | required, non-empty; the Python `users.id` (same value as the JWT `sub`) |
+| `place_tagged` | post has a place tag |
+| `new_media_count` | ≥ 0; photos/videos uploaded for this post (not reused) |
+| `caption_length` | ≥ 0; caption length in characters (Unicode code points) |
+| `phone_verified` | the author's phone is verified at `occurred_at` |
+| `occurred_at` | RFC 3339 with offset; the Lao day (UTC+7) of this time sets the daily limits. Must be within [5 min] ahead of and [7 days] behind the service clock, otherwise 422 (stops a bad producer clock from opening a fresh daily cap on another day) |
+
+Earn rule (Business §3, Spec §1.2; current draft in `docs/spec-source.md`): phone verified, place
+tagged, ≥ 1 new media, caption ≥ [10] chars → posts 1–3 of the Lao day earn [+10], posts 4–5 earn
+[+5], then 0; counting categories capped at [150]/day; points locked [7 × 24 h] from when this
+service writes the entry (not `occurred_at`, so a late delivery is not already unlocked).
+
+### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
+
+- `post.deleted` — planned: take back the post's points (clamped at 0, rest to `fraud_write_offs`).
+- `review.approved` — planned: pay review points once a moderator approves.
+- `user.banned` — planned: freeze earning and spending for the user.
+- `user.phone_verified` — planned: lets the service keep its own verified flag.
+- `vendor.staff_changed` — planned: who may redeem vouchers for a vendor.
+
+Do not enqueue a planned type until this service handles it; it would dead-letter.
+
+## 7. Worked example (bash + openssl)
+
+```bash
+SECRET="$EVENTS_SECRET"
+BODY='{"event_id":"7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10","type":"post.created","occurred_at":"2026-11-23T03:15:00Z","data":{"post_id":"p_123","user_id":"u_42","place_tagged":true,"new_media_count":2,"caption_length":48,"phone_verified":true}}'
+TS=$(date +%s)
+SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
+
+curl -sS http://localhost:8080/internal/v1/events \
+  -H 'Content-Type: application/json' \
+  -H "X-Event-Id: 7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10" \
+  -H "X-Timestamp: $TS" \
+  -H "X-Signature: sha256=$SIG" \
+  --data-binary "$BODY"
+```
+
+Send the same command again: the response has `"duplicate": true` and the wallet does not change.
+
+Python side (relay), for reference:
+
+```python
+ts = str(int(time.time()))
+body = row.body.encode()  # stored bytes, signed as-is; never re-serialize between signing and sending
+sig = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+headers = {"X-Event-Id": row.event_id, "X-Timestamp": ts, "X-Signature": f"sha256={sig}"}
+```

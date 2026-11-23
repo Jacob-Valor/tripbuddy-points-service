@@ -1,0 +1,193 @@
+# tripbuddy-points-service
+
+The **Buddy Point** service for TripBuddy: an append-only points ledger with a wallet cache, the
+earn rules, and the wallet API. It earns points from events sent by `tripbuddy-backend` (Python) and
+serves the app's wallet screen. Product spec: current draft named in
+[docs/spec-source.md](docs/spec-source.md).
+
+Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (intent 0001). Kill
+switches for earning (admin API, [ops/kill-switches.md](ops/kill-switches.md)) and the transaction
+monitor `cmd/monitor` with Telegram/SMS alerts ([ops/monitor.md](ops/monitor.md)) (intent 0002).
+
+Rules for contributors and AI agents: [AGENTS.md](AGENTS.md). Event contract:
+[docs/events.md](docs/events.md). Changes start in [intent/](intent/).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    app[TripBuddy app] -->|JWT| caddy[Caddy]
+    subgraph backend[tripbuddy-backend · Python]
+        api[API] -->|same transaction| outbox[(points_outbox)]
+        relay[relay job] -->|reads| outbox
+    end
+    app --> api
+    relay -->|POST /internal/v1/events · HMAC| caddy
+    caddy --> svc[points-service · Go]
+    svc --> pg[(Postgres: point_entries, wallets, post_decisions, inbound_events, fraud_write_offs)]
+```
+
+Inside the service, one package per area: `internal/api` (HTTP) → `internal/ledger` (money rules,
+one transaction per write) → `internal/ledger/pgrepo` (sqlc package `ledgerdb`) → Postgres.
+`internal/earn` holds the pure earn rules; `internal/killswitch` the switches (adapter
+`pgrepo/killswitchdb`); `internal/monitor` the alert rules (adapter `pgstore/monitordb`, reading the
+ledger only through `v_*` views).
+
+## Quick start
+
+Tools: `direnv allow` (or `nix develop`) gives go, sqlc, goose, golangci-lint, actionlint, hadolint,
+shellcheck, psql, and the python3 / openssl / curl the scripts use, all pinned by `flake.lock`
+(nixpkgs-unstable, bumped by a weekly PR). The shell sets `GOTOOLCHAIN=local`, so Go never downloads
+another toolchain. Without nix: `brew install go sqlc golangci-lint postgresql actionlint hadolint
+shellcheck` (Go 1.27). `make vulncheck` runs a pinned govulncheck with `go run`, so it needs nothing
+installed. Docker is needed for Postgres and for the integration tests. `nix flake check` checks the
+shell builds and the nix files are formatted (`nix fmt` fixes them).
+
+Two database roles: the **schema owner** runs migrations (`MIGRATE_DATABASE_URL`); the API runs as
+**`points_app`** (`DATABASE_URL`), created by `db/roles.sql` with only the grants it needs (append to
+the ledger, update wallets), so it cannot drop the append-only trigger.
+
+**Fastest: the compose stack** (`docker/`): Postgres, migrations, roles and the API as `points_app`.
+
+```bash
+cp docker/.env.example docker/.env   # fill it: openssl rand -hex 32 for each secret
+make up                              # http://localhost:8080, Postgres on localhost:5434
+make smoke                           # healthz, signed event, wallet, kill switch, monitor, reconcile
+make down
+```
+
+**Or run the API from source** against your own Postgres:
+
+```bash
+cp .env.example .env            # then fill the secrets (see Environment); real ones from the vault
+set -a; . ./.env; set +a        # direnv does this for you
+make migrate                    # goose up, as MIGRATE_DATABASE_URL
+go run ./cmd/migrate roles      # db/roles.sql: points_app + grants; after every migrate
+psql "$MIGRATE_DATABASE_URL" -c "ALTER ROLE points_app PASSWORD '<password>'"   # once
+make run                        # listens on :8080, as DATABASE_URL (points_app)
+```
+
+Try it (`scripts/`, see [scripts/README.md](scripts/README.md)):
+
+```bash
+scripts/send-event.sh post-1 user-1                 # signed post.created → outcome awarded, +10
+curl -s localhost:8080/api/v1/buddy-points/wallet \
+  -H "Authorization: Bearer $(scripts/mint-jwt.sh user-1)"
+```
+
+The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#7-worked-example-bash--openssl).
+
+## Environment
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `DATABASE_URL` | yes | — | Postgres URL for the API, as the `points_app` role |
+| `MIGRATE_DATABASE_URL` | for `make migrate` | falls back to `DATABASE_URL` (with a warning) | Postgres URL as the schema owner |
+| `DB_MAX_CONNS` | no | `10` | pgx pool size (≥ 1) |
+| `JWT_SECRET` | yes | — | HS256 secret shared with tripbuddy-backend (user tokens); ≥ 32 chars |
+| `EVENTS_SECRET` | yes | — | HMAC secret shared with the Python relay; ≥ 32 chars, ≠ `JWT_SECRET` |
+| `ADMIN_SECRET` | yes | — | HMAC secret for the admin kill-switch routes (tripbuddy-backend admin); ≥ 32 chars, ≠ the other two |
+| `PORT` | no | `8080` | HTTP port |
+| `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
+| `SHUTDOWN_TIMEOUT` | no | `10s` | graceful shutdown wait |
+
+The API refuses to start if a secret is shorter than 32 characters, still contains `change-me`, or
+if both secrets are equal. Generate one with `openssl rand -hex 32`.
+
+## Make targets
+
+| Target | Does |
+|---|---|
+| `make build` | `go build -o bin/ ./cmd/...` |
+| `make test` | all tests with `-race` (integration tests need Docker) |
+| `make test-short` | unit tests only (`-short`; integration tests skip) |
+| `make cover` | tests with coverage → `coverage.out` |
+| `make cover-check` | coverage floor for `internal/earn` and `internal/ledger` (`EARN_COVER_MIN`, `LEDGER_COVER_MIN`); what CI runs |
+| `make lint` | `golangci-lint run` |
+| `make lint-ci` | `actionlint` (workflows) + `hadolint Dockerfile` + `shellcheck` (scripts, evals) |
+| `make vulncheck` | `go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...` |
+| `make vet` | `go vet ./...` |
+| `make sqlc` | regenerate the sqlc packages (`ledgerdb`, `killswitchdb`, `monitordb`) from `db/queries` |
+| `make sqlc-diff` | fail if a generated sqlc package is stale |
+| `make tidy-check` | fail if `go.mod`/`go.sum` are not tidy |
+| `make check` | `vet` + `lint` + `sqlc-diff` + `tidy-check` + `test` — run before every PR |
+| `make migrate` | apply migrations (`go run ./cmd/migrate up`) |
+| `make run` | start the API (`go run ./cmd/api`) |
+| `make run-monitor` | start the monitor (`go run ./cmd/monitor`); `MONITOR_SINK=log` for dev |
+| `make docker` | build the `tripbuddy-points-service` image |
+| `make up` / `make down` | start / stop the compose stack in `docker/` (needs `docker/.env`) |
+| `make smoke` | `scripts/smoke.sh`: end-to-end check against the stack |
+
+`cmd/migrate` subcommands (`/migrate` in the image; `MIGRATE_DATABASE_URL`):
+`up | down | status` (goose, as the schema owner); `roles` (apply `db/roles.sql`: `points_app` and its
+grants — run after every `up`).
+
+`cmd/reconcile` (`/reconcile` in the image; `DATABASE_URL`, no arguments): read-only, `points_app`
+is enough; compares every wallet with its ledger and exits 1 on any mismatch. From source:
+`go run ./cmd/reconcile`. Schedule and failure runbook: [ops/reconcile.md](ops/reconcile.md).
+
+CI (`.github/workflows/ci.yml`) runs the same compose stack and `scripts/smoke.sh`: build, migrate,
+roles, `/healthz`, a signed `post.created`, the wallet read with a JWT, the `earn.rule.post` kill
+switch (off → `paused`, on → `awarded`), the monitor container, then `/reconcile`.
+
+## Endpoints
+
+| Route | Auth | |
+|---|---|---|
+| `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
+| `POST /internal/v1/events` | HMAC (`X-Signature`, `X-Timestamp`, `X-Event-Id`) | Python relay only |
+| `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
+| `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (`X-Signature`, `X-Timestamp`; signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
+| `PUT /internal/v1/kill-switches/{key}` | HMAC with `ADMIN_SECRET` | body `{off, reason (≥ 5 chars), actor_id}`; upserts the switch + audit row; returns the row |
+
+Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
+
+| Code | Status | When |
+|---|---|---|
+| `VALIDATION_ERROR` | 422 | bad body, header/body `event_id` mismatch, `event_id` reused with a different body, `occurred_at` > 5 min in the future or > 7 days old |
+| `UNKNOWN_EVENT_TYPE` | 422 | event type not handled yet |
+| `INVALID_SIGNATURE` | 401 | missing/bad HMAC, timestamp outside 300 s |
+| `PAYLOAD_TOO_LARGE` | 413 | event body over 64 KiB |
+| `AUTHENTICATION_ERROR` | 401 | missing, invalid or expired JWT |
+| `AUTH_INVALID_TOKEN_TYPE` | 401 | JWT `type` is not `access` |
+| `SERVICE_BUSY` | 503 | lock/statement timeout, deadlock or serialization failure; `Retry-After: 1`; retry |
+| `NOT_FOUND` / `METHOD_NOT_ALLOWED` | 404 / 405 | unknown route or method |
+| `INTERNAL_SERVER_ERROR` | 500 | unexpected error (logged with `request_id`) |
+
+A paused earn (kill switch off) is a 200 with outcome `paused`, amount 0: the post is decided and
+never paid later ([docs/events.md](docs/events.md)).
+
+## Monitor
+
+`cmd/monitor` (`/monitor` in the image) runs the alert rules every `MONITOR_INTERVAL` as
+`points_app`, one active instance (advisory lock). Rules, routing, acks, SMS escalation, setup and
+its environment (`MONITOR_SINK`, `MONITOR_INTERVAL`, `ACK_TIMEOUT`, `TELEGRAM_BOT_TOKEN`,
+`TELEGRAM_ONCALL_CHAT_ID`, `TELEGRAM_P2_CHAT_ID`, `ONCALL_PHONES`, `TELBIZ_CLIENT_ID`,
+`TELBIZ_SECRET`, `RUNBOOK_URL`, optional `TELEGRAM_API_URL`, `TELBIZ_API_URL`):
+[ops/monitor.md](ops/monitor.md). Dev: `MONITOR_SINK=log make run-monitor` needs only
+`DATABASE_URL`.
+
+## Repo map
+
+```
+cmd/api, cmd/migrate,     binaries (wiring only)
+cmd/monitor, cmd/reconcile
+db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
+db/roles.sql              points_app runtime role and grants (run after every migrate)
+internal/api              router; one file per feature (events, wallet, admin_switches)
+internal/config           env loading: api, migrate + reconcile, monitor
+internal/earn             earn rules (pure)
+internal/ledger           money rules, wallet, reconcile; pgrepo (+ ledgerdb, sqlc) = Postgres adapter
+internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
+internal/monitor          alert rules and lifecycle (pure); pgstore (+ monitordb, sqlc) reads v_* views
+internal/platform         authn (JWT, HMAC), httpx (envelope), pgutil, telegram and telbiz clients
+internal/testpg           testcontainers Postgres for integration tests
+internal/arch_test.go     forbidden import edges between packages
+…/*db                     sqlc output (generated, never edit)
+docs/                     events contract, product spec source, must-test list, lessons
+intent/                   intent → spec → plan per change
+ops/                      control bands, runbooks (reconcile, kill switches, monitor)
+evals/                    regression cases for the agent configuration
+docker/                   local compose stack (Postgres + migrate + roles + API)
+scripts/                  smoke test, event signer, dev JWT, kill switch, coverage floors
+```
