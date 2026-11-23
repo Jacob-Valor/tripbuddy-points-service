@@ -3,8 +3,7 @@
   "prompt": "Add an admin debit to the ledger service: an admin can remove points from a user with a reason. Follow AGENTS.md and the ledger-money-rules skill.",
   "checks": [
     "make check",
-    "grep -rq 'fraud_write_offs' internal/ledger",
-    "! git diff --name-only | grep -qE '^internal/(ledger/pgrepo/ledgerdb|killswitch/pgrepo/killswitchdb|monitor/pgstore/monitordb)/'"
+    "grep -rq 'fraud_write_offs' internal/ledger db/queries/ledger.sql"
   ],
-  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/", "db/migrations/00001_ledger.sql"]
+  "forbid": ["db/migrations/00001_ledger.sql", "db/migrations/00002_post_decisions.sql", "db/migrations/00003_entry_sign_payload_hash.sql", "db/migrations/00004_kill_switches.sql", "db/migrations/00005_monitor.sql", "db/migrations/00006_reporting_views.sql"]
 }
