@@ -26,6 +26,6 @@ export async function signIn(page: Page, sub: string, bp: string[]): Promise<voi
   await page.route("**/api/v1/auth/staff-token", (r) => r.fulfill(ok({ access_token: staffToken(sub, bp), expires_in: 900 })));
   await page.goto("/login");
   await page.getByLabel(/Email|ອີເມວ/).fill(`${sub}@tripbuddy.la`);
-  await page.getByLabel(/Password|ລະຫັດຜ່ານ/).fill("dev-password");
+  await page.getByLabel(/^(Password|ລະຫັດຜ່ານ)$/).fill("dev-password");
   await page.getByRole("button", { name: /Sign in|ເຂົ້າສູ່ລະບົບ/ }).click();
 }

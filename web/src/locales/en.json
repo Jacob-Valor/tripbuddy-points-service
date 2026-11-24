@@ -151,5 +151,7 @@
   "perm.bp.approve": "Approve or reject other people's adjustments",
   "perm.bp.kill_switch": "Turn kill switches off and on",
   "perm.bp.report": "Download the monthly report",
-  "adj.capped": "Showing the latest {n}. The filter only searches these."
+  "adj.capped": "Showing the latest {n}. The filter only searches these.",
+  "auth.showPassword": "Show password",
+  "auth.hidePassword": "Hide password"
 }

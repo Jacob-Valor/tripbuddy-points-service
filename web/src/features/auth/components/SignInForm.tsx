@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "../../../components/ui/button";
@@ -15,6 +16,8 @@ export function SignInForm({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const { signIn } = useAuth();
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordId = useId();
   const { register, handleSubmit, formState } = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
   const submit = handleSubmit(async ({ email, password }) => {
     setError(null);
@@ -40,10 +43,30 @@ export function SignInForm({ onDone }: { onDone: () => void }) {
         {t("auth.email")}
         <Input type="email" autoComplete="username" {...register("email")} />
       </Label>
-      <Label>
-        {t("auth.password")}
-        <Input type="password" autoComplete="current-password" {...register("password")} />
-      </Label>
+      {/* The label points at the field instead of wrapping it, so the toggle's name stays out of
+          the field's accessible name. */}
+      <div className="grid gap-1.5">
+        <Label htmlFor={passwordId}>{t("auth.password")}</Label>
+        <div className="relative">
+          <Input
+            id={passwordId}
+            type={showPassword ? "text" : "password"}
+            autoComplete="current-password"
+            className="pr-11"
+            {...register("password")}
+          />
+          <button
+            type="button"
+            aria-controls={passwordId}
+            aria-pressed={showPassword}
+            aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
+            onClick={() => setShowPassword((s) => !s)}
+            className="absolute inset-y-0 right-1 my-auto grid size-8 place-items-center rounded-nested text-muted hover:bg-hover hover:text-ink [&_svg]:size-4"
+          >
+            {showPassword ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          </button>
+        </div>
+      </div>
       {error && (
         <p role="alert" className="text-sm text-red">
           {error}

@@ -45,3 +45,16 @@ test("a finance session without bp.read gets no alerts bell and no wallet jump",
   await page.getByRole("combobox").fill("u_somebody_1");
   await expect(page.getByRole("option", { name: /Open wallet/ })).toHaveCount(0);
 });
+
+test("the password can be shown and hidden again without losing what was typed", async ({ page }) => {
+  await page.goto("/login");
+  const field = page.getByLabel("Password", { exact: true });
+  await field.fill("dev-password");
+  await expect(field).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(field).toHaveAttribute("type", "text");
+  await expect(field).toHaveValue("dev-password");
+  await expect(page.getByRole("button", { name: "Hide password" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(field).toHaveAttribute("type", "password");
+});
