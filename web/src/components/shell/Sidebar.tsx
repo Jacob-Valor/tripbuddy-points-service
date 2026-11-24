@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpDown, Bell, FileText, LayoutGrid, type LucideIcon, Power, Wallet } from "lucide-react";
 import { Tooltip } from "radix-ui";
-import { useAlerts } from "../../features/alerts/api";
+import { useOpenAlerts } from "../../features/alerts/api";
 import { useAuth } from "../../features/auth/SessionProvider";
 import { usePendingAdjustments } from "../../features/overview/api";
 import { cn } from "../../lib/cn";
@@ -23,10 +23,10 @@ const rail = "min-[601px]:max-[1099px]:sr-only";
 export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }) {
   const { session } = useAuth();
   const { t } = useI18n();
-  const alerts = useAlerts();
+  const alerts = useOpenAlerts();
   const pending = usePendingAdjustments();
   const counts = {
-    alerts: alerts.data?.filter((a) => !a.resolved).length ?? 0,
+    alerts: alerts.data?.length ?? 0,
     pending: pending.data?.length ?? 0,
   };
   return (

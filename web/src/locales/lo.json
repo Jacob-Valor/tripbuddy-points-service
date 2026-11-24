@@ -106,5 +106,16 @@
   "env.short": "{env} · ຂໍ້ມູນທົດສອບເທົ່ານັ້ນ",
   "shell.search": "ຄົ້ນຫາໜ້າ ແລະ ກະເປົາຄະແນນ…",
   "palette.empty": "ບໍ່ພົບໜ້າທີ່ກົງກັນ. ພິມລະຫັດຜູ້ໃຊ້ເພື່ອເປີດກະເປົາ.",
-  "palette.openWallet": "ເປີດກະເປົາ"
+  "palette.openWallet": "ເປີດກະເປົາ",
+  "overview.attentionOne": "ມີ 1 ການແຈ້ງເຕືອນທີ່ຕ້ອງເອົາໃຈໃສ່",
+  "overview.attentionMany": "ມີ {n} ການແຈ້ງເຕືອນທີ່ຕ້ອງເອົາໃຈໃສ່",
+  "overview.checked": "ກວດເມື່ອ {time}",
+  "overview.noAck": "ຍັງບໍ່ມີໃຜຮັບຊາບ",
+  "overview.runbook": "ຄູ່ມືແກ້ໄຂ",
+  "overview.allClearTitle": "ທຸກຢ່າງປົກກະຕິ",
+  "overview.latest": "ການປັບຄະແນນລ່າສຸດ",
+  "overview.seeAll": "ເບິ່ງທັງໝົດ",
+  "query.error": "ເຊື່ອມຕໍ່ລະບົບຄະແນນບໍ່ໄດ້.",
+  "query.stale": "ກຳລັງສະແດງຂໍ້ມູນຫຼ້າສຸດທີ່ໄດ້ຮັບ.",
+  "query.retry": "ລອງໃໝ່"
 }

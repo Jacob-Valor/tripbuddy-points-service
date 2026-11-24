@@ -1,7 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Bell, ChevronRight, Menu } from "lucide-react";
 import type { ReactNode } from "react";
-import { useAlerts } from "../../features/alerts/api";
+import { useOpenAlerts } from "../../features/alerts/api";
 import { useAuth } from "../../features/auth/SessionProvider";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
@@ -12,8 +12,8 @@ export function TopBar({ navOpen, onMenu, search }: { navOpen: boolean; onMenu: 
   const { t } = useI18n();
   const { session } = useAuth();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const alerts = useAlerts();
-  const open = alerts.data?.filter((a) => !a.resolved).length ?? 0;
+  const alerts = useOpenAlerts();
+  const open = alerts.data?.length ?? 0;
   const group = groupOf(path);
   const page = visibleNav(session)
     .flatMap((g) => g.items)
