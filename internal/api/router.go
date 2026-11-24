@@ -17,7 +17,6 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
-// Ledger is what the event, wallet and feed handlers need from *ledger.Service.
 type Ledger interface {
 	HandleEvent(ctx context.Context, ev ledger.Event, raw []byte) (ledger.EventResult, error)
 	Wallet(ctx context.Context, userID string) (ledger.WalletView, error)
@@ -29,13 +28,11 @@ type TokenVerifier interface {
 	Verify(ctx context.Context, raw string) (authn.Claims, error)
 }
 
-// KillSwitches is what the admin handlers need from *killswitch.Service.
 type KillSwitches interface {
 	List(ctx context.Context) ([]killswitch.Switch, error)
 	Set(ctx context.Context, c killswitch.Change) (killswitch.Switch, error)
 }
 
-// Deps are the router's collaborators.
 type Deps struct {
 	Ledger       Ledger
 	KillSwitches KillSwitches
@@ -49,7 +46,6 @@ type Deps struct {
 
 type server struct{ Deps }
 
-// NewRouter returns the service's HTTP handler.
 func NewRouter(d Deps) http.Handler {
 	if d.Now == nil {
 		d.Now = time.Now

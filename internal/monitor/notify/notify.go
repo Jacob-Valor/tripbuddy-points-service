@@ -26,7 +26,7 @@ type Bot interface {
 	GetUpdates(ctx context.Context, offset int64, wait time.Duration) ([]telegram.Update, error)
 }
 
-// SMS sends one text message (platform/telbiz.Client).
+// SMS is the slice of platform/telbiz.Client the monitor uses.
 type SMS interface {
 	SendSMS(ctx context.Context, phone, message string) error
 }

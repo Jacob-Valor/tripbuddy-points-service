@@ -27,7 +27,6 @@ const (
 // reconcileStatementTimeout covers a full wallet-vs-ledger scan (the monitor and cmd/reconcile run it).
 const reconcileStatementTimeout = 60 * time.Second
 
-// Profile is the pool and session limits of one kind of program.
 type Profile struct {
 	// ApplicationName shows in pg_stat_activity; empty leaves the driver default.
 	ApplicationName  string
@@ -51,7 +50,6 @@ var (
 	Reconcile = Profile{MaxConns: 2, StatementTimeout: reconcileStatementTimeout}
 )
 
-// Config parses dsn and applies the profile.
 func (p Profile) Config(dsn string) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -85,7 +83,6 @@ func Open(ctx context.Context, dsn string, p Profile) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// pingTimeout bounds the start-up check of Connect.
 const pingTimeout = 5 * time.Second
 
 // Connect is Open followed by a ping, so a server that cannot reach its database refuses to start.

@@ -22,7 +22,6 @@ const (
 
 var monday10 = time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
 
-// fakeStore is notify.Store.
 type fakeStore struct {
 	state  map[string]string
 	alerts map[int64]*monitor.Alert
@@ -61,7 +60,6 @@ func (s *fakeStore) SetState(_ context.Context, key, value string) error {
 	return nil
 }
 
-// fakeBot records requests and serves queued updates.
 type fakeBot struct {
 	mu        sync.Mutex
 	sent      []telegram.SendMessage

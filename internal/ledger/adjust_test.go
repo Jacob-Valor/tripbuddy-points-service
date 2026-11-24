@@ -13,14 +13,12 @@ import (
 
 var adjustedAt = time.Date(2026, 11, 23, 18, 30, 0, 0, time.UTC) // 01:30 on 24 Nov in Vientiane
 
-// applyOne applies a in its own transaction on repo, with a fixed clock.
 func applyOne(t *testing.T, repo *memRepo, a ledger.Adjustment) (ledger.Entry, error) {
 	t.Helper()
 	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return adjustedAt })
 	return applyWith(t, repo, svc, a)
 }
 
-// applyWith applies a through svc in one transaction on repo.
 func applyWith(t *testing.T, repo *memRepo, svc *ledger.Service, a ledger.Adjustment) (ledger.Entry, error) {
 	t.Helper()
 	var got ledger.Entry

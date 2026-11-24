@@ -29,7 +29,7 @@ const (
 
 // Settings holds the bracketed values of spec requirement 6 and the timing of 5, 8 and 9.
 type Settings struct {
-	Interval   time.Duration // how often the rules run
+	Interval   time.Duration
 	AckTimeout time.Duration // P1 unacknowledged this long → SMS
 
 	// points_spike: earn in the last SpikeWindow > SpikeFactor × the average of the same window on
@@ -87,7 +87,6 @@ var Default = Settings{
 // Window is the half-open time range [From, To).
 type Window struct{ From, To time.Time }
 
-// SpikeWindows returns the current spike window and the same window on each previous day.
 func (s Settings) SpikeWindows(now time.Time) (current Window, history []Window) {
 	current = Window{From: now.Add(-s.SpikeWindow), To: now}
 	for d := 1; d <= s.SpikeHistoryDays; d++ {
@@ -113,7 +112,6 @@ func (s Settings) StallSince(now time.Time) time.Time {
 	return now.AddDate(0, 0, -s.StallActivityDays)
 }
 
-// InP2Window reports whether P2 messages may go out at now.
 func (s Settings) InP2Window(now time.Time) bool {
 	t := now.In(earn.Lao)
 	if t.Weekday() == time.Saturday || t.Weekday() == time.Sunday {
@@ -158,7 +156,6 @@ type Result struct {
 	Skipped  map[string]bool
 }
 
-// Evaluate applies every rule to m at now.
 func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 	r := Result{Skipped: map[string]bool{}}
 	// public is the summary without the subject; "" means summary carries none.

@@ -18,7 +18,6 @@ import (
 // (db vocabulary test).
 const MinReasonLen = 5
 
-// CodeReasonRequired is the code of a reason that is missing or too short.
 const CodeReasonRequired = "REASON_REQUIRED"
 
 // ValidReason reports a reason shorter than MinReasonLen as a 422 *apperr.Error, nil when it is fine.

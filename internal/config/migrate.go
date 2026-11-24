@@ -35,7 +35,6 @@ type Reconcile struct {
 	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
 }
 
-// LoadReconcile reads Reconcile from the environment.
 func LoadReconcile() (Reconcile, error) {
 	c, err := env.ParseAs[Reconcile]()
 	if err != nil {

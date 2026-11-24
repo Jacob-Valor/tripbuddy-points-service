@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
 
-// A small set of mutually exclusive choices (theme, language, status tabs).
 export function Segmented<T extends string>({
   label,
   value,

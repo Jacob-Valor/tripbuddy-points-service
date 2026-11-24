@@ -13,7 +13,6 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit/pgrepo/auditdb"
 )
 
-// Writer writes audit rows in one transaction.
 type Writer struct{ q *auditdb.Queries }
 
 func NewWriter(tx pgx.Tx) Writer { return Writer{q: auditdb.New(tx)} }

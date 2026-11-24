@@ -9,7 +9,6 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// feedLedger records the feed call and returns fixed items.
 type feedLedger struct {
 	fakeLedger
 	after   int64

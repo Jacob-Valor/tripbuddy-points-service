@@ -44,7 +44,6 @@ func (s *server) getFeed(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccess(w, r, http.StatusOK, page, "Feed retrieved successfully")
 }
 
-// queryInt reads an optional whole-number query value; absent means 0.
 func queryInt(r *http.Request, name string, bits int) (int64, error) {
 	v := r.URL.Query().Get(name)
 	if v == "" {

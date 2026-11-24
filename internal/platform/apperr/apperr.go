@@ -5,7 +5,6 @@ package apperr
 
 import "errors"
 
-// Kind is the category of a business error.
 type Kind uint8
 
 const (
@@ -16,7 +15,6 @@ const (
 	Busy                      // the database gave up waiting; nothing was written, retry (503)
 )
 
-// CodeBusy is the code of every Busy error.
 const CodeBusy = "SERVICE_BUSY"
 
 // Error is a business error with a stable, client-visible Code.
@@ -27,7 +25,6 @@ type Error struct {
 	cause   error
 }
 
-// New builds an *Error.
 func New(kind Kind, code, message string) *Error {
 	return &Error{Kind: kind, Code: code, Message: message}
 }
@@ -45,7 +42,6 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 func (e *Error) Unwrap() error { return e.cause }
 
-// As returns the *Error in err's chain.
 func As(err error) (*Error, bool) {
 	var e *Error
 	ok := errors.As(err, &e)

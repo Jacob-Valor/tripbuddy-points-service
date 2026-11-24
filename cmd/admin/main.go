@@ -71,7 +71,6 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 	return serve.Server(cfg.Port, handler), pool, nil
 }
 
-// run serves until ctx ends, then drains in-flight requests for up to cfg.ShutdownTimeout.
 func run(ctx context.Context, cfg config.Admin, log *slog.Logger) error {
 	srv, pool, err := newServer(ctx, cfg, log)
 	if err != nil {

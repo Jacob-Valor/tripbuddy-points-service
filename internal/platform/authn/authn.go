@@ -33,7 +33,6 @@ var (
 	ErrStaleTimestamp = errors.New("request timestamp outside the allowed window")
 )
 
-// VerifyRequest checks the X-Timestamp and X-Signature headers of a signed internal call against body.
 func VerifyRequest(secret, timestamp, signature string, body []byte, now time.Time) error {
 	if secret == "" {
 		return ErrBadSignature

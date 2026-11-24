@@ -19,7 +19,6 @@ points.use(auth);
 
 type Result<T> = { data?: { data?: T }; error?: unknown; response: Response };
 
-// unwrap returns the envelope's data or throws the envelope's error code and message.
 export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
   const { data, error, response } = await call;
   if (error || !response.ok) throw toApiError(response, error);

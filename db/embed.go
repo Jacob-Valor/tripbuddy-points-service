@@ -18,7 +18,6 @@ var Migrations embed.FS
 //go:embed roles.sql
 var Roles string
 
-// NewMigrator returns a goose provider over the embedded migrations for a Postgres connection.
 func NewMigrator(conn *sql.DB) (*goose.Provider, error) {
 	dir, err := fs.Sub(Migrations, "migrations")
 	if err != nil {

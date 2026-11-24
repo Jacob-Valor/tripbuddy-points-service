@@ -75,7 +75,6 @@ type Filter struct {
 type Tx interface {
 	Insert(ctx context.Context, r Request) (Request, error)
 	Lock(ctx context.Context, id string) (Request, bool, error)
-	// Decide stores the decision and returns the request as stored.
 	Decide(ctx context.Context, r Request) (Request, error)
 	Audit(ctx context.Context, e audit.Entry) error
 	// Totals sums |amount| of non-rejected requests for userID since userSince and by requester

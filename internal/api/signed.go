@@ -18,7 +18,6 @@ const (
 	HeaderTimestamp = "X-Timestamp"
 )
 
-// MaxEventBody caps signed internal request bodies (events and admin calls).
 const MaxEventBody = 64 << 10
 
 var (

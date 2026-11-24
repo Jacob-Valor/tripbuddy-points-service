@@ -12,7 +12,6 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 )
 
-// Sign returns the X-Signature header value for body sent at unix second ts.
 func Sign(secret string, ts int64, body []byte) string {
 	m := hmac.New(sha256.New, []byte(secret))
 	m.Write([]byte(strconv.FormatInt(ts, 10) + "."))

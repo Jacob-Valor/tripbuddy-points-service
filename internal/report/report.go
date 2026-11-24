@@ -56,7 +56,6 @@ const (
 	alertFloorLAK     = 10_000_000 // [10 M]
 )
 
-// Run is one stored report.
 type Run struct {
 	Month      time.Time
 	CSV        []byte

@@ -29,7 +29,6 @@ type Store interface {
 	MarkEscalated(ctx context.Context, id int64, now time.Time) error
 }
 
-// Sink delivers alert messages.
 type Sink interface {
 	// Opened announces an alert and returns where the message went (zero if nowhere to edit later).
 	Opened(ctx context.Context, a Alert) (MessageRef, error)
@@ -50,7 +49,6 @@ type BreachEvent struct {
 	OpenedAt    time.Time `json:"opened_at"`
 }
 
-// Event is the public form of b, opened at openedAt.
 func (b Breach) Event(openedAt time.Time) BreachEvent {
 	fp := b.Rule
 	if b.Subject != "" {
@@ -65,7 +63,6 @@ type Dispatcher interface {
 	Dispatch(ctx context.Context, e BreachEvent) error
 }
 
-// Monitor runs the rules and the alert lifecycle.
 type Monitor struct {
 	Settings Settings
 	Store    Store

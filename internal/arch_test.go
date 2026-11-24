@@ -18,7 +18,6 @@ type pkg struct {
 	Deps       []string // transitive, non-test
 }
 
-// listPackages runs `go list -deps -json` over the whole module (non-test code).
 func listPackages(t *testing.T) map[string]pkg {
 	t.Helper()
 	out, err := exec.Command("go", "list", "-deps", "-json", module+"/...").Output()
@@ -48,7 +47,6 @@ func listPackages(t *testing.T) map[string]pkg {
 	return pkgs
 }
 
-// under reports whether path is the module package rel or below it.
 func under(path, rel string) bool {
 	full := module + "/" + rel
 	return path == full || strings.HasPrefix(path, full+"/")

@@ -70,7 +70,6 @@ func NormalisePhone(phone string) (string, error) {
 	return digits, nil
 }
 
-// StatusError is a non-2xx answer.
 type StatusError struct {
 	Op     string
 	Status int
@@ -135,7 +134,6 @@ func (c *Client) accessToken(ctx context.Context, refresh bool) (string, error) 
 	return token, nil
 }
 
-// post sends JSON and decodes a 2xx JSON body into out (when non-nil); it returns the status.
 func (c *Client) post(ctx context.Context, op, path string, body any, auth string, out any) (int, error) {
 	b, err := json.Marshal(body)
 	if err != nil {

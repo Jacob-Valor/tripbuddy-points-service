@@ -66,7 +66,6 @@ func tokenVerifier(cfg config.Config, log *slog.Logger) api.TokenVerifier {
 	return authn.HS256(cfg.JWTSecret)
 }
 
-// run serves until ctx ends, then drains in-flight requests for up to cfg.ShutdownTimeout.
 func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	srv, pool, err := newServer(ctx, cfg, log)
 	if err != nil {

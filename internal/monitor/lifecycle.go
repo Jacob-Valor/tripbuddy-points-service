@@ -25,26 +25,21 @@ type Alert struct {
 	ResolveNotifiedAt time.Time
 }
 
-// MessageRef locates a sent chat message.
 type MessageRef struct{ ChatID, MessageID int64 }
 
 func (a Alert) open() bool { return a.ResolvedAt.IsZero() }
 
-// Touch moves an open alert's last_seen_at and refreshes its summary.
 type Touch struct {
 	ID      int64
 	Summary string
 }
 
-// Changes turns one evaluation into alert rows: open new breaches, touch the ones still breached,
-// resolve the ones that cleared.
 type Changes struct {
 	Open    []Breach
 	Touch   []Touch
 	Resolve []int64
 }
 
-// Sync compares an evaluation with the active alerts (Store.ActiveAlerts).
 func Sync(r Result, active []Alert) Changes {
 	open := map[string]Alert{}
 	for _, a := range active {
@@ -70,7 +65,6 @@ func Sync(r Result, active []Alert) Changes {
 	return c
 }
 
-// Action is a message the monitor owes for an alert.
 type Action int
 
 const (
@@ -91,7 +85,6 @@ func (a Action) String() string {
 	return "unknown"
 }
 
-// Delivery is one owed message.
 type Delivery struct {
 	Action Action
 	Alert  Alert
@@ -134,7 +127,6 @@ func AckedText(a Alert, runbook string) string {
 	return OpenedText(a, runbook) + fmt.Sprintf("\n\nAcknowledged by %s at %s", a.AckedBy, laoClock(a.AckedAt))
 }
 
-// ResolvedText is the "resolved" message.
 func ResolvedText(a Alert) string {
 	return fmt.Sprintf("Resolved: %s alert %s\nOpened %s, resolved %s", a.Severity, a.Rule, laoClock(a.OpenedAt), laoClock(a.ResolvedAt))
 }

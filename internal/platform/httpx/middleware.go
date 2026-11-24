@@ -26,7 +26,6 @@ func LogRequests(log *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// RecoverPanics answers a panicking handler with the 500 envelope and logs it.
 func RecoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

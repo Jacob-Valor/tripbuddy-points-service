@@ -57,7 +57,6 @@ func (r *Repo) InTx(ctx context.Context, fn func(adjust.Tx) error) error {
 	}))
 }
 
-// tx writes requests and audit rows, and posts the ledger entry, in one database transaction.
 type tx struct {
 	q *adjustdb.Queries
 	auditpg.Writer

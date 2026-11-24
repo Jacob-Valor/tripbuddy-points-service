@@ -100,7 +100,6 @@ func freePort(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-// startRun runs run(ctx, cfg) in the background and waits until /healthz answers.
 func startRun(t *testing.T, ctx context.Context, cfg config.Config) (base string, done <-chan error) {
 	t.Helper()
 	errc := make(chan error, 1)

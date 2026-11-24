@@ -24,7 +24,6 @@ const (
 	// a key the backend retires stops working within this time.
 	KeySetMaxAge = 10 * time.Minute
 	maxJWKSBody  = 64 << 10
-	// fetchTimeout bounds one JWKS request.
 	fetchTimeout = 5 * time.Second
 )
 
@@ -36,10 +35,8 @@ type Claims struct {
 	ExpiresAt   time.Time
 }
 
-// Has reports whether the token grants permission p.
 func (c Claims) Has(p string) bool { return slices.Contains(c.Permissions, p) }
 
-// HasAudience reports whether the token was issued for aud.
 func (c Claims) HasAudience(aud string) bool { return slices.Contains(c.Audience, aud) }
 
 type tokenClaims struct {

@@ -24,7 +24,6 @@ type dispatchRequest struct {
 	body                   []byte
 }
 
-// fakeGitHub is the repository_dispatch endpoint; it answers status to every request.
 type fakeGitHub struct {
 	mu     sync.Mutex
 	status int

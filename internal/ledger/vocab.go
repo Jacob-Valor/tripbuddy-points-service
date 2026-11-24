@@ -14,7 +14,6 @@ const (
 	TypeAdmin    = "admin"
 )
 
-// EntryTypes lists every entry type.
 var EntryTypes = []string{TypeEarn, TypeSpend, TypeTakeBack, TypeExpiry, TypeRefund, TypeAdmin}
 
 // CountsAsActivity reports whether an entry of this type and sign moves the wallet's

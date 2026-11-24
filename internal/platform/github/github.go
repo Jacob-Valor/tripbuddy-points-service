@@ -19,7 +19,6 @@ import (
 // repoPattern is owner/name as GitHub allows them.
 var repoPattern = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
-// ValidRepository reports whether repo looks like owner/name.
 func ValidRepository(repo string) bool { return repoPattern.MatchString(repo) }
 
 type Client struct {
@@ -47,7 +46,6 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("github dispatch: HTTP %d %s", e.Status, e.Message)
 }
 
-// Dispatch sends a repository_dispatch event of eventType with clientPayload to repo (owner/name).
 func (c *Client) Dispatch(ctx context.Context, repo, eventType string, clientPayload any) error {
 	if !ValidRepository(repo) {
 		return errors.New("github dispatch: repository must be owner/name")

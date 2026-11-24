@@ -11,7 +11,6 @@ export type Auth = {
 
 const Ctx = createContext<Auth | null>(null);
 
-// toSession turns a backend login plus a staff token into the dashboard session.
 function toSession(staff: StaffToken, backend: Pick<BackendTokens, "access_token" | "refresh_token">): Session {
   const c = claimsOf(staff.access_token);
   return {

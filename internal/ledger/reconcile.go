@@ -33,7 +33,6 @@ type Summary struct {
 	ActivityMismatches int
 }
 
-// OK reports that every wallet matches its ledger.
 func (s Summary) OK() bool { return len(s.Mismatches) == 0 }
 
 // Reconcile compares every wallet with its entries in one read-only snapshot (Spec B.2: the wallet

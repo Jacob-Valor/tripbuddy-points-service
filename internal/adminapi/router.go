@@ -24,7 +24,6 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
-// Audience is the aud a staff token must carry for this API.
 const Audience = "points-dashboard"
 
 // Permissions carried in the token's bp claim.

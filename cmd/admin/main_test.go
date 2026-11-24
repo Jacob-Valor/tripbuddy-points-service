@@ -27,7 +27,6 @@ import (
 
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }
 
-// adminDB migrates a scratch database, applies roles and returns a points_admin URL.
 func adminDB(t *testing.T) string {
 	t.Helper()
 	dsn := testpg.ScratchDB(t, "cmd_admin")

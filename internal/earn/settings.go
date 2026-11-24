@@ -56,8 +56,6 @@ const (
 	CategorySwitchPrefix = "earn.category."
 )
 
-// RuleSwitchKey is the kill switch key of an earn rule.
 func RuleSwitchKey(rule string) string { return RuleSwitchPrefix + rule }
 
-// CategorySwitchKey is the kill switch key of an earn category.
 func CategorySwitchKey(category string) string { return CategorySwitchPrefix + category }

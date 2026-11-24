@@ -62,7 +62,6 @@ func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }
 
 var seq int
 
-// entry writes one ledger row as the owner (Lao-time instant at).
 func entry(t *testing.T, user, typ, category string, amount int, at time.Time, spendableAfter *time.Time) {
 	t.Helper()
 	seq++

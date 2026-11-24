@@ -243,7 +243,6 @@ func (l *Lock) Check(ctx context.Context) error {
 	return nil
 }
 
-// Release unlocks and returns the connection to the pool.
 func (l *Lock) Release(ctx context.Context) {
 	_, _ = monitordb.New(l.conn).ReleaseMonitorLock(ctx, lockKey)
 	l.conn.Release()

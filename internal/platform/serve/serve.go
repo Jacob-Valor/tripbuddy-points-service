@@ -22,8 +22,6 @@ func Context() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// Server returns an http.Server for handler on port, with the timeouts every program of this
-// service uses.
 func Server(port int, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              net.JoinHostPort("", strconv.Itoa(port)),
@@ -35,7 +33,6 @@ func Server(port int, handler http.Handler) *http.Server {
 	}
 }
 
-// Run serves srv until ctx ends, then drains in-flight requests for up to shutdownTimeout.
 func Run(ctx context.Context, log *slog.Logger, srv *http.Server, shutdownTimeout time.Duration) error {
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {

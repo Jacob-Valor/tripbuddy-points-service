@@ -13,7 +13,6 @@ type Repo interface {
 	InSnapshot(ctx context.Context, fn func(r Reader) error) error
 }
 
-// Reader is the set of reads allowed inside a snapshot.
 type Reader interface {
 	GetWallet(ctx context.Context, userID string) (Wallet, bool, error)
 	LockedPoints(ctx context.Context, userID string, now time.Time) (int, error)
@@ -41,7 +40,6 @@ type AdjustmentTx interface {
 	ApplyToWallet(ctx context.Context, userID string, amount int, activityAt *time.Time) error
 }
 
-// Tx is the set of operations allowed inside a write transaction.
 type Tx interface {
 	AdjustmentTx
 	// InsertInboundEvent returns false when event_id was already received.
@@ -79,7 +77,6 @@ type NewEntry struct {
 	CreatedAt      time.Time // the transaction's write instant (Spec B.1 created_at)
 }
 
-// Entry is a stored ledger row, as far as callers need it.
 type Entry struct {
 	ID int64
 }

@@ -17,7 +17,6 @@ export function staffToken(sub: string, bp: string[], ttlSeconds = 900): string 
   return `${head}.${body}.${sig.toString("base64url")}`;
 }
 
-// signIn answers the backend's login and staff-token calls for one staff member, then submits the form.
 export async function signIn(page: Page, sub: string, bp: string[]): Promise<void> {
   const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
   await page.route("**/api/v1/auth/login", (r) =>

@@ -26,7 +26,6 @@ type Error struct {
 	Details any
 }
 
-// FieldError points at one invalid input field.
 type FieldError struct {
 	Field   string `json:"field"`
 	Message string `json:"message"`
@@ -34,7 +33,6 @@ type FieldError struct {
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
-// NewError builds an *Error.
 func NewError(status int, code, message string) *Error {
 	return &Error{Status: status, Code: code, Message: message}
 }
@@ -68,14 +66,12 @@ func printableASCII(s string) bool {
 	return true
 }
 
-// WriteJSON writes v as JSON with status.
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// Success is the success envelope.
 type Success struct {
 	Success   bool   `json:"success"`
 	Data      any    `json:"data"`
@@ -84,7 +80,6 @@ type Success struct {
 	RequestID string `json:"request_id"`
 }
 
-// Failure is the error envelope.
 type Failure struct {
 	Success bool        `json:"success"`
 	Error   ErrorBody   `json:"error"`

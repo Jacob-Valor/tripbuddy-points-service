@@ -41,7 +41,6 @@ export const NAV_ITEMS: readonly NavItem[] = NAV.flatMap((g) => g.items);
 export function visibleNav(s: Session | null): NavGroup[] {
   return NAV.map((g) => ({ ...g, items: g.items.filter((i) => can(s, i.perm)) })).filter((g) => g.items.length > 0);
 }
-// Whether a path is the page or one of its sub-pages.
 export const onPage = (path: string, to: NavPath) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
 
 // The group a path belongs to (for the breadcrumb); pages outside the nav (profile) have none.

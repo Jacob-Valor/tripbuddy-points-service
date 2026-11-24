@@ -29,7 +29,6 @@ func facts() report.Facts {
 	}
 }
 
-// line returns the points and lak columns of section/line in the CSV.
 func line(t *testing.T, run report.Run, section, name string) (string, string) {
 	t.Helper()
 	rows, err := csv.NewReader(strings.NewReader(string(run.CSV))).ReadAll()
@@ -128,7 +127,6 @@ func TestGrowthAlert(t *testing.T) {
 	}
 }
 
-// memStore is a report.Store with an empty ledger that records saves.
 type memStore struct{ runs map[time.Time]report.Run }
 
 func (m *memStore) Movement(context.Context, time.Time, time.Time) (report.Movement, error) {

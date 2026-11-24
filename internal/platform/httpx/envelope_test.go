@@ -22,7 +22,6 @@ func keys(m map[string]any) []string {
 	return out
 }
 
-// serve runs h behind WithRequestID and decodes the JSON body.
 func serve(t *testing.T, h http.HandlerFunc, reqID string) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/some/path?x=1", nil)

@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// memStore is an in-memory Store; metrics are set by the test.
 type memStore struct {
 	mu      sync.Mutex
 	metrics Metrics
@@ -138,7 +137,6 @@ func (s *memStore) SetState(_ context.Context, key, value string) error {
 
 const chat int64 = -1001 // where fakeSink says it sent an opening message
 
-// fakeSink records what the monitor asked it to deliver.
 type fakeSink struct {
 	opened, resolved, escalated []Alert
 	openErr, resolveErr         error

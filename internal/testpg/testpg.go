@@ -98,7 +98,6 @@ func ScratchDB(t testing.TB, name string) string {
 	return strings.Replace(base, "/"+dbName+"?", "/"+name+"?", 1)
 }
 
-// WithUser returns url with its credentials replaced.
 func WithUser(url, user, password string) string {
 	return strings.Replace(url, "points:points@", user+":"+password+"@", 1)
 }

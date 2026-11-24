@@ -29,7 +29,6 @@ export const BUCKET_TYPES: Record<Bucket, readonly EntryType[]> = {
 
 export const bucketOf = (type: EntryType): Bucket => BUCKET_OF[type];
 
-// The entries one filter button or chart bar selects ("all" selects every one).
 export function inBucket(entries: Entry[], filter: Bucket | "all"): Entry[] {
   return filter === "all" ? entries : entries.filter((e) => BUCKET_OF[e.type] === filter);
 }

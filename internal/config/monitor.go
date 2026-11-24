@@ -13,7 +13,6 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telbiz"
 )
 
-// Monitor sinks.
 const (
 	SinkLog      = "log"
 	SinkTelegram = "telegram"
@@ -43,12 +42,10 @@ type Monitor struct {
 	GitHubAPIURL        string `env:"GITHUB_API_URL" envDefault:"https://api.github.com"`
 }
 
-// Dispatches reports whether newly opened alerts are sent to GitHub.
 func (c Monitor) Dispatches() bool {
 	return c.GitHubDispatchToken != "" && c.GitHubRepository != ""
 }
 
-// Settings is monitor.Default with this configuration's timing applied.
 func (c Monitor) Settings() monitor.Settings {
 	s := monitor.Default
 	s.Interval, s.AckTimeout = c.Interval, c.AckTimeout

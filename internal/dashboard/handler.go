@@ -80,7 +80,6 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// built reports whether the image holds the app (index.html); when it does not, it answers 503.
 func (h *handler) built(w http.ResponseWriter) bool {
 	if _, err := fs.Stat(h.files, "index.html"); err != nil {
 		http.Error(w, "dashboard not built: no index.html in the image", http.StatusServiceUnavailable)

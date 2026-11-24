@@ -19,7 +19,6 @@ type call struct {
 	Body   map[string]any
 }
 
-// fakeAPI answers each Bot API method with the given JSON response.
 func fakeAPI(t *testing.T, responses map[string]string) (*httptest.Server, *[]call) {
 	t.Helper()
 	var calls []call

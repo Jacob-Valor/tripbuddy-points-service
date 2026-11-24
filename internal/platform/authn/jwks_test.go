@@ -37,7 +37,6 @@ func newKey(t *testing.T, kid string) testKey {
 	return testKey{kid: kid, priv: priv, pub: pub}
 }
 
-// jwksServer serves the keys currently in its set and counts fetches.
 type jwksServer struct {
 	mu      sync.Mutex
 	keys    []testKey

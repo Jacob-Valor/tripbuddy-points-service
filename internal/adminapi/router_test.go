@@ -26,7 +26,6 @@ import (
 
 var now = time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)
 
-// tokens maps a raw token to its claims; anything else is invalid.
 type tokens map[string]authn.Claims
 
 func (t tokens) Verify(_ context.Context, raw string) (authn.Claims, error) {
@@ -46,7 +45,6 @@ var staffTokens = tokens{
 	"payments": {Subject: "staff-p", Audience: []string{"payments-admin"}, Permissions: allPerms}, // other service's staff token
 }
 
-// fake implements every staff API port and records what it was asked.
 type fake struct {
 	newReq    *adjust.NewRequest
 	approved  string
@@ -98,7 +96,6 @@ func (f *fake) UserEntries(_ context.Context, _ string, before int64, limit int)
 	return out, nil
 }
 
-// switches is the kill-switch port; it shares the fake's record of the last change.
 type switches struct{ f *fake }
 
 func (s switches) List(context.Context) ([]killswitch.Switch, error) { return nil, nil }

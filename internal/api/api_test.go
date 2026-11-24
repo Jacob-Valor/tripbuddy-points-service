@@ -34,7 +34,6 @@ const (
 
 var now = time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
 
-// fakeLedger stands in for both api.Ledger and api.KillSwitches.
 type fakeLedger struct {
 	pingErr   error
 	eventErr  error
@@ -131,7 +130,6 @@ func keys(m map[string]any) []string {
 	return out
 }
 
-// assertError checks status, code and the exact error envelope shape.
 func assertError(t *testing.T, res *httptest.ResponseRecorder, body map[string]any, status int, code string) {
 	t.Helper()
 	if res.Code != status {

@@ -73,7 +73,6 @@ func scratch(t *testing.T, name string) (string, *pgxpool.Pool) {
 	return testpg.WithUser(ownerURL, "points_app", "points_app"), owner
 }
 
-// syncBuffer is a goroutine-safe log sink.
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -167,7 +166,6 @@ func TestLogSinkRunsWithoutCredentials(t *testing.T) {
 	}
 }
 
-// fakeTelegram is the Bot API: it records messages and serves queued callback updates.
 type fakeTelegram struct {
 	mu      sync.Mutex
 	sent    []telegram.SendMessage
@@ -231,7 +229,6 @@ func (f *fakeTelegram) snapshot() (sent []telegram.SendMessage, edits, answers [
 	return append([]telegram.SendMessage(nil), f.sent...), append([]string(nil), f.edits...), append([]string(nil), f.answers...)
 }
 
-// fakeTelbiz records SMS phones.
 type fakeTelbiz struct {
 	mu     sync.Mutex
 	phones []string
@@ -353,7 +350,6 @@ func TestTelegramLifecycleAndSingleInstance(t *testing.T) {
 	}
 }
 
-// waitTicks waits until n more ticks are logged.
 func waitTicks(t *testing.T, log *syncBuffer, n int) {
 	t.Helper()
 	before := strings.Count(log.String(), `"msg":"monitor tick"`)

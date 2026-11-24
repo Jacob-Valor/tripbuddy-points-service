@@ -30,7 +30,6 @@ type Config struct {
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`
 }
 
-// Load reads and validates Config from the environment.
 func Load() (Config, error) {
 	c, err := env.ParseAs[Config]()
 	if err != nil {
@@ -69,7 +68,6 @@ func (c Config) validate() error {
 	return errors.Join(errs...)
 }
 
-// checkURL accepts only absolute http(s) URLs with a host.
 func checkURL(name, v string) error {
 	u, err := url.Parse(v)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

@@ -84,7 +84,6 @@ type SendMessage struct {
 	ReplyMarkup     *InlineKeyboard  `json:"reply_markup,omitempty"`
 }
 
-// Error is a Bot API error response.
 type Error struct {
 	Method      string
 	Code        int

@@ -24,7 +24,6 @@ var KeyPattern = `^(` + regexp.QuoteMeta(earn.RuleSwitchPrefix) + `[a-z][a-z0-9_
 
 var key = regexp.MustCompile(KeyPattern)
 
-// Switch is one switch row.
 type Switch struct {
 	Key       string    `json:"key"`
 	Off       bool      `json:"off"`
@@ -33,7 +32,6 @@ type Switch struct {
 	ChangedAt time.Time `json:"changed_at"`
 }
 
-// Change is an admin's request to turn a switch on or off.
 type Change struct {
 	Key     string
 	Off     bool
@@ -62,7 +60,6 @@ func NewService(repo Repo, now func() time.Time) *Service {
 	return &Service{repo: repo, now: now}
 }
 
-// List returns every switch that has been set, by key.
 func (s *Service) List(ctx context.Context) ([]Switch, error) {
 	out, err := s.repo.List(ctx)
 	if out == nil {
