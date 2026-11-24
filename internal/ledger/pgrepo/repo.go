@@ -156,6 +156,8 @@ func (t txRepo) InsertEntry(ctx context.Context, e ledger.NewEntry) (ledger.Entr
 		Amount: amount, RuleKey: e.RuleKey, ActionDay: date(e.ActionDay), FundedBy: e.FundedBy,
 		Reason: e.Reason, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: ts(e.CreatedAt),
 		ApprovalID: pgtype.Text{String: e.ApprovalID, Valid: e.ApprovalID != ""},
+		PhoneID:    pgtype.Text{String: e.PhoneID, Valid: e.PhoneID != ""},
+		DeviceID:   pgtype.Text{String: e.DeviceID, Valid: e.DeviceID != ""},
 	}
 	if e.SpendableAfter != nil {
 		p.SpendableAfter = ts(*e.SpendableAfter)

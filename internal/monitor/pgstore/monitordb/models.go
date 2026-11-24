@@ -112,6 +112,8 @@ type PointEntry struct {
 	SourceType      string
 	SourceID        string
 	CreatedAt       pgtype.Timestamptz
+	PhoneID         pgtype.Text
+	DeviceID        pgtype.Text
 }
 
 type PostDecision struct {

@@ -22,6 +22,9 @@ type PostCreated struct {
 	NewMediaCount int    `json:"new_media_count"`
 	CaptionLength int    `json:"caption_length"`
 	PhoneVerified bool   `json:"phone_verified"`
+	// Optional until the app sends them (Spec B.1 gap, draft 13); stored on the entry, not rules.
+	PhoneID  string `json:"phone_id,omitempty"`
+	DeviceID string `json:"device_id,omitempty"`
 }
 
 // DayState is what the ledger already holds for the user's Lao day.

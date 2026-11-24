@@ -46,8 +46,8 @@ WHERE user_id = $1 AND action_day = $2 AND type = 'earn'
 -- created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
-    spendable_after, reason, source_type, source_id, created_at, approval_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (rule_key) DO NOTHING
 RETURNING id, created_at;
 

@@ -21,6 +21,9 @@ const (
 	FundedTripbuddy = "tripbuddy"
 	SourcePost      = "post"
 	ReasonPost      = "Post"
+
+	// MaxIDLen bounds phone_id and device_id (the column CHECK says the same).
+	MaxIDLen = 128
 )
 
 // Error is a rejected event with a stable code; the HTTP layer answers every *Error with 422.
@@ -110,6 +113,9 @@ func (s *Service) HandleEvent(ctx context.Context, ev Event, raw []byte) (EventR
 	}
 	if p.NewMediaCount < 0 || p.CaptionLength < 0 {
 		return EventResult{}, invalid("data.new_media_count and data.caption_length must be >= 0")
+	}
+	if len(p.PhoneID) > MaxIDLen || len(p.DeviceID) > MaxIDLen {
+		return EventResult{}, invalid("data.phone_id and data.device_id must be at most 128 bytes")
 	}
 
 	hash, err := payloadHash(raw)
@@ -219,6 +225,7 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 			UserID: p.UserID, Type: TypeEarn, Category: earn.CategoryCreate, Amount: dec.Amount,
 			RuleKey: dec.RuleKey, ActionDay: day, FundedBy: FundedTripbuddy, SpendableAfter: &spendable,
 			Reason: ReasonPost, SourceType: SourcePost, SourceID: p.PostID, CreatedAt: now,
+			PhoneID: p.PhoneID, DeviceID: p.DeviceID,
 		})
 		if err != nil {
 			return res, err

@@ -74,6 +74,8 @@ type NewEntry struct {
 	SourceType     string
 	SourceID       string
 	ApprovalID     string    // set when a second person approved (Spec §6 P1 rule); "" otherwise
+	PhoneID        string    // who, for the 1a anti-fraud checks (Spec B.1); "" when not sent
+	DeviceID       string    // app install id (Spec §3.0); "" when not sent
 	CreatedAt      time.Time // the transaction's write instant (Spec B.1 created_at)
 }
 
