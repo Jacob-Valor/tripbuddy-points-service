@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Tooltip } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
+import { LIST_LIMIT } from "../../features/adjustments/status";
 import { useOpenAlerts } from "../../features/alerts/api";
 import { useAuth } from "../../features/auth/SessionProvider";
 import { can } from "../../features/auth/session";
@@ -25,7 +26,9 @@ import { cn } from "../../lib/cn";
 import { config } from "../../lib/config";
 import { type Translate, useI18n } from "../../lib/i18n";
 import { RUNBOOK_URL } from "../../lib/links";
+import { GOTO_KEYS } from "./goto";
 import { type NavCount, type NavIcon, type NavItem, visibleNav } from "./nav";
+import { type CountState, countText, type SidebarStatus, sidebarStatus } from "./status";
 import type { SidebarMode } from "./useSidebarMode";
 
 const icons: Record<NavIcon, LucideIcon> = {
@@ -46,35 +49,45 @@ type Props = {
   onToggleCollapse: () => void;
 };
 
+type Query = { isSuccess: boolean; isError: boolean; dataUpdatedAt: number };
+// A count is known only once its query succeeded; a failed refetch marks it unknown again.
+const countOf = (q: Query, n: number): CountState => ({ n: q.isSuccess ? n : undefined, failed: q.isError, at: q.dataUpdatedAt });
+
+// Lao clusters break apart with letter-spacing, so the group labels drop it in Lao.
+const groupLabel = "px-2 pb-1 text-2xs font-semibold tracking-wider text-muted uppercase [html:lang(lo)_&]:tracking-normal";
+
 // Navigation first, then what staff reach for (recent wallets, runbooks), then the state of the
 // service and who is signed in. In the rail only icons, counts and status dots remain; names show
-// on hover and keyboard focus.
+// on hover and keyboard focus. On phones it is a modal drawer (AppShell makes the page inert).
 export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onToggleCollapse }: Props) {
   const { session } = useAuth();
   const { t } = useI18n();
   const rail = mode === "rail";
+  const drawer = mode === "drawer";
   const reads = can(session, "bp.read");
   const alerts = useOpenAlerts({ enabled: reads });
   const pending = usePendingAdjustments({ enabled: reads });
   const switches = useKillSwitches({ enabled: reads });
   const recent = useRecentWallets().slice(0, 3);
   const env = config().environment;
-  const counts: Record<NavCount, number> = {
-    alerts: alerts.data?.length ?? 0,
-    pending: pending.data?.length ?? 0,
-    off: switches.data?.filter((s) => s.off).length ?? 0,
+  const counts: Record<NavCount, CountState> = {
+    alerts: countOf(alerts, alerts.data?.length ?? 0),
+    pending: countOf(pending, pending.data?.length ?? 0),
+    off: countOf(switches, switches.data?.filter((s) => s.off).length ?? 0),
   };
 
   return (
     <aside
       id="sidebar"
+      {...(drawer && open ? { role: "dialog", "aria-modal": true, "aria-label": t("sidebar.menu") } : {})}
       className={cn(
         "flex min-h-0 flex-col gap-5 border-r border-line bg-surface py-4",
         rail ? "items-center px-0" : "px-3",
-        mode === "drawer" &&
-          "fixed inset-y-0 left-0 z-40 w-64 shadow-pop transition-transform duration-200 ease-out motion-reduce:transition-none",
-        mode === "drawer" && !open && "invisible -translate-x-full",
-        mode !== "drawer" && "sticky top-(--env-h) h-[calc(100dvh-var(--env-h))]",
+        // Under the environment strip, so DEV stays visible; it slides out before turning invisible.
+        drawer &&
+          "fixed top-(--env-h) bottom-0 left-0 z-40 w-64 shadow-pop transition-[transform,visibility] duration-200 ease-out motion-reduce:transition-none",
+        drawer && !open && "invisible -translate-x-full",
+        !drawer && "sticky top-(--env-h) h-[calc(100dvh-var(--env-h))]",
       )}
     >
       <div className={cn("flex items-center gap-3", rail ? "justify-center" : "px-2 py-1")}>
@@ -98,23 +111,29 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
       </div>
 
       <Tooltip.Provider delayDuration={200}>
-        <div className={cn("flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto", rail && "items-center")}>
+        {/* Padding inside the scroll box keeps focus rings whole; the bottom edge fades when the
+            list runs on below it. */}
+        <div
+          className={cn(
+            "-my-1 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto py-1 [mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent)]",
+            rail ? "items-center px-1" : "-mx-3 px-3",
+          )}
+        >
           <nav aria-label={t("app.console")} className={cn("grid gap-5", rail && "justify-items-center")}>
             {visibleNav(session).map((g) => (
               <div key={g.key} className={cn("grid gap-0.5", rail && "justify-items-center")}>
                 {rail ? (
                   <span aria-hidden className="mb-1 h-px w-6 bg-line" />
                 ) : (
-                  <div className="px-2 pb-1 text-2xs font-semibold tracking-wider text-muted uppercase">
-                    {t(`nav.group.${g.key}`)}
-                  </div>
+                  <div className={groupLabel}>{t(`nav.group.${g.key}`)}</div>
                 )}
                 {g.items.map((item) => (
                   <NavLink
                     key={item.to}
                     item={item}
                     rail={rail}
-                    count={item.count ? counts[item.count] : 0}
+                    drawer={drawer}
+                    count={item.count ? counts[item.count] : undefined}
                     onNavigate={onNavigate}
                   />
                 ))}
@@ -124,14 +143,19 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
 
           {!rail && reads && recent.length > 0 && (
             <nav aria-label={t("sidebar.recent")} className="grid gap-0.5">
-              <div className="px-2 pb-1 text-2xs font-semibold tracking-wider text-muted uppercase">{t("sidebar.recent")}</div>
-              {recent.map((id) => (
+              <div className={groupLabel}>{t("sidebar.recent")}</div>
+              {recent.map((id, i) => (
                 <Link
                   key={id}
                   to="/wallets/$userId"
                   params={{ userId: id }}
                   onClick={onNavigate}
-                  className="mono flex h-8 items-center gap-3 truncate rounded-control px-2 text-xs text-ink-2 hover:bg-hover hover:text-ink data-[status=active]:bg-active-nav data-[status=active]:text-ink"
+                  className={cn(
+                    // Not yellow: the Wallets item is the one active page; the open wallet only reads bolder.
+                    "mono flex items-center gap-3 truncate rounded-control px-2 text-xs text-ink-2 hover:bg-hover hover:text-ink data-[status=active]:font-semibold data-[status=active]:text-ink",
+                    drawer ? "min-h-11" : "h-8",
+                    i === 2 && "[@media(max-height:760px)]:hidden",
+                  )}
                 >
                   <Wallet aria-hidden className="size-3.5 shrink-0 text-muted" />
                   <span className="truncate">{id}</span>
@@ -150,7 +174,7 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
               aria-label={rail ? `${t("sidebar.runbooks")} ${t("sidebar.newTab")}` : undefined}
               className={cn(
                 "flex items-center gap-3 rounded-control text-sm text-ink-2 hover:bg-hover hover:text-ink [&_svg]:shrink-0",
-                rail ? "size-10 justify-center" : "h-9 px-2",
+                rail ? "size-10 justify-center" : cn("px-2", drawer ? "min-h-11" : "h-9"),
               )}
             >
               <BookOpen aria-hidden className="size-[18px]" />
@@ -163,7 +187,7 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
               )}
             </a>
           </Tip>
-          {reads && <StatusLine rail={rail} open={alerts.data?.length} failed={alerts.isError} at={alerts.dataUpdatedAt} />}
+          {reads && <StatusLine rail={rail} status={sidebarStatus(counts)} />}
         </div>
       </Tooltip.Provider>
 
@@ -198,39 +222,71 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
   );
 }
 
-function NavLink({ item, rail, count, onNavigate }: { item: NavItem; rail: boolean; count: number; onNavigate: () => void }) {
+function NavLink({
+  item,
+  rail,
+  drawer,
+  count,
+  onNavigate,
+}: {
+  item: NavItem;
+  rail: boolean;
+  drawer: boolean;
+  count: CountState | undefined;
+  onNavigate: () => void;
+}) {
   const { t } = useI18n();
   const Icon = icons[item.icon];
   const label = t(item.key);
-  const badge =
-    item.count === "alerts" ? "bg-red text-on-red" : item.count === "off" ? "bg-red-bg text-red" : "bg-orange-bg text-orange";
-  const countText = item.count === "off" && !rail ? t("ks.offCount", { n: count }) : String(count);
+  const n = count?.n ?? 0;
+  const failed = count?.failed ?? false;
+  const shown = countText(n, item.count === "pending" ? LIST_LIMIT : Number.POSITIVE_INFINITY);
+  // A count that could not load shows "?" rather than vanishing, which would read as "none".
+  const badge = failed || n > 0;
+  const tone = failed
+    ? "bg-hover text-muted"
+    : item.count === "alerts"
+      ? "bg-red text-on-red"
+      : item.count === "off"
+        ? "bg-red-bg text-red"
+        : "bg-orange-bg text-orange";
+  const badgeText = failed ? "?" : item.count === "off" && !rail ? t("ks.offCount", { n: shown }) : shown;
+  const detail = failed ? t("sidebar.countFailed") : n > 0 ? countDetail(t, item.count, shown) : undefined;
+  const key = GOTO_KEYS[item.to];
+  const hint = key ? t("sidebar.goto", { k: key }) : undefined;
   return (
-    <Tip label={label} detail={count ? countDetail(t, item.count, count) : undefined} show={rail}>
+    <Tip label={label} details={[detail, hint]} show={rail}>
       <Link
         to={item.to}
         activeOptions={{ exact: item.to === "/" }}
         onClick={onNavigate}
-        aria-label={rail ? label : undefined}
+        aria-label={rail ? [label, detail].filter(Boolean).join(", ") : undefined}
+        title={!rail ? hint : undefined}
         className={cn(
           "relative flex items-center gap-3 rounded-control text-base text-ink-2 hover:bg-hover hover:text-ink",
           "data-[status=active]:bg-active-nav data-[status=active]:font-semibold data-[status=active]:text-ink",
-          rail ? "size-10 justify-center" : "h-9 px-2",
+          // The tint alone is 1.1:1; a 3px ink bar marks the current page at well over 3:1.
+          "data-[status=active]:before:absolute data-[status=active]:before:inset-y-2 data-[status=active]:before:w-[3px] data-[status=active]:before:rounded-pill data-[status=active]:before:bg-ink data-[status=active]:before:content-['']",
+          rail
+            ? "size-10 justify-center data-[status=active]:before:-left-3"
+            : cn("px-2 data-[status=active]:before:-left-2", drawer ? "min-h-11" : "h-9"),
         )}
       >
         <Icon aria-hidden className="size-[18px] shrink-0" />
         {!rail && <span>{label}</span>}
-        {count > 0 && (
+        {!rail && detail && <span className="sr-only">, {detail}</span>}
+        {badge && (
           <span
+            aria-hidden
             className={cn(
               "num grid place-items-center rounded-pill font-bold",
-              badge,
+              tone,
               rail
                 ? "absolute -top-1 -right-1 h-4 min-w-4 px-1 text-2xs"
                 : "ml-auto h-5 min-w-5 px-1.5 text-2xs whitespace-nowrap",
             )}
           >
-            {countText}
+            {badgeText}
           </span>
         )}
       </Link>
@@ -238,36 +294,40 @@ function NavLink({ item, rail, count, onNavigate }: { item: NavItem; rail: boole
   );
 }
 
-function countDetail(t: Translate, kind: NavCount | undefined, n: number): string {
+function countDetail(t: Translate, kind: NavCount | undefined, n: string): string {
   if (kind === "alerts") return t("sidebar.tip.alerts", { n });
   if (kind === "off") return t("sidebar.tip.off", { n });
   return t("sidebar.tip.pending", { n });
 }
 
-// "1 alert open · checked 20 s ago" / "All clear". Refreshes the "ago" every 10 s.
-function StatusLine({ rail, open, failed, at }: { rail: boolean; open: number | undefined; failed: boolean; at: number }) {
+// "1 alert open / checked 20 s ago", "All clear", "Checking…" or "Can't check alerts". The "checked"
+// age is the oldest of the sidebar's counts; it refreshes every 10 s.
+function StatusLine({ rail, status }: { rail: boolean; status: SidebarStatus }) {
   const { t } = useI18n();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(id);
   }, []);
-  if (open === undefined && !failed) return null;
+  const at = status.state === "checking" ? 0 : status.at;
   const ago = agoParts(now - at);
-  const checked = t("sidebar.checked", { ago: t(`time.ago.${ago.unit}`, { n: ago.n }) });
-  const tone = failed ? "bg-muted" : open ? "bg-red" : "bg-green";
-  const text = failed
-    ? t("sidebar.statusUnknown")
-    : open
-      ? open === 1
-        ? t("sidebar.alertsOpenOne")
-        : t("sidebar.alertsOpenMany", { n: open })
-      : t("overview.allClearTitle");
+  const checked = at ? t("sidebar.checked", { ago: t(`time.ago.${ago.unit}`, { n: ago.n }) }) : undefined;
+  const tone = status.state === "open" ? "bg-red" : status.state === "clear" ? "bg-green" : "bg-muted";
+  const text =
+    status.state === "checking"
+      ? t("sidebar.checking")
+      : status.state === "unknown"
+        ? t("sidebar.statusUnknown")
+        : status.state === "clear"
+          ? t("overview.allClearTitle")
+          : status.open === 1
+            ? t("sidebar.alertsOpenOne")
+            : t("sidebar.alertsOpenMany", { n: status.open });
   return (
-    <Tip label={text} detail={failed ? undefined : checked} show={rail}>
+    <Tip label={text} details={[checked]} show={rail}>
       <Link
         to="/alerts"
-        aria-label={rail ? `${text}. ${failed ? "" : checked}` : undefined}
+        aria-label={rail ? [text, checked].filter(Boolean).join(". ") : undefined}
         className={cn(
           "flex items-center gap-2 rounded-control border border-line bg-raised text-xs text-ink-2 hover:bg-hover",
           rail ? "size-10 justify-center" : "min-h-9 px-2.5 py-2",
@@ -275,9 +335,10 @@ function StatusLine({ rail, open, failed, at }: { rail: boolean; open: number | 
       >
         <span aria-hidden className={cn("size-2 shrink-0 rounded-pill", tone)} />
         {!rail && (
-          <span>
+          // Two lines, so neither phrase is ever broken across them (Lao especially).
+          <span className="grid min-w-0">
             <b className="font-semibold text-ink">{text}</b>
-            {!failed && <> · {checked}</>}
+            {checked && <span>{checked}</span>}
           </span>
         )}
       </Link>
@@ -286,7 +347,17 @@ function StatusLine({ rail, open, failed, at }: { rail: boolean; open: number | 
 }
 
 // A tooltip only in the rail, where names are hidden; elsewhere the child shows its own name.
-function Tip({ label, detail, show, children }: { label: string; detail?: string; show: boolean; children: ReactNode }) {
+function Tip({
+  label,
+  details = [],
+  show,
+  children,
+}: {
+  label: string;
+  details?: (string | undefined)[];
+  show: boolean;
+  children: ReactNode;
+}) {
   if (!show) return <>{children}</>;
   return (
     <Tooltip.Root>
@@ -298,7 +369,11 @@ function Tip({ label, detail, show, children }: { label: string; detail?: string
           className="z-50 grid max-w-60 rounded-nested bg-ink px-2.5 py-1.5 text-xs font-semibold text-surface shadow-pop"
         >
           {label}
-          {detail && <span className="font-normal opacity-75">{detail}</span>}
+          {details.filter(Boolean).map((d) => (
+            <span key={d} className="font-normal opacity-75">
+              {d}
+            </span>
+          ))}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>

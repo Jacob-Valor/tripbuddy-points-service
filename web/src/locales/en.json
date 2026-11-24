@@ -201,5 +201,10 @@
   "wallet.rule.lockText": "7 days after earning",
   "wallet.rule.second": "Second person",
   "wallet.rule.secondText": "over {n} points",
-  "time.laos": "Laos time"
+  "time.laos": "Laos time",
+  "sidebar.menu": "Menu",
+  "sidebar.checking": "Checking…",
+  "sidebar.countFailed": "couldn't load this count",
+  "sidebar.goto": "Shortcut: G then {k}",
+  "shell.skip": "Skip to main content"
 }

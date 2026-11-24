@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GOTO_WINDOW_MS, nextGoto } from "./goto";
+import { GOTO_WINDOW_MS, gotoKey, nextGoto } from "./goto";
 
 describe("nextGoto", () => {
   test("G then a letter jumps to its page", () => {
@@ -23,5 +23,21 @@ describe("nextGoto", () => {
 
   test("upper case works the same", () => {
     expect(nextGoto(nextGoto({ armedAt: null }, "G", 0), "W", 10).to).toBe("/wallets");
+  });
+
+  test("G then L opens Alerts", () => {
+    expect(nextGoto({ armedAt: 0 }, "l", 10).to).toBe("/alerts");
+  });
+});
+
+describe("gotoKey", () => {
+  // On a Lao layout e.key is a Lao letter ("ເ" on the G key); the physical key is still KeyG.
+  test("reads the physical key, so the shortcuts work on any keyboard layout", () => {
+    expect(gotoKey({ code: "KeyG", key: "ເ" })).toBe("g");
+    expect(gotoKey({ code: "KeyW", key: "ໄ" })).toBe("w");
+  });
+
+  test("keys that are not letters pass through unchanged", () => {
+    expect(gotoKey({ code: "Escape", key: "Escape" })).toBe("Escape");
   });
 });

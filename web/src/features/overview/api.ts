@@ -12,5 +12,7 @@ export function usePendingAdjustments({ enabled = true }: { enabled?: boolean } 
     queryKey,
     enabled,
     queryFn: () => unwrap<Adjustment[]>(points.GET("/api/v1/admin/adjustments", { params: { query: params } })),
+    // The sidebar badge a second approver watches: kept as fresh as the alerts.
+    refetchInterval: 60_000,
   });
 }

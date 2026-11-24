@@ -11,6 +11,7 @@ export function useKillSwitches({ enabled = true }: { enabled?: boolean } = {}) 
     queryKey: key,
     enabled,
     queryFn: () => unwrap<KillSwitch[]>(points.GET("/api/v1/admin/kill-switches")),
+    refetchInterval: 60_000,
   });
 }
 

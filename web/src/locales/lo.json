@@ -201,5 +201,10 @@
   "wallet.rule.lockText": "7 ມື້ຫຼັງຈາກໄດ້ຮັບ",
   "wallet.rule.second": "ຄົນທີສອງ",
   "wallet.rule.secondText": "ເກີນ {n} ຄະແນນ",
-  "time.laos": "ເວລາລາວ"
+  "time.laos": "ເວລາລາວ",
+  "sidebar.menu": "ເມນູ",
+  "sidebar.checking": "ກຳລັງກວດ…",
+  "sidebar.countFailed": "ໂຫຼດຈຳນວນນີ້ບໍ່ໄດ້",
+  "sidebar.goto": "ປຸ່ມລັດ: G ແລ້ວ {k}",
+  "shell.skip": "ຂ້າມໄປຫາເນື້ອໃນຫຼັກ"
 }

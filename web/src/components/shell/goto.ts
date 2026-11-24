@@ -4,11 +4,23 @@ export const GOTO_WINDOW_MS = 1500;
 
 const TARGETS: Record<string, string> = {
   o: "/",
+  l: "/alerts",
   a: "/adjustments",
   w: "/wallets",
   k: "/kill-switches",
   r: "/reports",
 };
+
+// The letter for a key press from the physical key (KeyG → "g"), so the shortcuts work on a Lao
+// layout, where e.key is a Lao letter.
+export function gotoKey(e: { code: string; key: string }): string {
+  return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key;
+}
+
+// The key for each page, for hints ("G then L").
+export const GOTO_KEYS: Record<string, string> = Object.fromEntries(
+  Object.entries(TARGETS).map(([k, to]) => [to, k.toUpperCase()]),
+);
 
 export type GotoState = { armedAt: number | null };
 
