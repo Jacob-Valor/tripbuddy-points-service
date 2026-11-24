@@ -75,7 +75,7 @@ func newServer(l api.Ledger) http.Handler {
 	ks, _ := l.(api.KillSwitches)
 	return api.NewRouter(api.Deps{
 		Ledger: l, KillSwitches: ks, Log: slog.New(slog.DiscardHandler),
-		JWTSecret: jwtSecret, EventsSecret: eventsSecret, AdminSecret: adminSecret,
+		Tokens: authn.HS256(jwtSecret), EventsSecret: eventsSecret, AdminSecret: adminSecret,
 		Now: func() time.Time { return now },
 	})
 }

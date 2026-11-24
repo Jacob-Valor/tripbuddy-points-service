@@ -14,6 +14,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
@@ -28,6 +29,11 @@ type Ledger interface {
 	Feed(ctx context.Context, after int64, limit int) ([]ledger.FeedItem, error)
 }
 
+// TokenVerifier checks user access tokens: authn.HS256 today, authn.KeySet once JWKS_URL is set.
+type TokenVerifier interface {
+	Verify(ctx context.Context, raw string) (authn.Claims, error)
+}
+
 // KillSwitches is what the admin handlers need from *killswitch.Service.
 type KillSwitches interface {
 	List(ctx context.Context) ([]killswitch.Switch, error)
@@ -39,7 +45,7 @@ type Deps struct {
 	Ledger       Ledger
 	KillSwitches KillSwitches
 	Log          *slog.Logger
-	JWTSecret    string
+	Tokens       TokenVerifier
 	EventsSecret string
 	AdminSecret  string
 	Now          func() time.Time // nil = time.Now

@@ -5,7 +5,9 @@ Helpers for people and CI. Each script prints its usage when run without argumen
 
 | Script | Use |
 |---|---|
-| `mint-jwt.sh <user_id> [ttl]` | Dev access token (HS256, `sub`, `type=access`) signed with `JWT_SECRET` |
+| `mint-jwt.sh <user_id> [ttl]` | Dev access token (`sub`, `type=access`): HS256 with `JWT_SECRET`, or EdDSA with `JWT_KEY=<pem>` (+ `AUD`, `BP` comma lists for staff tokens) |
+| `test-keys.sh [kid]` | Throwaway Ed25519 key in `docker/.test-keys/` (git-ignored) and its `jwks.json` |
+| `feed.sh [after] [limit]` | One page of the pull feed, signed with `EVENTS_SECRET` |
 | `send-event.sh <post_id> <user_id> [event_id]` | Sign and send one `post.created` to `API_URL` with `EVENTS_SECRET` |
 | `kill-switch.sh` | Read or flip kill switches through the admin API, signed with `ADMIN_SECRET` (run without arguments for usage) |
 | `smoke.sh` | `make smoke`: end-to-end check against the compose stack (`make up`): event, wallet, kill switch off → `paused` / on → `awarded`, monitor running, `/reconcile` exit 0; CI runs it too |

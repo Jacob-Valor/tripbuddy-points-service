@@ -84,7 +84,8 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 | `DATABASE_URL` | yes | — | Postgres URL for the API, as the `points_app` role |
 | `MIGRATE_DATABASE_URL` | for `make migrate` | falls back to `DATABASE_URL` (with a warning) | Postgres URL as the schema owner |
 | `DB_MAX_CONNS` | no | `10` | pgx pool size (≥ 1) |
-| `JWT_SECRET` | yes | — | HS256 secret shared with tripbuddy-backend (user tokens); ≥ 32 chars |
+| `JWT_SECRET` | until `JWKS_URL` is set | — | HS256 secret shared with tripbuddy-backend (user tokens); ≥ 32 chars |
+| `JWKS_URL` | no | — | Backend JWKS (Ed25519). When set, only EdDSA tokens are accepted (TechStack T4) |
 | `EVENTS_SECRET` | yes | — | HMAC secret shared with the Python relay; ≥ 32 chars, ≠ `JWT_SECRET` |
 | `ADMIN_SECRET` | yes | — | HMAC secret for the admin kill-switch routes (tripbuddy-backend admin); ≥ 32 chars, ≠ the other two |
 | `PORT` | no | `8080` | HTTP port |

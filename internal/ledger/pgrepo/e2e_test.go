@@ -48,7 +48,7 @@ func router(p *pgxpool.Pool) http.Handler {
 		Ledger:       ledger.NewService(pgrepo.New(p), ks, earn.Default, nil),
 		KillSwitches: ks,
 		Log:          slog.New(slog.DiscardHandler),
-		JWTSecret:    e2eJWTSecret,
+		Tokens:       authn.HS256(e2eJWTSecret),
 		EventsSecret: e2eEventsSecret,
 		AdminSecret:  e2eAdminSecret,
 	})

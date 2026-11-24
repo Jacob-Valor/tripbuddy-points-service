@@ -80,7 +80,8 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Event validation in the service (ids, type, data fields) | `TestHandleEventRejects`, `TestHandleEventInvalidBody` (`internal/ledger`) |
 | Service write path on a fake repo: books the post, day brackets, duplicates, `rule_key` already booked → already applied, rollback on repo error; wallet view | `TestHandleEventBooksPost`, `TestHandleEventDayBrackets`, `TestHandleEventDuplicates`, `TestHandleEventEntryAlreadyBooked`, `TestHandleEventRollsBackOnRepoError`, `TestWallet` (`internal/ledger`) |
 | HMAC over `<timestamp>.<body>`, 300 s window | `TestEventSignature` (`internal/platform/authn`) |
-| JWT: HS256 only, `type = access`, `sub`, expiry | `TestVerifyAccess` (`internal/platform/authn`) |
+| JWT: HS256 only (no JWKS), `type = access`, `sub`, expiry | `TestHS256Verify` (`internal/platform/authn`) |
+| JWKS: EdDSA only, kid lookup, rotation, unknown-kid refetch at most once a minute, HS256 refused once `JWKS_URL` is set | `TestVerifyEdDSAToken`, `TestEdDSARejects`, `TestRotationTwoKeys`, `TestUnknownKidRefetchIsRateLimited` (`internal/platform/authn`), `TestRejectsHS256WhenJWKSConfigured` (`cmd/api`) |
 | Event endpoint: bad/missing signature, tampered body or timestamp, ±301 s, 64 KiB limit, `X-Event-Id` mismatch, bad JSON | `TestPostEventRejects`, `TestPostEventAtSizeLimitIsRead` |
 | Unknown event type → 422 `UNKNOWN_EVENT_TYPE` | `TestPostEventUnknownType` |
 | Wallet JWT: none/garbage/wrong secret/expired/no exp/refresh/no type/no sub/`none` alg | `TestWalletAuth` |

@@ -111,8 +111,9 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `GET /internal/v1/kill-switches`, `PUT /internal/v1/kill-switches/{key}` (HMAC with
   `ADMIN_SECRET`, tripbuddy-backend admin only); `GET /internal/v1/feed` (HMAC with `EVENTS_SECRET`,
   backend pull feed, `docs/events.md` §8).
-- Env: `DATABASE_URL` (runtime role `points_app`), `JWT_SECRET`, `EVENTS_SECRET`, `ADMIN_SECRET`
-  (required; secrets ≥ 32 chars, distinct, no `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
+- Env: `DATABASE_URL` (runtime role `points_app`), `EVENTS_SECRET`, `ADMIN_SECRET`, and `JWT_SECRET`
+  until `JWKS_URL` is set (then EdDSA only, HS256 refused; T4) (secrets ≥ 32 chars, distinct, no
+  `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
   `cmd/migrate`), `DB_MAX_CONNS`, `PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` (optional). Monitor env
   (`internal/config/monitor.go`): `ops/monitor.md`.
 

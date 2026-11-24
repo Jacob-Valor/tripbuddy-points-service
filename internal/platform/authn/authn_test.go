@@ -1,6 +1,7 @@
 package authn_test
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"strings"
@@ -23,7 +24,7 @@ func sign(t *testing.T, method jwt.SigningMethod, key any, claims jwt.MapClaims)
 	return s
 }
 
-func TestVerifyAccess(t *testing.T) {
+func TestHS256Verify(t *testing.T) {
 	exp := time.Now().Add(time.Hour).Unix()
 	valid := jwt.MapClaims{"sub": "user-1", "type": "access", "exp": exp}
 	hs := func(c jwt.MapClaims) string { return sign(t, jwt.SigningMethodHS256, []byte(secret), c) }
@@ -40,8 +41,8 @@ func TestVerifyAccess(t *testing.T) {
 		return c
 	}
 
-	if sub, err := authn.VerifyAccess(secret, hs(valid)); err != nil || sub != "user-1" {
-		t.Fatalf("valid token: %q %v", sub, err)
+	if c, err := authn.HS256(secret).Verify(context.Background(), hs(valid)); err != nil || c.Subject != "user-1" {
+		t.Fatalf("valid token: %+v %v", c, err)
 	}
 
 	tests := []struct {
@@ -65,7 +66,7 @@ func TestVerifyAccess(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := authn.VerifyAccess(tc.secret, tc.tok); !errors.Is(err, tc.want) {
+			if _, err := authn.HS256(tc.secret).Verify(context.Background(), tc.tok); !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
 		})

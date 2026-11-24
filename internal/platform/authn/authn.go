@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 // TypeAccess is the "type" claim tripbuddy-backend stamps on access tokens.
@@ -21,30 +19,6 @@ var (
 	ErrInvalid   = errors.New("invalid token")
 	ErrWrongType = errors.New("wrong token type")
 )
-
-// VerifyAccess checks an HS256 access token and returns its user id (claim "sub").
-func VerifyAccess(secret, raw string) (string, error) {
-	if secret == "" { // an empty HMAC key would accept anyone's forged token
-		return "", ErrInvalid
-	}
-	m := jwt.MapClaims{}
-	_, err := jwt.ParseWithClaims(raw, m, func(*jwt.Token) (any, error) { return []byte(secret), nil },
-		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
-	if errors.Is(err, jwt.ErrTokenExpired) {
-		return "", ErrExpired
-	}
-	if err != nil {
-		return "", ErrInvalid
-	}
-	if typ, _ := m["type"].(string); typ != TypeAccess {
-		return "", ErrWrongType
-	}
-	sub, _ := m["sub"].(string)
-	if sub == "" {
-		return "", ErrInvalid
-	}
-	return sub, nil
-}
 
 // Signed internal calls (events with EVENTS_SECRET, admin calls with ADMIN_SECRET):
 // X-Signature = "sha256=" + hex(HMAC-SHA256(secret, X-Timestamp + "." + raw body)).

@@ -23,6 +23,7 @@ import (
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
@@ -74,7 +75,7 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 		Addr: net.JoinHostPort("", strconv.Itoa(cfg.Port)),
 		Handler: api.NewRouter(api.Deps{
 			Ledger: svc, KillSwitches: switches, Log: log,
-			JWTSecret: cfg.JWTSecret, EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
+			Tokens: tokenVerifier(cfg), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -82,6 +83,15 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 		IdleTimeout:       60 * time.Second,
 	}
 	return srv, pool, nil
+}
+
+// tokenVerifier picks EdDSA via the backend's JWKS when JWKS_URL is set, else the HS256 secret
+// (TechStack T4 transition: once JWKS_URL is set, HS256 tokens are refused).
+func tokenVerifier(cfg config.Config) api.TokenVerifier {
+	if cfg.JWKSURL != "" {
+		return authn.NewKeySet(cfg.JWKSURL, &http.Client{Timeout: 5 * time.Second}, time.Now)
+	}
+	return authn.HS256(cfg.JWTSecret)
 }
 
 // run serves until ctx ends, then drains in-flight requests for up to cfg.ShutdownTimeout.

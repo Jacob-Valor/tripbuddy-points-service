@@ -20,7 +20,7 @@ func setValid(t *testing.T) {
 	t.Setenv("JWT_SECRET", jwtSecret)
 	t.Setenv("EVENTS_SECRET", eventsSecret)
 	t.Setenv("ADMIN_SECRET", adminSecret)
-	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL"} {
+	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL"} {
 		t.Setenv(k, "")
 	}
 }
@@ -103,5 +103,28 @@ func TestLoadMigrate(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	if _, _, err := config.LoadMigrate(); err == nil {
 		t.Error("want an error with no database url")
+	}
+}
+
+func TestJWKSURLReplacesJWTSecret(t *testing.T) {
+	setValid(t)
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("JWKS_URL", "https://api.tripbuddy.la/.well-known/jwks.json")
+	c, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.JWKSURL != "https://api.tripbuddy.la/.well-known/jwks.json" {
+		t.Errorf("JWKSURL = %q", c.JWKSURL)
+	}
+}
+
+func TestJWKSURLMustBeAbsolute(t *testing.T) {
+	for _, bad := range []string{"jwks.json", "ftp://x/jwks.json", "https://"} {
+		setValid(t)
+		t.Setenv("JWKS_URL", bad)
+		if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "JWKS_URL") {
+			t.Errorf("%q: err = %v", bad, err)
+		}
 	}
 }

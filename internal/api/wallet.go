@@ -32,7 +32,7 @@ func userID(ctx context.Context) string {
 	return id
 }
 
-// requireUser accepts only tripbuddy-backend access tokens (Bearer, HS256, type=access).
+// requireUser accepts only tripbuddy-backend access tokens (Bearer, type=access; HS256 or EdDSA via JWKS).
 func (s *server) requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -40,7 +40,7 @@ func (s *server) requireUser(next http.Handler) http.Handler {
 			httpx.WriteError(w, r, errUnauthenticated)
 			return
 		}
-		sub, err := authn.VerifyAccess(s.JWTSecret, raw)
+		claims, err := s.Tokens.Verify(r.Context(), raw)
 		switch {
 		case errors.Is(err, authn.ErrWrongType):
 			httpx.WriteError(w, r, errWrongTokenType)
@@ -52,6 +52,6 @@ func (s *server) requireUser(next http.Handler) http.Handler {
 			httpx.WriteError(w, r, errUnauthenticated)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userIDKey{}, sub)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userIDKey{}, claims.Subject)))
 	})
 }
