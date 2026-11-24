@@ -13,7 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Tooltip } from "radix-ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { LIST_LIMIT } from "../../features/adjustments/status";
 import { useOpenAlerts } from "../../features/alerts/api";
 import { useAuth } from "../../features/auth/SessionProvider";
@@ -134,13 +134,18 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
             rail ? "items-center px-1" : "-mx-3 px-3",
           )}
         >
-          <nav aria-label={t("app.console")} className={cn("grid gap-5", rail && "justify-items-center")}>
+          <nav
+            aria-label={t("app.console")}
+            className={cn("grid gap-5 [@media(max-height:620px)]:gap-3", rail && "justify-items-center")}
+          >
             {visibleNav(session).map((g) => (
               <div key={g.key} className={cn("grid gap-0.5", rail && "justify-items-center")}>
                 {rail ? (
                   <span aria-hidden className="mb-1 h-px w-6 bg-line" />
                 ) : (
-                  <div className={groupLabel}>{t(`nav.group.${g.key}`)}</div>
+                  // Very short windows drop the group names (the gaps still group the links), so
+                  // Kill switches stays in view.
+                  <div className={cn(groupLabel, "[@media(max-height:559px)]:hidden")}>{t(`nav.group.${g.key}`)}</div>
                 )}
                 {g.items.map((item) => (
                   <NavLink
@@ -157,8 +162,9 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
           </nav>
 
           {!rail && reads && recent.length > 0 && (
-            // Short windows keep the room for the navigation: recents go below 700px tall.
-            <nav aria-label={t("sidebar.recent")} className="grid gap-0.5 [@media(max-height:700px)]:hidden">
+            // Short windows keep room for the navigation: one recent wallet under 760px tall, none
+            // under 600px.
+            <nav aria-label={t("sidebar.recent")} className="grid gap-0.5 [@media(max-height:599px)]:hidden">
               <div className={groupLabel}>{t("sidebar.recent")}</div>
               {recent.map((id, i) => (
                 <Link
@@ -170,7 +176,7 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
                     // Not yellow: the Wallets item is the one active page; the open wallet only reads bolder.
                     "mono flex items-center gap-3 truncate rounded-control px-2 text-xs text-ink-2 hover:bg-hover hover:text-ink data-[status=active]:font-semibold data-[status=active]:text-ink",
                     drawer ? "min-h-11" : "h-8",
-                    i === 2 && "[@media(max-height:760px)]:hidden",
+                    i > 0 && "[@media(max-height:760px)]:hidden",
                   )}
                 >
                   <Wallet aria-hidden className="size-3.5 shrink-0 text-muted" />
@@ -181,24 +187,39 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
           )}
         </div>
 
-        <div className={cn("grid gap-2", rail && "justify-items-center")}>
+        {/* Under 760px tall, Runbooks shrinks to an icon beside the status line: one row, not two. */}
+        <div
+          className={cn(
+            "grid gap-2",
+            rail
+              ? "justify-items-center"
+              : "[@media(max-height:760px)]:grid-cols-[auto_minmax(0,1fr)] [@media(max-height:760px)]:items-center",
+          )}
+        >
           <Tip label={`${t("sidebar.runbooks")} ${t("sidebar.newTab")}`} show={rail}>
             <a
               href={RUNBOOK_URL}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={rail ? `${t("sidebar.runbooks")} ${t("sidebar.newTab")}` : undefined}
+              aria-label={`${t("sidebar.runbooks")} ${t("sidebar.newTab")}`}
+              title={rail ? undefined : t("sidebar.runbooks")}
               className={cn(
                 "flex items-center gap-3 rounded-control text-sm text-ink-2 hover:bg-hover hover:text-ink [&_svg]:shrink-0",
-                rail ? "size-10 justify-center" : cn("px-2", drawer ? "min-h-11" : "h-9"),
+                rail
+                  ? "size-10 justify-center"
+                  : cn(
+                      "px-2 [@media(max-height:760px)]:w-10 [@media(max-height:760px)]:justify-center [@media(max-height:760px)]:px-0",
+                      drawer ? "min-h-11" : "h-9",
+                    ),
               )}
             >
               <BookOpen aria-hidden className="size-[18px]" />
               {!rail && (
                 <>
-                  <span>{t("sidebar.runbooks")}</span>
-                  <span className="sr-only">{t("sidebar.newTab")}</span>
-                  <ExternalLink aria-hidden className="ml-auto size-3.5 text-muted" />
+                  <span aria-hidden className="[@media(max-height:760px)]:hidden">
+                    {t("sidebar.runbooks")}
+                  </span>
+                  <ExternalLink aria-hidden className="ml-auto size-3.5 text-muted [@media(max-height:760px)]:hidden" />
                 </>
               )}
             </a>
@@ -256,20 +277,32 @@ function NavLink({
   const label = t(item.key);
   const n = count?.n ?? 0;
   const failed = count?.failed ?? false;
+  // Until its count answers, a badge says so: the nav agrees with "Checking…" in the status line.
+  const loading = count !== undefined && count.n === undefined && !failed;
   const shown = countText(n, item.count === "pending" ? LIST_LIMIT : Number.POSITIVE_INFINITY);
   // A count that could not load shows "?" rather than vanishing, which would read as "none".
-  const badge = failed || n > 0;
-  const tone = failed
-    ? "bg-hover text-muted"
-    : item.count === "alerts"
-      ? "bg-red text-on-red"
-      : item.count === "off"
-        ? "bg-red-bg text-red"
-        : "bg-orange-bg text-orange";
-  const badgeText = failed ? "?" : item.count === "off" && !rail ? t("ks.offCount", { n: shown }) : shown;
-  const detail = failed ? t("sidebar.countFailed") : n > 0 ? countDetail(t, item.count, shown) : undefined;
+  const badge = loading || failed || n > 0;
+  const tone =
+    loading || failed
+      ? "bg-hover text-muted"
+      : item.count === "alerts"
+        ? "bg-red text-on-red"
+        : item.count === "off"
+          ? "bg-red-bg text-red"
+          : "bg-orange-bg text-orange";
+  const badgeText = loading ? "…" : failed ? "?" : item.count === "off" && !rail ? t("ks.offCount", { n: shown }) : shown;
+  const detail = loading
+    ? t("sidebar.countLoading")
+    : failed
+      ? t("sidebar.countFailed")
+      : n > 0
+        ? countDetail(t, item.count, shown)
+        : undefined;
   const key = GOTO_KEYS[item.to];
   const hint = key ? t("sidebar.goto", { k: key }) : undefined;
+  // The shortcut is the link's description, so it is announced on keyboard focus, not only shown
+  // on mouse hover.
+  const hintId = useId();
   return (
     <Tip label={label} details={[detail, hint]} show={rail}>
       <Link
@@ -278,6 +311,7 @@ function NavLink({
         onClick={onNavigate}
         aria-label={rail ? [label, detail].filter(Boolean).join(", ") : undefined}
         title={!rail ? hint : undefined}
+        aria-describedby={hint ? hintId : undefined}
         className={cn(
           "relative flex items-center gap-3 rounded-control text-base text-ink-2 hover:bg-hover hover:text-ink",
           "data-[status=active]:bg-active-nav data-[status=active]:font-semibold data-[status=active]:text-ink",
@@ -285,7 +319,7 @@ function NavLink({
           "data-[status=active]:before:absolute data-[status=active]:before:inset-y-2 data-[status=active]:before:w-[3px] data-[status=active]:before:rounded-pill data-[status=active]:before:bg-ink data-[status=active]:before:content-['']",
           rail
             ? "size-10 justify-center data-[status=active]:before:left-0"
-            : cn("px-2 data-[status=active]:before:left-0", drawer ? "min-h-11" : "h-9"),
+            : cn("px-2 data-[status=active]:before:left-0", drawer ? "min-h-11" : "h-9 [@media(max-height:620px)]:h-8"),
         )}
       >
         <Icon aria-hidden className="size-[18px] shrink-0" />
@@ -303,6 +337,11 @@ function NavLink({
             )}
           >
             {badgeText}
+          </span>
+        )}
+        {hint && (
+          <span id={hintId} hidden>
+            {hint}
           </span>
         )}
       </Link>

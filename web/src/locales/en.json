@@ -205,6 +205,7 @@
   "sidebar.menu": "Menu",
   "sidebar.checking": "Checking…",
   "sidebar.countFailed": "couldn't load this count",
+  "sidebar.countLoading": "checking",
   "sidebar.goto": "Shortcut: G then {k}",
   "shell.skip": "Skip to main content"
 }

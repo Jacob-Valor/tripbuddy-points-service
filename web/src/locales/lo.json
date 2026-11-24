@@ -205,6 +205,7 @@
   "sidebar.menu": "ເມນູ",
   "sidebar.checking": "ກຳລັງກວດ…",
   "sidebar.countFailed": "ໂຫຼດຈຳນວນນີ້ບໍ່ໄດ້",
+  "sidebar.countLoading": "ກຳລັງກວດ",
   "sidebar.goto": "ປຸ່ມລັດ: G ແລ້ວ {k}",
   "shell.skip": "ຂ້າມໄປຫາເນື້ອໃນຫຼັກ"
 }
