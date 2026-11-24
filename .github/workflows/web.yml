@@ -2,7 +2,7 @@ name: web
 
 # The points dashboard (web/): lint, types, unit tests, build and the first-screen budget. Runs
 # when web/ or the staff API contract changes. The end-to-end run is in ci.yml (job docker), next
-# to the compose stack. Tools come from the nix dev shell (Node 26, pnpm, bun; flake.lock).
+# to the compose stack. Tools come from the nix dev shell (Node 26, bun 1.4.5; nix/shell.nix).
 on:
   pull_request:
     branches: [develop, uat, main]
@@ -27,17 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3
-      - name: Install (pnpm, lockfile only)
-        run: nix develop --command pnpm install --frozen-lockfile
+      - name: Install (bun, lockfile only)
+        run: nix develop --command bun install --frozen-lockfile
       - name: API types match contracts/http/admin.openapi.json
-        run: nix develop --command pnpm run types-diff
+        run: nix develop --command bun run types-diff
       - name: Lint and format (Biome)
-        run: nix develop --command pnpm run lint
+        run: nix develop --command bun run lint
       - name: Build (also generates the route tree)
-        run: nix develop --command pnpm run build
+        run: nix develop --command bun run build
       - name: Type check (TypeScript 7)
-        run: nix develop --command pnpm run typecheck
+        run: nix develop --command bun run typecheck
       - name: Unit tests (bun test)
         run: nix develop --command bun test
       - name: First-screen budget (150 KB gzip)
-        run: nix develop --command pnpm run budget
+        run: nix develop --command bun run budget

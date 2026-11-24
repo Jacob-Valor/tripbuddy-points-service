@@ -85,9 +85,9 @@ jobs:
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3
       - name: Dashboard end to end (Playwright against the stack's staff API)
         run: |
-          nix develop --command bash -c 'cd web && pnpm install --frozen-lockfile && pnpm run build'
-          cd web && npx --yes playwright@1.65.1 install --with-deps chromium
-          nix develop --command bash -c 'cd web && pnpm exec playwright test'
+          nix develop --command bash -c 'cd web && bun install --frozen-lockfile && bun run build'
+          nix develop --command bash -c 'cd web && bunx playwright install --with-deps chromium'
+          nix develop --command bash -c 'cd web && bun run e2e'
       - name: Stack logs
         if: always()
         run: docker compose -f docker/compose.yaml logs --no-color

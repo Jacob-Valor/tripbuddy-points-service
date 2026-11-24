@@ -7,19 +7,19 @@ approver, wallet lookup, alerts and the monthly report. Built here, served by `c
 | | |
 |---|---|
 | Stack | React 19.3 + React Compiler 1.0, TypeScript 7, Vite 8, TanStack Router (file routes) / Query / Table 9, Tailwind 4, Radix (shadcn style), react-hook-form + zod, Biome, Playwright |
-| Packages | **pnpm installs** (`pnpm-lock.yaml`, org "pnpm only"); scripts run with `pnpm run …`, unit tests with `bun test` |
-| Node | 26 LTS (`.nvmrc`); the nix shell has Node 26, pnpm and bun |
-| API types | `src/lib/api/generated/admin.ts` from `../contracts/http/admin.openapi.json`: `pnpm run types` (CI: `types-diff`) |
+| Packages | **bun** 1.4.5 (`packageManager`; the nix shell pins it): installs from `bun.lock`, runs the scripts and the unit tests. `bunfig.toml`: strict (isolated) `node_modules`, no versions under a day old |
+| Node | 26 LTS (`.nvmrc`) runs Vite, Playwright and the budget script; the nix shell has Node 26 and bun |
+| API types | `src/lib/api/generated/admin.ts` from `../contracts/http/admin.openapi.json`: `bun run types` (CI: `types-diff`), with the generator locked in `tools/openapi-types` (it needs the TypeScript 5 API) |
 | Sign-in | tripbuddy-backend `POST /api/v1/auth/login`, then `POST /api/v1/auth/staff-token` → 15-min EdDSA token with `aud=points-dashboard` and `bp.*` (**backend T4 work, not built yet**); renewed a minute before it ends |
 | Runtime config | `/config.json` (`backend_url`, `admin_api_base`, `environment`) from `cmd/dashboard`; in dev and preview from `vite.config.ts` |
 
 ```bash
-pnpm install
-pnpm run dev            # http://localhost:5173, staff API proxied to :8081 (make up)
-pnpm run build          # dist/ (+ .br/.gz); keeps dist/.gitkeep for the Go embed
+bun install
+bun run dev             # http://localhost:5173, staff API proxied to :8081 (make up)
+bun run build           # dist/ (+ .br/.gz); keeps dist/.gitkeep for the Go embed
 bun test                # unit tests in src/
-pnpm run e2e            # Playwright: needs `make up` (staff API + dev JWKS) and a build
-pnpm run lint && pnpm run typecheck && pnpm run budget
+bun run e2e             # Playwright: needs `make up` (staff API + dev JWKS) and a build
+bun run lint && bun run typecheck && bun run budget
 ```
 
 Rules: no optimistic updates on money or switches (the screen shows the server's answer); every

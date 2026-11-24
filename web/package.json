@@ -2,6 +2,7 @@
   "name": "points-dashboard",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "node": ">=26.13"
   },
@@ -13,8 +14,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "types": "pnpm dlx --package openapi-typescript@7.13.0 --package typescript@5.9.3 openapi-typescript ../contracts/http/admin.openapi.json -o src/lib/api/generated/admin.ts",
-    "types-diff": "pnpm dlx --package openapi-typescript@7.13.0 --package typescript@5.9.3 openapi-typescript ../contracts/http/admin.openapi.json -o ${TMPDIR:-/tmp}/points-admin-types.ts && diff -q src/lib/api/generated/admin.ts ${TMPDIR:-/tmp}/points-admin-types.ts",
+    "types-tool": "bun install --cwd tools/openapi-types --frozen-lockfile",
+    "types": "bun run types-tool && tools/openapi-types/node_modules/.bin/openapi-typescript ../contracts/http/admin.openapi.json -o src/lib/api/generated/admin.ts",
+    "types-diff": "bun run types-tool && tools/openapi-types/node_modules/.bin/openapi-typescript ../contracts/http/admin.openapi.json -o ${TMPDIR:-/tmp}/points-admin-types.ts && diff -q src/lib/api/generated/admin.ts ${TMPDIR:-/tmp}/points-admin-types.ts",
     "budget": "node scripts/budget.mjs",
     "e2e": "playwright test"
   },

@@ -10,6 +10,6 @@ coverage.*
 docker/.test-keys/
 web/dist/*
 !web/dist/.gitkeep
-web/node_modules/
+web/**/node_modules/
 web/test-results/
 web/playwright-report/
