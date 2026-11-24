@@ -1,0 +1,21 @@
+export type PaletteItem = {
+  kind: "page" | "wallet";
+  label: string;
+  to: string;
+  params?: { userId: string };
+};
+
+// Spec §5: there is no search endpoint, so the palette finds pages by label and offers a wallet
+// jump when the query looks like a user id. The id goes in raw; the router encodes the param.
+const looksLikeUserId = (q: string) => /^u_\w+$/.test(q) || (q.length >= 6 && !/\s/.test(q));
+
+export function matchPalette(query: string, pages: PaletteItem[]): PaletteItem[] {
+  const q = query.trim();
+  if (!q) return pages;
+  const needle = q.toLowerCase();
+  const starts = pages.filter((p) => p.label.toLowerCase().startsWith(needle));
+  const contains = pages.filter((p) => !starts.includes(p) && p.label.toLowerCase().includes(needle));
+  const found = [...starts, ...contains];
+  if (looksLikeUserId(q)) found.push({ kind: "wallet", label: q, to: "/wallets/$userId", params: { userId: q } });
+  return found;
+}

@@ -103,5 +103,8 @@
   "shell.language": "Language",
   "shell.alertsOpen": "Alerts: {n} open",
   "env.long": "{env} ENVIRONMENT · test data · changes here never reach users",
-  "env.short": "{env} · test data only"
+  "env.short": "{env} · test data only",
+  "shell.search": "Search pages and wallets…",
+  "palette.empty": "No page matches. Type a user id to open a wallet.",
+  "palette.openWallet": "Open wallet"
 }

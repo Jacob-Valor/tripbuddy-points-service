@@ -1,6 +1,7 @@
 import { Outlet } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { EnvStrip } from "./shell/EnvStrip";
+import { SearchPalette } from "./shell/SearchPalette";
 import { Sidebar } from "./shell/Sidebar";
 import { TopBar } from "./shell/TopBar";
 
@@ -29,7 +30,7 @@ export function AppShell() {
           <div aria-hidden className="fixed inset-0 z-30 bg-scrim min-[601px]:hidden" onClick={() => setNavOpen(false)} />
         )}
         <div className="flex min-w-0 flex-col">
-          <TopBar navOpen={navOpen} onMenu={() => setNavOpen((o) => !o)} />
+          <TopBar navOpen={navOpen} onMenu={() => setNavOpen((o) => !o)} search={<SearchPalette />} />
           <main className="mx-auto grid w-full max-w-[1200px] content-start gap-6 px-8 pt-8 pb-16 max-[820px]:px-4 max-[820px]:pt-6">
             <Outlet />
           </main>
