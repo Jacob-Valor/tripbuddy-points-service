@@ -232,6 +232,7 @@
   "wallet.capTop": "Entries before {d} aren't loaded here.",
   "wallet.dayBal": "end of day {b}",
   "wallet.olderFailed": "Couldn't load older entries.",
+  "wallet.loadedSr": "Wallet loaded. Balance {b} points.",
   "wallet.noteFailed": "Older entries didn't load, so this covers {d} to today only. Start {s} = today's {b} − net {net}.",
   "wallet.showMore": "Show {n} more",
   "wallet.d.id": "Entry",
@@ -261,6 +262,6 @@
   "wallet.recentStaff": "Recent staff adjustments",
   "wallet.rejectedBy": "Rejected by {who} · {when}",
   "wallet.waitingPill": "{n} waiting for approval",
-  "wallet.liveAll": "Activity shows all {n} entries",
-  "wallet.liveOne": "Activity shows {f}: {n} entries"
+  "wallet.liveAll": "Activity shows {r} of {n} entries",
+  "wallet.liveOne": "Activity shows {f}: {r} of {n} entries"
 }

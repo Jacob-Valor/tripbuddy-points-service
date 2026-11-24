@@ -232,6 +232,7 @@
   "wallet.capTop": "ລາຍການກ່ອນ {d} ບໍ່ໄດ້ໂຫຼດຢູ່ນີ້.",
   "wallet.dayBal": "ທ້າຍມື້ {b}",
   "wallet.olderFailed": "ໂຫຼດລາຍການເກົ່າບໍ່ໄດ້.",
+  "wallet.loadedSr": "ໂຫຼດກະເປົາແລ້ວ. ຍອດ {b} ຄະແນນ.",
   "wallet.noteFailed": "ລາຍການເກົ່າໂຫຼດບໍ່ໄດ້, ສະນັ້ນນີ້ສະແດງແຕ່ {d} ຫາ ມື້ນີ້ເທົ່ານັ້ນ. ເລີ່ມ {s} = ມື້ນີ້ {b} − ສຸດທິ {net}.",
   "wallet.showMore": "ສະແດງອີກ {n}",
   "wallet.d.id": "ລາຍການ",
@@ -261,6 +262,6 @@
   "wallet.recentStaff": "ການປັບຄະແນນລ່າສຸດ",
   "wallet.rejectedBy": "ປະຕິເສດໂດຍ {who} · {when}",
   "wallet.waitingPill": "ລໍຖ້າອະນຸມັດ {n}",
-  "wallet.liveAll": "ການເຄື່ອນໄຫວສະແດງທັງໝົດ {n} ລາຍການ",
-  "wallet.liveOne": "ການເຄື່ອນໄຫວສະແດງ {f}: {n} ລາຍການ"
+  "wallet.liveAll": "ການເຄື່ອນໄຫວສະແດງ {r} ຈາກ {n} ລາຍການ",
+  "wallet.liveOne": "ການເຄື່ອນໄຫວສະແດງ {f}: {r} ຈາກ {n} ລາຍການ"
 }

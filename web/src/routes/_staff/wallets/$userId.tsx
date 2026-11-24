@@ -18,6 +18,7 @@ import { RECENT_EVENT, rememberWallet } from "../../../features/wallets/recent";
 import { balancesAfter, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "../../../features/wallets/statement";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
+import { formatPoints } from "../../../lib/money";
 
 export const Route = createFileRoute("/_staff/wallets/$userId")({ component: Wallet });
 
@@ -49,6 +50,20 @@ function WalletView({ userId }: { userId: string }) {
   useEffect(() => {
     if (loadingRange && !isFetchingNextPage) fetchNextPage();
   }, [loadingRange, isFetchingNextPage, fetchNextPage]);
+  // Retry keeps its alert mounted while it runs (so a keyboard user's focus stays on Retry if it
+  // fails again) and moves focus to Activity when the older entries arrive.
+  const [retrying, setRetrying] = useState(false);
+  const retryOlder = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    const r = await fetchNextPage();
+    setRetrying(false);
+    if (!r.isError) document.getElementById(ACTIVITY_HEADING)?.focus();
+  };
+  // Buttons stay focusable while a page loads (a disabled button drops keyboard focus to <body>).
+  const older = () => {
+    if (!isFetchingNextPage) fetchNextPage();
+  };
 
   // Shared by the waterfall's bars and Activity's filter buttons.
   const [filter, setFilter] = useState<Bucket | "all">("all");
@@ -96,6 +111,10 @@ function WalletView({ userId }: { userId: string }) {
         </div>
       </header>
 
+      {/* Announced once the wallet arrives; the rest of the page is read on demand. */}
+      <p role="status" className="sr-only">
+        {first ? t("wallet.loadedSr", { b: formatPoints(first.balance ?? 0) }) : ""}
+      </p>
       <QueryState query={q} skeleton={<WalletSkeleton />}>
         {(data) => {
           const page = data.pages[0];
@@ -148,22 +167,25 @@ function WalletView({ userId }: { userId: string }) {
                       filter={filter}
                       onFilter={setFilter}
                       notice={
-                        olderFailed ? (
+                        olderFailed || retrying ? (
                           <div
                             role="alert"
                             className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-red-bg px-5 py-2.5 text-sm text-red max-[600px]:px-4"
                           >
                             {t("wallet.olderFailed")}
-                            <Button size="sm" disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                            <Button size="sm" aria-disabled={retrying} onClick={retryOlder}>
                               {t("query.retry")}
                             </Button>
                           </div>
                         ) : (
                           q.hasNextPage &&
                           !loadingRange && (
-                            <p className="m-0 border-b border-line bg-orange-bg px-5 py-2.5 text-xs text-orange max-[600px]:px-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-orange-bg px-5 py-2 text-xs text-orange max-[600px]:px-4">
                               {t("wallet.capTop", { d: formatVientiane(entries.at(-1)?.created_at ?? "") })}
-                            </p>
+                              <Button size="sm" aria-disabled={isFetchingNextPage} onClick={older}>
+                                {t("wallet.more")}
+                              </Button>
+                            </div>
                           )
                         )
                       }
@@ -171,7 +193,7 @@ function WalletView({ userId }: { userId: string }) {
                         q.hasNextPage &&
                         !olderFailed && (
                           <div className="flex justify-center p-3.5">
-                            <Button disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                            <Button aria-disabled={isFetchingNextPage} onClick={older}>
                               {t("wallet.more")}
                             </Button>
                           </div>

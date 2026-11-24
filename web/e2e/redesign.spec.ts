@@ -102,4 +102,40 @@ test("a wallet whose older page fails stops loading, says so, and retries once p
   await page.waitForTimeout(5000);
   await expect(page.getByText("Couldn't load older entries.")).toBeVisible();
   expect(older).toBe(2 * perAttempt);
+  // The alert was re-rendered under the keyboard user: focus is back on Retry, not lost to <body>.
+  await expect(page.getByRole("button", { name: "Retry" })).toBeFocused();
+});
+
+test("Show more moves focus to the first new row, says how many are shown, and a new filter starts over", async ({ page }) => {
+  const now = Date.now();
+  // 45 entries, one about every 22 hours, so the whole list is one page and no older page exists.
+  const entries = Array.from({ length: 45 }, (_, k) => ({
+    id: 700 - k,
+    user_id: "u_e2e_more",
+    type: k % 5 === 2 ? "spend" : "earn",
+    category: k % 5 === 2 ? undefined : "daily",
+    amount: k % 5 === 2 ? -20 : 10,
+    created_at: new Date(now - k * 22 * 3_600_000).toISOString(),
+    source_type: "rule",
+    source_id: String(k),
+  }));
+  await page.route(/\/api\/v1\/admin\/wallets\/u_e2e_more/, (r) => {
+    const data = { balance: 1000, locked: 0, spendable: 1000, last_activity_at: entries[0]?.created_at, entries };
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+  await signIn(page, "e2e-wallet-more", ["bp.read"]);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.goto("/wallets/u_e2e_more");
+  const activity = page.getByRole("region", { name: "Activity" });
+  const rows = activity.getByRole("listitem");
+  await expect(rows.first()).toBeVisible();
+  const first = await rows.count();
+  expect(first).toBeLessThan(45);
+  await page.getByRole("button", { name: /^Show \d+ more$/ }).click();
+  await expect(rows.nth(first).getByRole("button")).toBeFocused();
+  const second = await rows.count();
+  await expect(activity.getByText(`Activity shows ${second} of 45 entries`)).toBeAttached();
+  await activity.getByRole("button", { name: "Spent", exact: true }).click();
+  await activity.getByRole("button", { name: "All", exact: true }).click();
+  await expect(rows).toHaveCount(first);
 });

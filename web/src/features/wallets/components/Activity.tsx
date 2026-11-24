@@ -9,7 +9,7 @@ import {
   RotateCcw,
   Undo2,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Points } from "../../../components/MoneyCell";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
@@ -60,9 +60,21 @@ export function Activity({
 }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
-  // A new filter starts again at the first rows.
-  const [limit, setLimit] = useState({ filter, n: STEP });
-  const n = limit.filter === filter ? limit.n : STEP;
+  // Any filter change, including back to one seen before, starts again at the first rows.
+  const [n, setN] = useState(STEP);
+  const [seen, setSeen] = useState(filter);
+  if (seen !== filter) {
+    setSeen(filter);
+    setN(STEP);
+  }
+  // After Show more, focus moves to the first row it added (index into the rendered rows).
+  const list = useRef<HTMLDivElement>(null);
+  const focusRow = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusRow.current === null) return;
+    list.current?.querySelectorAll<HTMLButtonElement>("li > button")[focusRow.current]?.focus();
+    focusRow.current = null;
+  });
   const shown = filter === "all" ? entries : filterEntries(entries, BUCKET_TYPES[filter]);
   const groups = groupByDay(shown, new Date());
   // Whole days only, so a day's net and end-of-day balance always describe every row under it.
@@ -101,44 +113,53 @@ export function Activity({
           ))}
         </fieldset>
       </div>
-      {/* Says what the list now holds when a bar, a filter button or Older entries changes it. */}
+      {/* Says what the list now holds when a bar, a filter button, Show more or Older entries changes it. */}
       <p aria-live="polite" className="sr-only">
         {filter === "all"
-          ? t("wallet.liveAll", { n: shown.length })
-          : t("wallet.liveOne", { f: t(`wallet.bucket.${filter}`), n: shown.length })}
+          ? t("wallet.liveAll", { r: rows, n: shown.length })
+          : t("wallet.liveOne", { f: t(`wallet.bucket.${filter}`), r: rows, n: shown.length })}
       </p>
       {notice}
-      {groups.length === 0 ? (
-        <p className="m-0 px-5 py-8 text-center text-sm text-muted">{t("wallet.noMatch")}</p>
-      ) : (
-        visible.map((g) => (
-          <div key={g.day}>
-            <div className="flex justify-between gap-3 border-b border-line bg-raised px-5 py-2.5 text-xs font-semibold text-muted max-[600px]:px-4">
-              <h3 className="m-0 text-xs font-semibold">{dayLabel(t, g.kind, g.day, lang)}</h3>
-              <span className="num flex gap-3">
-                <span className="text-ink-2">{signedPoints(g.net)}</span>
-                {dayEnd[g.day] !== undefined && (
-                  <span className="font-normal">{t("wallet.dayBal", { b: formatPoints(dayEnd[g.day] ?? 0) })}</span>
-                )}
-              </span>
+      <div ref={list}>
+        {groups.length === 0 ? (
+          <p className="m-0 px-5 py-8 text-center text-sm text-muted">{t("wallet.noMatch")}</p>
+        ) : (
+          visible.map((g) => (
+            <div key={g.day}>
+              <div className="flex justify-between gap-3 border-b border-line bg-raised px-5 py-2.5 text-xs font-semibold text-muted max-[600px]:px-4">
+                <h3 className="m-0 text-xs font-semibold">{dayLabel(t, g.kind, g.day, lang)}</h3>
+                <span className="num flex gap-3">
+                  <span className="text-ink-2">{signedPoints(g.net)}</span>
+                  {dayEnd[g.day] !== undefined && (
+                    <span className="font-normal">{t("wallet.dayBal", { b: formatPoints(dayEnd[g.day] ?? 0) })}</span>
+                  )}
+                </span>
+              </div>
+              <ul className="m-0 list-none p-0">
+                {g.entries.map((entry) => (
+                  <Row
+                    key={entry.id}
+                    entry={entry}
+                    after={after.get(entry.id ?? 0)}
+                    open={open.has(entry.id ?? 0)}
+                    onToggle={() => toggle(entry.id ?? 0)}
+                  />
+                ))}
+              </ul>
             </div>
-            <ul className="m-0 list-none p-0">
-              {g.entries.map((entry) => (
-                <Row
-                  key={entry.id}
-                  entry={entry}
-                  after={after.get(entry.id ?? 0)}
-                  open={open.has(entry.id ?? 0)}
-                  onToggle={() => toggle(entry.id ?? 0)}
-                />
-              ))}
-            </ul>
-          </div>
-        ))
-      )}
+          ))
+        )}
+      </div>
       {hidden > 0 ? (
         <div className="flex justify-center p-3.5">
-          <Button onClick={() => setLimit({ filter, n: n + STEP })}>{t("wallet.showMore", { n: Math.min(hidden, STEP) })}</Button>
+          <Button
+            onClick={() => {
+              focusRow.current = rows;
+              setN(n + STEP);
+            }}
+          >
+            {t("wallet.showMore", { n: Math.min(hidden, STEP) })}
+          </Button>
         </div>
       ) : (
         footer
