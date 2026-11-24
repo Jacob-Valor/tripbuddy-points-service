@@ -91,5 +91,17 @@
   "reports.growth": "Growth alert",
   "reports.made": "Made",
   "reports.download": "Download CSV",
-  "reports.help": "The monthly job stores each finished Lao month once; the file you download is checked against its stored sha256. Difference must be 0 before sign-off."
+  "reports.help": "The monthly job stores each finished Lao month once; the file you download is checked against its stored sha256. Difference must be 0 before sign-off.",
+  "app.console": "Staff console",
+  "nav.group.monitor": "Monitor",
+  "nav.group.points": "Points",
+  "nav.group.controls": "Controls",
+  "nav.profile": "Profile",
+  "shell.menu": "Open menu",
+  "shell.breadcrumb": "You are here",
+  "shell.account": "Account and settings",
+  "shell.language": "Language",
+  "shell.alertsOpen": "Alerts: {n} open",
+  "env.long": "{env} ENVIRONMENT · test data · changes here never reach users",
+  "env.short": "{env} · test data only"
 }

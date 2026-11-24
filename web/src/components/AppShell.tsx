@@ -1,83 +1,40 @@
-import { Link, Outlet } from "@tanstack/react-router";
-import { useState } from "react";
-import { useAuth } from "../features/auth/SessionProvider";
-import { can, type Permission } from "../features/auth/session";
-import { config } from "../lib/config";
-import { type Lang, useI18n } from "../lib/i18n";
-import { applyThemePref, readThemePref, type ThemePref } from "../lib/theme";
-import { Button } from "./ui/button";
-import { Pill } from "./ui/pill";
-
-const links: { to: string; key: Parameters<ReturnType<typeof useI18n>["t"]>[0]; perm: Permission }[] = [
-  { to: "/", key: "nav.overview", perm: "bp.read" },
-  { to: "/adjustments", key: "nav.adjustments", perm: "bp.read" },
-  { to: "/wallets", key: "nav.wallets", perm: "bp.read" },
-  { to: "/kill-switches", key: "nav.killSwitches", perm: "bp.read" },
-  { to: "/alerts", key: "nav.alerts", perm: "bp.read" },
-  { to: "/reports", key: "nav.reports", perm: "bp.report" },
-];
+import { Outlet } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { EnvStrip } from "./shell/EnvStrip";
+import { Sidebar } from "./shell/Sidebar";
+import { TopBar } from "./shell/TopBar";
 
 export function AppShell() {
-  const { session, signOut } = useAuth();
-  const { t, lang, setLang } = useI18n();
-  const [theme, setTheme] = useState<ThemePref>(() => readThemePref(localStorage));
-  const env = config().environment;
+  const [navOpen, setNavOpen] = useState(false);
+
+  // Phone drawer (spec §3): Esc closes it; opening moves focus to the first link.
+  useEffect(() => {
+    if (!navOpen) return;
+    document.querySelector<HTMLElement>("#sidebar nav a")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setNavOpen(false);
+      document.querySelector<HTMLElement>('[aria-controls="sidebar"]')?.focus();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [navOpen]);
+
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[14rem_1fr]">
-      <aside className="border-line border-b p-4 md:border-r md:border-b-0">
-        <div className="mb-4 flex items-center gap-2 font-semibold">
-          <span className="inline-block size-3 rounded-pill bg-accent" />
-          Buddy Point
-          {env !== "prod" && <Pill tone="warn">{env}</Pill>}
+    <div className="flex min-h-dvh flex-col">
+      <EnvStrip />
+      <div className="grid flex-1 grid-cols-[248px_minmax(0,1fr)] max-[1099px]:grid-cols-[72px_minmax(0,1fr)] max-[600px]:grid-cols-[minmax(0,1fr)]">
+        <Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
+        {navOpen && (
+          <div aria-hidden className="fixed inset-0 z-30 bg-scrim min-[601px]:hidden" onClick={() => setNavOpen(false)} />
+        )}
+        <div className="flex min-w-0 flex-col">
+          <TopBar navOpen={navOpen} onMenu={() => setNavOpen((o) => !o)} />
+          <main className="mx-auto grid w-full max-w-[1200px] content-start gap-6 px-8 pt-8 pb-16 max-[820px]:px-4 max-[820px]:pt-6">
+            <Outlet />
+          </main>
         </div>
-        <nav className="flex flex-wrap gap-1 md:grid">
-          {links
-            .filter((l) => can(session, l.perm))
-            .map((l) => (
-              <Link
-                key={l.to}
-                to={l.to}
-                activeOptions={{ exact: l.to === "/" }}
-                className="rounded-control px-2 py-1 text-sm hover:bg-hover data-[status=active]:bg-active-nav data-[status=active]:font-semibold"
-              >
-                {t(l.key)}
-              </Link>
-            ))}
-        </nav>
-        <div className="mt-6 grid gap-2 text-xs text-muted">
-          <span>{session?.subject}</span>
-          <div className="flex gap-1">
-            {(["lo", "en"] as Lang[]).map((l) => (
-              <Button key={l} size="sm" variant={lang === l ? "primary" : "ghost"} onClick={() => setLang(l)}>
-                {l === "lo" ? "ລາວ" : "EN"}
-              </Button>
-            ))}
-          </div>
-          <fieldset className="flex gap-1">
-            <legend className="sr-only">{t("theme.label")}</legend>
-            {(["system", "light", "dark"] as ThemePref[]).map((p) => (
-              <Button
-                key={p}
-                size="sm"
-                variant={theme === p ? "primary" : "ghost"}
-                aria-pressed={theme === p}
-                onClick={() => {
-                  applyThemePref(p, document.documentElement, localStorage);
-                  setTheme(p);
-                }}
-              >
-                {t(`theme.${p}`)}
-              </Button>
-            ))}
-          </fieldset>
-          <Button variant="secondary" onClick={signOut}>
-            {t("auth.signOut")}
-          </Button>
-        </div>
-      </aside>
-      <main className="p-4 md:p-6">
-        <Outlet />
-      </main>
+      </div>
     </div>
   );
 }
