@@ -38,7 +38,7 @@ export function TopBar({ navOpen, onMenu, search }: { navOpen: boolean; onMenu: 
           </>
         )}
         <b aria-current="page" className="truncate font-semibold">
-          {page ? t(page.key) : t("nav.profile")}
+          {page ? t(page.key) : path === "/profile" ? t("nav.profile") : null}
         </b>
       </nav>
       {search}

@@ -1,15 +1,16 @@
-import { ChevronDown, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronDown, LogOut, User } from "lucide-react";
 import { DropdownMenu as M } from "radix-ui";
-import { useState } from "react";
 import { useAuth } from "../../features/auth/SessionProvider";
-import { type Lang, useI18n } from "../../lib/i18n";
-import { applyThemePref, readThemePref, type ThemePref } from "../../lib/theme";
-import { Segmented } from "../ui/segmented";
+import { useI18n } from "../../lib/i18n";
+import { LangChoice, ThemeChoice } from "./Preferences";
+
+const item =
+  "flex h-9 cursor-pointer items-center gap-2 rounded-control px-2 text-base outline-none data-highlighted:bg-hover [&_svg]:size-4";
 
 export function AccountMenu() {
   const { session, signOut } = useAuth();
-  const { t, lang, setLang } = useI18n();
-  const [theme, setTheme] = useState<ThemePref>(() => readThemePref(localStorage));
+  const { t } = useI18n();
   const who = session?.subject ?? "";
   return (
     <M.Root>
@@ -33,42 +34,25 @@ export function AccountMenu() {
             <b className="truncate text-base">{who}</b>
             <small className="text-xs text-muted">{t("app.console")}</small>
           </div>
+          <M.Item asChild className={item}>
+            <Link to="/profile">
+              <User aria-hidden />
+              {t("nav.profile")}
+            </Link>
+          </M.Item>
           <M.Separator className="my-1 h-px bg-line" />
           {/* Segmented controls keep the menu open; Radix item semantics are for one-shot actions. */}
           <div className="grid gap-1.5 px-2 py-1.5">
             <span className="text-xs font-semibold text-muted">{t("theme.label")}</span>
-            <Segmented<ThemePref>
-              label={t("theme.label")}
-              value={theme}
-              onChange={(p) => {
-                applyThemePref(p, document.documentElement, localStorage);
-                setTheme(p);
-              }}
-              options={[
-                { value: "system", label: [<Monitor key="i" aria-hidden />, t("theme.system")] },
-                { value: "light", label: [<Sun key="i" aria-hidden />, t("theme.light")] },
-                { value: "dark", label: [<Moon key="i" aria-hidden />, t("theme.dark")] },
-              ]}
-            />
+            <ThemeChoice />
           </div>
           <div className="grid gap-1.5 px-2 py-1.5">
             <span className="text-xs font-semibold text-muted">{t("shell.language")}</span>
-            <Segmented<Lang>
-              label={t("shell.language")}
-              value={lang}
-              onChange={setLang}
-              options={[
-                { value: "lo", label: "ລາວ" },
-                { value: "en", label: "English" },
-              ]}
-            />
+            <LangChoice />
           </div>
           <M.Separator className="my-1 h-px bg-line" />
-          <M.Item
-            onSelect={signOut}
-            className="flex h-9 cursor-pointer items-center gap-2 rounded-control px-2 text-base outline-none data-highlighted:bg-hover"
-          >
-            <LogOut aria-hidden className="size-4" />
+          <M.Item onSelect={signOut} className={item}>
+            <LogOut aria-hidden />
             {t("auth.signOut")}
           </M.Item>
         </M.Content>

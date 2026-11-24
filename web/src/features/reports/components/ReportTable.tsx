@@ -1,9 +1,12 @@
 import { createColumnHelper } from "@tanstack/react-table";
+import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type features } from "../../../components/DataTable";
 import { Points } from "../../../components/MoneyCell";
+import { QueryState } from "../../../components/QueryState";
 import { Button } from "../../../components/ui/button";
 import { Pill } from "../../../components/ui/pill";
+import { Skeleton } from "../../../components/ui/skeleton";
 import { ApiError } from "../../../lib/api/errors";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
@@ -16,7 +19,7 @@ export function ReportTable() {
   const { t } = useI18n();
   const reports = useReports();
   const columns = [
-    col.accessor("month", { header: t("reports.month") }),
+    col.accessor("month", { header: t("reports.month"), cell: (c) => <b className="num font-semibold">{c.getValue()}</b> }),
     col.accessor("closing", {
       header: t("reports.closing"),
       meta: { align: "right" },
@@ -30,24 +33,35 @@ export function ReportTable() {
       header: t("reports.growth"),
       cell: (c) => (c.getValue() ? <Pill tone="bad">!</Pill> : "—"),
     }),
-    col.accessor("created_at", { header: t("reports.made"), cell: (c) => formatVientiane(c.getValue() ?? "") }),
-    col.accessor("sha256", { header: "sha256", cell: (c) => <code className="text-xs">{c.getValue()?.slice(0, 12)}…</code> }),
+    col.accessor("created_at", {
+      header: t("reports.made"),
+      cell: (c) => <span className="whitespace-nowrap">{formatVientiane(c.getValue() ?? "")}</span>,
+    }),
+    col.accessor("sha256", {
+      header: "sha256",
+      cell: (c) => <span className="mono text-xs text-ink-2">{c.getValue()?.slice(0, 12)}…</span>,
+    }),
     col.display({
       id: "download",
       header: "",
       cell: (c) => (
         <Button
-          variant="secondary"
+          size="sm"
           onClick={() =>
             downloadReport(c.row.original.month ?? "").catch((e) =>
               toast.error(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e)),
             )
           }
         >
+          <Download aria-hidden />
           {t("reports.download")}
         </Button>
       ),
     }),
   ];
-  return <DataTable label={t("nav.reports")} columns={columns} data={reports.data} loading={reports.isPending} />;
+  return (
+    <QueryState query={reports} skeleton={<Skeleton className="h-48 w-full rounded-card" />}>
+      {(rows) => <DataTable label={t("nav.reports")} columns={columns} data={rows} />}
+    </QueryState>
+  );
 }

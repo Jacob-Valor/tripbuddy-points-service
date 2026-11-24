@@ -141,5 +141,14 @@
   "ks.keyRequired": "Type the switch key first.",
   "ks.toggle": "{key}: {state}",
   "auth.heading": "Buddy Point staff",
-  "auth.staffOnly": "Staff only · access is granted by your team lead"
+  "auth.staffOnly": "Staff only · access is granted by your team lead",
+  "profile.subtitle": "Your TripBuddy staff account. Preferences are saved in this browser.",
+  "profile.expires": "This sign-in pass ends in {n} min and renews by itself while the tab is open.",
+  "profile.prefs": "Preferences",
+  "profile.access": "What you can do",
+  "perm.bp.read": "See points, wallets, alerts and switches",
+  "perm.bp.adjust": "Ask for point adjustments",
+  "perm.bp.approve": "Approve or reject other people's adjustments",
+  "perm.bp.kill_switch": "Turn kill switches off and on",
+  "perm.bp.report": "Download the monthly report"
 }

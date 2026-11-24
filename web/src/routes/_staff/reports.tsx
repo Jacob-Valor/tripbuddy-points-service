@@ -9,8 +9,7 @@ function Reports() {
   const { t } = useI18n();
   return (
     <>
-      <PageHeader title={t("nav.reports")} />
-      <p className="mb-4 max-w-3xl text-sm text-muted">{t("reports.help")}</p>
+      <PageHeader title={t("nav.reports")} subtitle={t("reports.help")} />
       <ReportTable />
     </>
   );

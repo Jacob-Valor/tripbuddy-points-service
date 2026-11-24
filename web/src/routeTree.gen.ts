@@ -14,6 +14,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as StaffIndexRouteImport } from './routes/_staff/index'
 import { Route as StaffAlertsRouteImport } from './routes/_staff/alerts'
 import { Route as StaffKillSwitchesRouteImport } from './routes/_staff/kill-switches'
+import { Route as StaffProfileRouteImport } from './routes/_staff/profile'
 import { Route as StaffReportsRouteImport } from './routes/_staff/reports'
 import { Route as StaffAdjustmentsIndexRouteImport } from './routes/_staff/adjustments/index'
 import { Route as StaffAdjustmentsAdjustmentIdRouteImport } from './routes/_staff/adjustments/$adjustmentId'
@@ -42,6 +43,11 @@ const StaffAlertsRoute = StaffAlertsRouteImport.update({
 const StaffKillSwitchesRoute = StaffKillSwitchesRouteImport.update({
   id: '/kill-switches',
   path: '/kill-switches',
+  getParentRoute: () => StaffRoute,
+} as any)
+const StaffProfileRoute = StaffProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
   getParentRoute: () => StaffRoute,
 } as any)
 const StaffReportsRoute = StaffReportsRouteImport.update({
@@ -76,6 +82,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/alerts': typeof StaffAlertsRoute
   '/kill-switches': typeof StaffKillSwitchesRoute
+  '/profile': typeof StaffProfileRoute
   '/reports': typeof StaffReportsRoute
   '/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
   '/wallets/$userId': typeof StaffWalletsUserIdRoute
@@ -86,6 +93,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/alerts': typeof StaffAlertsRoute
   '/kill-switches': typeof StaffKillSwitchesRoute
+  '/profile': typeof StaffProfileRoute
   '/reports': typeof StaffReportsRoute
   '/': typeof StaffIndexRoute
   '/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
@@ -99,6 +107,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_staff/alerts': typeof StaffAlertsRoute
   '/_staff/kill-switches': typeof StaffKillSwitchesRoute
+  '/_staff/profile': typeof StaffProfileRoute
   '/_staff/reports': typeof StaffReportsRoute
   '/_staff/': typeof StaffIndexRoute
   '/_staff/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
@@ -113,6 +122,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/alerts'
     | '/kill-switches'
+    | '/profile'
     | '/reports'
     | '/adjustments/$adjustmentId'
     | '/wallets/$userId'
@@ -123,6 +133,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/alerts'
     | '/kill-switches'
+    | '/profile'
     | '/reports'
     | '/'
     | '/adjustments/$adjustmentId'
@@ -135,6 +146,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_staff/alerts'
     | '/_staff/kill-switches'
+    | '/_staff/profile'
     | '/_staff/reports'
     | '/_staff/'
     | '/_staff/adjustments/$adjustmentId'
@@ -185,6 +197,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffKillSwitchesRouteImport
       parentRoute: typeof StaffRoute
     }
+    '/_staff/profile': {
+      id: '/_staff/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof StaffProfileRouteImport
+      parentRoute: typeof StaffRoute
+    }
     '/_staff/reports': {
       id: '/_staff/reports'
       path: '/reports'
@@ -226,6 +245,7 @@ declare module '@tanstack/react-router' {
 interface StaffRouteChildren {
   StaffAlertsRoute: typeof StaffAlertsRoute
   StaffKillSwitchesRoute: typeof StaffKillSwitchesRoute
+  StaffProfileRoute: typeof StaffProfileRoute
   StaffReportsRoute: typeof StaffReportsRoute
   StaffIndexRoute: typeof StaffIndexRoute
   StaffAdjustmentsAdjustmentIdRoute: typeof StaffAdjustmentsAdjustmentIdRoute
@@ -237,6 +257,7 @@ interface StaffRouteChildren {
 const StaffRouteChildren: StaffRouteChildren = {
   StaffAlertsRoute: StaffAlertsRoute,
   StaffKillSwitchesRoute: StaffKillSwitchesRoute,
+  StaffProfileRoute: StaffProfileRoute,
   StaffReportsRoute: StaffReportsRoute,
   StaffIndexRoute: StaffIndexRoute,
   StaffAdjustmentsAdjustmentIdRoute: StaffAdjustmentsAdjustmentIdRoute,
