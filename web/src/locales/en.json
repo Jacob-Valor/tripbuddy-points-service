@@ -125,5 +125,19 @@
   "adj.applyNow": "Apply now",
   "adj.sendForApproval": "Send for approval",
   "adj.decision": "Decision",
-  "adj.undecided": "Waiting for a second person to approve or reject."
+  "adj.undecided": "Waiting for a second person to approve or reject.",
+  "common.copy": "Copy {what}",
+  "common.copied": "{what} copied",
+  "common.copyFailed": "Couldn't copy: the browser blocked the clipboard.",
+  "wallet.lookupHelp": "Open a member's points wallet by their user id.",
+  "wallet.recent": "Recently opened",
+  "wallet.spendableHelp": "Can be used now",
+  "wallet.lockedHelp": "Earned in the last 7 days; usable when the lock ends",
+  "wallet.balanceHelp": "Spendable + locked",
+  "wallet.emptyTitle": "No points yet",
+  "wallet.emptyHelp": "This wallet has no ledger entries. Points appear here when the member earns them or staff adjust them.",
+  "ks.help": "Turning a switch off stops new points for that rule or sponsor at once. Points already given stay.",
+  "ks.anotherKey": "Switch off another key",
+  "ks.keyRequired": "Type the switch key first.",
+  "ks.toggle": "{key}: {state}"
 }

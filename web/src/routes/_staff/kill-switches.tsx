@@ -9,7 +9,7 @@ function KillSwitches() {
   const { t } = useI18n();
   return (
     <>
-      <PageHeader title={t("nav.killSwitches")} />
+      <PageHeader title={t("nav.killSwitches")} subtitle={t("ks.help")} />
       <KillSwitchTable />
     </>
   );

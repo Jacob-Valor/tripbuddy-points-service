@@ -21,6 +21,7 @@ export function ReasonDialog({
   confirmLabel,
   danger,
   onConfirm,
+  extra,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -29,6 +30,8 @@ export function ReasonDialog({
   confirmLabel: string;
   danger?: boolean;
   onConfirm: (reason: string) => Promise<void>;
+  /** Fields that belong before the reason (the key when switching off a new one). */
+  extra?: ReactNode;
 }) {
   const { t } = useI18n();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -43,13 +46,14 @@ export function ReasonDialog({
       reset();
       onOpenChange(false);
     } catch (e) {
-      setServerError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
+      setServerError(e instanceof ApiError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e));
     }
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={title}>
       <form onSubmit={submit} className="grid gap-4">
         <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
+        {extra}
         <Label>
           {t("common.reason")}
           <Textarea autoFocus aria-invalid={!!formState.errors.reason} {...register("reason")} />

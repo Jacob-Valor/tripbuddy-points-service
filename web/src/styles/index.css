@@ -153,11 +153,14 @@ html {
   outline-offset: 2px;
 }
 
-.num {
-  font-variant-numeric: tabular-nums;
-}
+/* In a layer so utilities (text-2xl, text-xs) can override them. */
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
 
-.mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  .mono {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
 }

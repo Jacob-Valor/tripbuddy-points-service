@@ -1,38 +1,33 @@
 import { Points } from "../../../components/MoneyCell";
-import { formatVientiane } from "../../../lib/dates";
+import { cn } from "../../../lib/cn";
 import { useI18n } from "../../../lib/i18n";
 import { formatLAK, pointsToLAK } from "../../../lib/money";
 
-export function WalletSummary({
-  balance,
-  locked,
-  spendable,
-  lastActivity,
-}: {
-  balance: number;
-  locked: number;
-  spendable: number;
-  lastActivity?: string | null;
-}) {
+// Spendable leads: it is what the member can use now. Server: locked = clamp(raw, 0, balance),
+// spendable = balance − locked (ledger/service.go), so balance = spendable + locked (spec §9).
+export function WalletSummary({ balance, locked, spendable }: { balance: number; locked: number; spendable: number }) {
   const { t } = useI18n();
   const cells = [
-    { label: t("wallet.balance"), v: balance },
-    { label: t("wallet.locked"), v: locked },
-    { label: t("wallet.spendable"), v: spendable },
+    { label: t("wallet.spendable"), help: t("wallet.spendableHelp"), v: spendable, lead: true },
+    { label: t("wallet.locked"), help: t("wallet.lockedHelp"), v: locked, lead: false },
+    { label: t("wallet.balance"), help: t("wallet.balanceHelp"), v: balance, lead: false },
   ];
   return (
-    <div className="grid gap-4 sm:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-3">
       {cells.map((c) => (
-        <div key={c.label} className="rounded-card border border-line bg-surface p-4">
-          <div className="text-sm text-muted">{c.label}</div>
-          <Points value={c.v} className="block text-left text-2xl font-semibold" />
-          <div className="num text-left text-xs text-muted">{formatLAK(pointsToLAK(c.v))}</div>
+        <div
+          key={c.label}
+          className={cn(
+            "grid gap-1 rounded-card border bg-surface p-4 shadow-card md:p-5",
+            c.lead ? "border-line-strong" : "border-line",
+          )}
+        >
+          <span className="text-sm font-semibold text-ink-2">{c.label}</span>
+          <Points value={c.v} className={cn("font-bold", c.lead ? "text-3xl" : "text-2xl")} />
+          <span className="num text-sm text-muted">{formatLAK(pointsToLAK(c.v))}</span>
+          <span className="text-xs text-muted">{c.help}</span>
         </div>
       ))}
-      <div className="rounded-card border border-line bg-surface p-4">
-        <div className="text-sm text-muted">{t("wallet.lastActivity")}</div>
-        <div className="mt-1">{lastActivity ? formatVientiane(lastActivity) : "—"}</div>
-      </div>
     </div>
   );
 }
