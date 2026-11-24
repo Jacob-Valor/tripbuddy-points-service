@@ -3,12 +3,11 @@ import { Points } from "../../../components/MoneyCell";
 import { cn } from "../../../lib/cn";
 import { formatDay } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
-import { formatLAK, formatPoints, pointsToLAK } from "../../../lib/money";
+import { formatLAK, formatPoints, pointsToLAK, signedPoints as signed } from "../../../lib/money";
 import type { Bucket } from "../activity";
 import type { Waterfall as Steps, Unlocks } from "../statement";
 import { Waterfall } from "./Waterfall";
 
-const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatPoints(Math.abs(n))}`;
 const dayOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
 const timeOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(11, 16);
 
@@ -23,6 +22,7 @@ export function BalanceCard({
   from,
   capped,
   loadingRange,
+  olderFailed,
   count,
   filter,
   filtered,
@@ -38,6 +38,7 @@ export function BalanceCard({
   from: string;
   capped: boolean;
   loadingRange: boolean;
+  olderFailed: boolean;
   count: number;
   filter: Bucket | "all";
   filtered: number;
@@ -53,8 +54,11 @@ export function BalanceCard({
   const nums = { d: fromLabel, n: count, s: formatPoints(steps.start), b: formatPoints(balance), net: signed(steps.net) };
   const note = loadingRange
     ? t("wallet.noteLoading")
-    : (capped ? t("wallet.noteCapped", { ...nums, cap: count }) : t("wallet.noteFull", nums)) +
-      (steps.refunds ? t("wallet.spentNet", { r: signed(steps.refunds) }) : "");
+    : (olderFailed
+        ? t("wallet.noteFailed", nums)
+        : capped
+          ? t("wallet.noteCapped", { ...nums, cap: count })
+          : t("wallet.noteFull", nums)) + (steps.refunds ? t("wallet.spentNet", { r: signed(steps.refunds) }) : "");
   return (
     <section className="grid overflow-hidden rounded-card border border-line bg-surface shadow-card min-[901px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <div className="grid content-start gap-1 p-5 md:p-6">

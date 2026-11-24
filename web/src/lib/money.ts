@@ -13,6 +13,11 @@ export function formatPoints(n: number): string {
   return lo.format(whole(n));
 }
 
+// A movement for display: "+2,000", "−1,500" (U+2212, the same glyph the charts draw), "0".
+export function signedPoints(n: number): string {
+  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatPoints(Math.abs(n))}`;
+}
+
 export function pointsToLAK(points: number): number {
   return whole(points) * POINT_VALUE_LAK;
 }

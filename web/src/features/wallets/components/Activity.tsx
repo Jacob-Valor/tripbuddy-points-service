@@ -11,10 +11,11 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Points } from "../../../components/MoneyCell";
+import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { formatDay, formatTimeVientiane, formatVientiane } from "../../../lib/dates";
 import { type Translate, useI18n } from "../../../lib/i18n";
-import { formatPoints } from "../../../lib/money";
+import { formatPoints, signedPoints } from "../../../lib/money";
 import { BUCKET_TYPES, type Bucket, groupByDay } from "../activity";
 import type { Entry } from "../api";
 import { filterEntries } from "../filter";
@@ -33,8 +34,10 @@ const FILTERS: (Bucket | "all")[] = ["all", "earned", "spent", "adjusted", "lost
 // The wallet's ledger, read like a statement: one group per Vientiane day with its net change and
 // the balance at the end of that day. The filter is shared with the waterfall's bars. A row opens
 // to its id, exact time, source and the balance right after it; open rows survive re-renders
-// (refetches, Older entries) because the open set is kept by entry id.
-export const ACTIVITY_ID = "wallet-activity";
+// (refetches, Older entries) because the open set is kept by entry id. Whole days are rendered
+// about 20 rows at a time, so the rail and the page below are not 200 Tab stops away.
+export const ACTIVITY_HEADING = "wallet-activity";
+const STEP = 20;
 
 export function Activity({
   entries,
@@ -42,7 +45,7 @@ export function Activity({
   after,
   filter,
   onFilter,
-  capNote,
+  notice,
   footer,
 }: {
   entries: Entry[];
@@ -50,23 +53,39 @@ export function Activity({
   after: Map<number, number>;
   filter: Bucket | "all";
   onFilter: (f: Bucket | "all") => void;
-  capNote?: string;
+  // Said above the rows: what isn't loaded (the cap) or what failed to load.
+  notice?: ReactNode;
+  // After the last loaded row: Older entries.
   footer?: ReactNode;
 }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  // A new filter starts again at the first rows.
+  const [limit, setLimit] = useState({ filter, n: STEP });
+  const n = limit.filter === filter ? limit.n : STEP;
   const shown = filter === "all" ? entries : filterEntries(entries, BUCKET_TYPES[filter]);
   const groups = groupByDay(shown, new Date());
+  // Whole days only, so a day's net and end-of-day balance always describe every row under it.
+  const visible: typeof groups = [];
+  let rows = 0;
+  for (const g of groups) {
+    if (rows >= n) break;
+    visible.push(g);
+    rows += g.entries.length;
+  }
+  const hidden = shown.length - rows;
   const toggle = (id: number) =>
     setOpen((s) => {
-      const n = new Set(s);
-      if (!n.delete(id)) n.add(id);
-      return n;
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
     });
   return (
-    <Card id={ACTIVITY_ID} tabIndex={-1} className="scroll-mt-20 overflow-hidden p-0 outline-none md:p-0">
+    <Card role="region" aria-labelledby={ACTIVITY_HEADING} className="overflow-hidden p-0 md:p-0">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 max-[600px]:px-4">
-        <h2 className="m-0 text-lg font-semibold">{t("wallet.activity")}</h2>
+        <h2 id={ACTIVITY_HEADING} tabIndex={-1} className="m-0 scroll-mt-24 text-lg font-semibold">
+          {t("wallet.activity")}
+        </h2>
         <fieldset className="m-0 flex flex-wrap gap-0.5 rounded-control border-0 bg-hover p-0.5">
           <legend className="sr-only">{t("wallet.type")}</legend>
           {FILTERS.map((f) => (
@@ -82,21 +101,22 @@ export function Activity({
           ))}
         </fieldset>
       </div>
-      {/* Says what the list now holds when a bar or a filter button changes it. */}
+      {/* Says what the list now holds when a bar, a filter button or Older entries changes it. */}
       <p aria-live="polite" className="sr-only">
         {filter === "all"
           ? t("wallet.liveAll", { n: shown.length })
           : t("wallet.liveOne", { f: t(`wallet.bucket.${filter}`), n: shown.length })}
       </p>
+      {notice}
       {groups.length === 0 ? (
         <p className="m-0 px-5 py-8 text-center text-sm text-muted">{t("wallet.noMatch")}</p>
       ) : (
-        groups.map((g) => (
-          <section key={g.day} aria-label={dayLabel(t, g.kind, g.day, lang)}>
+        visible.map((g) => (
+          <div key={g.day}>
             <div className="flex justify-between gap-3 border-b border-line bg-raised px-5 py-2.5 text-xs font-semibold text-muted max-[600px]:px-4">
-              <span>{dayLabel(t, g.kind, g.day, lang)}</span>
+              <h3 className="m-0 text-xs font-semibold">{dayLabel(t, g.kind, g.day, lang)}</h3>
               <span className="num flex gap-3">
-                <span className="text-ink-2">{`${g.net > 0 ? "+" : ""}${formatPoints(g.net)}`}</span>
+                <span className="text-ink-2">{signedPoints(g.net)}</span>
                 {dayEnd[g.day] !== undefined && (
                   <span className="font-normal">{t("wallet.dayBal", { b: formatPoints(dayEnd[g.day] ?? 0) })}</span>
                 )}
@@ -113,11 +133,16 @@ export function Activity({
                 />
               ))}
             </ul>
-          </section>
+          </div>
         ))
       )}
-      {capNote && <p className="m-0 px-5 pt-3.5 text-center text-xs text-orange max-[600px]:px-4">{capNote}</p>}
-      {footer}
+      {hidden > 0 ? (
+        <div className="flex justify-center p-3.5">
+          <Button onClick={() => setLimit({ filter, n: n + STEP })}>{t("wallet.showMore", { n: Math.min(hidden, STEP) })}</Button>
+        </div>
+      ) : (
+        footer
+      )}
     </Card>
   );
 }
@@ -139,7 +164,7 @@ function Row({ entry, after, open, onToggle }: { entry: Entry; after?: number; o
       <button
         type="button"
         aria-expanded={open}
-        aria-controls={panel}
+        aria-controls={open ? panel : undefined}
         onClick={onToggle}
         className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-5 py-3 text-left hover:bg-raised max-[600px]:px-4"
       >

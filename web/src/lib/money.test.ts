@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatLAK, formatPoints, pointsToLAK } from "./money";
+import { formatLAK, formatPoints, pointsToLAK, signedPoints } from "./money";
 
 describe("money", () => {
   // Fixed "," grouping as LAK is written in Laos ("20,000 ກີບ"); not the browser's ICU, which
@@ -8,6 +8,11 @@ describe("money", () => {
     expect(formatPoints(1234567)).toBe("1,234,567");
     expect(formatPoints(-2000)).toBe("-2,000");
     expect(formatPoints(0)).toBe("0");
+  });
+  test("a movement shows its sign, with a true minus as in the chart", () => {
+    expect(signedPoints(2000)).toBe("+2,000");
+    expect(signedPoints(-1500)).toBe("−1,500");
+    expect(signedPoints(0)).toBe("0");
   });
   test("LAK is points × 10 and always labelled", () => {
     expect(pointsToLAK(1225)).toBe(12250);

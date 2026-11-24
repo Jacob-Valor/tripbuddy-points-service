@@ -19,7 +19,10 @@ export function QueryState<T>({
 }) {
   const { t } = useI18n();
   if (query.isPending) return <>{skeleton}</>;
-  const why = query.isError ? describeQueryError(query.error) : null;
+  // A failed later page of an infinite list: the first page is fine, and the list itself says what
+  // didn't load (with its own retry), so no page-wide "can't reach" banner.
+  const olderOnly = "isFetchNextPageError" in query && query.isFetchNextPageError === true;
+  const why = query.isError && !olderOnly ? describeQueryError(query.error) : null;
   const error = why && (
     <div
       role="alert"

@@ -11,58 +11,65 @@ import { APPROVAL_THRESHOLD } from "../../adjustments/schema";
 import { sourceLabel } from "../labels";
 import type { Sources } from "../statement";
 
-// What needs attention for this member first (their requests waiting for a second person), then
-// where their points came from (G), recent staff decisions, and the rules staff are asked about.
-export function MemberRail({ userId, src, refunds }: { userId: string; src: Sources | null; refunds: number }) {
+// What needs attention for this member: their requests waiting for a second person. It comes
+// before Activity in the page (first on one column, top of the rail on wide screens).
+export function PendingCard({ userId }: { userId: string }) {
   const { t } = useI18n();
   const pending = useAdjustments("pending", userId);
+  const waiting = pending.data?.length ?? 0;
+  return (
+    <Card className="grid gap-3">
+      <CardTitle className="flex items-center justify-between gap-2">
+        {t("wallet.waiting")}
+        {waiting > 0 && (
+          <Pill tone="warn" aria-label={t("wallet.waitingPill", { n: waiting })}>
+            {waiting}
+          </Pill>
+        )}
+      </CardTitle>
+      {pending.isPending ? (
+        <Skeleton className="h-24 rounded-control" />
+      ) : pending.isError ? (
+        <p className="m-0 text-sm text-red">{t("query.error")}</p>
+      ) : waiting === 0 ? (
+        <p className="m-0 text-sm text-muted">{t("wallet.noneWaiting")}</p>
+      ) : (
+        pending.data.map((a) => (
+          <div key={a.id} className="grid gap-1.5 rounded-nested border border-line bg-raised p-3">
+            <span className="flex items-baseline justify-between gap-2">
+              {/* Not in the wallet yet: ink, not the green of a real gain. */}
+              <Points value={a.amount} signed className="text-ink" />
+              <Pill tone="warn">{t("adj.status.pending")}</Pill>
+            </span>
+            <span className="text-ink-2">{a.reason}</span>
+            <small className="text-xs text-muted">
+              {t("wallet.requestedBy", { who: a.requested_by, when: formatVientiane(a.requested_at) })}
+            </small>
+            <Link
+              to="/adjustments/$adjustmentId"
+              params={{ adjustmentId: a.id }}
+              className="inline-flex min-h-6 items-center text-sm font-semibold underline underline-offset-4"
+            >
+              {t("wallet.review")}
+            </Link>
+          </div>
+        ))
+      )}
+    </Card>
+  );
+}
+
+// After Activity: where the points came from (G), recent staff decisions, and the rules staff are
+// asked about. Sticky on wide screens, scrolling inside itself when taller than the window.
+export function MemberRail({ userId, src, refunds }: { userId: string; src: Sources | null; refunds: number }) {
+  const { t } = useI18n();
   const approved = useAdjustments("approved", userId);
   const rejected = useAdjustments("rejected", userId);
   const decided = [...(approved.data ?? []), ...(rejected.data ?? [])]
     .sort((a, b) => (b.decided_at ?? b.requested_at).localeCompare(a.decided_at ?? a.requested_at))
     .slice(0, 3);
-  const waiting = pending.data?.length ?? 0;
   return (
     <div className="grid content-start gap-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-      <Card className="grid gap-3">
-        <CardTitle className="flex items-center justify-between gap-2">
-          {t("wallet.waiting")}
-          {waiting > 0 && (
-            <Pill tone="warn" aria-label={t("wallet.waitingPill", { n: waiting })}>
-              {waiting}
-            </Pill>
-          )}
-        </CardTitle>
-        {pending.isPending ? (
-          <Skeleton className="h-24 rounded-control" />
-        ) : pending.isError ? (
-          <p className="m-0 text-sm text-red">{t("query.error")}</p>
-        ) : waiting === 0 ? (
-          <p className="m-0 text-sm text-muted">{t("wallet.noneWaiting")}</p>
-        ) : (
-          pending.data.map((a) => (
-            <div key={a.id} className="grid gap-1.5 rounded-nested border border-line bg-raised p-3">
-              <span className="flex items-baseline justify-between gap-2">
-                {/* Not in the wallet yet: ink, not the green of a real gain. */}
-                <Points value={a.amount} signed className="text-ink" />
-                <Pill tone="warn">{t("adj.status.pending")}</Pill>
-              </span>
-              <span className="text-ink-2">{a.reason}</span>
-              <small className="text-xs text-muted">
-                {t("wallet.requestedBy", { who: a.requested_by, when: formatVientiane(a.requested_at) })}
-              </small>
-              <Link
-                to="/adjustments/$adjustmentId"
-                params={{ adjustmentId: a.id }}
-                className="inline-flex min-h-6 items-center text-sm font-semibold underline underline-offset-4"
-              >
-                {t("wallet.review")}
-              </Link>
-            </div>
-          ))
-        )}
-      </Card>
-
       {src && src.total > 0 && <SourcesCard src={src} refunds={refunds} />}
 
       {decided.length > 0 && (
@@ -111,8 +118,9 @@ export function MemberRail({ userId, src, refunds }: { userId: string; src: Sour
   );
 }
 
-// Greys only (status colours are taken), so the fourth slice is striped and every slice is also
-// named with its points and share in the list; the ring itself is decoration for that list.
+// Greys only (status colours are taken), so the third slice is striped and the fourth dotted (a
+// plain pale grey would vanish on the card), and every slice is also named with its points and
+// share in the list; the ring itself is decoration for that list.
 const SLICES = [
   { stroke: "var(--ink)", swatch: "bg-ink" },
   { stroke: "var(--muted)", swatch: "bg-muted" },
@@ -121,7 +129,10 @@ const SLICES = [
     swatch:
       "bg-[repeating-linear-gradient(-45deg,var(--muted),var(--muted)_2px,transparent_2px,transparent_4px)] border border-muted",
   },
-  { stroke: "var(--line-strong)", swatch: "bg-line-strong border border-muted" },
+  {
+    stroke: "url(#src-dots)",
+    swatch: "bg-[radial-gradient(var(--muted)_1px,transparent_1.2px)] bg-size-[3px_3px] border border-muted",
+  },
 ];
 
 function SourcesCard({ src, refunds }: { src: Sources; refunds: number }) {
@@ -148,6 +159,10 @@ function SourcesCard({ src, refunds }: { src: Sources; refunds: number }) {
               <pattern id="src-stripes" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <rect width="5" height="5" fill="var(--surface)" />
                 <rect width="2" height="5" fill="var(--muted)" />
+              </pattern>
+              <pattern id="src-dots" width="4" height="4" patternUnits="userSpaceOnUse">
+                <rect width="4" height="4" fill="var(--surface)" />
+                <circle cx="2" cy="2" r="1.2" fill="var(--muted)" />
               </pattern>
             </defs>
             {src.parts.map((p, k) => {

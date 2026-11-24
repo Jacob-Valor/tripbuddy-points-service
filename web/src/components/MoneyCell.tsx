@@ -1,5 +1,5 @@
 import { cn } from "../lib/cn";
-import { formatPoints } from "../lib/money";
+import { formatPoints, signedPoints } from "../lib/money";
 
 // Points with tabular digits; negative amounts in red, never colour alone (sign kept). `signed`
 // marks a movement (+2,000 in green) rather than a balance.
@@ -13,8 +13,7 @@ export function Points({ value, signed, className }: { value: number; signed?: b
         className,
       )}
     >
-      {signed && value > 0 ? "+" : ""}
-      {formatPoints(value)}
+      {signed || value < 0 ? signedPoints(value) : formatPoints(value)}
     </span>
   );
 }

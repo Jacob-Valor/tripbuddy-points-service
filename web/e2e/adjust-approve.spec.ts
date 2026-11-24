@@ -45,7 +45,7 @@ test("two people: A requests 2,000 points, A cannot approve, B approves, the wal
   // The waterfall's Staff adjustments bar filters Activity; the row opens to its adjustment.
   await b.getByRole("button", { name: /^Staff adjustments \+2,000: show in Activity$/ }).click();
   await expect(b.getByRole("button", { name: "Staff adjustments", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(b.locator("#wallet-activity li")).toHaveCount(1);
+  await expect(b.getByRole("region", { name: "Activity" }).getByRole("listitem")).toHaveCount(1);
   await entry.getByRole("button").click();
   await expect(entry.getByRole("link", { name: "Open adjustment" })).toBeVisible();
   // The wallet is remembered in the sidebar, and its requests open filtered to this member.

@@ -60,3 +60,46 @@ test("the password can be shown and hidden again without losing what was typed",
   await page.getByRole("button", { name: "Hide password" }).click();
   await expect(field).toHaveAttribute("type", "password");
 });
+
+test("a wallet whose older page fails stops loading, says so, and retries once per click", async ({ page }) => {
+  // Page 1: 50 entries from the last few hours, so the page wants more to cover 30 days.
+  // Page 2 always fails.
+  const now = Date.now();
+  const entries = Array.from({ length: 50 }, (_, k) => ({
+    id: 900 - k,
+    user_id: "u_e2e_fail",
+    type: "earn",
+    category: "play",
+    amount: 10,
+    created_at: new Date(now - k * 60_000).toISOString(),
+    source_type: "rule",
+    source_id: String(k),
+  }));
+  let older = 0;
+  await page.route(/\/api\/v1\/admin\/wallets\/u_e2e_fail/, (r) => {
+    if (new URL(r.request().url()).searchParams.has("before")) {
+      older++;
+      return r.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: '{"success":false,"error":{"code":"INTERNAL","message":"boom","status_code":500}}',
+      });
+    }
+    const data = { balance: 500, locked: 500, spendable: 0, last_activity_at: entries[0]?.created_at, entries, next_before: 851 };
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+  await signIn(page, "e2e-wallet-fail", ["bp.read"]);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.goto("/wallets/u_e2e_fail");
+  // One attempt is the request plus the query client's two 5xx retries.
+  await expect(page.getByText("Couldn't load older entries.")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Loading the last 30 days…")).toHaveCount(0);
+  const perAttempt = older;
+  expect(perAttempt).toBeLessThanOrEqual(3);
+  await page.waitForTimeout(4000);
+  expect(older).toBe(perAttempt);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await page.waitForTimeout(5000);
+  await expect(page.getByText("Couldn't load older entries.")).toBeVisible();
+  expect(older).toBe(2 * perAttempt);
+});

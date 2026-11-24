@@ -10,9 +10,9 @@ import { Skeleton } from "../../../components/ui/skeleton";
 import { NewAdjustmentDialog } from "../../../features/adjustments/components/NewAdjustmentDialog";
 import { BUCKET_TYPES, type Bucket } from "../../../features/wallets/activity";
 import { useWallet } from "../../../features/wallets/api";
-import { ACTIVITY_ID, Activity } from "../../../features/wallets/components/Activity";
+import { ACTIVITY_HEADING, Activity } from "../../../features/wallets/components/Activity";
 import { BalanceCard } from "../../../features/wallets/components/BalanceCard";
-import { MemberRail } from "../../../features/wallets/components/MemberRail";
+import { MemberRail, PendingCard } from "../../../features/wallets/components/MemberRail";
 import { filterEntries } from "../../../features/wallets/filter";
 import { RECENT_EVENT, rememberWallet } from "../../../features/wallets/recent";
 import { balancesAfter, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "../../../features/wallets/statement";
@@ -43,8 +43,9 @@ function WalletView({ userId }: { userId: string }) {
   const first = q.data?.pages[0];
   const loaded = q.data?.pages.flatMap((p) => p?.entries ?? []) ?? [];
   // Pages of 50 until the last 30 days are covered (capped), so the chart covers what it says.
-  const loadingRange = needsMorePages(loaded, new Date(), q.hasNextPage);
-  const { fetchNextPage, isFetchingNextPage } = q;
+  // A failed page stops that: the chart then says what it covers, and Retry tries once more.
+  const { fetchNextPage, isFetchingNextPage, isFetchNextPageError: olderFailed } = q;
+  const loadingRange = !olderFailed && needsMorePages(loaded, new Date(), q.hasNextPage);
   useEffect(() => {
     if (loadingRange && !isFetchingNextPage) fetchNextPage();
   }, [loadingRange, isFetchingNextPage, fetchNextPage]);
@@ -53,7 +54,7 @@ function WalletView({ userId }: { userId: string }) {
   const [filter, setFilter] = useState<Bucket | "all">("all");
   const onBar = (b: Bucket) => setFilter((f) => (f === b ? "all" : b));
   const jump = () => {
-    const el = document.getElementById(ACTIVITY_ID);
+    const el = document.getElementById(ACTIVITY_HEADING);
     el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     el?.focus({ preventScroll: true });
   };
@@ -118,6 +119,7 @@ function WalletView({ userId }: { userId: string }) {
                 from={win.from}
                 capped={win.capped}
                 loadingRange={loadingRange}
+                olderFailed={olderFailed}
                 count={steps.count}
                 filter={filter}
                 filtered={filtered}
@@ -125,35 +127,62 @@ function WalletView({ userId }: { userId: string }) {
                 onClear={() => setFilter("all")}
                 onJump={jump}
               />
-              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-                {entries.length === 0 ? (
-                  <Card className="grid justify-items-center gap-1.5 py-12 text-center">
-                    <img src="/buddy-happy.png" alt="" width={56} height={60} />
-                    <b className="text-lg">{t("wallet.emptyTitle")}</b>
-                    <span className="max-w-sm text-sm text-muted">{t("wallet.emptyHelp")}</span>
-                  </Card>
-                ) : (
-                  <Activity
-                    entries={entries}
-                    dayEnd={dayEnd}
-                    after={after}
-                    filter={filter}
-                    onFilter={setFilter}
-                    capNote={
-                      q.hasNextPage ? t("wallet.capTop", { d: formatVientiane(entries.at(-1)?.created_at ?? "") }) : undefined
-                    }
-                    footer={
-                      q.hasNextPage && (
-                        <div className="flex justify-center p-3.5">
-                          <Button disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
-                            {t("wallet.more")}
-                          </Button>
-                        </div>
-                      )
-                    }
-                  />
-                )}
-                <MemberRail userId={userId} src={sources(inWindow)} refunds={steps.refunds} />
+              {/* DOM order: waiting requests, Activity, the rest of the rail. One column reads in
+                  that order; wide screens put the requests above the rail beside Activity. */}
+              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
+                <div className="lg:col-start-2 lg:row-start-1">
+                  <PendingCard userId={userId} />
+                </div>
+                <div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+                  {entries.length === 0 ? (
+                    <Card className="grid justify-items-center gap-1.5 py-12 text-center">
+                      <img src="/buddy-happy.png" alt="" width={56} height={60} />
+                      <b className="text-lg">{t("wallet.emptyTitle")}</b>
+                      <span className="max-w-sm text-sm text-muted">{t("wallet.emptyHelp")}</span>
+                    </Card>
+                  ) : (
+                    <Activity
+                      entries={entries}
+                      dayEnd={dayEnd}
+                      after={after}
+                      filter={filter}
+                      onFilter={setFilter}
+                      notice={
+                        olderFailed ? (
+                          <div
+                            role="alert"
+                            className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-red-bg px-5 py-2.5 text-sm text-red max-[600px]:px-4"
+                          >
+                            {t("wallet.olderFailed")}
+                            <Button size="sm" disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                              {t("query.retry")}
+                            </Button>
+                          </div>
+                        ) : (
+                          q.hasNextPage &&
+                          !loadingRange && (
+                            <p className="m-0 border-b border-line bg-orange-bg px-5 py-2.5 text-xs text-orange max-[600px]:px-4">
+                              {t("wallet.capTop", { d: formatVientiane(entries.at(-1)?.created_at ?? "") })}
+                            </p>
+                          )
+                        )
+                      }
+                      footer={
+                        q.hasNextPage &&
+                        !olderFailed && (
+                          <div className="flex justify-center p-3.5">
+                            <Button disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                              {t("wallet.more")}
+                            </Button>
+                          </div>
+                        )
+                      }
+                    />
+                  )}
+                </div>
+                <div className="lg:col-start-2 lg:row-start-2 lg:self-stretch">
+                  <MemberRail userId={userId} src={sources(inWindow)} refunds={steps.refunds} />
+                </div>
               </div>
             </>
           );

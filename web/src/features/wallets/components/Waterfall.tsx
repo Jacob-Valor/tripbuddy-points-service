@@ -1,11 +1,10 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../../lib/i18n";
-import { formatPoints } from "../../../lib/money";
+import { formatPoints, signedPoints as signed } from "../../../lib/money";
 import { BUCKET_TYPES, type Bucket } from "../activity";
 import type { Waterfall as Steps } from "../statement";
 
 const BUCKETS = Object.keys(BUCKET_TYPES) as Bucket[];
-const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatPoints(Math.abs(n))}`;
 // A round top for the axis: 12,400 → 15,000; 48,200 → 60,000.
 const niceMax = (v: number) => {
   const p = 10 ** Math.floor(Math.log10(Math.max(v, 1)));
