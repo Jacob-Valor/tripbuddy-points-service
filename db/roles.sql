@@ -51,3 +51,21 @@ GRANT SELECT, INSERT, UPDATE ON kill_switches TO points_admin;
 GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
+
+-- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It
+-- reads the ledger, write-offs and wallet cache and appends report runs; it changes nothing else.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'points_report') THEN
+        CREATE ROLE points_report LOGIN;
+    END IF;
+END
+$$;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM points_report;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM points_report;
+GRANT USAGE ON SCHEMA public TO points_report;
+GRANT SELECT ON point_entries, fraud_write_offs, wallets TO points_report;
+GRANT SELECT, INSERT ON report_runs TO points_report;
+-- The staff API lists and downloads stored runs.
+GRANT SELECT ON report_runs TO points_admin;

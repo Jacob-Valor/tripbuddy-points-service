@@ -1,0 +1,93 @@
+// Package pgstore implements report.Store with pgx and sqlc (reportdb, from db/queries/report.sql).
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore/reportdb"
+)
+
+type Store struct{ q *reportdb.Queries }
+
+var _ report.Store = (*Store)(nil)
+
+func New(pool *pgxpool.Pool) *Store { return &Store{q: reportdb.New(pool)} }
+
+func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+
+func date(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
+
+func (s *Store) Movement(ctx context.Context, t0, t1 time.Time) (report.Movement, error) {
+	r, err := s.q.ReportMovement(ctx, reportdb.ReportMovementParams{T0: ts(t0), T1: ts(t1)})
+	if err != nil {
+		return report.Movement{}, err
+	}
+	return report.Movement{
+		Opening: r.Opening, EarnedDaily: r.EarnedDaily, EarnedCreate: r.EarnedCreate, EarnedVisit: r.EarnedVisit,
+		EarnedPlay: r.EarnedPlay, EarnedAdmin: r.EarnedAdmin, Refunded: r.Refunded, Spent: r.Spent,
+		TakenBack: r.TakenBack, AdminDebits: r.AdminDebits, Expired: r.Expired, Closing: r.Closing,
+		ClosingLocked: r.ClosingLocked, WrittenOff: r.WrittenOff,
+	}, nil
+}
+
+func (s *Store) Funders(ctx context.Context, t1 time.Time) ([]report.Funder, error) {
+	rows, err := s.q.ReportFunders(ctx, ts(t1))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]report.Funder, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, report.Funder{FundedBy: r.FundedBy, NetCredits: r.NetCredits})
+	}
+	return out, nil
+}
+
+func (s *Store) CacheAndExpiry(ctx context.Context, now time.Time) (int64, int64, error) {
+	r, err := s.q.ReportCacheAndExpiry(ctx, ts(now))
+	return r.CacheDifference, r.ExpiringWithin3Months, err
+}
+
+func (s *Store) Save(ctx context.Context, r report.Run) (report.Run, bool, error) {
+	_, err := s.q.InsertReportRun(ctx, reportdb.InsertReportRunParams{
+		Month: date(r.Month), Csv: r.CSV, Sha256: r.SHA256, Rows: int32(r.Rows), //nolint:gosec // a few dozen rows
+		Closing: r.Closing, Difference: r.Difference, Alert: r.Alert, CreatedAt: ts(r.CreatedAt), CreatedBy: r.CreatedBy,
+	})
+	if errors.Is(err, pgx.ErrNoRows) { // ON CONFLICT DO NOTHING: another run stored this month first
+		stored, _, err := s.Get(ctx, r.Month)
+		return stored, false, err
+	}
+	return r, err == nil, err
+}
+
+func (s *Store) Get(ctx context.Context, month time.Time) (report.Run, bool, error) {
+	r, err := s.q.GetReportRun(ctx, date(month))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return report.Run{}, false, nil
+	}
+	if err != nil {
+		return report.Run{}, false, err
+	}
+	return report.Run{Month: r.Month.Time, CSV: r.Csv, SHA256: r.Sha256, Rows: int(r.Rows), Closing: r.Closing,
+		Difference: r.Difference, Alert: r.Alert, CreatedAt: r.CreatedAt.Time.UTC(), CreatedBy: r.CreatedBy}, true, nil
+}
+
+// List returns stored runs without their CSV, newest first.
+func (s *Store) List(ctx context.Context) ([]report.Run, error) {
+	rows, err := s.q.ListReportRuns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]report.Run, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, report.Run{Month: r.Month.Time, SHA256: r.Sha256, Rows: int(r.Rows), Closing: r.Closing,
+			Difference: r.Difference, Alert: r.Alert, CreatedAt: r.CreatedAt.Time.UTC(), CreatedBy: r.CreatedBy})
+	}
+	return out, nil
+}

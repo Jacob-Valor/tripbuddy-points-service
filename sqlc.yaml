@@ -41,3 +41,11 @@ sql:
         package: auditdb
         out: internal/audit/pgrepo/auditdb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/report.sql
+    gen:
+      go:
+        package: reportdb
+        out: internal/report/pgstore/reportdb
+        sql_package: pgx/v5

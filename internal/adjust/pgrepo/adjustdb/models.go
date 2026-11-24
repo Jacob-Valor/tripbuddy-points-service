@@ -124,6 +124,18 @@ type PostDecision struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type ReportRun struct {
+	Month      pgtype.Date
+	Csv        []byte
+	Sha256     []byte
+	Rows       int32
+	Closing    int64
+	Difference int64
+	Alert      bool
+	CreatedAt  pgtype.Timestamptz
+	CreatedBy  string
+}
+
 type VEarnEntry struct {
 	UserID    string
 	Category  pgtype.Text

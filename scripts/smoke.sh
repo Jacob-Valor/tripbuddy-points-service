@@ -80,6 +80,20 @@ staff_wallet=$(curl -fsS "$ADMIN_URL/api/v1/admin/wallets/$staff_user" -H "Autho
 echo "$staff_wallet"
 jq -e '.data.balance == 2000 and (.data.entries | length) == 1 and .data.entries[0].type == "admin"' <<<"$staff_wallet" >/dev/null
 
+# Monthly report: the job (no REPORT_MONTH) stores the previous Lao month, or returns it unchanged
+# when already stored; exit 0 means the movement adds up. Then download it through the staff API
+# and check the stored sha256. An unfinished month is refused by the job, so smoke never stores one.
+month=$(python3 -c 'import datetime as d; t = d.datetime.now(d.UTC) + d.timedelta(hours=7); print(f"{t.year - (t.month == 1)}-{(t.month - 2) % 12 + 1:02d}")')
+docker compose -f "$root/docker/compose.yaml" run --rm --no-deps report
+finance=$(JWT_KEY="$key" AUD=points-dashboard BP=bp.report "$root/scripts/mint-jwt.sh" smoke-finance)
+headers=$(mktemp); body=$(mktemp); trap 'rm -f "$headers" "$body"' EXIT
+curl -fsS -D "$headers" -o "$body" "$ADMIN_URL/api/v1/admin/reports/$month.csv" -H "Authorization: Bearer $finance"
+want=$(tr -d '\r' <"$headers" | awk -F': ' 'tolower($1) == "x-content-sha256" {print $2}')
+got=$(openssl dgst -sha256 -r "$body" | cut -d' ' -f1)
+[ -n "$want" ] && [ "$want" = "$got" ] || { echo "report sha256 $got, header says $want" >&2; exit 1; }
+grep -q '^movement,difference,0,0$' "$body" || { echo "report movement does not add up" >&2; exit 1; }
+echo "report $month ok ($got)"
+
 docker compose -f "$root/docker/compose.yaml" ps --status running --services | grep -qx monitor \
   || { echo "monitor container is not running" >&2; exit 1; }
 echo "monitor running"

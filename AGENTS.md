@@ -117,19 +117,23 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `cmd/migrate`), `DB_MAX_CONNS`, `PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` (optional). Monitor env
   (`internal/config/monitor.go`): `ops/monitor.md`.
 - Staff API (`cmd/admin`, port 8081, `internal/adminapi`, intent 0007): `/api/v1/admin/{me,
-  adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts}`.
+  adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts,
+  reports, reports/{YYYY-MM}.csv}`.
   EdDSA staff token only (`aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
   `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Env: `ADMIN_DATABASE_URL` (role
   `points_admin`), `JWKS_URL` (both required), `ADJUST_APPROVAL_THRESHOLD` (1000), `PORT`,
   `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`. Locally: `make run-admin`; compose serves a dev
   JWKS from `docker/.test-keys/` (`scripts/test-keys.sh`, run by `make up`).
+- Monthly report (`cmd/report`, intent 0008, runbook `ops/report.md`): `REPORT_DATABASE_URL` (role
+  `points_report`), `REPORT_MONTH=YYYY-MM` (default: previous Lao month; unfinished months refused).
 
 ### Architecture
 One package per area; each area owns its rules, its port and its Postgres adapter.
-- `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/migrate` migrations (`up|down|status|roles`),
-  `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger check. Wiring only: config, pools, adapters.
-- `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `migrate.go` (`LoadMigrate`,
-  `LoadReconcile`), `monitor.go` (`LoadMonitor` and its validation).
+- `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/report` monthly report job, `cmd/migrate`
+  migrations (`up|down|status|roles`), `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger
+  check. Wiring only: config, pools, adapters.
+- `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `report.go` (`LoadReport`),
+  `migrate.go` (`LoadMigrate`, `LoadReconcile`), `monitor.go` (`LoadMonitor` and its validation).
 - `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
   `feed.go`). `internal/adminapi`: staff router (`router.go`: auth, permissions, error mapping) and
   `handlers.go`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC), httpx (envelope, request
@@ -138,11 +142,12 @@ One package per area; each area owns its rules, its port and its Postgres adapte
 - Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
   wallet, `Reconcile`, `Feed`, `InAdjustment`); `internal/killswitch` (keys, validation, List/Set);
   `internal/monitor` (rules, alert lifecycle); `internal/adjust` (staff adjustments, second
-  approver); `internal/audit` (audit entry and its checks).
+  approver); `internal/audit` (audit entry and its checks); `internal/report` (Spec D.9 report).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
-  `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`. Each has its own
-  sqlc package (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`) generated from
-  `db/queries/{ledger,kill_switches,monitor,adjust,audit}.sql`. Only `cmd/*` and other adapters
+  `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
+  `internal/report/pgstore`. Each has its own sqlc package (`ledgerdb`, `killswitchdb`,
+  `monitordb`, `adjustdb`, `auditdb`, `reportdb`) generated from
+  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report}.sql`. Only `cmd/*` and other adapters
   import an adapter: `adjust/pgrepo.Bind` writes requests and audit rows in the ledger's
   transaction through `ledger/pgrepo.TxHandle`.
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
@@ -151,7 +156,7 @@ One package per area; each area owns its rules, its port and its Postgres adapte
 - `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): api ↛
   adapters, pgutil, monitor or adjust; earn ↛ ledger, killswitch, monitor; ledger ↛ killswitch,
   monitor, adjust; killswitch ↛ ledger, monitor, adjust; monitor ↛ ledger, killswitch, adjust;
-  audit ↛ ledger, adjust; platform ↛ any area, api or config; config ↛ any area. Also: areas stay
+  audit ↛ ledger, adjust; report ↛ ledger, adjust; api ↛ report, adminapi; platform ↛ any area, api or config; config ↛ any area. Also: areas stay
   pure, only `cmd/*` and adapters wire adapters, `testpg` never reaches a binary. Add an edge to
   the table, not a comment.
 - Kill switches: the ledger asks a narrow `Switches` port **before** the event transaction; an

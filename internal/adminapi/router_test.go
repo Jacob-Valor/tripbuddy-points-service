@@ -93,7 +93,7 @@ func (f *fake) ActiveAlerts(context.Context) ([]monitor.Alert, error) {
 
 func newRouter(f *fake) http.Handler {
 	return adminapi.NewRouter(adminapi.Deps{
-		Tokens: staffTokens, Adjustments: f, Wallets: f, KillSwitches: switches{f}, Alerts: f,
+		Tokens: staffTokens, Adjustments: f, Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{},
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }

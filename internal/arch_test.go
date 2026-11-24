@@ -60,9 +60,10 @@ func isPgx(path string) bool {
 
 // Areas and their Postgres adapters. Generated sqlc packages sit inside the adapter that owns them.
 var (
-	domains  = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit"}
+	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
+		"internal/report"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgstore", "internal/platform/pgutil",
-		"internal/adjust/pgrepo", "internal/audit/pgrepo"}
+		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgstore"}
 )
 
 func isAdapter(path string) bool {
@@ -115,6 +116,11 @@ var forbidden = []struct {
 	{"internal/adminapi", "internal/api", "the public API and the staff API are separate processes"},
 	{"internal/platform", "internal/adminapi", "platform code knows no domain"},
 	{"internal/config", "internal/adminapi", "config only reads the environment"},
+	{"internal/report", "internal/ledger", "the report reads the ledger tables through its own queries"},
+	{"internal/report", "internal/adjust", "the report is its own area"},
+	{"internal/api", "internal/report", "reports are staff-only (cmd/admin)"},
+	{"internal/platform", "internal/report", "platform code knows no domain"},
+	{"internal/config", "internal/report", "config only reads the environment"},
 }
 
 func TestForbiddenEdges(t *testing.T) {

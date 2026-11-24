@@ -130,6 +130,10 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/alerts", b, ""); status != http.StatusOK {
 		t.Fatalf("alerts: %d %v", status, env)
 	}
+	fin := key.token(t, "staff-f", "bp.report")
+	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/reports", fin, ""); status != http.StatusOK {
+		t.Fatalf("reports as points_admin: %d %v", status, env)
+	}
 	if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", b, `{"off":true,"reason":"abuse wave"}`); status != http.StatusForbidden {
 		t.Fatalf("switch without permission: %d %v", status, env)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
 // Audience is the aud a staff token must carry for this API.
@@ -60,12 +61,19 @@ type Alerts interface {
 	ActiveAlerts(ctx context.Context) ([]monitor.Alert, error)
 }
 
+// Reports reads stored monthly runs; cmd/report makes them, this API never does.
+type Reports interface {
+	List(ctx context.Context) ([]report.Run, error)
+	Get(ctx context.Context, month time.Time) (report.Run, bool, error)
+}
+
 type Deps struct {
 	Tokens       Tokens
 	Adjustments  Adjustments
 	Wallets      Wallets
 	KillSwitches KillSwitches
 	Alerts       Alerts
+	Reports      Reports
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
 }
@@ -95,6 +103,8 @@ func NewRouter(d Deps) http.Handler {
 		r.With(need(PermKillSwitch)).Put("/kill-switches/{key}", s.putKillSwitch)
 		r.With(need(PermRead)).Get("/wallets/{userID}", s.getWallet)
 		r.With(need(PermRead)).Get("/alerts", s.listAlerts)
+		r.With(need(PermReport)).Get("/reports", s.listReports)
+		r.With(need(PermReport)).Get("/reports/{month}.csv", s.downloadReport)
 	})
 	return r
 }

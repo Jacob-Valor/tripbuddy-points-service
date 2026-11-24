@@ -28,6 +28,7 @@ import (
 	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
+	reportpg "github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
 )
 
 func main() {
@@ -77,6 +78,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 			Wallets:      led,
 			KillSwitches: switches,
 			Alerts:       monitorpg.New(pool),
+			Reports:      reportpg.New(pool),
 			Ping:         pool.Ping,
 			Log:          log,
 		}),

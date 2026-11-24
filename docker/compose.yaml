@@ -59,6 +59,8 @@ services:
       - ALTER ROLE points_app PASSWORD '${APP_PASSWORD:?set APP_PASSWORD in docker/.env}'
       - -c
       - ALTER ROLE points_admin PASSWORD '${ADMIN_DB_PASSWORD:?set ADMIN_DB_PASSWORD in docker/.env}'
+      - -c
+      - ALTER ROLE points_report PASSWORD '${REPORT_DB_PASSWORD:?set REPORT_DB_PASSWORD in docker/.env}'
     depends_on:
       roles:
         condition: service_completed_successfully
@@ -131,6 +133,19 @@ services:
     entrypoint: ["/reconcile"]
     environment:
       DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
+  # One-shot monthly report as points_report (profile tools); REPORT_MONTH=YYYY-MM picks the month:
+  # `docker compose -f docker/compose.yaml run --rm -e REPORT_MONTH=2026-11 report`.
+  report:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    profiles: [tools]
+    entrypoint: ["/report"]
+    environment:
+      REPORT_DATABASE_URL: postgres://points_report:${REPORT_DB_PASSWORD}@postgres:5432/points?sslmode=disable
     depends_on:
       app-password:
         condition: service_completed_successfully
