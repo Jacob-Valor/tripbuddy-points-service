@@ -8,26 +8,36 @@ import { useI18n } from "../../../lib/i18n";
 import { formatPoints, POINT_VALUE_LAK } from "../../../lib/money";
 import { useAdjustments } from "../../adjustments/api";
 import { APPROVAL_THRESHOLD } from "../../adjustments/schema";
+import { sourceLabel } from "../labels";
+import type { Sources } from "../statement";
 
-// What needs attention for this member (their adjustments, from the server's user_id filter), and
-// the rules staff are asked about most.
-export function MemberRail({ userId }: { userId: string }) {
+// What needs attention for this member first (their requests waiting for a second person), then
+// where their points came from (G), recent staff decisions, and the rules staff are asked about.
+export function MemberRail({ userId, src, refunds }: { userId: string; src: Sources | null; refunds: number }) {
   const { t } = useI18n();
   const pending = useAdjustments("pending", userId);
   const approved = useAdjustments("approved", userId);
-  const recent = approved.data?.slice(0, 3) ?? [];
+  const rejected = useAdjustments("rejected", userId);
+  const decided = [...(approved.data ?? []), ...(rejected.data ?? [])]
+    .sort((a, b) => (b.decided_at ?? b.requested_at).localeCompare(a.decided_at ?? a.requested_at))
+    .slice(0, 3);
+  const waiting = pending.data?.length ?? 0;
   return (
-    <div className="grid content-start gap-4">
+    <div className="grid content-start gap-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
       <Card className="grid gap-3">
-        <CardTitle className="flex items-center justify-between">
+        <CardTitle className="flex items-center justify-between gap-2">
           {t("wallet.waiting")}
-          {(pending.data?.length ?? 0) > 0 && <Pill tone="warn">{pending.data?.length}</Pill>}
+          {waiting > 0 && (
+            <Pill tone="warn" aria-label={t("wallet.waitingPill", { n: waiting })}>
+              {waiting}
+            </Pill>
+          )}
         </CardTitle>
         {pending.isPending ? (
           <Skeleton className="h-24 rounded-control" />
         ) : pending.isError ? (
           <p className="m-0 text-sm text-red">{t("query.error")}</p>
-        ) : pending.data.length === 0 ? (
+        ) : waiting === 0 ? (
           <p className="m-0 text-sm text-muted">{t("wallet.noneWaiting")}</p>
         ) : (
           pending.data.map((a) => (
@@ -53,10 +63,12 @@ export function MemberRail({ userId }: { userId: string }) {
         )}
       </Card>
 
-      {recent.length > 0 && (
+      {src && src.total > 0 && <SourcesCard src={src} refunds={refunds} />}
+
+      {decided.length > 0 && (
         <Card className="grid gap-3">
-          <CardTitle>{t("wallet.bucket.adjusted")}</CardTitle>
-          {recent.map((a) => (
+          <CardTitle>{t("wallet.recentStaff")}</CardTitle>
+          {decided.map((a) => (
             <Link
               key={a.id}
               to="/adjustments/$adjustmentId"
@@ -64,12 +76,20 @@ export function MemberRail({ userId }: { userId: string }) {
               className="grid gap-1 rounded-nested border border-line bg-raised p-3 hover:bg-hover"
             >
               <span className="flex items-baseline justify-between gap-2">
-                <Points value={a.amount} signed />
-                <Pill tone="ok">{t("adj.status.approved")}</Pill>
+                {/* A rejected request never reached the wallet: ink, struck through. */}
+                <Points value={a.amount} signed className={a.status === "rejected" ? "text-muted line-through" : undefined} />
+                {a.status === "rejected" ? (
+                  <Pill tone="bad">{t("adj.status.rejected")}</Pill>
+                ) : (
+                  <Pill tone="ok">{t("adj.status.approved")}</Pill>
+                )}
               </span>
               <small className="text-xs text-muted">
                 {a.reason} ·{" "}
-                {t("wallet.decidedBy", { who: a.decided_by ?? "—", when: formatVientiane(a.decided_at ?? a.requested_at) })}
+                {t(a.status === "rejected" ? "wallet.rejectedBy" : "wallet.decidedBy", {
+                  who: a.decided_by ?? "—",
+                  when: formatVientiane(a.decided_at ?? a.requested_at),
+                })}
               </small>
             </Link>
           ))}
@@ -88,5 +108,89 @@ export function MemberRail({ userId }: { userId: string }) {
         </dl>
       </Card>
     </div>
+  );
+}
+
+// Greys only (status colours are taken), so the fourth slice is striped and every slice is also
+// named with its points and share in the list; the ring itself is decoration for that list.
+const SLICES = [
+  { stroke: "var(--ink)", swatch: "bg-ink" },
+  { stroke: "var(--muted)", swatch: "bg-muted" },
+  {
+    stroke: "url(#src-stripes)",
+    swatch:
+      "bg-[repeating-linear-gradient(-45deg,var(--muted),var(--muted)_2px,transparent_2px,transparent_4px)] border border-muted",
+  },
+  { stroke: "var(--line-strong)", swatch: "bg-line-strong border border-muted" },
+];
+
+function SourcesCard({ src, refunds }: { src: Sources; refunds: number }) {
+  const { t } = useI18n();
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  const gap = src.parts.length > 1 ? 3 : 0;
+  let offset = 0;
+  const pct = (n: number) => `${Math.round((n / src.total) * 100)}%`;
+  const parts = [
+    src.earned ? `${t("wallet.part.earned")} ${formatPoints(src.earned)}` : "",
+    src.staff ? `${t("wallet.part.staff")} ${formatPoints(src.staff)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" + ");
+  return (
+    <Card className="grid gap-3">
+      <CardTitle>{t("wallet.sources")}</CardTitle>
+      {/* Stacked: the rail is 320px, too narrow for long names (Lao especially) beside the ring. */}
+      <div className="grid gap-4">
+        <div className="relative size-[132px] justify-self-center">
+          <svg viewBox="0 0 132 132" aria-hidden className="size-full -rotate-90">
+            <defs>
+              <pattern id="src-stripes" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="5" height="5" fill="var(--surface)" />
+                <rect width="2" height="5" fill="var(--muted)" />
+              </pattern>
+            </defs>
+            {src.parts.map((p, k) => {
+              const len = (p.points / src.total) * C;
+              const el = (
+                <circle
+                  key={p.key}
+                  cx={66}
+                  cy={66}
+                  r={R}
+                  fill="none"
+                  stroke={SLICES[k]?.stroke}
+                  strokeWidth={18}
+                  strokeDasharray={`${Math.max(len - gap, 1)} ${C}`}
+                  strokeDashoffset={-offset}
+                />
+              );
+              offset += len;
+              return el;
+            })}
+          </svg>
+          <span className="absolute inset-0 grid place-content-center text-center">
+            <b className="num text-lg leading-tight">{formatPoints(src.total)}</b>
+            <small className="text-xs text-muted">{t("wallet.pointsIn")}</small>
+          </span>
+        </div>
+        <ul className="m-0 grid w-full list-none gap-2 p-0 text-sm">
+          {src.parts.map((p, k) => (
+            <li key={p.key} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2">
+              <span aria-hidden className={`size-2.5 rounded-pill ${SLICES[k]?.swatch}`} />
+              <span className="min-w-0 text-ink-2">{sourceLabel(t, p.key)}</span>
+              <b className="num font-semibold">{formatPoints(p.points)}</b>
+              <small className="num col-start-2 text-xs text-muted">
+                {pct(p.points)} {t("wallet.ofTotal")}
+              </small>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="m-0 text-xs text-muted">
+        {t("wallet.srcNote", { parts, t: formatPoints(src.total) })}
+        {refunds > 0 && t("wallet.srcRefund", { r: formatPoints(refunds) })}
+      </p>
+    </Card>
   );
 }

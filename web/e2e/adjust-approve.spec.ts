@@ -40,8 +40,14 @@ test("two people: A requests 2,000 points, A cannot approve, B approves, the wal
   await expect(b.getByRole("heading", { name: user })).toBeVisible();
   await expect(b.getByText("2,000", { exact: true }).first()).toBeVisible();
   const entry = b.getByRole("listitem").filter({ hasText: "e2e event prize" });
-  await expect(entry).toContainText("admin");
+  await expect(entry).toContainText("Staff adjustment");
   await expect(entry).toContainText("+2,000");
+  // The waterfall's Staff adjustments bar filters Activity; the row opens to its adjustment.
+  await b.getByRole("button", { name: /^Staff adjustments \+2,000: show in Activity$/ }).click();
+  await expect(b.getByRole("button", { name: "Staff adjustments", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(b.locator("#wallet-activity li")).toHaveCount(1);
+  await entry.getByRole("button").click();
+  await expect(entry.getByRole("link", { name: "Open adjustment" })).toBeVisible();
   // The wallet is remembered in the sidebar, and its requests open filtered to this member.
   await expect(b.locator("#sidebar").getByRole("link", { name: user })).toBeVisible();
   await b.getByRole("link", { name: "Open in adjustments" }).click();

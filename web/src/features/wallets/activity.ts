@@ -14,7 +14,6 @@ export const BUCKET_TYPES: Record<Bucket, readonly string[]> = {
 
 const VIENTIANE_MS = 7 * 3600_000; // UTC+7, no daylight saving
 const DAY_MS = 86_400_000;
-const WINDOW_MS = 30 * DAY_MS;
 
 export function laoDay(iso: string): string {
   return new Date(Date.parse(iso) + VIENTIANE_MS).toISOString().slice(0, 10);
@@ -38,34 +37,4 @@ export function groupByDay(entries: Entry[], now: Date): DayGroup[] {
     g.net += entry.amount ?? 0;
   }
   return groups;
-}
-
-export type Summary = {
-  totals: Record<Bucket, number>;
-  net: number;
-  count: number;
-  // true when every entry from the last 30 days is loaded: an older one is loaded, or none exist.
-  complete: boolean;
-  oldest: string | null;
-};
-
-export function summarize(entries: Entry[], now: Date, noMorePages: boolean): Summary {
-  const since = now.getTime() - WINDOW_MS;
-  const totals: Record<Bucket, number> = { earned: 0, spent: 0, adjusted: 0, lost: 0 };
-  let count = 0;
-  for (const entry of entries) {
-    if (Date.parse(entry.created_at ?? "") < since) continue;
-    const bucket = (Object.keys(BUCKET_TYPES) as Bucket[]).find((b) => BUCKET_TYPES[b].includes(entry.type ?? ""));
-    if (!bucket) continue;
-    totals[bucket] += entry.amount ?? 0;
-    count++;
-  }
-  const oldest = entries.at(-1)?.created_at ?? null;
-  return {
-    totals,
-    net: totals.earned + totals.spent + totals.adjusted + totals.lost,
-    count,
-    complete: noMorePages || (oldest !== null && Date.parse(oldest) < since),
-    oldest,
-  };
 }

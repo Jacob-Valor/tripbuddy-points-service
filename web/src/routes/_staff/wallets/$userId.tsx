@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronLeft, Clock, Wallet as WalletIcon } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CopyButton } from "../../../components/CopyButton";
 import { QueryState } from "../../../components/QueryState";
 import { RequirePermission } from "../../../components/RequirePermission";
@@ -8,12 +8,14 @@ import { Button, buttonClass } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { NewAdjustmentDialog } from "../../../features/adjustments/components/NewAdjustmentDialog";
-import { summarize } from "../../../features/wallets/activity";
+import { BUCKET_TYPES, type Bucket } from "../../../features/wallets/activity";
 import { useWallet } from "../../../features/wallets/api";
-import { Activity } from "../../../features/wallets/components/Activity";
+import { ACTIVITY_ID, Activity } from "../../../features/wallets/components/Activity";
 import { BalanceCard } from "../../../features/wallets/components/BalanceCard";
 import { MemberRail } from "../../../features/wallets/components/MemberRail";
+import { filterEntries } from "../../../features/wallets/filter";
 import { RECENT_EVENT, rememberWallet } from "../../../features/wallets/recent";
+import { balancesAfter, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "../../../features/wallets/statement";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
 
@@ -39,6 +41,22 @@ function WalletView({ userId }: { userId: string }) {
   }, [hasEntries, userId]);
 
   const first = q.data?.pages[0];
+  const loaded = q.data?.pages.flatMap((p) => p?.entries ?? []) ?? [];
+  // Pages of 50 until the last 30 days are covered (capped), so the chart covers what it says.
+  const loadingRange = needsMorePages(loaded, new Date(), q.hasNextPage);
+  const { fetchNextPage, isFetchingNextPage } = q;
+  useEffect(() => {
+    if (loadingRange && !isFetchingNextPage) fetchNextPage();
+  }, [loadingRange, isFetchingNextPage, fetchNextPage]);
+
+  // Shared by the waterfall's bars and Activity's filter buttons.
+  const [filter, setFilter] = useState<Bucket | "all">("all");
+  const onBar = (b: Bucket) => setFilter((f) => (f === b ? "all" : b));
+  const jump = () => {
+    const el = document.getElementById(ACTIVITY_ID);
+    el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el?.focus({ preventScroll: true });
+  };
   return (
     <>
       <Link to="/wallets" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink [&_svg]:size-4">
@@ -81,13 +99,31 @@ function WalletView({ userId }: { userId: string }) {
         {(data) => {
           const page = data.pages[0];
           const entries = data.pages.flatMap((p) => p?.entries ?? []);
+          const balance = page?.balance ?? 0;
+          const locked = page?.locked ?? 0;
+          const now = new Date();
+          const win = windowOf(entries, now, q.hasNextPage);
+          const inWindow = entries.filter((x) => Date.parse(x.created_at ?? "") >= Date.parse(win.from));
+          const steps = waterfall(entries, balance, win);
+          const { after, dayEnd } = balancesAfter(entries, balance);
+          const filtered = filter === "all" ? entries.length : filterEntries(entries, BUCKET_TYPES[filter]).length;
           return (
             <>
               <BalanceCard
-                balance={page?.balance ?? 0}
+                balance={balance}
                 spendable={page?.spendable ?? 0}
-                locked={page?.locked ?? 0}
-                summary={summarize(entries, new Date(), !q.hasNextPage)}
+                locked={locked}
+                unlocks={unlockSchedule(entries, now, locked)}
+                steps={steps}
+                from={win.from}
+                capped={win.capped}
+                loadingRange={loadingRange}
+                count={steps.count}
+                filter={filter}
+                filtered={filtered}
+                onBar={onBar}
+                onClear={() => setFilter("all")}
+                onJump={jump}
               />
               <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
                 {entries.length === 0 ? (
@@ -99,10 +135,17 @@ function WalletView({ userId }: { userId: string }) {
                 ) : (
                   <Activity
                     entries={entries}
+                    dayEnd={dayEnd}
+                    after={after}
+                    filter={filter}
+                    onFilter={setFilter}
+                    capNote={
+                      q.hasNextPage ? t("wallet.capTop", { d: formatVientiane(entries.at(-1)?.created_at ?? "") }) : undefined
+                    }
                     footer={
                       q.hasNextPage && (
                         <div className="flex justify-center p-3.5">
-                          <Button disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
+                          <Button disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
                             {t("wallet.more")}
                           </Button>
                         </div>
@@ -110,7 +153,7 @@ function WalletView({ userId }: { userId: string }) {
                     }
                   />
                 )}
-                <MemberRail userId={userId} />
+                <MemberRail userId={userId} src={sources(inWindow)} refunds={steps.refunds} />
               </div>
             </>
           );

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BUCKET_TYPES, groupByDay, laoDay, summarize } from "./activity";
+import { BUCKET_TYPES, groupByDay, laoDay } from "./activity";
 import type { Entry } from "./api";
 
 const e = (id: number, type: string, amount: number, created_at: string): Entry =>
@@ -38,37 +38,7 @@ describe("groupByDay", () => {
   });
 });
 
-describe("summarize", () => {
-  const entries = [
-    e(6, "earn", 250, "2026-11-24T05:00:00Z"),
-    e(5, "refund", 500, "2026-11-22T05:00:00Z"),
-    e(4, "spend", -1500, "2026-11-20T05:00:00Z"),
-    e(3, "admin", 2000, "2026-11-10T05:00:00Z"),
-    e(2, "expiry", -300, "2026-11-01T05:00:00Z"),
-    e(1, "earn", 999, "2026-10-01T05:00:00Z"), // more than 30 days ago: outside the window
-  ];
-
-  test("sums each bucket over the last 30 days; refunds net against spending", () => {
-    const s = summarize(entries, now, false);
-    expect(s.totals).toEqual({ earned: 250, spent: -1000, adjusted: 2000, lost: -300 });
-    expect(s.net).toBe(950);
-    expect(s.count).toBe(5);
-  });
-
-  test("covers the whole window once an older entry is loaded", () => {
-    expect(summarize(entries, now, false).complete).toBe(true);
-  });
-
-  test("covers the whole window when there is nothing older to load", () => {
-    expect(summarize(entries.slice(0, 3), now, true).complete).toBe(true);
-  });
-
-  test("says it is partial when more pages could still hold entries from the window", () => {
-    const s = summarize(entries.slice(0, 3), now, false);
-    expect(s.complete).toBe(false);
-    expect(s.oldest).toBe("2026-11-20T05:00:00Z");
-  });
-
+describe("BUCKET_TYPES", () => {
   test("every ledger type falls in exactly one bucket", () => {
     const all = Object.values(BUCKET_TYPES).flat().sort();
     expect(all).toEqual(["admin", "earn", "expiry", "refund", "spend", "take_back"]);

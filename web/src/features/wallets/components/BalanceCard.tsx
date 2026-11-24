@@ -1,40 +1,64 @@
-import { ArrowDownLeft, ArrowUpDown, ArrowUpRight, Hourglass, type LucideIcon } from "lucide-react";
+import { useState } from "react";
 import { Points } from "../../../components/MoneyCell";
 import { cn } from "../../../lib/cn";
-import { formatVientiane } from "../../../lib/dates";
+import { formatDay } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
 import { formatLAK, formatPoints, pointsToLAK } from "../../../lib/money";
-import type { Bucket, Summary } from "../activity";
+import type { Bucket } from "../activity";
+import type { Waterfall as Steps, Unlocks } from "../statement";
+import { Waterfall } from "./Waterfall";
 
-const BUCKETS: { key: Bucket; icon: LucideIcon }[] = [
-  { key: "earned", icon: ArrowUpRight },
-  { key: "spent", icon: ArrowDownLeft },
-  { key: "adjusted", icon: ArrowUpDown },
-  { key: "lost", icon: Hourglass },
-];
+const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatPoints(Math.abs(n))}`;
+const dayOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
+const timeOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(11, 16);
 
-const signed = (n: number) => `${n > 0 ? "+" : ""}${formatPoints(n)}`;
-
-// One balance, explained (spec §9): what can be used now, what is still locked, and what moved in
-// the last 30 days, saying so when the loaded entries do not reach back that far.
+// One balance, explained (spec §9): what can be used now, what is still locked and when it unlocks,
+// and how the balance got here over the last 30 days (D: a waterfall whose bars filter Activity).
 export function BalanceCard({
   balance,
   spendable,
   locked,
-  summary,
+  unlocks,
+  steps,
+  from,
+  capped,
+  loadingRange,
+  count,
+  filter,
+  filtered,
+  onBar,
+  onClear,
+  onJump,
 }: {
   balance: number;
   spendable: number;
   locked: number;
-  summary: Summary;
+  unlocks: Unlocks;
+  steps: Steps;
+  from: string;
+  capped: boolean;
+  loadingRange: boolean;
+  count: number;
+  filter: Bucket | "all";
+  filtered: number;
+  onBar: (b: Bucket) => void;
+  onClear: () => void;
+  onJump: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const spendPct = balance > 0 ? Math.round((spendable / balance) * 100) : 0;
-  const biggest = Math.max(1, ...BUCKETS.map((b) => Math.abs(summary.totals[b.key])));
+  // The window's edge to the minute when the cap cut a day in two.
+  const day = formatDay(dayOf(from), lang);
+  const fromLabel = capped ? `${day} ${timeOf(from)}` : day;
+  const nums = { d: fromLabel, n: count, s: formatPoints(steps.start), b: formatPoints(balance), net: signed(steps.net) };
+  const note = loadingRange
+    ? t("wallet.noteLoading")
+    : (capped ? t("wallet.noteCapped", { ...nums, cap: count }) : t("wallet.noteFull", nums)) +
+      (steps.refunds ? t("wallet.spentNet", { r: signed(steps.refunds) }) : "");
   return (
-    <section className="grid overflow-hidden rounded-card border border-line bg-surface shadow-card lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+    <section className="grid overflow-hidden rounded-card border border-line bg-surface shadow-card min-[901px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <div className="grid content-start gap-1 p-5 md:p-6">
-        <span className="text-xs font-semibold text-muted">{t("wallet.balance")}</span>
+        <h2 className="m-0 text-xs font-semibold text-muted">{t("wallet.balance")}</h2>
         <span className="flex flex-wrap items-baseline gap-x-2.5">
           <Points value={balance} className="text-3xl leading-tight font-bold tracking-tight" />
           <span className="font-semibold text-muted">{t("common.points")}</span>
@@ -59,46 +83,45 @@ export function BalanceCard({
             swatch="border border-muted bg-[repeating-linear-gradient(-45deg,var(--muted),var(--muted)_2px,transparent_2px,transparent_4px)]"
           />
         </div>
+        {locked > 0 && <UnlockList unlocks={unlocks} locked={locked} />}
       </div>
-      <div className="grid content-start gap-3 border-line p-5 max-lg:border-t md:p-6 lg:border-l">
-        <h2 className="m-0 text-xs font-semibold text-muted">{t("wallet.last30")}</h2>
-        {summary.count === 0 ? (
+
+      <div className="flex flex-col gap-1 border-line p-5 max-[900px]:border-t md:p-6 min-[901px]:border-l">
+        <h2 className="m-0 text-xs font-semibold text-muted">
+          {capped ? t("wallet.since", { d: fromLabel }) : t("wallet.last30")}
+        </h2>
+        {steps.count === 0 && !loadingRange ? (
           <p className="m-0 text-sm text-muted">{t("wallet.noMovement")}</p>
         ) : (
           <>
-            <ul className="m-0 grid list-none gap-2.5 p-0">
-              {BUCKETS.map(({ key, icon: Icon }) => {
-                const n = summary.totals[key];
-                return (
-                  <li key={key} className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1">
-                    <span className="grid size-7 place-items-center rounded-control border border-line bg-raised text-ink-2 [&_svg]:size-3.5">
-                      <Icon aria-hidden />
-                    </span>
-                    <span>{t(`wallet.bucket.${key}`)}</span>
-                    <b className={cn("num", n > 0 ? "text-green" : n < 0 ? "text-red" : "text-muted")}>{signed(n)}</b>
-                    {/* A zero bucket keeps the row height but draws no track: an empty track reads as a divider. */}
-                    <span
-                      aria-hidden
-                      className={cn("col-span-full h-1 overflow-hidden rounded-pill bg-hover", n === 0 && "invisible")}
-                    >
-                      <span
-                        className="block h-full rounded-pill bg-line-strong"
-                        style={{ width: `${Math.round((Math.abs(n) / biggest) * 100)}%` }}
-                      />
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="m-0 text-xs text-muted">
-              {summary.complete
-                ? t("wallet.coverAll", { net: signed(summary.net) })
-                : t("wallet.coverPart", {
-                    n: summary.count,
-                    date: formatVientiane(summary.oldest ?? "").slice(0, 10),
-                    net: signed(summary.net),
-                  })}
-            </p>
+            <Waterfall
+              steps={steps}
+              balance={balance}
+              startLabel={{ wide: fromLabel, narrow: day }}
+              filter={filter}
+              onBar={onBar}
+            />
+            {/* What the bars did to Activity, said right under them; on one column a jump down. */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+              {filter === "all" ? (
+                t("wallet.hintIdle")
+              ) : (
+                <>
+                  <span>
+                    {t("wallet.hintOn", { f: "" })}
+                    <b className="text-ink">{t(`wallet.bucket.${filter}`)}</b>
+                  </span>
+                  ·
+                  <button type="button" onClick={onClear} className={linkButton}>
+                    {t("wallet.showAll")}
+                  </button>
+                  <button type="button" onClick={onJump} className={cn(linkButton, "lg:hidden")}>
+                    {t("wallet.jump", { n: filtered })}
+                  </button>
+                </>
+              )}
+            </div>
+            <p className={cn("m-0 mt-1.5 text-xs", capped ? "text-orange" : "text-muted")}>{note}</p>
           </>
         )}
       </div>
@@ -106,11 +129,56 @@ export function BalanceCard({
   );
 }
 
+const linkButton =
+  "inline-flex min-h-6 items-center px-0.5 font-semibold text-ink underline underline-offset-4 pointer-coarse:min-h-11";
+
+// Earnings still locked, by the day they unlock, checked against the server's locked total. Folded
+// by default on phones so the chart comes sooner; the summary still shows when the list is short.
+function UnlockList({ unlocks, locked }: { unlocks: Unlocks; locked: number }) {
+  const { t, lang } = useI18n();
+  const [open, setOpen] = useState(() => !matchMedia("(max-width: 760px)").matches);
+  const today = dayOf(new Date().toISOString());
+  const tomorrow = dayOf(new Date(Date.now() + 86_400_000).toISOString());
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group mt-4 border-t border-line pt-3">
+      <summary className="flex min-h-6 cursor-pointer list-none items-center gap-2 text-xs font-semibold text-muted [&::-webkit-details-marker]:hidden">
+        <h3 className="m-0 text-xs font-semibold">{t("wallet.unlockSoon")}</h3>
+        <b className={cn("num ml-auto text-sm", unlocks.short ? "text-orange" : "text-ink")}>
+          {unlocks.short
+            ? t("wallet.ofLocked", { x: formatPoints(unlocks.listed), y: formatPoints(locked) })
+            : formatPoints(locked)}
+          {unlocks.short && <span className="sr-only"> {t("wallet.ofLockedSr")}</span>}
+        </b>
+        <span aria-hidden className="size-1.5 rotate-45 border-r-[1.5px] border-b-[1.5px] border-muted group-open:-rotate-135" />
+      </summary>
+      <ul className="m-0 mt-2 grid list-none gap-1.5 p-0 text-sm">
+        {unlocks.days.map((d) => (
+          <li key={d.day} className="flex justify-between gap-2">
+            <span className="text-ink-2">
+              {d.day === today
+                ? t("wallet.today")
+                : d.day === tomorrow
+                  ? `${t("wallet.tomorrow")} · ${formatDay(d.day, lang)}`
+                  : formatDay(d.day, lang)}
+            </span>
+            <b className="num font-semibold">+{formatPoints(d.points)}</b>
+          </li>
+        ))}
+      </ul>
+      <p className={cn("m-0 mt-2 text-xs", unlocks.short ? "text-orange" : "text-muted")}>
+        {unlocks.short
+          ? t("wallet.unlockShort", { x: formatPoints(unlocks.listed), y: formatPoints(locked) })
+          : t("wallet.unlockRule")}
+      </p>
+    </details>
+  );
+}
+
 function Part({ label, help, value, swatch }: { label: string; help: string; value: number; swatch: string }) {
   return (
     <div className="grid content-start gap-px">
       <span className="flex items-center gap-2 text-sm font-semibold text-ink-2">
-        <span aria-hidden className={cn("size-2.5 rounded-nested", swatch)} />
+        <span aria-hidden className={cn("size-2.5 rounded-pill", swatch)} />
         {label}
       </span>
       <Points value={value} className="text-lg font-bold" />
