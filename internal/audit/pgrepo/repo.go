@@ -4,6 +4,7 @@ package pgrepo
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -31,7 +32,7 @@ func (w Writer) Audit(ctx context.Context, e audit.Entry) error {
 	}
 	return w.q.InsertAudit(ctx, auditdb.InsertAuditParams{
 		Actor: e.Actor, Action: e.Action, SubjectType: e.SubjectType, SubjectID: e.SubjectID, Reason: e.Reason,
-		Before: before, After: after, CreatedAt: pgtype.Timestamptz{Time: e.At, Valid: true},
+		Before: before, After: after, CreatedAt: pgtype.Timestamptz{Time: e.At.Truncate(time.Microsecond), Valid: true}, // Postgres keeps microseconds
 	})
 }
 

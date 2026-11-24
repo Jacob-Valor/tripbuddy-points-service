@@ -16,9 +16,11 @@ Status: accepted. Skills applied: none.
 
 ## Design
 Tables `adjustment_requests` (00007), `audit_log` (00008); role `points_admin`.
-`ledger.Service.InAdjustment(fn(tx, apply))`; `adjust.Service` (Request, Approve, Reject, Get, List)
-with ports `Ledger`, `TxStore`, `Reader`, `Bind`; adapters `adjust/pgrepo` (+ `Bind` using
-`ledger/pgrepo.TxHandle`), `audit/pgrepo.Writer`.
+`ledger.Service.ApplyAdjustment(ctx, tx, a)` posts the entry through the narrow `ledger.AdjustmentTx`
+(LockWallet, InsertEntry, ApplyToWallet); `adjust.Service` (Request, Approve, Reject, Get, List) has
+ports `adjust.Repo` (reads and `InTx`) and `adjust.Tx` (request rows, audit row, `Totals`, `Post`);
+adapters `adjust/pgrepo` (builds `Tx` from one pgx transaction, using `ledger/pgrepo.WithTx` for the
+ledger entry) and `audit/pgrepo.Writer`.
 
 ## Money and security check
 Balances change only through the ledger (entry + wallet in one transaction). The row lock on the

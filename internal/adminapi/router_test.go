@@ -14,11 +14,14 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adminapi"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
 var now = time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)
@@ -56,6 +59,9 @@ type fake struct {
 }
 
 func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
+	if e := audit.ValidReason(n.Reason); e != nil { // the service's one reason check
+		return adjust.Request{}, e
+	}
 	f.newReq = &n
 	return adjust.Request{ID: "adj-1", UserID: n.UserID, Amount: n.Amount, Status: adjust.StatusPending, RequestedAt: now}, f.adjustErr
 }
@@ -63,7 +69,10 @@ func (f *fake) Approve(_ context.Context, id, approver string) (adjust.Request, 
 	f.approved, f.approver = id, approver
 	return adjust.Request{ID: id, Status: adjust.StatusApproved}, f.adjustErr
 }
-func (f *fake) Reject(_ context.Context, id, approver, _ string) (adjust.Request, error) {
+func (f *fake) Reject(_ context.Context, id, approver, reason string) (adjust.Request, error) {
+	if e := audit.ValidReason(reason); e != nil { // the service's one reason check
+		return adjust.Request{}, e
+	}
 	f.rejected, f.approver = id, approver
 	return adjust.Request{ID: id, Status: adjust.StatusRejected}, f.adjustErr
 }
@@ -94,6 +103,9 @@ type switches struct{ f *fake }
 
 func (s switches) List(context.Context) ([]killswitch.Switch, error) { return nil, nil }
 func (s switches) Set(_ context.Context, c killswitch.Change) (killswitch.Switch, error) {
+	if e := audit.ValidReason(c.Reason); e != nil { // the service's one reason check
+		return killswitch.Switch{}, e
+	}
 	s.f.change = &c
 	return killswitch.Switch{Key: c.Key, Off: c.Off, Reason: c.Reason, ChangedBy: c.ActorID, ChangedAt: now}, nil
 }
@@ -104,7 +116,8 @@ func (f *fake) ActiveAlerts(context.Context) ([]monitor.Alert, error) {
 
 func newRouter(f *fake) http.Handler {
 	return adminapi.NewRouter(adminapi.Deps{
-		Tokens: staffTokens, Adjustments: f, AdjustSettings: adjust.Settings{ApprovalThreshold: 1000}, Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{},
+		Tokens: staffTokens, Adjustments: f, Policy: adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
+		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{},
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
@@ -303,5 +316,25 @@ func TestBadLimitIs422(t *testing.T) {
 	}
 	if status, _ := call(t, h, http.MethodGet, "/api/v1/admin/adjustments?limit=20", "reader", ""); status != http.StatusOK {
 		t.Errorf("limit=20: %d", status)
+	}
+}
+
+// /me tells the dashboard the values the services were built with (Deps.Policy), not package defaults.
+func TestMeReportsThePolicyItWasGiven(t *testing.T) {
+	es := earn.Default
+	es.PostLock = 3*24*time.Hour + time.Hour
+	rs := report.Default
+	rs.PointValueLAK = 25
+	h := adminapi.NewRouter(adminapi.Deps{
+		Tokens: staffTokens, Adjustments: &fake{}, Policy: adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 777}, Earn: es, Report: rs},
+		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+	})
+	status, env := call(t, h, http.MethodGet, "/api/v1/admin/me", "full", "")
+	if status != http.StatusOK {
+		t.Fatalf("%d %v", status, env)
+	}
+	got := env["data"].(map[string]any)["settings"].(map[string]any)
+	if got["approval_threshold"] != 777.0 || got["point_value_lak"] != 25.0 || got["lock_days"] != 3.0 {
+		t.Errorf("settings = %v", got)
 	}
 }

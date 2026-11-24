@@ -9,10 +9,11 @@ SELECT * FROM adjustment_requests WHERE id = $1 FOR UPDATE;
 -- name: GetAdjustment :one
 SELECT * FROM adjustment_requests WHERE id = $1;
 
--- name: DecideAdjustment :execrows
+-- name: DecideAdjustment :one
 UPDATE adjustment_requests
 SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, entry_id = $6
-WHERE id = $1 AND status = 'pending';
+WHERE id = $1 AND status = 'pending'
+RETURNING *;
 
 -- name: ListAdjustments :many
 SELECT * FROM adjustment_requests

@@ -15,6 +15,7 @@ import (
 type Dashboard struct {
 	BackendURL      string        `env:"BACKEND_URL,required,notEmpty"`
 	Environment     string        `env:"ENVIRONMENT" envDefault:"dev"`
+	RunbookURL      string        `env:"RUNBOOK_URL" envDefault:"https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md"`
 	Port            int           `env:"PORT" envDefault:"8082"`
 	LogLevel        slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`

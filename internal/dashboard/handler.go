@@ -20,6 +20,7 @@ import (
 type RuntimeConfig struct {
 	BackendURL  string `json:"backend_url"` // staff sign-in (tripbuddy-backend)
 	Environment string `json:"environment"`
+	RunbookURL  string `json:"runbook_url"` // the on-call runbook link the screens show (RUNBOOK_URL, as in the Telegram alerts)
 }
 
 const (

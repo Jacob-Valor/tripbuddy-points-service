@@ -10,6 +10,7 @@ function devRuntimeConfig(): Plugin {
   const body = JSON.stringify({
     backend_url: process.env.BACKEND_URL ?? "http://localhost:8000",
     environment: "dev",
+    runbook_url: process.env.RUNBOOK_URL ?? "https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md",
   });
   // Returns nothing: a function returned from these hooks would run as a post-middleware.
   const serve = (server: { middlewares: Connect.Server }): void => {

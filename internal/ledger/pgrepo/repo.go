@@ -175,7 +175,10 @@ func toWallet(w ledgerdb.Wallet) ledger.Wallet {
 	return ledger.Wallet{UserID: w.UserID, Balance: int(w.Balance), LastActivityAt: optTime(w.LastActivityAt)}
 }
 
-func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+// ts is how every instant reaches Postgres, which keeps microseconds.
+func ts(t time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: t.Truncate(time.Microsecond), Valid: true}
+}
 
 func date(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 

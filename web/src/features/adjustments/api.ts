@@ -8,16 +8,17 @@ export type AdjustmentStatus = components["schemas"]["AdjustmentStatus"];
 
 // Every view of one filter shares this query (and so its cache entry): the Pending tab, the sidebar
 // badge and the overview tile cannot disagree about what was asked.
-function adjustmentsOptions(status?: AdjustmentStatus, userId?: string) {
-  const { queryKey, params } = adjustmentsQuery(status, userId);
+function adjustmentsOptions(status?: AdjustmentStatus, userId?: string, limit?: number) {
+  const { queryKey, params } = adjustmentsQuery(status, userId, limit);
   return queryOptions({
     queryKey,
     queryFn: () => unwrap<Adjustment[]>(points.GET("/api/v1/admin/adjustments", { params: { query: params } })),
   });
 }
 
-export function useAdjustments(status?: AdjustmentStatus, userId?: string) {
-  return useQuery(adjustmentsOptions(status, userId));
+// limit: how many newest rows the caller shows; omitted, the contract's maximum page.
+export function useAdjustments(status?: AdjustmentStatus, userId?: string, limit?: number) {
+  return useQuery(adjustmentsOptions(status, userId, limit));
 }
 
 // The Pending query, kept as fresh as the alerts: the badge a second approver watches.

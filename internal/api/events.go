@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
@@ -17,21 +18,19 @@ func (s *server) postEvent(w http.ResponseWriter, r *http.Request) {
 
 	var ev ledger.Event
 	if err := json.Unmarshal(raw, &ev); err != nil {
-		httpx.WriteError(w, r, validation("", "Body is not a valid event"))
+		httpx.Fail(w, r, s.Log, apperr.Validation("Body is not a valid event"))
 		return
 	}
 	if ev.EventID == "" || r.Header.Get(HeaderEventID) != ev.EventID {
-		httpx.WriteError(w, r, validation("event_id", "X-Event-Id must equal body event_id"))
+		httpx.WriteError(w, r, fieldError("event_id", "X-Event-Id must equal body event_id"))
 		return
 	}
 
 	res, err := s.Ledger.HandleEvent(r.Context(), ev, raw)
 	if err != nil {
-		if r.Context().Err() == nil { // a client that went away is not a rejected event
-			s.Log.WarnContext(r.Context(), "event rejected",
-				slog.String("request_id", httpx.RequestID(r.Context())),
-				slog.String("event_id", ev.EventID), slog.String("type", ev.Type), slog.Any("error", err))
-		}
+		s.Log.WarnContext(r.Context(), "event rejected",
+			slog.String("request_id", httpx.RequestID(r.Context())),
+			slog.String("event_id", ev.EventID), slog.String("type", ev.Type), slog.Any("error", err))
 		httpx.Fail(w, r, s.Log, err)
 		return
 	}

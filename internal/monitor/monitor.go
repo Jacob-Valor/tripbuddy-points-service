@@ -10,10 +10,11 @@ import (
 	"time"
 )
 
-// ErrNotFound is returned by Store.AckAlert for an unknown alert id.
+// ErrNotFound is returned by notify.Store.AckAlert for an unknown alert id.
 var ErrNotFound = errors.New("alert not found")
 
-// Store is the monitor's database (implemented by internal/monitor/pgstore).
+// Store is what Tick needs from the database (implemented by internal/monitor/pgstore; the
+// Acknowledge side is notify.Store).
 type Store interface {
 	Metrics(ctx context.Context, s Settings, now time.Time) (Metrics, error)
 	// ActiveAlerts returns open alerts and resolved ones whose "resolved" message is still owed.
@@ -26,11 +27,6 @@ type Store interface {
 	MarkNotified(ctx context.Context, id int64, now time.Time, msg MessageRef) error
 	MarkResolveNotified(ctx context.Context, id int64, now time.Time) error
 	MarkEscalated(ctx context.Context, id int64, now time.Time) error
-	// AckAlert sets acked_at/acked_by unless already set. It returns the alert as stored and
-	// whether this call acknowledged it; ErrNotFound for an unknown id.
-	AckAlert(ctx context.Context, id int64, by string, now time.Time) (Alert, bool, error)
-	State(ctx context.Context, key string) (value string, ok bool, err error)
-	SetState(ctx context.Context, key, value string) error
 }
 
 // Sink delivers alert messages.

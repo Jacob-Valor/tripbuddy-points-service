@@ -1,17 +1,14 @@
 import createClient, { type Middleware } from "openapi-fetch";
+import { loadSession } from "../../features/auth/session";
 import { toApiError } from "./errors";
 import type { paths } from "./generated/admin";
 
-// The staff API is on this origin (ingress path); the token comes from the live session.
-let currentToken: () => string | null = () => null;
-
-export function setTokenSource(source: () => string | null): void {
-  currentToken = source;
-}
-
+// The staff API is on this origin (ingress path). The token is read from the stored session on
+// every request: SessionProvider saves the session before it renders it, so no request can be sent
+// before the token is known (no effect ordering between the provider and the router).
 const auth: Middleware = {
   onRequest({ request }) {
-    const token = currentToken();
+    const token = loadSession()?.staffToken;
     if (token) request.headers.set("Authorization", `Bearer ${token}`);
     return request;
   },

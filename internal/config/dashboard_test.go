@@ -8,11 +8,11 @@ import (
 
 func TestLoadDashboard(t *testing.T) {
 	t.Setenv("BACKEND_URL", "https://api.tripbuddy.la")
-	for _, k := range []string{"ENVIRONMENT", "PORT"} {
+	for _, k := range []string{"ENVIRONMENT", "PORT", "RUNBOOK_URL"} {
 		t.Setenv(k, "")
 	}
 	c, err := config.LoadDashboard()
-	if err != nil || c.Port != 8082 || c.Environment != "dev" {
+	if err != nil || c.Port != 8082 || c.Environment != "dev" || c.RunbookURL == "" {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
 	for k, v := range map[string]string{"BACKEND_URL": "api.tripbuddy.la", "ENVIRONMENT": "staging"} {

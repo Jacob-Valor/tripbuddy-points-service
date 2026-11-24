@@ -9,19 +9,21 @@ import { Card } from "../../../components/ui/card";
 import { Pill } from "../../../components/ui/pill";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { cn } from "../../../lib/cn";
+import { config } from "../../../lib/config";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
-import { RUNBOOK_URL } from "../../../lib/links";
 import { useAdjustments } from "../../adjustments/api";
 import { AdjustmentTable } from "../../adjustments/components/AdjustmentTable";
 import { type Alert, SEVERITY_TONE, useOpenAlerts } from "../../alerts/api";
+
+const LATEST_SHOWN = 5;
 
 // The first screen answers "is anything wrong?" (AdminDashboard §4.5, spec §7).
 export function OverviewCards() {
   const { t } = useI18n();
   const alerts = useOpenAlerts();
   const counts = useNavCounts();
-  const latest = useAdjustments();
+  const latest = useAdjustments(undefined, undefined, LATEST_SHOWN);
   return (
     <>
       <QueryState query={alerts} skeleton={<Skeleton className="h-36 w-full rounded-card" />}>
@@ -43,7 +45,7 @@ export function OverviewCards() {
           </Link>
         </div>
         <QueryState query={latest} skeleton={<Skeleton className="h-60 w-full rounded-card" />}>
-          {(rows) => <AdjustmentTable rows={rows.slice(0, 5)} loading={false} />}
+          {(rows) => <AdjustmentTable rows={rows} loading={false} />}
         </QueryState>
       </section>
     </>
@@ -91,7 +93,7 @@ function StatusCard({ open, checkedAt }: { open: Alert[]; checkedAt: number }) {
               </span>
             </div>
             <a
-              href={RUNBOOK_URL}
+              href={config().runbook_url}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex h-8 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 text-sm font-semibold hover:bg-hover [&_svg]:size-3.5"

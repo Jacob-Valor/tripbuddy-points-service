@@ -11,6 +11,9 @@ import (
 const (
 	DefaultFeedLimit = 100
 	MaxFeedLimit     = 500
+	// DefaultEntriesLimit is the page of UserEntries when the caller names no usable size (a larger
+	// one is clamped to MaxFeedLimit); the staff wallet page asks for exactly this many.
+	DefaultEntriesLimit = 50
 	// FeedHorizon hides rows written in the last moments: ids are taken before commit, so a row with
 	// a lower id can commit after a higher one, and a reader's cursor must not pass it first. It
 	// exceeds the API's statement_timeout (10 s), the longest a statement after created_at can run;
@@ -39,8 +42,11 @@ func (s *Service) UserEntries(ctx context.Context, userID string, before int64, 
 	if userID == "" {
 		return nil, apperr.Validation("user_id is required")
 	}
-	if limit <= 0 || limit > MaxFeedLimit {
-		limit = 50
+	switch {
+	case limit <= 0:
+		limit = DefaultEntriesLimit
+	case limit > MaxFeedLimit:
+		limit = MaxFeedLimit
 	}
 	var rows []FeedEntry
 	err := s.repo.InSnapshot(ctx, func(r Reader) error {

@@ -62,7 +62,7 @@ type tx struct {
 	q *adjustdb.Queries
 	auditpg.Writer
 	led      *ledger.Service
-	ledgerTx ledger.Tx
+	ledgerTx ledger.AdjustmentTx
 }
 
 func (t tx) Post(ctx context.Context, a ledger.Adjustment) (ledger.Entry, error) {
@@ -81,10 +81,11 @@ func (t tx) Lock(ctx context.Context, id string) (adjust.Request, bool, error) {
 	return get(ctx, id, t.q.LockAdjustment)
 }
 
-func (t tx) Decide(ctx context.Context, r adjust.Request) error {
+// Decide stores the decision and returns the row as stored (so callers report what the database keeps).
+func (t tx) Decide(ctx context.Context, r adjust.Request) (adjust.Request, error) {
 	var id pgtype.UUID
 	if err := id.Scan(r.ID); err != nil {
-		return err
+		return adjust.Request{}, err
 	}
 	p := adjustdb.DecideAdjustmentParams{ID: id, Status: r.Status, DecidedBy: text(r.DecidedBy), DecisionReason: text(r.DecisionReason)}
 	if r.DecidedAt != nil {
@@ -93,11 +94,14 @@ func (t tx) Decide(ctx context.Context, r adjust.Request) error {
 	if r.EntryID != nil {
 		p.EntryID = pgtype.Int8{Int64: *r.EntryID, Valid: true}
 	}
-	n, err := t.q.DecideAdjustment(ctx, p)
-	if err == nil && n != 1 {
-		err = errors.New("adjustment was not pending")
+	row, err := t.q.DecideAdjustment(ctx, p)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return adjust.Request{}, errors.New("adjustment was not pending")
 	}
-	return err
+	if err != nil {
+		return adjust.Request{}, err
+	}
+	return toRequest(row), nil
 }
 
 func (t tx) Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (int, int, error) {
@@ -147,4 +151,7 @@ func toRequest(r adjustdb.AdjustmentRequest) adjust.Request {
 
 func text(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
 
-func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+// ts is how every instant reaches Postgres, which keeps microseconds.
+func ts(t time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: t.Truncate(time.Microsecond), Valid: true}
+}

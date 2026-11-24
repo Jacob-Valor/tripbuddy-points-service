@@ -63,7 +63,7 @@ var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
 		"internal/report"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgstore", "internal/platform/pgutil",
-		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgstore"}
+		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgstore", "internal/monitor/notify"}
 )
 
 func isAdapter(path string) bool {
@@ -123,6 +123,27 @@ var forbidden = []struct {
 	{"internal/dashboard", "internal/report", "the dashboard server only serves files"},
 	{"internal/dashboard", "internal/adminapi", "the staff API is its own process"},
 	{"internal/platform", "internal/dashboard", "platform code knows no domain"},
+	// Domains are siblings: none reaches another except through the edges the code needs (adjust →
+	// ledger/audit/earn, killswitch → audit/earn, ledger → earn, report → earn). The rest are denied
+	// in both directions.
+	{"internal/audit", "internal/killswitch", "the audit log records, it knows no area"},
+	{"internal/audit", "internal/report", "the audit log records, it knows no area"},
+	{"internal/audit", "internal/monitor", "the audit log records, it knows no area"},
+	{"internal/audit", "internal/earn", "the audit log records, it knows no area"},
+	{"internal/report", "internal/killswitch", "the report is its own area"},
+	{"internal/report", "internal/monitor", "the report is its own area"},
+	{"internal/report", "internal/audit", "the report is its own area"},
+	{"internal/adjust", "internal/monitor", "adjustments are their own area"},
+	{"internal/adjust", "internal/killswitch", "adjustments are their own area"},
+	{"internal/adjust", "internal/report", "adjustments are their own area"},
+	{"internal/ledger", "internal/audit", "the ledger knows no staff audit"},
+	{"internal/ledger", "internal/report", "the ledger knows no report"},
+	{"internal/killswitch", "internal/report", "kill switches are their own area"},
+	{"internal/monitor", "internal/audit", "the monitor is its own area"},
+	{"internal/monitor", "internal/report", "the monitor is its own area"},
+	{"internal/earn", "internal/audit", "earn rules are pure"},
+	{"internal/earn", "internal/adjust", "earn rules are pure"},
+	{"internal/earn", "internal/report", "earn rules are pure"},
 }
 
 // TestOnlyDashboardEmbedsWeb: the built app (package web) goes into cmd/dashboard only, so the

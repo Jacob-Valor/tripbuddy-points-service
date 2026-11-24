@@ -30,6 +30,11 @@ describe("adjustmentsQuery", () => {
     expect(adjustmentsQuery(undefined).params).toEqual({ limit: 200 });
   });
 
+  test("a view that shows a few rows asks for that many, in its own cache entry", () => {
+    expect(adjustmentsQuery("approved", "u_1", 3).params).toEqual({ status: "approved", user_id: "u_1", limit: 3 });
+    expect(adjustmentsQuery("approved", "u_1", 3).queryKey).not.toEqual(adjustmentsQuery("approved", "u_1").queryKey);
+  });
+
   test("each status has its own cache entry", () => {
     expect(adjustmentsQuery("pending").queryKey).not.toEqual(adjustmentsQuery("approved").queryKey);
   });

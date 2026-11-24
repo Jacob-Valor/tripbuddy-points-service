@@ -7,8 +7,8 @@ import { readEnvelope } from "./errors";
 // requires in the token (the staff API's own is internal/adminapi.Audience).
 export const AUDIENCE = "points-dashboard";
 
-type BackendTokens = { access_token: string; refresh_token: string; expires_in: number };
-type StaffToken = { access_token: string; expires_in: number };
+export type BackendTokens = { access_token: string; refresh_token: string; expires_in: number };
+export type StaffToken = { access_token: string; expires_in: number };
 
 function url(path: string): string {
   return new URL(path, config().backend_url).toString();

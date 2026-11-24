@@ -21,12 +21,12 @@ func (s *server) getFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	after, err := queryInt(r, "after", 64)
 	if err != nil {
-		httpx.WriteError(w, r, validation("after", "after must be a whole number"))
+		httpx.WriteError(w, r, fieldError("after", "after must be a whole number"))
 		return
 	}
 	limit, err := queryInt(r, "limit", 32)
 	if err != nil {
-		httpx.WriteError(w, r, validation("limit", "limit must be a whole number"))
+		httpx.WriteError(w, r, fieldError("limit", "limit must be a whole number"))
 		return
 	}
 	items, err := s.Ledger.Feed(r.Context(), after, int(limit))

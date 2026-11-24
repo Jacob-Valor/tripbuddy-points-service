@@ -22,9 +22,8 @@ const (
 
 var monday10 = time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
 
-// fakeStore is the state and ack side of monitor.Store; any other method panics (nil embedded interface).
+// fakeStore is notify.Store.
 type fakeStore struct {
-	monitor.Store
 	state  map[string]string
 	alerts map[int64]*monitor.Alert
 	fail   map[string]error // method name → error

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
@@ -42,7 +43,7 @@ func (s *server) downloadReport(w http.ResponseWriter, r *http.Request) {
 	raw := chi.URLParam(r, "month")
 	month, err := time.Parse("2006-01", raw)
 	if err != nil {
-		httpx.WriteError(w, r, validation("month must be YYYY-MM"))
+		httpx.Fail(w, r, s.Log, apperr.Validation("month must be YYYY-MM"))
 		return
 	}
 	run, ok, err := s.Reports.Get(r.Context(), month)
@@ -51,7 +52,7 @@ func (s *server) downloadReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		httpx.WriteError(w, r, httpx.NewError(http.StatusNotFound, "NOT_FOUND", "No report for this month yet"))
+		httpx.Fail(w, r, s.Log, apperr.New(apperr.NotFound, "NOT_FOUND", "No report for this month yet"))
 		return
 	}
 	h := w.Header()

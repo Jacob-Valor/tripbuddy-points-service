@@ -17,8 +17,8 @@ import { type KillSwitch, useKillSwitches, useSetKillSwitch } from "../api";
 
 const col = createColumnHelper<typeof features, KillSwitch>();
 
-// Target of the confirm dialog: an existing switch, or a new key typed in the dialog (key "").
-type Target = { key: string; off: boolean };
+// Target of the confirm dialog: an existing switch, or a new key typed in the dialog (always turned off).
+type Target = { kind: "switch"; key: string; off: boolean } | { kind: "new" };
 
 export function KillSwitchTable() {
   const { t } = useI18n();
@@ -42,7 +42,7 @@ export function KillSwitchTable() {
             role="switch"
             aria-checked={!sw.off}
             aria-label={t("ks.toggle", { key: sw.key, state: state(sw.off) })}
-            onClick={() => setTarget({ key: sw.key, off: !sw.off })}
+            onClick={() => setTarget({ kind: "switch", key: sw.key, off: !sw.off })}
             className="group inline-flex min-h-7 items-center gap-2 text-sm font-semibold"
           >
             <span aria-hidden className={cn("relative h-6 w-10 rounded-pill", sw.off ? "bg-red" : "bg-green")}>
@@ -66,8 +66,8 @@ export function KillSwitchTable() {
     }),
   ];
 
-  const action = target?.off ? t("ks.turnOff") : t("ks.turnOn");
-  const isNew = target?.key === "";
+  const off = target?.kind === "switch" ? target.off : true;
+  const action = off ? t("ks.turnOff") : t("ks.turnOn");
   return (
     <div className="grid gap-4">
       <QueryState query={list} skeleton={<Skeleton className="h-64 w-full rounded-card" />}>
@@ -75,7 +75,7 @@ export function KillSwitchTable() {
       </QueryState>
       {mayChange && (
         <div>
-          <Button onClick={() => setTarget({ key: "", off: true })}>
+          <Button onClick={() => setTarget({ kind: "new" })}>
             <Power aria-hidden />
             {t("ks.anotherKey")}
           </Button>
@@ -89,29 +89,29 @@ export function KillSwitchTable() {
             setTarget(null);
             setNewKey("");
           }}
-          title={isNew ? t("ks.anotherKey") : t("ks.confirmTitle", { action, key: target.key })}
-          danger={target.off}
+          title={target.kind === "new" ? t("ks.anotherKey") : t("ks.confirmTitle", { action, key: target.key })}
+          danger={off}
           confirmLabel={action}
           summary={
             <span className="flex flex-wrap items-center gap-2">
-              {!isNew && <span className="mono font-semibold">{target.key}</span>}
-              <Pill tone={target.off ? "ok" : "bad"}>{state(!target.off)}</Pill>
+              {target.kind === "switch" && <span className="mono font-semibold">{target.key}</span>}
+              <Pill tone={off ? "ok" : "bad"}>{state(!off)}</Pill>
               <span aria-hidden>→</span>
-              <Pill tone={target.off ? "bad" : "ok"}>{state(target.off)}</Pill>
+              <Pill tone={off ? "bad" : "ok"}>{state(off)}</Pill>
             </span>
           }
           extra={
-            isNew && (
+            target.kind === "new" && (
               <Label>
                 {t("ks.newKey")}
                 <Input className="mono" autoComplete="off" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
               </Label>
             )
           }
+          checkExtra={() => (target.kind === "new" && !newKey.trim() ? t("ks.keyRequired") : null)}
           onConfirm={async (reason) => {
-            const key = isNew ? newKey.trim() : target.key;
-            if (!key) throw new Error(t("ks.keyRequired"));
-            const sw = await set.mutateAsync({ key, off: target.off, reason });
+            const key = target.kind === "new" ? newKey.trim() : target.key;
+            const sw = await set.mutateAsync({ key, off, reason });
             toast.success(t("ks.done", { key: sw.key, state: state(sw.off) }));
             setNewKey("");
           }}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
@@ -36,7 +37,7 @@ func (s *server) readSigned(w http.ResponseWriter, r *http.Request, secret strin
 			httpx.WriteError(w, r, errBodyTooLarge)
 			return nil, false
 		}
-		httpx.WriteError(w, r, validation("", "Could not read request body"))
+		httpx.Fail(w, r, s.Log, apperr.Validation("Could not read request body"))
 		return nil, false
 	}
 	err = authn.VerifyRequest(secret, r.Header.Get(HeaderTimestamp), r.Header.Get(HeaderSignature), raw, s.Now())

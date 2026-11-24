@@ -12,6 +12,8 @@ import type { Settings } from "../../auth/me";
 import { sourceLabel } from "../labels";
 import type { Sources } from "../statement";
 
+const DECIDED_SHOWN = 3;
+
 // What needs attention for this member: their requests waiting for a second person. It comes
 // before Activity in the page (first on one column, top of the rail on wide screens).
 export function PendingCard({ userId }: { userId: string }) {
@@ -74,11 +76,12 @@ export function MemberRail({
   refunds: number;
 }) {
   const { t } = useI18n();
-  const approved = useAdjustments("approved", userId);
-  const rejected = useAdjustments("rejected", userId);
+  // The newest few of each: the shown ones are the newest of the two lists merged.
+  const approved = useAdjustments("approved", userId, DECIDED_SHOWN);
+  const rejected = useAdjustments("rejected", userId, DECIDED_SHOWN);
   const decided = [...(approved.data ?? []), ...(rejected.data ?? [])]
     .sort((a, b) => (b.decided_at ?? b.requested_at).localeCompare(a.decided_at ?? a.requested_at))
-    .slice(0, 3);
+    .slice(0, DECIDED_SHOWN);
   return (
     <div className="grid content-start gap-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
       {src && src.total > 0 && <SourcesCard src={src} refunds={refunds} />}

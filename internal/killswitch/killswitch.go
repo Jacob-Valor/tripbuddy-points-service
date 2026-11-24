@@ -71,19 +71,18 @@ func (s *Service) List(ctx context.Context) ([]Switch, error) {
 	return out, err
 }
 
-// Set validates and records one change. A bad reason is a VALIDATION_ERROR here: that is what the
-// signed internal route has always answered (the staff API checks the reason first, as REASON_REQUIRED).
+// Set validates and records one change. A bad reason is audit's REASON_REQUIRED (the staff API's
+// answer); the signed internal route has always answered VALIDATION_ERROR and maps it itself.
 func (s *Service) Set(ctx context.Context, c Change) (Switch, error) {
+	if e := audit.ValidReason(c.Reason); e != nil {
+		return Switch{}, e
+	}
 	if !key.MatchString(c.Key) {
 		return Switch{}, apperr.Validation("unknown kill switch key")
-	}
-	if e := audit.ValidReason(c.Reason); e != nil {
-		return Switch{}, apperr.Validation(e.Message)
 	}
 	actor := strings.TrimSpace(c.ActorID)
 	if actor == "" {
 		return Switch{}, apperr.Validation("actor_id is required")
 	}
-	return s.repo.Save(ctx, Switch{Key: c.Key, Off: c.Off, Reason: strings.TrimSpace(c.Reason), ChangedBy: actor,
-		ChangedAt: s.now().UTC().Truncate(time.Microsecond)})
+	return s.repo.Save(ctx, Switch{Key: c.Key, Off: c.Off, Reason: strings.TrimSpace(c.Reason), ChangedBy: actor, ChangedAt: s.now().UTC()})
 }

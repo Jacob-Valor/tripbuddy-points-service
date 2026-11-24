@@ -34,7 +34,7 @@ func applyWith(t *testing.T, repo *memRepo, svc *ledger.Service, a ledger.Adjust
 
 func TestAdjustmentCreditWritesAdminEntry(t *testing.T) {
 	repo := newMemRepo()
-	e, err := applyOne(t, repo, ledger.Adjustment{ID: "adj-1", UserID: "u1", Amount: 2000, Reason: "event prize", ApprovedBy: "staff-b", ApprovalID: "adj-1"})
+	e, err := applyOne(t, repo, ledger.Adjustment{ID: "adj-1", UserID: "u1", Amount: 2000, Reason: "event prize", ApprovalID: "adj-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestAdjustmentCreditWritesAdminEntry(t *testing.T) {
 func TestNegativeAdjustmentCannotGoBelowZero(t *testing.T) {
 	repo := newMemRepo()
 	repo.wallets["u1"] = ledger.Wallet{UserID: "u1", Balance: 50}
-	_, err := applyOne(t, repo, ledger.Adjustment{ID: "adj-2", UserID: "u1", Amount: -51, Reason: "fraud", ApprovedBy: "b"})
+	_, err := applyOne(t, repo, ledger.Adjustment{ID: "adj-2", UserID: "u1", Amount: -51, Reason: "fraud"})
 	if be, ok := apperr.As(err); !ok || be.Code != "INSUFFICIENT_BALANCE" || be.Kind != apperr.Invalid {
 		t.Fatalf("err = %v", err)
 	}
@@ -65,7 +65,7 @@ func TestNegativeAdjustmentCannotGoBelowZero(t *testing.T) {
 		t.Errorf("state changed: %+v %+v", repo.entries, repo.wallets["u1"])
 	}
 
-	if _, err := applyOne(t, repo, ledger.Adjustment{ID: "adj-3", UserID: "u1", Amount: -50, Reason: "fraud", ApprovedBy: "b"}); err != nil {
+	if _, err := applyOne(t, repo, ledger.Adjustment{ID: "adj-3", UserID: "u1", Amount: -50, Reason: "fraud"}); err != nil {
 		t.Fatal(err)
 	}
 	w := repo.wallets["u1"]
@@ -76,7 +76,7 @@ func TestNegativeAdjustmentCannotGoBelowZero(t *testing.T) {
 
 func TestAdjustmentAppliedTwiceIsRefused(t *testing.T) {
 	repo := newMemRepo()
-	a := ledger.Adjustment{ID: "adj-4", UserID: "u1", Amount: 10, Reason: "r", ApprovedBy: "b"}
+	a := ledger.Adjustment{ID: "adj-4", UserID: "u1", Amount: 10, Reason: "r"}
 	if _, err := applyOne(t, repo, a); err != nil {
 		t.Fatal(err)
 	}

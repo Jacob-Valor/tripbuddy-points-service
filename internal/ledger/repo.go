@@ -31,22 +31,28 @@ type Switches interface {
 	Off(ctx context.Context, keys ...string) ([]string, error)
 }
 
+// AdjustmentTx is the part of a write transaction a staff adjustment needs: lock the wallet, add
+// the entry, move the balance (Service.ApplyAdjustment).
+type AdjustmentTx interface {
+	// LockWallet creates the wallet if missing and locks its row (SELECT … FOR UPDATE).
+	LockWallet(ctx context.Context, userID string) (Wallet, error)
+	// InsertEntry returns false when rule_key already exists (already applied).
+	InsertEntry(ctx context.Context, e NewEntry) (Entry, bool, error)
+	ApplyToWallet(ctx context.Context, userID string, amount int, activityAt *time.Time) error
+}
+
 // Tx is the set of operations allowed inside a write transaction.
 type Tx interface {
+	AdjustmentTx
 	// InsertInboundEvent returns false when event_id was already received.
 	InsertInboundEvent(ctx context.Context, e InboundEvent) (bool, error)
 	// StoredInboundEvent returns the result and payload hash of an already received event.
 	StoredInboundEvent(ctx context.Context, eventID string) (StoredEvent, error)
 	CompleteInboundEvent(ctx context.Context, c InboundCompletion) error
-	// LockWallet creates the wallet if missing and locks its row (SELECT … FOR UPDATE).
-	LockWallet(ctx context.Context, userID string) (Wallet, error)
 	PostDecidedBefore(ctx context.Context, userID, postID string) (bool, error)
 	CountQualifiedPostsOnDay(ctx context.Context, userID string, day time.Time) (int, error)
 	RecordPostDecision(ctx context.Context, d PostDecision) error
 	SumCountingEarnOnDay(ctx context.Context, userID string, day time.Time, categories []string) (int, error)
-	// InsertEntry returns false when rule_key already exists (already applied).
-	InsertEntry(ctx context.Context, e NewEntry) (Entry, bool, error)
-	ApplyToWallet(ctx context.Context, userID string, amount int, activityAt *time.Time) error
 }
 
 type Wallet struct {

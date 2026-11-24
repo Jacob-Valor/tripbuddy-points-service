@@ -69,10 +69,10 @@ func NewRouter(d Deps) http.Handler {
 	return r
 }
 
-func validation(field, msg string) *httpx.Error {
+// fieldError is a 422 that names the input field it is about. An error with no field is
+// apperr.Validation, answered by httpx.Fail like every domain error.
+func fieldError(field, msg string) *httpx.Error {
 	e := httpx.NewError(http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
-	if field != "" {
-		e.Fields = []httpx.FieldError{{Field: field, Message: msg}}
-	}
+	e.Fields = []httpx.FieldError{{Field: field, Message: msg}}
 	return e
 }

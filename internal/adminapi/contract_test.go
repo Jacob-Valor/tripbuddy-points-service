@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
@@ -52,5 +54,60 @@ func TestRoutesMatchContract(t *testing.T) {
 	}
 	if len(served) > 0 || len(documented) > 0 {
 		t.Errorf("served but not in contracts/http/admin.openapi.json: %v\nin the contract but not served: %v", served, documented)
+	}
+}
+
+// TestAudienceMatchesDashboard: the dashboard asks the backend for a token with this audience and
+// rejects a token without it, so the two literals must agree.
+func TestAudienceMatchesDashboard(t *testing.T) {
+	raw, err := os.ReadFile("../../web/src/lib/api/backend-client.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `AUDIENCE = "` + adminapi.Audience + `"`; !strings.Contains(string(raw), want) {
+		t.Errorf("web/src/lib/api/backend-client.ts does not contain %s", want)
+	}
+}
+
+// TestListLimitMatchesContract: the adjustments `limit` maximum and default in the contract are
+// adjust's, and the dashboard's page size (web/src/features/adjustments/status.ts LIST_LIMIT) is the maximum.
+func TestListLimitMatchesContract(t *testing.T) {
+	raw, err := os.ReadFile("../../contracts/http/admin.openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name   string `json:"name"`
+				Schema struct {
+					Default int `json:"default"`
+					Maximum int `json:"maximum"`
+				} `json:"schema"`
+			} `json:"parameters"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range doc.Paths["/api/v1/admin/adjustments"]["get"].Parameters {
+		if p.Name != "limit" {
+			continue
+		}
+		found = true
+		if p.Schema.Maximum != adjust.MaxListLimit || p.Schema.Default != adjust.DefaultListLimit {
+			t.Errorf("contract limit default %d maximum %d, Go %d and %d", p.Schema.Default, p.Schema.Maximum, adjust.DefaultListLimit, adjust.MaxListLimit)
+		}
+	}
+	if !found {
+		t.Error("listAdjustments has no limit parameter")
+	}
+	status, err := os.ReadFile("../../web/src/features/adjustments/status.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "LIST_LIMIT = " + strconv.Itoa(adjust.MaxListLimit) + ";"; !strings.Contains(string(status), want) {
+		t.Errorf("web status.ts does not contain %q", want)
 	}
 }

@@ -63,4 +63,7 @@ func toSwitch(k killswitchdb.KillSwitch) killswitch.Switch {
 	return killswitch.Switch{Key: k.Key, Off: k.Off, Reason: k.Reason, ChangedBy: k.ChangedBy, ChangedAt: k.ChangedAt.Time.UTC()}
 }
 
-func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+// ts is how every instant reaches Postgres, which keeps microseconds.
+func ts(t time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: t.Truncate(time.Microsecond), Valid: true}
+}

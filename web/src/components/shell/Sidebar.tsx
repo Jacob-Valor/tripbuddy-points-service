@@ -18,9 +18,8 @@ import { useAuth, useCan } from "../../features/auth/SessionProvider";
 import { useRecentWallets } from "../../features/wallets/recent";
 import { agoParts } from "../../lib/ago";
 import { cn } from "../../lib/cn";
-import { nonProdEnv } from "../../lib/config";
+import { config, nonProdEnv } from "../../lib/config";
 import { type Translate, useI18n } from "../../lib/i18n";
-import { RUNBOOK_URL } from "../../lib/links";
 import { type NavCount, type NavIcon, type NavItem, visibleNav } from "./nav";
 import { type CountState, countText, type SidebarStatus, sidebarStatus } from "./status";
 import { useNavCounts } from "./useNavCounts";
@@ -182,7 +181,7 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
         >
           <Tip label={`${t("sidebar.runbooks")} ${t("sidebar.newTab")}`} show={rail}>
             <a
-              href={RUNBOOK_URL}
+              href={config().runbook_url}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`${t("sidebar.runbooks")} ${t("sidebar.newTab")}`}

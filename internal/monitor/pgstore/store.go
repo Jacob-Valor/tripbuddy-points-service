@@ -1,4 +1,4 @@
-// Package pgstore implements monitor.Store with pgx and sqlc (monitordb, from db/queries/monitor.sql),
+// Package pgstore implements monitor.Store and notify.Store with pgx and sqlc (monitordb, from db/queries/monitor.sql),
 // plus the single-instance advisory lock. It reads the ledger only through the v_* views.
 package pgstore
 
@@ -14,12 +14,17 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/notify"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore/monitordb"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
 type Store struct{ q *monitordb.Queries }
 
-var _ monitor.Store = (*Store)(nil)
+var (
+	_ monitor.Store = (*Store)(nil)
+	_ notify.Store  = (*Store)(nil)
+)
 
 func New(pool *pgxpool.Pool) *Store { return &Store{q: monitordb.New(pool)} }
 
@@ -29,7 +34,14 @@ func (s *Store) earnBetween(ctx context.Context, w monitor.Window) (int64, error
 	return s.q.MonitorEarnBetween(ctx, monitordb.MonitorEarnBetweenParams{FromAt: ts(w.From), ToAt: ts(w.To)})
 }
 
+// Every method wraps its errors through pgutil.Busy, so a lock or statement timeout is a 503 at the
+// edge (the staff alerts list) and never a 500.
 func (s *Store) Metrics(ctx context.Context, set monitor.Settings, now time.Time) (monitor.Metrics, error) {
+	m, err := s.metrics(ctx, set, now)
+	return m, pgutil.Busy(ctx, err)
+}
+
+func (s *Store) metrics(ctx context.Context, set monitor.Settings, now time.Time) (monitor.Metrics, error) {
 	var m monitor.Metrics
 	var err error
 	spike, history := set.SpikeWindows(now)
@@ -86,7 +98,7 @@ func (s *Store) Metrics(ctx context.Context, set monitor.Settings, now time.Time
 func (s *Store) ActiveAlerts(ctx context.Context) ([]monitor.Alert, error) {
 	rows, err := s.q.ActiveMonitorAlerts(ctx)
 	if err != nil {
-		return nil, err
+		return nil, pgutil.Busy(ctx, err)
 	}
 	out := make([]monitor.Alert, len(rows))
 	for i, r := range rows {
@@ -102,31 +114,31 @@ func (s *Store) OpenAlert(ctx context.Context, b monitor.Breach, now time.Time) 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil // already open
 	}
-	return err == nil, err
+	return err == nil, pgutil.Busy(ctx, err)
 }
 
 func (s *Store) TouchAlert(ctx context.Context, t monitor.Touch, now time.Time) error {
-	return s.q.TouchMonitorAlert(ctx, monitordb.TouchMonitorAlertParams{At: ts(now), Summary: t.Summary, ID: t.ID})
+	return pgutil.Busy(ctx, s.q.TouchMonitorAlert(ctx, monitordb.TouchMonitorAlertParams{At: ts(now), Summary: t.Summary, ID: t.ID}))
 }
 
 func (s *Store) ResolveAlert(ctx context.Context, id int64, now time.Time) error {
-	return s.q.ResolveMonitorAlert(ctx, monitordb.ResolveMonitorAlertParams{At: ts(now), ID: id})
+	return pgutil.Busy(ctx, s.q.ResolveMonitorAlert(ctx, monitordb.ResolveMonitorAlertParams{At: ts(now), ID: id}))
 }
 
 func (s *Store) MarkNotified(ctx context.Context, id int64, now time.Time, msg monitor.MessageRef) error {
-	return s.q.MarkMonitorAlertNotified(ctx, monitordb.MarkMonitorAlertNotifiedParams{
+	return pgutil.Busy(ctx, s.q.MarkMonitorAlertNotified(ctx, monitordb.MarkMonitorAlertNotifiedParams{
 		At: ts(now), ID: id,
 		ChatID:    pgtype.Int8{Int64: msg.ChatID, Valid: msg.ChatID != 0},
 		MessageID: pgtype.Int8{Int64: msg.MessageID, Valid: msg.MessageID != 0},
-	})
+	}))
 }
 
 func (s *Store) MarkResolveNotified(ctx context.Context, id int64, now time.Time) error {
-	return s.q.MarkMonitorAlertResolveNotified(ctx, monitordb.MarkMonitorAlertResolveNotifiedParams{At: ts(now), ID: id})
+	return pgutil.Busy(ctx, s.q.MarkMonitorAlertResolveNotified(ctx, monitordb.MarkMonitorAlertResolveNotifiedParams{At: ts(now), ID: id}))
 }
 
 func (s *Store) MarkEscalated(ctx context.Context, id int64, now time.Time) error {
-	return s.q.MarkMonitorAlertEscalated(ctx, monitordb.MarkMonitorAlertEscalatedParams{At: ts(now), ID: id})
+	return pgutil.Busy(ctx, s.q.MarkMonitorAlertEscalated(ctx, monitordb.MarkMonitorAlertEscalatedParams{At: ts(now), ID: id}))
 }
 
 func (s *Store) AckAlert(ctx context.Context, id int64, by string, now time.Time) (monitor.Alert, bool, error) {
@@ -135,14 +147,14 @@ func (s *Store) AckAlert(ctx context.Context, id int64, by string, now time.Time
 		return toAlert(row), true, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return monitor.Alert{}, false, err
+		return monitor.Alert{}, false, pgutil.Busy(ctx, err)
 	}
 	row, err = s.q.GetMonitorAlert(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return monitor.Alert{}, false, monitor.ErrNotFound
 	}
 	if err != nil {
-		return monitor.Alert{}, false, err
+		return monitor.Alert{}, false, pgutil.Busy(ctx, err)
 	}
 	return toAlert(row), false, nil
 }
@@ -153,13 +165,13 @@ func (s *Store) State(ctx context.Context, key string) (string, bool, error) {
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, pgutil.Busy(ctx, err)
 	}
 	return v, true, nil
 }
 
 func (s *Store) SetState(ctx context.Context, key, value string) error {
-	return s.q.SetMonitorState(ctx, monitordb.SetMonitorStateParams{Key: key, Value: value})
+	return pgutil.Busy(ctx, s.q.SetMonitorState(ctx, monitordb.SetMonitorStateParams{Key: key, Value: value}))
 }
 
 func toAlert(r monitordb.MonitorAlert) monitor.Alert {

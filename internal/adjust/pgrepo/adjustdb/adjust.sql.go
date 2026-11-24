@@ -44,10 +44,11 @@ func (q *Queries) AdjustTotals(ctx context.Context, arg AdjustTotalsParams) (Adj
 	return i, err
 }
 
-const decideAdjustment = `-- name: DecideAdjustment :execrows
+const decideAdjustment = `-- name: DecideAdjustment :one
 UPDATE adjustment_requests
 SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, entry_id = $6
 WHERE id = $1 AND status = 'pending'
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id
 `
 
 type DecideAdjustmentParams struct {
@@ -59,8 +60,8 @@ type DecideAdjustmentParams struct {
 	EntryID        pgtype.Int8
 }
 
-func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, decideAdjustment,
+func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentParams) (AdjustmentRequest, error) {
+	row := q.db.QueryRow(ctx, decideAdjustment,
 		arg.ID,
 		arg.Status,
 		arg.DecidedBy,
@@ -68,10 +69,22 @@ func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentPara
 		arg.DecisionReason,
 		arg.EntryID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i AdjustmentRequest
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Amount,
+		&i.Reason,
+		&i.RequestedBy,
+		&i.RequestedAt,
+		&i.NeedsApproval,
+		&i.Status,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.EntryID,
+	)
+	return i, err
 }
 
 const getAdjustment = `-- name: GetAdjustment :one

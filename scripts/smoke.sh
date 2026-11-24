@@ -35,7 +35,9 @@ wallet=$(curl -fsS "$API_URL/api/v1/buddy-points/wallet" -H "Authorization: Bear
 echo "$wallet"
 jq -e '.success and .data.balance == 10 and .data.locked == 10 and .data.spendable == 0' <<<"$wallet" >/dev/null
 
-# Pull feed: the entry shows once it is older than the 15 s horizon (docs/events.md §8).
+# Pull feed: the entry shows once it is older than the 15 s horizon (docs/events.md §8). The sleep is
+# ledger.FeedHorizon + 1 s and the report month below uses the Lao offset (+7 h): internal/smoke_test.go
+# fails when either Go value changes without this script.
 sleep 16
 after=0
 while page=$("$root/scripts/feed.sh" "$after" 500) && jq -e '.data.items | length > 0' <<<"$page" >/dev/null; do

@@ -73,7 +73,7 @@ func mustHandle(t *testing.T, svc *ledger.Service, eventID, postID string, capti
 
 func TestHandleEventBooksPost(t *testing.T) {
 	repo := newMemRepo()
-	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written.Add(500 * time.Nanosecond) })
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
 	res := mustHandle(t, svc, "e1", "p1", 20)
 	if res.Outcome != earn.OutcomeAwarded || res.Amount != 10 || res.EntryID == nil || res.ActionDay != "2026-11-23" ||
 		res.RuleKey != "post:p1:earn:u1:1" || res.Duplicate {
@@ -81,7 +81,7 @@ func TestHandleEventBooksPost(t *testing.T) {
 	}
 	e := repo.entries[0]
 	if !e.CreatedAt.Equal(written) || !e.SpendableAfter.Equal(written.Add(7*24*time.Hour)) {
-		t.Errorf("created_at %s spendable_after %s: want one microsecond-truncated write instant", e.CreatedAt, e.SpendableAfter)
+		t.Errorf("created_at %s spendable_after %s: want the write instant and a lock later", e.CreatedAt, e.SpendableAfter)
 	}
 	if e.Type != ledger.TypeEarn || e.Category != earn.CategoryCreate || e.FundedBy != ledger.FundedTripbuddy || e.Reason != ledger.ReasonPost {
 		t.Errorf("entry = %+v", e)

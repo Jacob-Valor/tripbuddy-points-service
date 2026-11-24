@@ -171,7 +171,7 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 	}
 	// The entry's created_at, taken once the lock is held: the feed hides rows newer than
 	// FeedHorizon, so the time from created_at to commit must not include a lock wait.
-	now := s.now().UTC().Truncate(time.Microsecond) // Postgres keeps microseconds
+	now := s.now().UTC()
 
 	decided, err := tx.PostDecidedBefore(ctx, p.UserID, p.PostID)
 	if err != nil {

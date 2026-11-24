@@ -3,7 +3,6 @@ package ledger
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
@@ -24,18 +23,17 @@ type Adjustment struct {
 	UserID     string
 	Amount     int // signed; never 0
 	Reason     string
-	ApprovedBy string
 	ApprovalID string // the approved request's id when a second person was needed, else ""
 }
 
 // ApplyAdjustment posts the adjustment's entry inside tx, which the caller opened and will commit
 // or roll back together with its own rows (request status, audit). The balance must not go below 0.
-func (s *Service) ApplyAdjustment(ctx context.Context, tx Tx, a Adjustment) (Entry, error) {
+func (s *Service) ApplyAdjustment(ctx context.Context, tx AdjustmentTx, a Adjustment) (Entry, error) {
 	w, err := tx.LockWallet(ctx, a.UserID)
 	if err != nil {
 		return Entry{}, err
 	}
-	now := s.now().UTC().Truncate(time.Microsecond) // after the lock: see applyPost
+	now := s.now().UTC() // after the lock: see applyPost
 	if w.Balance+a.Amount < 0 {
 		return Entry{}, apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "the balance cannot go below 0")
 	}

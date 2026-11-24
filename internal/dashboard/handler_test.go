@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -20,7 +21,7 @@ var files = fstest.MapFS{
 	"favicon.svg":             {Data: []byte("<svg/>")},
 }
 
-var cfg = dashboard.RuntimeConfig{BackendURL: "https://api.tripbuddy.la", Environment: "uat"}
+var cfg = dashboard.RuntimeConfig{BackendURL: "https://api.tripbuddy.la", Environment: "uat", RunbookURL: "https://runbook.example/monitor"}
 
 func get(t *testing.T, path string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -94,7 +95,7 @@ func TestConfigJSONFromEnv(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["backend_url"] != "https://api.tripbuddy.la" || got["environment"] != "uat" || len(got) != 2 {
+	if got["backend_url"] != "https://api.tripbuddy.la" || got["environment"] != "uat" || got["runbook_url"] != "https://runbook.example/monitor" || len(got) != 3 {
 		t.Errorf("config = %v", got)
 	}
 	if res.Header().Get("Cache-Control") != "no-store" {
@@ -147,5 +148,27 @@ func TestOnlyGetAndHead(t *testing.T) {
 func TestBadBackendURLRefused(t *testing.T) {
 	if _, err := dashboard.NewHandler(files, dashboard.RuntimeConfig{BackendURL: "api.tripbuddy.la"}); err == nil {
 		t.Error("relative backend URL accepted")
+	}
+}
+
+// The handler's cache rule (assets/ is immutable) and its .br/.gz siblings are Vite's output layout:
+// this pins web/vite.config.ts and web/scripts/budget.mjs to what the handler serves.
+func TestViteBuildLayoutMatchesHandler(t *testing.T) {
+	vite, err := os.ReadFile("../../web/vite.config.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget, err := os.ReadFile("../../web/scripts/budget.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ file, text, want string }{
+		{"web/vite.config.ts", string(vite), `assetsDir: "assets"`},
+		{"web/vite.config.ts", string(vite), `algorithms: ["brotliCompress", "gzip"]`},
+		{"web/scripts/budget.mjs", string(budget), `(assets\/`},
+	} {
+		if !strings.Contains(c.text, c.want) {
+			t.Errorf("%s no longer contains %q: internal/dashboard serves assets/ as immutable and expects .br/.gz siblings", c.file, c.want)
+		}
 	}
 }

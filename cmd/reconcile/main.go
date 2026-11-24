@@ -8,18 +8,17 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 )
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := serve.Context()
 	err := run(ctx, log, os.Args[1:])
 	stop()
 	if err != nil {

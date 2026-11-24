@@ -35,6 +35,13 @@ type Settings struct {
 // enough that the int4 column and the threshold sums can never overflow.
 const MaxAmount = 1_000_000
 
+// List page sizes: the default when a caller names none, and the most one page holds (a larger
+// request is clamped to it). The contract's `limit` maximum says the same (adminapi's contract test).
+const (
+	DefaultListLimit = 50
+	MaxListLimit     = 200
+)
+
 type Request struct {
 	ID             string     `json:"id"`
 	UserID         string     `json:"user_id"`
@@ -68,7 +75,8 @@ type Filter struct {
 type Tx interface {
 	Insert(ctx context.Context, r Request) (Request, error)
 	Lock(ctx context.Context, id string) (Request, bool, error)
-	Decide(ctx context.Context, r Request) error
+	// Decide stores the decision and returns the request as stored.
+	Decide(ctx context.Context, r Request) (Request, error)
 	Audit(ctx context.Context, e audit.Entry) error
 	// Totals sums |amount| of non-rejected requests for userID since userSince and by requester
 	// since requesterSince. It serialises requests for that user and requester until the
@@ -112,7 +120,7 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 	case n.Amount > MaxAmount || n.Amount < -MaxAmount:
 		return Request{}, apperr.Validation("amount must be within ±1,000,000 points")
 	}
-	now := s.now().UTC().Truncate(time.Microsecond)
+	now := s.now().UTC()
 	var out Request
 	err := s.repo.InTx(ctx, func(tx Tx) error {
 		userSum, mine, err := tx.Totals(ctx, n.UserID, n.RequestedBy, now.Add(-24*time.Hour), earn.LaoMidnight(now))
@@ -146,7 +154,7 @@ func (s *Service) Approve(ctx context.Context, id, approver string) (Request, er
 	if approver == "" {
 		return Request{}, errApproverRequired
 	}
-	now := s.now().UTC().Truncate(time.Microsecond)
+	now := s.now().UTC()
 	var out Request
 	err := s.repo.InTx(ctx, func(tx Tx) error {
 		r, err := lockPending(ctx, tx, id)
@@ -174,7 +182,7 @@ func (s *Service) Reject(ctx context.Context, id, approver, reason string) (Requ
 	if approver == "" {
 		return Request{}, errApproverRequired
 	}
-	now := s.now().UTC().Truncate(time.Microsecond)
+	now := s.now().UTC()
 	var out Request
 	err := s.repo.InTx(ctx, func(tx Tx) error {
 		r, err := lockPending(ctx, tx, id)
@@ -189,7 +197,8 @@ func (s *Service) Reject(ctx context.Context, id, approver, reason string) (Requ
 		}
 		before := r
 		r.Status, r.DecidedBy, r.DecidedAt, r.DecisionReason = StatusRejected, approver, &now, strings.TrimSpace(reason)
-		if err := tx.Decide(ctx, r); err != nil {
+		r, err = tx.Decide(ctx, r)
+		if err != nil {
 			return err
 		}
 		out = r
@@ -207,8 +216,11 @@ func (s *Service) Get(ctx context.Context, id string) (Request, error) {
 }
 
 func (s *Service) List(ctx context.Context, f Filter) ([]Request, error) {
-	if f.Limit <= 0 || f.Limit > 200 {
-		f.Limit = 50
+	switch {
+	case f.Limit <= 0:
+		f.Limit = DefaultListLimit
+	case f.Limit > MaxListLimit:
+		f.Limit = MaxListLimit
 	}
 	return s.repo.List(ctx, f)
 }
@@ -246,7 +258,7 @@ func lockPending(ctx context.Context, tx Tx, id string) (Request, error) {
 }
 
 func approve(ctx context.Context, tx Tx, r Request, approver string, now time.Time) (Request, error) {
-	a := ledger.Adjustment{ID: r.ID, UserID: r.UserID, Amount: r.Amount, Reason: r.Reason, ApprovedBy: approver}
+	a := ledger.Adjustment{ID: r.ID, UserID: r.UserID, Amount: r.Amount, Reason: r.Reason}
 	if r.NeedsApproval {
 		a.ApprovalID = r.ID
 	}
@@ -256,7 +268,8 @@ func approve(ctx context.Context, tx Tx, r Request, approver string, now time.Ti
 	}
 	before := r
 	r.Status, r.DecidedBy, r.DecidedAt, r.EntryID = StatusApproved, approver, &now, &e.ID
-	if err := tx.Decide(ctx, r); err != nil {
+	r, err = tx.Decide(ctx, r)
+	if err != nil {
 		return Request{}, err
 	}
 	return r, tx.Audit(ctx, entry(r, approver, "adjustment.approved", r.Reason, &before, now))

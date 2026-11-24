@@ -18,6 +18,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
@@ -67,17 +68,24 @@ type Reports interface {
 	Get(ctx context.Context, month time.Time) (report.Run, bool, error)
 }
 
+// Policy is the settings the services behind Deps were built with; cmd/admin passes the same values
+// to both, and /me tells the dashboard exactly these.
+type Policy struct {
+	Adjust adjust.Settings
+	Earn   earn.Settings // what the ledger runs with
+	Report report.Settings
+}
+
 type Deps struct {
-	Tokens      Tokens
-	Adjustments Adjustments
-	// AdjustSettings are the values Adjustments was built with; /me tells the dashboard the threshold.
-	AdjustSettings adjust.Settings
-	Wallets        Wallets
-	KillSwitches   KillSwitches
-	Alerts         Alerts
-	Reports        Reports
-	Ping           func(ctx context.Context) error
-	Log            *slog.Logger
+	Tokens       Tokens
+	Adjustments  Adjustments
+	Policy       Policy
+	Wallets      Wallets
+	KillSwitches KillSwitches
+	Alerts       Alerts
+	Reports      Reports
+	Ping         func(ctx context.Context) error
+	Log          *slog.Logger
 }
 
 type server struct{ Deps }
@@ -95,18 +103,18 @@ func NewRouter(d Deps) http.Handler {
 
 	r.Route("/api/v1/admin", func(r chi.Router) {
 		r.Use(s.requireStaff)
-		r.With(need(PermRead)).Get("/me", s.me)
-		r.With(need(PermRead)).Get("/adjustments", s.listAdjustments)
-		r.With(need(PermRead)).Get("/adjustments/{id}", s.getAdjustment)
-		r.With(need(PermAdjust)).Post("/adjustments", s.createAdjustment)
-		r.With(need(PermApprove)).Post("/adjustments/{id}/approve", s.approveAdjustment)
-		r.With(need(PermApprove)).Post("/adjustments/{id}/reject", s.rejectAdjustment)
-		r.With(need(PermRead)).Get("/kill-switches", s.listKillSwitches)
-		r.With(need(PermKillSwitch)).Put("/kill-switches/{key}", s.putKillSwitch)
-		r.With(need(PermRead)).Get("/wallets/{userID}", s.getWallet)
-		r.With(need(PermRead)).Get("/alerts", s.listAlerts)
-		r.With(need(PermReport)).Get("/reports", s.listReports)
-		r.With(need(PermReport)).Get("/reports/{month}.csv", s.downloadReport)
+		r.With(s.need(PermRead)).Get("/me", s.me)
+		r.With(s.need(PermRead)).Get("/adjustments", s.listAdjustments)
+		r.With(s.need(PermRead)).Get("/adjustments/{id}", s.getAdjustment)
+		r.With(s.need(PermAdjust)).Post("/adjustments", s.createAdjustment)
+		r.With(s.need(PermApprove)).Post("/adjustments/{id}/approve", s.approveAdjustment)
+		r.With(s.need(PermApprove)).Post("/adjustments/{id}/reject", s.rejectAdjustment)
+		r.With(s.need(PermRead)).Get("/kill-switches", s.listKillSwitches)
+		r.With(s.need(PermKillSwitch)).Put("/kill-switches/{key}", s.putKillSwitch)
+		r.With(s.need(PermRead)).Get("/wallets/{userID}", s.getWallet)
+		r.With(s.need(PermRead)).Get("/alerts", s.listAlerts)
+		r.With(s.need(PermReport)).Get("/reports", s.listReports)
+		r.With(s.need(PermReport)).Get("/reports/{month}.csv", s.downloadReport)
 	})
 	return r
 }
@@ -118,7 +126,7 @@ func claims(r *http.Request) authn.Claims {
 	return c
 }
 
-var errForbidden = httpx.NewError(http.StatusForbidden, "FORBIDDEN", "You do not have permission for this action")
+var errForbidden = apperr.New(apperr.Forbidden, "FORBIDDEN", "You do not have permission for this action")
 
 // requireStaff accepts only staff tokens issued for this dashboard; app user tokens and other
 // services' staff tokens are refused.
@@ -138,11 +146,11 @@ func (s *server) requireStaff(next http.Handler) http.Handler {
 	})
 }
 
-func need(perm string) func(http.Handler) http.Handler {
+func (s *server) need(perm string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !claims(r).Has(perm) {
-				httpx.WriteError(w, r, errForbidden)
+				httpx.Fail(w, r, s.Log, errForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -151,8 +159,7 @@ func need(perm string) func(http.Handler) http.Handler {
 }
 
 // settingsView is the policy the dashboard shows staff before the server enforces it. Each value is
-// the Go one: the adjust threshold the service runs with, the adjust and audit constants, the report's
-// LAK value of a point, and the post-earn lock of the default earn settings (what cmd/admin's ledger uses).
+// the one the services run with (Deps.Policy), or the adjust and audit constants.
 type settingsView struct {
 	ApprovalThreshold int   `json:"approval_threshold"`
 	MaxAmount         int   `json:"max_amount"`
@@ -175,10 +182,10 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 		perms = []string{}
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, meView{Subject: c.Subject, Permissions: perms, ExpiresAt: c.ExpiresAt, Settings: settingsView{
-		ApprovalThreshold: s.AdjustSettings.ApprovalThreshold,
+		ApprovalThreshold: s.Policy.Adjust.ApprovalThreshold,
 		MaxAmount:         adjust.MaxAmount,
 		MinReasonLen:      audit.MinReasonLen,
-		PointValueLAK:     report.Default.PointValueLAK,
-		LockDays:          int(earn.Default.PostLock / (24 * time.Hour)),
+		PointValueLAK:     s.Policy.Report.PointValueLAK,
+		LockDays:          int(s.Policy.Earn.PostLock / (24 * time.Hour)),
 	}}, "Staff session")
 }

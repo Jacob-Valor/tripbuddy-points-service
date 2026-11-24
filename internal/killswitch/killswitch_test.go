@@ -82,7 +82,7 @@ func TestKeyGrammar(t *testing.T) {
 
 func TestSet(t *testing.T) {
 	repo := newMemRepo()
-	svc := killswitch.NewService(repo, func() time.Time { return written.Add(700 * time.Nanosecond) })
+	svc := killswitch.NewService(repo, func() time.Time { return written })
 	ctx := context.Background()
 
 	got, err := svc.Set(ctx, killswitch.Change{Key: "earn.rule.post", Off: true, Reason: "  abuse wave  ", ActorID: " admin-1 "})
@@ -96,16 +96,17 @@ func TestSet(t *testing.T) {
 
 	for name, c := range map[string]struct {
 		change killswitch.Change
+		code   string
 		msg    string
 	}{
-		"bad key":      {killswitch.Change{Key: "earn.rule.Post!", Reason: "valid reason", ActorID: "a"}, "unknown kill switch key"},
-		"short reason": {killswitch.Change{Key: "payout.all", Reason: " abcd ", ActorID: "a"}, "A reason of at least 5 characters is required"},
-		"no actor":     {killswitch.Change{Key: "payout.all", Reason: "valid reason", ActorID: "  "}, "actor_id is required"},
+		"bad key":      {killswitch.Change{Key: "earn.rule.Post!", Reason: "valid reason", ActorID: "a"}, "VALIDATION_ERROR", "unknown kill switch key"},
+		"short reason": {killswitch.Change{Key: "payout.all", Reason: " abcd ", ActorID: "a"}, "REASON_REQUIRED", "A reason of at least 5 characters is required"},
+		"no actor":     {killswitch.Change{Key: "payout.all", Reason: "valid reason", ActorID: "  "}, "VALIDATION_ERROR", "actor_id is required"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := svc.Set(ctx, c.change)
-			if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.Invalid || ae.Code != "VALIDATION_ERROR" || ae.Message != c.msg {
-				t.Errorf("err = %v, want %q", err, c.msg)
+			if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.Invalid || ae.Code != c.code || ae.Message != c.msg {
+				t.Errorf("err = %v, want %s %q", err, c.code, c.msg)
 			}
 		})
 	}

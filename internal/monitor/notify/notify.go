@@ -40,6 +40,15 @@ const (
 	longPoll = 30 * time.Second
 )
 
+// Store is the Telegram side of the monitor database (internal/monitor/pgstore).
+type Store interface {
+	// AckAlert sets acked_at/acked_by unless already set. It returns the alert as stored and
+	// whether this call acknowledged it; monitor.ErrNotFound for an unknown id.
+	AckAlert(ctx context.Context, id int64, by string, now time.Time) (monitor.Alert, bool, error)
+	State(ctx context.Context, key string) (value string, ok bool, err error)
+	SetState(ctx context.Context, key, value string) error
+}
+
 // Telegram is the production monitor.Sink: P1 to the on-call chat with an Acknowledge button, P2 to
 // the P2 chat, escalation by SMS. Poll handles the button presses.
 type Telegram struct {
@@ -50,7 +59,7 @@ type Telegram struct {
 	Phones       []string
 	RunbookURL   string
 	AckTimeout   time.Duration
-	Store        monitor.Store
+	Store        Store
 	Now          func() time.Time
 	Log          *slog.Logger
 }

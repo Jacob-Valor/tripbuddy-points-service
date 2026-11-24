@@ -88,7 +88,7 @@ func TestUserEntriesPageSize(t *testing.T) {
 	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
 	ctx := context.Background()
 
-	for limit, want := range map[int]int{0: 50, 501: 50, 500: 60, 2: 2} {
+	for limit, want := range map[int]int{0: 50, -1: 50, 501: 60, 500: 60, 2: 2} {
 		if page, err := svc.UserEntries(ctx, "u1", 0, limit); err != nil || len(page) != want {
 			t.Errorf("limit %d: %d entries %v, want %d", limit, len(page), err, want)
 		}
@@ -121,7 +121,7 @@ func TestCreatedAtIsTakenAfterTheWalletLock(t *testing.T) {
 	repo2 := newMemRepo()
 	repo2.onLock = func() { clock = afterWait }
 	if _, err := applyWith(t, repo2, ledger.NewService(repo2, offSwitches{}, earn.Default, now),
-		ledger.Adjustment{ID: "a1", UserID: "u1", Amount: 5, Reason: "event prize", ApprovedBy: "b"}); err != nil {
+		ledger.Adjustment{ID: "a1", UserID: "u1", Amount: 5, Reason: "event prize"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := repo2.entries[0].CreatedAt; !got.Equal(afterWait) {

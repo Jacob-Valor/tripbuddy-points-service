@@ -1,5 +1,6 @@
-// Package serve is what cmd/api, cmd/admin and cmd/dashboard share: the HTTP server timeouts, the
-// listen/serve loop, and the graceful shutdown on SIGINT/SIGTERM.
+// Package serve is what every program of this service shares: the signal context, and for the HTTP
+// servers (cmd/api, cmd/admin, cmd/dashboard) the timeouts, the listen/serve loop and the graceful
+// shutdown on SIGINT/SIGTERM.
 package serve
 
 import (

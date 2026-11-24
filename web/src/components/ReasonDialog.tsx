@@ -24,6 +24,7 @@ export function ReasonDialog({
   danger,
   onConfirm,
   extra,
+  checkExtra,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -34,10 +35,13 @@ export function ReasonDialog({
   onConfirm: (reason: string) => Promise<void>;
   /** Fields that belong before the reason (the key when switching off a new one). */
   extra?: ReactNode;
+  /** Checks the extra fields before anything is sent; the message it returns is shown under them and nothing is confirmed. */
+  checkExtra?: () => string | null;
 }) {
   const { t } = useI18n();
   const minLen = useSettings()?.min_reason_len;
   const [serverError, setServerError] = useState<string | null>(null);
+  const [extraError, setExtraError] = useState<string | null>(null);
   const { register, handleSubmit, formState, reset } = useForm<ReasonForm>({
     resolver: zodResolver(z.object({ reason: reasonSchema(minLen ?? 1) })),
     defaultValues: { reason: "" },
@@ -45,6 +49,9 @@ export function ReasonDialog({
   const label = minLen === undefined ? t("common.reasonPlain") : t("common.reason", { n: minLen });
   const submit = handleSubmit(async ({ reason }) => {
     setServerError(null);
+    const problem = checkExtra?.() ?? null;
+    setExtraError(problem);
+    if (problem) return;
     try {
       await onConfirm(reason);
       reset();
@@ -58,6 +65,11 @@ export function ReasonDialog({
       <form onSubmit={submit} className="grid gap-4">
         <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
         {extra}
+        {extraError && (
+          <p role="alert" className="text-sm text-red">
+            {extraError}
+          </p>
+        )}
         <Label>
           {label}
           <Textarea autoFocus aria-invalid={!!formState.errors.reason} {...register("reason")} />

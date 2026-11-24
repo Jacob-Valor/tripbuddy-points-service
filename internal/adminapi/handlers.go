@@ -11,15 +11,11 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
-
-func validation(msg string) *httpx.Error {
-	return httpx.NewError(http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
-}
 
 // decodeJSON reads a small JSON body strictly: unknown fields (an actor id, say) are refused.
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
@@ -28,12 +24,12 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	return dec.Decode(v)
 }
 
-var errBadBody = validation("Body is not valid JSON for this request")
+var errBadBody = apperr.Validation("Body is not valid JSON for this request")
 
 // decode is decodeJSON that answers a bad body itself; an empty body is a bad body.
-func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+func (s *server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := decodeJSON(w, r, v); err != nil {
-		httpx.WriteError(w, r, errBadBody)
+		httpx.Fail(w, r, s.Log, errBadBody)
 		return false
 	}
 	return true
@@ -45,7 +41,7 @@ func (s *server) listAdjustments(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			httpx.WriteError(w, r, validation("limit must be a whole number"))
+			httpx.Fail(w, r, s.Log, apperr.Validation("limit must be a whole number"))
 			return
 		}
 		limit = n
@@ -78,11 +74,7 @@ type createBody struct {
 
 func (s *server) createAdjustment(w http.ResponseWriter, r *http.Request) {
 	var b createBody
-	if !decode(w, r, &b) {
-		return
-	}
-	if err := audit.ValidReason(b.Reason); err != nil {
-		httpx.Fail(w, r, s.Log, err)
+	if !s.decode(w, r, &b) {
 		return
 	}
 	a, err := s.Adjustments.Request(r.Context(), adjust.NewRequest{UserID: b.UserID, Amount: b.Amount, Reason: b.Reason, RequestedBy: claims(r).Subject})
@@ -97,7 +89,7 @@ func (s *server) createAdjustment(w http.ResponseWriter, r *http.Request) {
 func (s *server) approveAdjustment(w http.ResponseWriter, r *http.Request) {
 	var b struct{}
 	if err := decodeJSON(w, r, &b); err != nil && !errors.Is(err, io.EOF) {
-		httpx.WriteError(w, r, errBadBody)
+		httpx.Fail(w, r, s.Log, errBadBody)
 		return
 	}
 	a, err := s.Adjustments.Approve(r.Context(), chi.URLParam(r, "id"), claims(r).Subject)
@@ -114,11 +106,7 @@ type reasonBody struct {
 
 func (s *server) rejectAdjustment(w http.ResponseWriter, r *http.Request) {
 	var b reasonBody
-	if !decode(w, r, &b) {
-		return
-	}
-	if err := audit.ValidReason(b.Reason); err != nil {
-		httpx.Fail(w, r, s.Log, err)
+	if !s.decode(w, r, &b) {
 		return
 	}
 	a, err := s.Adjustments.Reject(r.Context(), chi.URLParam(r, "id"), claims(r).Subject, b.Reason)
@@ -149,15 +137,11 @@ type switchBody struct {
 // putKillSwitch records the change in kill_switch_changes (the switch audit) with the token's subject.
 func (s *server) putKillSwitch(w http.ResponseWriter, r *http.Request) {
 	var b switchBody
-	if !decode(w, r, &b) {
-		return
-	}
-	if err := audit.ValidReason(b.Reason); err != nil {
-		httpx.Fail(w, r, s.Log, err)
+	if !s.decode(w, r, &b) {
 		return
 	}
 	if b.Off == nil {
-		httpx.WriteError(w, r, validation("off is required"))
+		httpx.Fail(w, r, s.Log, apperr.Validation("off is required"))
 		return
 	}
 	sw, err := s.KillSwitches.Set(r.Context(), killswitch.Change{Key: chi.URLParam(r, "key"), Off: *b.Off, Reason: b.Reason, ActorID: claims(r).Subject})
@@ -176,14 +160,16 @@ type walletPage struct {
 	NextBefore int64              `json:"next_before,omitempty"`
 }
 
-const walletPageSize = 50
+// walletPageSize is the staff wallet page: the ledger's own default page, so UserEntries and this
+// handler can never disagree about it.
+const walletPageSize = ledger.DefaultEntriesLimit
 
 func (s *server) getWallet(w http.ResponseWriter, r *http.Request) {
 	var before int64
 	if v := r.URL.Query().Get("before"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			httpx.WriteError(w, r, validation("before must be an entry id"))
+			httpx.Fail(w, r, s.Log, apperr.Validation("before must be an entry id"))
 			return
 		}
 		before = n

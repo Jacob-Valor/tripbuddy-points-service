@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
@@ -76,6 +77,8 @@ func TestKillSwitchRejects(t *testing.T) {
 		{"unknown field", put(`{"off":true,"reason":"abuse wave","actor_id":"a","extra":1}`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
 		{"killswitch validation", put(`{"off":true,"reason":"abc","actor_id":"a"}`),
 			&fakeLedger{switchErr: apperr.Validation("reason must be at least 5 characters")}, 422, "VALIDATION_ERROR"},
+		{"short reason is VALIDATION_ERROR on the signed route", put(`{"off":true,"reason":"abc","actor_id":"a"}`),
+			&fakeLedger{switchErr: audit.ValidReason("abc")}, 422, "VALIDATION_ERROR"},
 		{"killswitch busy", put(`{"off":true,"reason":"abuse wave","actor_id":"a"}`),
 			&fakeLedger{switchErr: apperr.NewBusy(errors.New("lock timeout"))}, 503, "SERVICE_BUSY"},
 		{"killswitch failure", put(`{"off":true,"reason":"abuse wave","actor_id":"a"}`), &fakeLedger{switchErr: errors.New("db down")}, 500, "INTERNAL_SERVER_ERROR"},

@@ -265,7 +265,7 @@ export interface components {
             min_reason_len: number;
             /** @description LAK value of one point (the monthly report's). */
             point_value_lak: number;
-            /** @description Days an earned entry stays locked (spendable_after = created_at + lock_days). */
+            /** @description The earn lock in whole days, rounded down (an entry becomes spendable at created_at plus the lock, which may be a fraction of a day longer than this). */
             lock_days: number;
         };
         Me: {
@@ -428,6 +428,7 @@ export interface operations {
             query?: {
                 status?: components["schemas"]["AdjustmentStatus"];
                 user_id?: string;
+                /** @description Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused. */
                 limit?: number;
             };
             header?: never;

@@ -19,6 +19,7 @@ var at = time.Date(2026, 11, 24, 2, 0, 0, 0, time.UTC)
 
 // world is an in-memory ledger + request store; a failing transaction restores it, like Postgres.
 type world struct {
+	listed   adjust.Filter // the Filter the last List call got
 	requests map[string]adjust.Request
 	entries  []ledger.Adjustment
 	audits   []audit.Entry
@@ -65,9 +66,9 @@ func (w *world) Lock(_ context.Context, id string) (adjust.Request, bool, error)
 	return r, ok, nil
 }
 
-func (w *world) Decide(_ context.Context, r adjust.Request) error {
+func (w *world) Decide(_ context.Context, r adjust.Request) (adjust.Request, error) {
 	w.requests[r.ID] = r
-	return nil
+	return r, nil
 }
 
 func (w *world) Audit(_ context.Context, e audit.Entry) error {
@@ -97,6 +98,7 @@ func (w *world) Get(_ context.Context, id string) (adjust.Request, bool, error) 
 }
 
 func (w *world) List(_ context.Context, f adjust.Filter) ([]adjust.Request, error) {
+	w.listed = f
 	var out []adjust.Request
 	for _, r := range w.requests {
 		if f.Status == "" || r.Status == f.Status {
@@ -147,7 +149,7 @@ func TestSmallAdjustmentAppliesAtOnce(t *testing.T) {
 	if r.Status != adjust.StatusApproved || r.NeedsApproval || r.DecidedBy != "a" || r.EntryID == nil {
 		t.Errorf("request = %+v", r)
 	}
-	if w.balance["u1"] != 1000 || len(w.entries) != 1 || w.entries[0].ApprovedBy != "a" || w.entries[0].ApprovalID != "" {
+	if w.balance["u1"] != 1000 || len(w.entries) != 1 || w.entries[0].ApprovalID != "" {
 		t.Errorf("ledger = %v %+v", w.balance, w.entries)
 	}
 	if got := actions(w.audits); got != "adjustment.requested,adjustment.approved" {
@@ -233,7 +235,7 @@ func TestApproveBySecondPerson(t *testing.T) {
 	if got.Status != adjust.StatusApproved || got.DecidedBy != "staff-b" || got.DecidedAt == nil || !got.DecidedAt.Equal(at) || got.EntryID == nil {
 		t.Errorf("request = %+v", got)
 	}
-	if w.balance["u1"] != 2000 || w.entries[0].ApprovedBy != "staff-b" || w.entries[0].Reason != "event prize" || w.entries[0].ApprovalID != r.ID {
+	if w.balance["u1"] != 2000 || w.entries[0].Reason != "event prize" || w.entries[0].ApprovalID != r.ID {
 		t.Errorf("ledger = %v %+v", w.balance, w.entries)
 	}
 	last := w.audits[len(w.audits)-1]
@@ -380,5 +382,20 @@ func TestDecisionNeedsApprover(t *testing.T) {
 	}
 	if _, err := newSvc(w).Reject(context.Background(), r.ID, "", "not eligible"); code(err) != "VALIDATION_ERROR" {
 		t.Errorf("reject: %v", err)
+	}
+}
+
+func TestListLimitDefaultsAndClamps(t *testing.T) {
+	for _, c := range []struct{ ask, want int }{
+		{0, adjust.DefaultListLimit}, {-1, adjust.DefaultListLimit}, {5, 5},
+		{adjust.MaxListLimit, adjust.MaxListLimit}, {adjust.MaxListLimit + 1, adjust.MaxListLimit}, {10_000, adjust.MaxListLimit},
+	} {
+		w := newWorld()
+		if _, err := newSvc(w).List(context.Background(), adjust.Filter{Limit: c.ask}); err != nil {
+			t.Fatal(err)
+		}
+		if w.listed.Limit != c.want {
+			t.Errorf("limit %d reached the repo as %d, want %d", c.ask, w.listed.Limit, c.want)
+		}
 	}
 }

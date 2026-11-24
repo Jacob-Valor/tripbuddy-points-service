@@ -163,7 +163,7 @@
           },
           "lock_days": {
             "type": "integer",
-            "description": "Days an earned entry stays locked (spendable_after = created_at + lock_days)."
+            "description": "The earn lock in whole days, rounded down (an entry becomes spendable at created_at plus the lock, which may be a fraction of a day longer than this)."
           }
         }
       },
@@ -525,8 +525,10 @@
           {
             "name": "limit",
             "in": "query",
+            "description": "Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused.",
             "schema": {
               "type": "integer",
+              "default": 50,
               "maximum": 200
             }
           }

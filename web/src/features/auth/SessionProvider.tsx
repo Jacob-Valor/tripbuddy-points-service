@@ -1,7 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { backendAuth } from "../../lib/api/backend-client";
+import { type BackendTokens, backendAuth, type StaffToken } from "../../lib/api/backend-client";
 import { ApiError } from "../../lib/api/errors";
-import { setTokenSource } from "../../lib/api/points-client";
 import { can, claimsOf, loadSession, type Permission, refreshDelay, type Session, saveSession } from "./session";
 
 export type Auth = {
@@ -13,10 +12,7 @@ export type Auth = {
 const Ctx = createContext<Auth | null>(null);
 
 // toSession turns a backend login plus a staff token into the dashboard session.
-function toSession(
-  staff: { access_token: string; expires_in: number },
-  backend: { access_token: string; refresh_token: string },
-): Session {
+function toSession(staff: StaffToken, backend: Pick<BackendTokens, "access_token" | "refresh_token">): Session {
   const c = claimsOf(staff.access_token);
   return {
     staffToken: staff.access_token,
@@ -36,8 +32,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(s);
   }, []);
 
-  useEffect(() => setTokenSource(() => session?.staffToken ?? null), [session]);
-
   const signIn = useCallback(
     async (email: string, password: string) => {
       const backend = await backendAuth.login(email, password);
@@ -55,8 +49,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(
       async () => {
         try {
-          let backend = { access_token: session.backendAccess, refresh_token: session.backendRefresh };
-          let staff: { access_token: string; expires_in: number };
+          let backend: Pick<BackendTokens, "access_token" | "refresh_token"> = {
+            access_token: session.backendAccess,
+            refresh_token: session.backendRefresh,
+          };
+          let staff: StaffToken;
           try {
             staff = await backendAuth.staffToken(backend.access_token);
           } catch (e) {
