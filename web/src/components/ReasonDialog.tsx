@@ -49,19 +49,19 @@ export function ReasonDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={title}>
       <form onSubmit={submit} className="grid gap-4">
-        <div className="rounded-md border border-line p-3 text-sm">{summary}</div>
+        <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
         <Label>
           {t("common.reason")}
           <Textarea autoFocus aria-invalid={!!formState.errors.reason} {...register("reason")} />
         </Label>
-        {formState.errors.reason && <p className="text-sm text-danger">{t("common.reason")}</p>}
+        {formState.errors.reason && <p className="text-sm text-red">{t("common.reason")}</p>}
         {serverError && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-red">
             {serverError}
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
           <Button type="submit" variant={danger ? "danger" : "primary"} disabled={formState.isSubmitting}>

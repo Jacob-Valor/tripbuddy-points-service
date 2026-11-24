@@ -27,7 +27,9 @@ function WalletSearch() {
           value={userId}
           onChange={(e) => setUserId(e.target.value)}
         />
-        <Button type="submit">{t("wallet.open")}</Button>
+        <Button type="submit" variant="primary">
+          {t("wallet.open")}
+        </Button>
       </form>
     </>
   );

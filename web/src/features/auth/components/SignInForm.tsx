@@ -26,7 +26,7 @@ export function SignInForm({ onDone }: { onDone: () => void }) {
     }
   });
   return (
-    <form onSubmit={submit} className="grid w-full max-w-sm gap-4 rounded-lg border border-line p-6">
+    <form onSubmit={submit} className="grid w-full max-w-sm gap-4 rounded-card border border-line bg-surface p-6">
       <h1 className="text-lg font-semibold">{t("auth.title")}</h1>
       <Label>
         {t("auth.email")}
@@ -37,11 +37,11 @@ export function SignInForm({ onDone }: { onDone: () => void }) {
         <Input type="password" autoComplete="current-password" {...register("password")} />
       </Label>
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-red">
           {error}
         </p>
       )}
-      <Button type="submit" variant="accent" disabled={formState.isSubmitting}>
+      <Button type="submit" variant="primary" size="lg" disabled={formState.isSubmitting}>
         {t("auth.submit")}
       </Button>
     </form>

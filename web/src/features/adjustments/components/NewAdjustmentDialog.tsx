@@ -44,7 +44,7 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
 
   return (
     <>
-      <Button variant="accent" onClick={() => setOpen(true)}>
+      <Button variant="primary" onClick={() => setOpen(true)}>
         {t("adj.new")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen} title={t("adj.new")}>
@@ -67,17 +67,17 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
             {t("common.reason")}
             <Textarea {...register("reason")} aria-invalid={!!formState.errors.reason} />
           </Label>
-          {Object.keys(formState.errors).length > 0 && <p className="text-sm text-danger">{t("adj.invalid")}</p>}
+          {Object.keys(formState.errors).length > 0 && <p className="text-sm text-red">{t("adj.invalid")}</p>}
           {serverError && (
-            <p role="alert" className="text-sm text-danger">
+            <p role="alert" className="text-sm text-red">
               {serverError}
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setOpen(false)}>
+            <Button variant="secondary" onClick={() => setOpen(false)}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" disabled={formState.isSubmitting}>
+            <Button type="submit" variant="primary" disabled={formState.isSubmitting}>
               {t("common.confirm")}
             </Button>
           </div>

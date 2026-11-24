@@ -2,27 +2,35 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type { ButtonHTMLAttributes } from "react";
 import { cn } from "../../lib/cn";
 
-const button = cva(
-  "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-50",
+// Yellow is spent on the one primary action of a view; everything else is secondary or ghost.
+// Press feedback is a transform only (no colour transitions: they flash the wrong theme).
+export const buttonClass = cva(
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-semibold select-none transition-transform duration-100 ease-out active:scale-[.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4",
   {
     variants: {
       variant: {
-        primary: "bg-ink text-surface hover:opacity-90",
-        accent: "bg-accent text-black hover:opacity-90",
-        outline: "border border-line hover:bg-line/50",
-        danger: "bg-danger text-white hover:opacity-90",
-        ghost: "hover:bg-line/50",
+        primary: "bg-accent text-on-accent hover:bg-accent-hover",
+        secondary: "border border-line-strong bg-surface text-ink hover:bg-hover",
+        ghost: "text-ink-2 hover:bg-hover hover:text-ink",
+        danger: "bg-red text-on-red hover:opacity-90",
+      },
+      size: {
+        sm: "h-8 px-3 text-sm",
+        md: "h-9 px-4 text-sm",
+        lg: "h-10 px-4 text-base",
+        icon: "size-9",
       },
     },
-    defaultVariants: { variant: "primary" },
+    defaultVariants: { variant: "secondary", size: "md" },
   },
 );
 
 export function Button({
   className,
   variant,
+  size,
   type = "button",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button>) {
-  return <button type={type} className={cn(button({ variant }), className)} {...props} />;
+}: ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonClass>) {
+  return <button type={type} className={cn(buttonClass({ variant, size }), className)} {...props} />;
 }

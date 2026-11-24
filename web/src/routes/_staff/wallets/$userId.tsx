@@ -40,7 +40,7 @@ function Wallet() {
         )}
         <EntriesTable rows={entries} loading={q.isPending} />
         {q.hasNextPage && (
-          <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
+          <Button variant="secondary" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
             {t("wallet.more")}
           </Button>
         )}

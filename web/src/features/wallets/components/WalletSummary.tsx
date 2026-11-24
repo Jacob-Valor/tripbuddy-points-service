@@ -23,13 +23,13 @@ export function WalletSummary({
   return (
     <div className="grid gap-4 sm:grid-cols-4">
       {cells.map((c) => (
-        <div key={c.label} className="rounded-lg border border-line p-4">
+        <div key={c.label} className="rounded-card border border-line bg-surface p-4">
           <div className="text-sm text-muted">{c.label}</div>
           <Points value={c.v} className="block text-left text-2xl font-semibold" />
           <div className="num text-left text-xs text-muted">{formatLAK(pointsToLAK(c.v))}</div>
         </div>
       ))}
-      <div className="rounded-lg border border-line p-4">
+      <div className="rounded-card border border-line bg-surface p-4">
         <div className="text-sm text-muted">{t("wallet.lastActivity")}</div>
         <div className="mt-1">{lastActivity ? formatVientiane(lastActivity) : "—"}</div>
       </div>

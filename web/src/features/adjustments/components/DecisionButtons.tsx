@@ -29,23 +29,28 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
   );
   return (
     <div className="flex gap-2">
-      {!own && <Button onClick={() => setApproving(true)}>{t("adj.approve")}</Button>}
-      <Button variant="outline" onClick={() => setRejecting(true)}>
+      {!own && (
+        <Button variant="primary" onClick={() => setApproving(true)}>
+          {t("adj.approve")}
+        </Button>
+      )}
+      <Button variant="secondary" onClick={() => setRejecting(true)}>
         {own ? t("adj.withdraw") : t("adj.reject")}
       </Button>
       {own && <span className="self-center text-sm text-muted">{t("adj.waitingOther")}</span>}
       <Dialog open={approving} onOpenChange={setApproving} title={t("adj.approveTitle")}>
-        <div className="rounded-md border border-line p-3 text-sm">{summary}</div>
+        <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
         {error && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-red">
             {error}
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setApproving(false)}>
+          <Button variant="secondary" onClick={() => setApproving(false)}>
             {t("common.cancel")}
           </Button>
           <Button
+            variant="primary"
             disabled={approve.isPending}
             onClick={async () => {
               setError(null);

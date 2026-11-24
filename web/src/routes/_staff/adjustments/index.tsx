@@ -36,7 +36,7 @@ function Adjustments() {
         {[undefined, ...statuses].map((s) => (
           <Button
             key={s ?? "all"}
-            variant={status === s ? "accent" : "ghost"}
+            variant={status === s ? "primary" : "ghost"}
             onClick={() => navigate({ search: { status: s } })}
           >
             {s ? t(`adj.status.${s}`) : t("adj.all")}

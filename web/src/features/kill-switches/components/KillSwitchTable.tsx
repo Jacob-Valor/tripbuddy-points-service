@@ -4,9 +4,9 @@ import { toast } from "sonner";
 import { DataTable, type features } from "../../../components/DataTable";
 import { ReasonDialog } from "../../../components/ReasonDialog";
 import { RequirePermission } from "../../../components/RequirePermission";
-import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
+import { Pill } from "../../../components/ui/pill";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
 import { type KillSwitch, useKillSwitches, useSetKillSwitch } from "../api";
@@ -24,7 +24,7 @@ export function KillSwitchTable() {
     col.accessor("key", { header: t("ks.key"), cell: (c) => <code>{c.getValue()}</code> }),
     col.accessor("off", {
       header: t("ks.state"),
-      cell: (c) => (c.getValue() ? <Badge tone="danger">{t("ks.off")}</Badge> : <Badge tone="ok">{t("ks.on")}</Badge>),
+      cell: (c) => (c.getValue() ? <Pill tone="bad">{t("ks.off")}</Pill> : <Pill tone="ok">{t("ks.on")}</Pill>),
     }),
     col.accessor("reason", { header: t("ks.reason") }),
     col.accessor("changed_by", { header: t("ks.changedBy") }),
@@ -35,7 +35,7 @@ export function KillSwitchTable() {
       cell: (c) => (
         <RequirePermission perm="bp.kill_switch">
           <Button
-            variant={c.row.original.off ? "outline" : "danger"}
+            variant={c.row.original.off ? "secondary" : "danger"}
             onClick={() => setTarget({ key: c.row.original.key, off: !c.row.original.off })}
           >
             {c.row.original.off ? t("ks.turnOn") : t("ks.turnOff")}

@@ -21,17 +21,17 @@ export function OverviewCards() {
     <div className="grid gap-4">
       <div className="grid gap-4 sm:grid-cols-3">
         {cards.map((c) => (
-          <Link key={c.to} to={c.to} className="rounded-lg border border-line p-4 hover:bg-line/30">
+          <Link key={c.to} to={c.to} className="rounded-card border border-line bg-surface p-4 hover:bg-raised">
             <div className="text-sm text-muted">{c.label}</div>
             {c.q.isPending ? (
               <Skeleton className="mt-2 h-8 w-16" />
             ) : (
-              <div className={`num mt-1 text-left text-3xl font-semibold ${c.n ? "text-danger" : ""}`}>{c.n ?? "—"}</div>
+              <div className={`num mt-1 text-3xl font-semibold ${c.n ? "text-red" : ""}`}>{c.n ?? "—"}</div>
             )}
           </Link>
         ))}
       </div>
-      {allClear && <p className="text-ok">{t("overview.allClear")}</p>}
+      {allClear && <p className="text-green">{t("overview.allClear")}</p>}
     </div>
   );
 }

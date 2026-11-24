@@ -2,8 +2,8 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { toast } from "sonner";
 import { DataTable, type features } from "../../../components/DataTable";
 import { Points } from "../../../components/MoneyCell";
-import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
+import { Pill } from "../../../components/ui/pill";
 import { ApiError } from "../../../lib/api/errors";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
@@ -24,11 +24,11 @@ export function ReportTable() {
     }),
     col.accessor("difference", {
       header: t("reports.difference"),
-      cell: (c) => (c.getValue() === 0 ? <Badge tone="ok">0</Badge> : <Badge tone="danger">{c.getValue()}</Badge>),
+      cell: (c) => (c.getValue() === 0 ? <Pill tone="ok">0</Pill> : <Pill tone="bad">{c.getValue()}</Pill>),
     }),
     col.accessor("growth_alert", {
       header: t("reports.growth"),
-      cell: (c) => (c.getValue() ? <Badge tone="danger">!</Badge> : "—"),
+      cell: (c) => (c.getValue() ? <Pill tone="bad">!</Pill> : "—"),
     }),
     col.accessor("created_at", { header: t("reports.made"), cell: (c) => formatVientiane(c.getValue() ?? "") }),
     col.accessor("sha256", { header: "sha256", cell: (c) => <code className="text-xs">{c.getValue()?.slice(0, 12)}…</code> }),
@@ -37,7 +37,7 @@ export function ReportTable() {
       header: "",
       cell: (c) => (
         <Button
-          variant="outline"
+          variant="secondary"
           onClick={() =>
             downloadReport(c.row.original.month ?? "").catch((e) =>
               toast.error(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e)),

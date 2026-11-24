@@ -16,7 +16,7 @@ function AdjustmentDetail() {
   const { adjustmentId } = Route.useParams();
   const q = useAdjustment(adjustmentId);
   if (q.isPending) return <Skeleton className="h-40 w-full" />;
-  if (q.isError || !q.data) return <p className="text-danger">{String(q.error?.message ?? "")}</p>;
+  if (q.isError || !q.data) return <p className="text-red">{String(q.error?.message ?? "")}</p>;
   const a = q.data;
   const rows: [string, React.ReactNode][] = [
     [
@@ -42,7 +42,7 @@ function AdjustmentDetail() {
   return (
     <>
       <PageHeader title={t("adj.detail")} actions={<DecisionButtons a={a} />} />
-      <dl className="grid max-w-2xl grid-cols-[12rem_1fr] gap-x-4 gap-y-2 rounded-lg border border-line p-4 text-sm">
+      <dl className="grid max-w-2xl grid-cols-[12rem_1fr] gap-x-4 gap-y-2 rounded-card border border-line bg-surface p-4 text-sm">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted">{k}</dt>

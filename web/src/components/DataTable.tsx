@@ -20,17 +20,20 @@ export function DataTable<T extends RowData>({
 }) {
   const { t } = useI18n();
   const table = useTable({ features, columns, data: data ?? [] });
-  if (loading) return <Skeleton className="h-32 w-full" />;
+  if (loading) return <Skeleton className="h-32 w-full rounded-card" />;
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
-      <table className="w-full text-sm" aria-label={label}>
-        <thead className="bg-line/40">
+    <div className="overflow-x-auto rounded-card border border-line bg-surface shadow-card">
+      <table className="w-full border-collapse text-base" aria-label={label}>
+        <thead className="bg-raised">
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>
               {hg.headers.map((h) => (
                 <th
                   key={h.id}
-                  className={cn("px-3 py-2 text-left font-medium", h.column.columnDef.meta?.align === "right" && "num")}
+                  className={cn(
+                    "h-10 px-4 text-left text-xs font-semibold whitespace-nowrap text-muted",
+                    h.column.columnDef.meta?.align === "right" && "num text-right",
+                  )}
                 >
                   <table.FlexRender header={h} />
                 </th>
@@ -41,15 +44,18 @@ export function DataTable<T extends RowData>({
         <tbody>
           {table.getRowModel().rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="px-3 py-6 text-center text-muted">
+              <td colSpan={columns.length} className="px-4 py-8 text-center text-muted">
                 {t("common.empty")}
               </td>
             </tr>
           ) : (
             table.getRowModel().rows.map((row) => (
-              <tr key={row.id} className="border-t border-line">
+              <tr key={row.id} className="border-t border-line hover:bg-raised">
                 {row.getAllCells().map((cell) => (
-                  <td key={cell.id} className={cn("px-3 py-2", cell.column.columnDef.meta?.align === "right" && "num")}>
+                  <td
+                    key={cell.id}
+                    className={cn("h-12 px-4 py-2", cell.column.columnDef.meta?.align === "right" && "num text-right")}
+                  >
                     <table.FlexRender cell={cell} />
                   </td>
                 ))}

@@ -1,18 +1,18 @@
-import type { InputHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { InputHTMLAttributes, LabelHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { cn } from "../../lib/cn";
 
 const field =
-  "w-full rounded-md border border-line bg-transparent px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-accent";
+  "w-full rounded-control border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-muted aria-invalid:border-red";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cn(field, className)} {...props} />;
+  return <input className={cn(field, "h-10", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn(field, "min-h-20", className)} {...props} />;
+  return <textarea className={cn(field, "min-h-20 py-2", className)} {...props} />;
 }
 
-export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
+export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
   // biome-ignore lint/a11y/noLabelWithoutControl: callers pass htmlFor or wrap the control
-  return <label className={cn("grid gap-1 text-sm font-medium", className)} {...props} />;
+  return <label className={cn("grid gap-1.5 text-sm font-semibold text-ink", className)} {...props} />;
 }
