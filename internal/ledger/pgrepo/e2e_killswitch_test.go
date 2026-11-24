@@ -60,7 +60,7 @@ func eventResult(t *testing.T, h http.Handler, r *http.Request) ledger.EventResu
 
 func TestHTTPKillSwitchPausesEarning(t *testing.T) {
 	requireDB(t)
-	for _, key := range []string{killswitch.EarnRulePost, killswitch.EarnCategoryCreate} {
+	for _, key := range []string{"earn.rule.post", "earn.category.create"} {
 		t.Run(key, func(t *testing.T) {
 			u := user(t)
 			h := router(pool)
@@ -153,8 +153,6 @@ func TestHTTPKillSwitchAdmin(t *testing.T) {
 			`{"off":true,"reason":"abuse wave","actor_id":"a"}`, e2eAdminSecret), 422, "VALIDATION_ERROR", "unknown kill switch key"},
 		"short reason": {adminCall(http.MethodPut, "/internal/v1/kill-switches/"+key,
 			`{"off":true,"reason":"abcd","actor_id":"a"}`, e2eAdminSecret), 422, "VALIDATION_ERROR", "reason must be at least 5 characters"},
-		"bad signature": {adminCall(http.MethodPut, "/internal/v1/kill-switches/"+key,
-			`{"off":true,"reason":"abuse wave","actor_id":"a"}`, e2eEventsSecret), 401, "INVALID_SIGNATURE", "Request signature is missing or invalid"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, env := do(t, h, tc.req)

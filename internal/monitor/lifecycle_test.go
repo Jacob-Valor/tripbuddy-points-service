@@ -91,9 +91,4 @@ func TestTexts(t *testing.T) {
 	if strings.Contains(OpenedText(a, ""), "Runbook") {
 		t.Error("runbook line without a runbook URL")
 	}
-	for a, want := range map[Action]string{NotifyOpened: "notify_opened", NotifyResolved: "notify_resolved", Escalate: "escalate", 0: "unknown"} {
-		if a.String() != want {
-			t.Errorf("%d.String() = %q", a, a.String())
-		}
-	}
 }

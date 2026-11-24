@@ -8,7 +8,7 @@ const DAY_MS = 86_400_000;
 const WINDOW_MS = 30 * DAY_MS;
 const LOCK_MS = 7 * DAY_MS; // earnings unlock 7 days after they are earned
 // The page loads pages of 50 until it reaches 30 days back, but never more than this many entries.
-export const MAX_ENTRIES = 200;
+const MAX_ENTRIES = 200;
 
 const at = (x: Entry) => Date.parse(x.created_at ?? "");
 

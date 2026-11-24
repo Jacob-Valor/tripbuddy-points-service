@@ -12,12 +12,6 @@ import (
 	"unicode/utf8"
 )
 
-// Keys read by the earn path today.
-const (
-	EarnRulePost       = "earn.rule.post"
-	EarnCategoryCreate = "earn.category.create"
-)
-
 // MinReason is the shortest reason accepted for a change (spec req. 3).
 const MinReason = 5
 

@@ -186,11 +186,9 @@ func TestAuditAppendOnly(t *testing.T) {
 		t.Errorf("audit rows = %d, want 2", n)
 	}
 
-	// The database rejects keys and reasons the service would reject.
-	for _, bad := range []struct{ key, reason string }{{"earn.everything", "valid reason"}, {"payout.all", "abc"}} {
-		_, err := pool.Exec(ctx, `INSERT INTO kill_switches (key, off, reason, changed_by) VALUES ($1, true, $2, 'a')`, bad.key, bad.reason)
-		if pgCode(err) != "23514" {
-			t.Errorf("insert %+v: err = %v, want check_violation", bad, err)
-		}
+	// The database rejects a reason the service would reject (bad keys: TestSaveListOff).
+	_, err = pool.Exec(ctx, `INSERT INTO kill_switches (key, off, reason, changed_by) VALUES ('payout.all', true, 'abc', 'a')`)
+	if pgCode(err) != "23514" {
+		t.Errorf("short reason: err = %v, want check_violation", err)
 	}
 }

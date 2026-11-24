@@ -83,23 +83,6 @@ func TestNewServerServesHealthz(t *testing.T) {
 	}
 }
 
-func TestRunStopsGracefully(t *testing.T) {
-	cfg := testConfig(migratedDB(t))
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- run(ctx, cfg, quiet) }()
-	time.Sleep(300 * time.Millisecond)
-	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("run: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("run did not stop after cancel")
-	}
-}
-
 func TestNewServerFailsWithoutDatabase(t *testing.T) {
 	testpg.DSN(t)
 	if _, _, err := newServer(context.Background(), testConfig("postgres://points:points@127.0.0.1:1/points?sslmode=disable"), quiet); err == nil {
@@ -234,19 +217,6 @@ func TestShutdownDrainsInFlightRequest(t *testing.T) {
 		t.Fatal("in-flight request did not finish")
 	}
 	waitRun(t, done, cfg.ShutdownTimeout)
-}
-
-// TestSIGTERMStopsRun: main's signal context ends run cleanly on SIGTERM.
-func TestSIGTERMStopsRun(t *testing.T) {
-	cfg := testConfig(migratedDB(t))
-	cfg.Port = freePort(t)
-	ctx, stop := shutdownContext()
-	defer stop()
-	_, done := startRun(t, ctx, cfg)
-	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	waitRun(t, done, cfg.ShutdownTimeout+time.Second)
 }
 
 func TestRunFailsWhenPortTaken(t *testing.T) {

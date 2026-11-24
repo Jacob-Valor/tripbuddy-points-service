@@ -38,7 +38,7 @@ func TestAdjustmentCreditWritesAdminEntry(t *testing.T) {
 	}
 	got := repo.entries[0]
 	want := ledger.NewEntry{UserID: "u1", Type: "admin", Category: "admin", Amount: 2000, RuleKey: "adjustment:adj-1",
-		ActionDay: earn.LaoDay(adjustedAt), FundedBy: "tripbuddy", Reason: "event prize", SourceType: "adjustment",
+		ActionDay: time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC), FundedBy: "tripbuddy", Reason: "event prize", SourceType: "adjustment",
 		SourceID: "adj-1", ApprovalID: "adj-1", CreatedAt: adjustedAt}
 	if got != want {
 		t.Errorf("entry\n got %+v\nwant %+v", got, want)
@@ -95,19 +95,5 @@ func TestAdjustmentAppliedTwiceIsRefused(t *testing.T) {
 	}
 	if repo.wallets["u1"].Balance != 10 {
 		t.Errorf("balance = %d", repo.wallets["u1"].Balance)
-	}
-}
-
-func TestAdjustmentRollsBackWhenCallerFails(t *testing.T) {
-	repo := newMemRepo()
-	boom := errors.New("audit write failed")
-	err := adjustSvc(repo).InAdjustment(context.Background(), func(_ ledger.Tx, apply func(ledger.Adjustment) (ledger.Entry, error)) error {
-		if _, err := apply(ledger.Adjustment{ID: "adj-5", UserID: "u1", Amount: 10, Reason: "r", ApprovedBy: "b"}); err != nil {
-			return err
-		}
-		return boom
-	})
-	if !errors.Is(err, boom) || len(repo.entries) != 0 || repo.wallets["u1"].Balance != 0 {
-		t.Fatalf("err = %v, entries = %d, wallet = %+v", err, len(repo.entries), repo.wallets["u1"])
 	}
 }

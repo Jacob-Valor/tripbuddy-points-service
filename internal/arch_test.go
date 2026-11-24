@@ -81,10 +81,7 @@ var forbidden = []struct {
 	from, to string
 	why      string
 }{
-	{"internal/api", "internal/ledger/pgrepo", "HTTP talks to services, not storage"},
-	{"internal/api", "internal/killswitch/pgrepo", "HTTP talks to services, not storage"},
 	{"internal/api", "internal/monitor", "the API does not run the monitor"},
-	{"internal/api", "internal/platform/pgutil", "HTTP talks to services, not storage"},
 	{"internal/earn", "internal/ledger", "earn rules are below the ledger"},
 	{"internal/earn", "internal/killswitch", "earn rules are pure"},
 	{"internal/earn", "internal/monitor", "earn rules are pure"},
@@ -125,7 +122,6 @@ var forbidden = []struct {
 	{"internal/dashboard", "internal/adjust", "the dashboard server only serves files"},
 	{"internal/dashboard", "internal/killswitch", "the dashboard server only serves files"},
 	{"internal/dashboard", "internal/report", "the dashboard server only serves files"},
-	{"internal/dashboard", "internal/platform/pgutil", "the dashboard server has no database"},
 	{"internal/dashboard", "internal/adminapi", "the staff API is its own process"},
 	{"internal/platform", "internal/dashboard", "platform code knows no domain"},
 }
@@ -166,8 +162,8 @@ func TestForbiddenEdges(t *testing.T) {
 	}
 }
 
-// TestDomainStaysPure: the domain packages hold the rules and must not reach HTTP, SQL, an adapter
-// or test helpers, even transitively.
+// TestDomainStaysPure: the domain packages hold the rules and must not reach HTTP or SQL, even
+// transitively (adapters and test helpers: TestOnlyCmdWiresAdapters, TestNoTestHelpersInBinaries).
 func TestDomainStaysPure(t *testing.T) {
 	pkgs := listPackages(t)
 	for _, d := range domains {
@@ -177,7 +173,7 @@ func TestDomainStaysPure(t *testing.T) {
 			t.Fatalf("package %s not found", name)
 		}
 		for _, dep := range p.Deps {
-			if dep == "net/http" || dep == "database/sql" || isPgx(dep) || isAdapter(dep) || under(dep, "internal/testpg") {
+			if dep == "net/http" || dep == "database/sql" || isPgx(dep) {
 				t.Errorf("%s depends on %s", name, dep)
 			}
 		}

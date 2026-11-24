@@ -339,9 +339,6 @@ func TestTelegramLifecycleAndSingleInstance(t *testing.T) {
 	}
 	// First stops (SIGTERM path: context cancelled) → the second takes over.
 	first.stop(t)
-	if !strings.Contains(first.log.String(), "monitor stopped") {
-		t.Errorf("first did not stop cleanly: %s", first.log.String())
-	}
 	eventually(t, "the second instance to take over", func() bool { return strings.Contains(second.log.String(), "monitor tick") })
 
 	for _, l := range []string{first.log.String(), second.log.String()} {

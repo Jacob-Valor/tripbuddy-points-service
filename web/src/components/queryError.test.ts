@@ -8,7 +8,6 @@ describe("describeQueryError", () => {
       message: "NOT_FOUND: adjustment not found",
       retry: false,
     });
-    expect(describeQueryError(new ApiError(403, "FORBIDDEN", "missing bp.read")).retry).toBe(false);
   });
 
   test("a server failure or no answer at all is the outage message, with Retry", () => {

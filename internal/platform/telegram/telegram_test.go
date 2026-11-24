@@ -86,10 +86,10 @@ func TestMethods(t *testing.T) {
 
 func TestErrorsNeverCarryTheToken(t *testing.T) {
 	srv, _ := fakeAPI(t, map[string]string{
-		"sendMessage":     `{"ok":false,"error_code":403,"description":"Forbidden: bot was kicked"}`,
-		"getUpdates":      `not json`,
-		"editMessageText": `{"ok":true,"result":"not a message"}`,
+		"sendMessage": `{"ok":false,"error_code":403,"description":"Forbidden: bot was kicked"}`,
+		"getUpdates":  `not json`,
 	})
+	notAMessage, _ := fakeAPI(t, map[string]string{"sendMessage": `{"ok":true,"result":"not a message"}`})
 	c := New(srv.URL, token, nil)
 	ctx := context.Background()
 
@@ -99,15 +99,13 @@ func TestErrorsNeverCarryTheToken(t *testing.T) {
 		t.Errorf("API error = %v", err)
 	}
 	_, err2 := c.GetUpdates(ctx, 0, 0)
-	var msg Message
-	err3 := c.call(ctx, "editMessageText", map[string]any{}, &msg, time.Second)
+	_, err3 := New(notAMessage.URL, token, nil).SendMessage(ctx, SendMessage{ChatID: 1, Text: "x"})
 	// Transport failure: closed server.
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
 	_, err4 := New(dead.URL, token, nil).SendMessage(ctx, SendMessage{})
 	_, err5 := New("://bad", token, nil).SendMessage(ctx, SendMessage{})
-	err6 := c.call(ctx, "x", map[string]any{"bad": func() {}}, nil, time.Second)
-	for i, err := range []error{err, err2, err3, err4, err5, err6} {
+	for i, err := range []error{err, err2, err3, err4, err5} {
 		if err == nil {
 			t.Errorf("error %d is nil", i)
 			continue

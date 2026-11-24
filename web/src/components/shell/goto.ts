@@ -1,6 +1,6 @@
 // "G then a letter" page jumps. The caller ignores keys typed into fields or with modifiers, and
 // only navigates to pages the session can see (the route guards check again).
-export const GOTO_WINDOW_MS = 1500;
+const GOTO_WINDOW_MS = 1500;
 
 const TARGETS: Record<string, string> = {
   o: "/",

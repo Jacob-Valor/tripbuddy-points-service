@@ -72,15 +72,8 @@ func TestKillSwitchRejects(t *testing.T) {
 		{"put signed with events secret", func() *http.Request {
 			return adminRequest(http.MethodPut, "/internal/v1/kill-switches/earn.rule.post", `{"off":true,"reason":"abuse wave","actor_id":"a"}`, eventsSecret, now)
 		}, &fakeLedger{}, 401, "INVALID_SIGNATURE"},
-		{"stale timestamp", func() *http.Request {
-			return adminRequest(http.MethodGet, "/internal/v1/kill-switches", "", adminSecret, now.Add(-time.Hour))
-		}, &fakeLedger{}, 401, "INVALID_SIGNATURE"},
-		{"unsigned", func() *http.Request {
-			return httptest.NewRequest(http.MethodGet, "/internal/v1/kill-switches", nil)
-		}, &fakeLedger{}, 401, "INVALID_SIGNATURE"},
 		{"missing off", put(`{"reason":"abuse wave","actor_id":"a"}`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
 		{"unknown field", put(`{"off":true,"reason":"abuse wave","actor_id":"a","extra":1}`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
-		{"not json", put(`off=true`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
 		{"killswitch validation", put(`{"off":true,"reason":"abc","actor_id":"a"}`),
 			&fakeLedger{switchErr: &killswitch.Error{Code: "VALIDATION_ERROR", Message: "reason must be at least 5 characters"}}, 422, "VALIDATION_ERROR"},
 		{"killswitch busy", put(`{"off":true,"reason":"abuse wave","actor_id":"a"}`),

@@ -3,7 +3,7 @@
 // Kept in sessionStorage: closing the tab signs out. The server checks every token; claims read
 // here only drive the screens.
 export const AUDIENCE = "points-dashboard";
-export const REFRESH_MARGIN_MS = 60_000;
+const REFRESH_MARGIN_MS = 60_000;
 
 export type Permission = "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report";
 

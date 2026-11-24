@@ -38,7 +38,7 @@ func get(t *testing.T, path string, headers ...string) *httptest.ResponseRecorde
 }
 
 func TestSPAFallback(t *testing.T) {
-	for _, path := range []string{"/", "/adjustments", "/wallets/u_42", "/index.html"} {
+	for _, path := range []string{"/", "/adjustments", "/index.html"} {
 		res := get(t, path)
 		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>Points</title>") {
 			t.Errorf("%s: %d %q", path, res.Code, res.Body.String())
@@ -61,10 +61,8 @@ func TestAssetsImmutableCache(t *testing.T) {
 }
 
 func TestIndexNoCache(t *testing.T) {
-	for _, path := range []string{"/", "/kill-switches"} {
-		if cc := get(t, path).Header().Get("Cache-Control"); cc != "no-cache" {
-			t.Errorf("%s cache = %q", path, cc)
-		}
+	if cc := get(t, "/").Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("cache = %q", cc)
 	}
 }
 

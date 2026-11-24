@@ -2,6 +2,7 @@ package ledger_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -66,38 +67,34 @@ func TestFeedHidesFreshRows(t *testing.T) {
 	repo := newMemRepo()
 	written := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
 	seedEntries(repo, written, "earn")
-	clock := written.Add(ledger.FeedHorizon - time.Millisecond)
+	clock := written.Add(15*time.Second - time.Millisecond)
 	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return clock })
 
 	if items, _ := svc.Feed(context.Background(), 0, 10); len(items) != 0 {
 		t.Fatalf("fresh row shown: %+v", items)
 	}
-	clock = written.Add(ledger.FeedHorizon + time.Millisecond)
+	clock = written.Add(15*time.Second + time.Millisecond)
 	if items, _ := svc.Feed(context.Background(), 0, 10); len(items) != 1 {
 		t.Fatalf("row hidden after horizon: %+v", items)
 	}
 }
 
-func TestUserEntriesNewestFirstWithCursor(t *testing.T) {
+// The staff wallet view pages a user's entries; a missing or out-of-range limit gets the default page.
+func TestUserEntriesPageSize(t *testing.T) {
 	repo := newMemRepo()
 	written := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
-	seedEntries(repo, written, "earn", "earn", "admin")
-	repo.entries = append(repo.entries, ledger.NewEntry{UserID: "u2", Type: "earn", Amount: 5, RuleKey: "other", CreatedAt: written})
+	seedEntries(repo, written, slices.Repeat([]string{"earn"}, 60)...)
 	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
+	ctx := context.Background()
 
-	page, err := svc.UserEntries(context.Background(), "u1", 0, 2)
-	if err != nil {
-		t.Fatal(err)
+	for limit, want := range map[int]int{0: 50, 501: 50, 500: 60, 2: 2} {
+		if page, err := svc.UserEntries(ctx, "u1", 0, limit); err != nil || len(page) != want {
+			t.Errorf("limit %d: %d entries %v, want %d", limit, len(page), err, want)
+		}
 	}
-	if len(page) != 2 || page[0].ID != 3 || page[1].ID != 2 || page[0].Type != "admin" {
-		t.Fatalf("page 1 = %+v", page)
-	}
-	page, err = svc.UserEntries(context.Background(), "u1", page[1].ID, 2)
-	if err != nil || len(page) != 1 || page[0].ID != 1 {
-		t.Fatalf("page 2 = %+v %v", page, err)
-	}
-	if _, err := svc.UserEntries(context.Background(), "", 0, 10); err == nil {
-		t.Error("empty user accepted")
+	_, err := svc.UserEntries(ctx, "", 0, 10)
+	if be, ok := ledger.IsBusinessError(err); !ok || be.Code != "VALIDATION_ERROR" {
+		t.Errorf("empty user: err = %v", err)
 	}
 }
 

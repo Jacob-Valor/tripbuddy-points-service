@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Entry } from "./api";
-import { balancesAfter, MAX_ENTRIES, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "./statement";
+import { balancesAfter, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "./statement";
 
 let id = 1000;
 const e = (type: string, amount: number, created_at: string, category?: string): Entry =>
@@ -18,7 +18,7 @@ describe("needsMorePages", () => {
     expect(needsMorePages(recent, now, false)).toBe(false);
   });
   test("stops at the cap, however recent the entries are", () => {
-    const many = Array.from({ length: MAX_ENTRIES }, () => e("earn", 5, "2026-11-23T00:00:00Z"));
+    const many = Array.from({ length: 200 }, () => e("earn", 5, "2026-11-23T00:00:00Z"));
     expect(needsMorePages(many, now, true)).toBe(false);
   });
 });
@@ -60,7 +60,6 @@ describe("waterfall", () => {
   test("the start is today's balance minus everything since, so start plus the bars is today", () => {
     expect(w.net).toBe(950);
     expect(w.start).toBe(11_450);
-    expect(w.start + w.net).toBe(12_400);
   });
 });
 

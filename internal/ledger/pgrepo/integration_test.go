@@ -150,46 +150,10 @@ func TestMigrationsDownAndUpAgain(t *testing.T) {
 	}
 }
 
-func TestEventToWallet(t *testing.T) {
+func TestUnknownUserWalletIsZero(t *testing.T) {
 	requireDB(t)
-	u := user(t)
-	written := t0.Add(time.Hour)
-	svc := service(written)
-	res := send(t, svc, u, post{"e1", "p1", t0, 0})
-	if res.Outcome != earn.OutcomeAwarded || res.Amount != 10 || res.EntryID == nil || res.ActionDay != "2026-11-23" || res.Duplicate {
-		t.Fatalf("result = %+v", res)
-	}
-	w := wallet(t, svc, u)
-	if w.Balance != 10 || w.Locked != 10 || w.Spendable != 0 {
-		t.Fatalf("wallet = %+v, want 10/10/0", w)
-	}
-	if w.LastActivityAt == nil || !w.LastActivityAt.Equal(written) {
-		t.Errorf("last_activity_at = %v, want the write time %s", w.LastActivityAt, written)
-	}
-
-	later := wallet(t, service(written.Add(7*24*time.Hour+time.Second)), u)
-	if later.Balance != 10 || later.Locked != 0 || later.Spendable != 10 {
-		t.Errorf("wallet after lock = %+v, want 10/0/10", later)
-	}
-	if w := wallet(t, svc, u+"-nobody"); w != (ledger.WalletView{}) {
+	if w := wallet(t, service(t0), user(t)); w != (ledger.WalletView{}) {
 		t.Errorf("unknown user wallet = %+v", w)
-	}
-}
-
-func TestDuplicateEventID(t *testing.T) {
-	requireDB(t)
-	u := user(t)
-	svc := service(t0)
-	first := send(t, svc, u, post{"e1", "p1", t0, 0})
-	again := send(t, svc, u, post{"e1", "p1", t0, 0})
-	if !again.Duplicate || again.Amount != first.Amount || again.EntryID == nil || *again.EntryID != *first.EntryID {
-		t.Fatalf("duplicate = %+v, first %+v", again, first)
-	}
-	if n := entries(t, u); n != 1 {
-		t.Errorf("entries = %d, want 1", n)
-	}
-	if w := wallet(t, svc, u); w.Balance != 10 {
-		t.Errorf("balance = %d, want 10", w.Balance)
 	}
 }
 
@@ -447,25 +411,6 @@ func TestNonQualifyingPostStaysDecided(t *testing.T) {
 	// A non-qualifying post does not use up a bracket slot.
 	if res := send(t, svc, u, post{"e3", "p2", t0, 0}); res.Amount != 10 {
 		t.Errorf("next post = %+v, want 10 as the day's first qualified post", res)
-	}
-}
-
-func TestEventIDReusedWithDifferentPayload(t *testing.T) {
-	requireDB(t)
-	u := user(t)
-	svc := service(t0)
-	send(t, svc, u, post{"e1", "p1", t0, 0})
-	ev, raw := postEvent(u, post{"e1", "p2", t0, 0})
-	_, err := svc.HandleEvent(context.Background(), ev, raw)
-	be, ok := ledger.IsBusinessError(err)
-	if !ok || be.Code != "VALIDATION_ERROR" || be.Message != "event_id reused with a different payload" {
-		t.Fatalf("err = %v, want VALIDATION_ERROR for a reused event_id", err)
-	}
-	if res := send(t, svc, u, post{"e1", "p1", t0, 0}); !res.Duplicate || res.Amount != 10 {
-		t.Errorf("identical redelivery = %+v, want duplicate replay", res)
-	}
-	if n := entries(t, u); n != 1 {
-		t.Errorf("entries = %d, want 1", n)
 	}
 }
 

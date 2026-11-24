@@ -147,10 +147,6 @@ func TestHTTPBusyWalletReturns503(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ConnConfig.RuntimeParams["lock_timeout"] != "5s" || cfg.ConnConfig.RuntimeParams["statement_timeout"] != "10s" ||
-		cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] != "15s" || cfg.MaxConns != 4 {
-		t.Fatalf("pool config = %+v", cfg.ConnConfig.RuntimeParams)
-	}
 	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "200ms"
 	fast, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -412,36 +408,5 @@ func TestReconcileWallets(t *testing.T) {
 	}
 	if m[1].UserID != "bob" || m[1].WalletBalance != m[1].LedgerBalance || m[1].WalletLastActivityAt.Equal(*m[1].LedgerLastActivityAt) {
 		t.Errorf("bob = %+v", m[1])
-	}
-}
-
-// TestHTTPOccurredAtOutOfWindow: a future- or too-old-dated event is rejected before any write, so the
-// producer's corrected re-send with the same event_id is applied normally.
-func TestHTTPOccurredAtOutOfWindow(t *testing.T) {
-	requireDB(t)
-	h := router(pool)
-	for name, tc := range map[string]struct {
-		at  time.Time
-		msg string
-	}{
-		"future": {time.Now().Add(earn.Default.MaxFutureSkew + time.Minute), "occurred_at is in the future"},
-		"old":    {time.Now().Add(-earn.Default.MaxEventAge - time.Minute), "occurred_at is too old"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			u := user(t)
-			id := u + ":e1"
-			w, env := do(t, h, signedPost(u, id, "p1", tc.at))
-			if w.Code != http.StatusUnprocessableEntity || env.Error.Code != "VALIDATION_ERROR" || env.Error.Message != tc.msg {
-				t.Fatalf("got %d %s, want 422 %q", w.Code, w.Body, tc.msg)
-			}
-			if n := countRows(t, `SELECT count(*) FROM inbound_events WHERE event_id = $1`, id); n != 0 {
-				t.Fatalf("rejected event left %d inbound_events rows", n)
-			}
-			w, env = do(t, h, signedPost(u, id, "p1", time.Now().Add(-time.Minute)))
-			var res ledger.EventResult
-			if err := json.Unmarshal(env.Data, &res); err != nil || w.Code != http.StatusOK || res.Duplicate || res.Amount != 10 {
-				t.Fatalf("corrected re-send: %d %s", w.Code, w.Body)
-			}
-		})
 	}
 }

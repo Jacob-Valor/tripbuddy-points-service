@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Adjustment } from "./api";
-import { adjustmentsQuery, filterAdjustments, LIST_LIMIT } from "./status";
+import { adjustmentsQuery, filterAdjustments } from "./status";
 
 const adj = (id: string, user_id: string, reason: string): Adjustment => ({
   id,
@@ -27,7 +27,7 @@ describe("adjustmentsQuery", () => {
   });
 
   test("All asks for every status, up to the maximum", () => {
-    expect(adjustmentsQuery(undefined).params).toEqual({ limit: LIST_LIMIT });
+    expect(adjustmentsQuery(undefined).params).toEqual({ limit: 200 });
   });
 
   test("each status has its own cache entry", () => {

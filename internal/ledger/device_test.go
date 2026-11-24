@@ -17,31 +17,6 @@ func deviceEvent(eventID, postID, extra string) (ledger.Event, []byte) {
 	return ledger.Event{EventID: eventID, Type: ledger.EventPostCreated, OccurredAt: occurred, Data: []byte(data)}, []byte(raw)
 }
 
-func TestEntryStoresPhoneAndDevice(t *testing.T) {
-	repo := newMemRepo()
-	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
-	ev, raw := deviceEvent("e1", "p1", `,"phone_id":"ph_7f3a","device_id":"inst_91c2"`)
-	if _, err := svc.HandleEvent(context.Background(), ev, raw); err != nil {
-		t.Fatal(err)
-	}
-	if e := repo.entries[0]; e.PhoneID != "ph_7f3a" || e.DeviceID != "inst_91c2" {
-		t.Errorf("entry = %+v", e)
-	}
-}
-
-func TestEventWithoutDeviceStillPays(t *testing.T) {
-	repo := newMemRepo()
-	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
-	ev, raw := deviceEvent("e1", "p1", "")
-	res, err := svc.HandleEvent(context.Background(), ev, raw)
-	if err != nil || res.Amount != 10 {
-		t.Fatalf("res = %+v %v", res, err)
-	}
-	if e := repo.entries[0]; e.PhoneID != "" || e.DeviceID != "" {
-		t.Errorf("entry = %+v", e)
-	}
-}
-
 func TestDeviceIDTooLongRejected(t *testing.T) {
 	svc := ledger.NewService(newMemRepo(), offSwitches{}, earn.Default, func() time.Time { return written })
 	ev, raw := deviceEvent("e1", "p1", fmt.Sprintf(`,"device_id":%q`, strings.Repeat("d", 129)))

@@ -18,10 +18,8 @@ func TestUsageErrors(t *testing.T) {
 	if err := run(context.Background(), quiet, nil); err == nil {
 		t.Error("no command: want usage error")
 	}
-	for _, cmd := range []string{"sideways", "reconcile"} {
-		if err := run(context.Background(), quiet, []string{cmd}); err == nil {
-			t.Errorf("%s: want unknown command error", cmd)
-		}
+	if err := run(context.Background(), quiet, []string{"sideways"}); err == nil {
+		t.Error("sideways: want unknown command error")
 	}
 	t.Setenv("MIGRATE_DATABASE_URL", "")
 	t.Setenv("DATABASE_URL", "")

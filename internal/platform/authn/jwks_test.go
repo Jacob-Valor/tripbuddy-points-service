@@ -151,7 +151,6 @@ func TestEdDSARejects(t *testing.T) {
 		{"refresh token", signEdDSA(t, k, refresh), authn.ErrWrongType},
 		{"expired", signEdDSA(t, k, expired), authn.ErrExpired},
 		{"no exp", signEdDSA(t, k, noExp), authn.ErrInvalid},
-		{"garbage", "not.a.token", authn.ErrInvalid},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

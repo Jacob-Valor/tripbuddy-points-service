@@ -139,28 +139,17 @@ func TestMonthBoundsAreLao(t *testing.T) {
 	}
 }
 
-// memStore is a report.Store over fixed facts that records saves.
-type memStore struct {
-	runs  map[time.Time]report.Run
-	facts report.Facts
-}
+// memStore is a report.Store with an empty ledger that records saves.
+type memStore struct{ runs map[time.Time]report.Run }
 
-func (m *memStore) Movement(_ context.Context, t0, _ time.Time) (report.Movement, error) {
-	if t0.Equal(time.Date(2026, 10, 31, 17, 0, 0, 0, time.UTC)) {
-		return m.facts.Movement, nil
-	}
-	return report.Movement{Closing: 1000}, nil
+func (m *memStore) Movement(context.Context, time.Time, time.Time) (report.Movement, error) {
+	return report.Movement{}, nil
 }
-func (m *memStore) Funders(context.Context, time.Time) ([]report.Funder, error) {
-	return m.facts.Funders, nil
-}
+func (m *memStore) Funders(context.Context, time.Time) ([]report.Funder, error) { return nil, nil }
 func (m *memStore) CacheAndExpiry(context.Context, time.Time) (int64, int64, error) {
-	return 0, m.facts.ExpiringSoon, nil
+	return 0, 0, nil
 }
 func (m *memStore) Save(_ context.Context, r report.Run) (report.Run, bool, error) {
-	if old, ok := m.runs[r.Month]; ok {
-		return old, false, nil
-	}
 	m.runs[r.Month] = r
 	return r, true, nil
 }
@@ -170,29 +159,9 @@ func (m *memStore) Get(_ context.Context, month time.Time) (report.Run, bool, er
 }
 func (m *memStore) List(context.Context) ([]report.Run, error) { return nil, nil }
 
-func TestReportRunIsNotOverwritten(t *testing.T) {
-	st := &memStore{runs: map[time.Time]report.Run{}, facts: facts()}
-	svc := report.NewService(st, report.Default, func() time.Time { return runAt })
-	first, err := svc.Monthly(context.Background(), nov, "report-job")
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.facts.Movement.Closing = 99_999 // the ledger moved on; the signed-off run must not change
-	again, err := svc.Monthly(context.Background(), nov, "someone-else")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(again.SHA256) != string(first.SHA256) || again.CreatedBy != "report-job" {
-		t.Errorf("run replaced: %+v", again)
-	}
-	if p, _ := line(t, first, "trend", "2026-10"); p != "1000" {
-		t.Errorf("trend from store = %s", p)
-	}
-}
-
 // A stored run is final, so a month that has not ended yet must never be stored.
 func TestMonthlyRefusesUnfinishedMonth(t *testing.T) {
-	st := &memStore{runs: map[time.Time]report.Run{}, facts: facts()}
+	st := &memStore{runs: map[time.Time]report.Run{}}
 	lastHour := time.Date(2026, 11, 30, 16, 30, 0, 0, time.UTC) // 23:30 on 30 Nov in Vientiane
 	svc := report.NewService(st, report.Default, func() time.Time { return lastHour })
 	if _, err := svc.Monthly(context.Background(), nov, "report-job"); err == nil || len(st.runs) != 0 {

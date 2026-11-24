@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GOTO_WINDOW_MS, gotoKey, nextGoto } from "./goto";
+import { gotoKey, nextGoto } from "./goto";
 
 describe("nextGoto", () => {
   test("G then a letter jumps to its page", () => {
@@ -12,8 +12,9 @@ describe("nextGoto", () => {
     expect(nextGoto(armed, "r", 1200).to).toBe("/reports");
   });
 
-  test("the second key must come soon after G", () => {
-    expect(nextGoto({ armedAt: 1000 }, "o", 1000 + GOTO_WINDOW_MS + 1)).toEqual({ armedAt: null });
+  test("the second key must come within 1.5 s of G", () => {
+    expect(nextGoto({ armedAt: 1000 }, "o", 2500).to).toBe("/");
+    expect(nextGoto({ armedAt: 1000 }, "o", 2501)).toEqual({ armedAt: null });
   });
 
   test("a letter without G does nothing, and an unknown letter disarms", () => {

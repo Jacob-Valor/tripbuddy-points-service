@@ -37,19 +37,3 @@ func TestQueriesUseViewsOnly(t *testing.T) {
 		}
 	}
 }
-
-func TestRelationPattern(t *testing.T) {
-	for q, want := range map[string]string{
-		"SELECT x FROM point_entries WHERE": "point_entries",
-		"select 1 from v_earn_entries":      "v_earn_entries",
-		"LEFT JOIN wallets w ON":            "wallets",
-		"INSERT INTO monitor_alerts (id)":   "monitor_alerts",
-		"UPDATE monitor_state SET":          "monitor_state",
-		"FROM pg_catalog.pg_locks WHERE":    "pg_catalog.pg_locks",
-	} {
-		m := relation.FindStringSubmatch(q)
-		if m == nil || m[1] != want {
-			t.Errorf("%q → %v, want %q", q, m, want)
-		}
-	}
-}

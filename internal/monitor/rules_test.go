@@ -33,6 +33,7 @@ func TestEvaluateRules(t *testing.T) {
 		m    func(*Metrics)
 		want []string
 		sev  Severity
+		skip bool // events_stalled not checked at this hour
 	}{
 		{name: "quiet", now: monday10, m: func(*Metrics) {}},
 		// points_spike: 3× the 7-day same-hour average and > 1000.
@@ -60,8 +61,8 @@ func TestEvaluateRules(t *testing.T) {
 		{name: "stalled breach", now: monday10, m: func(m *Metrics) { m.LastEventAt = monday10.Add(-2*time.Hour - time.Second) }, want: []string{RuleEventsStalled}, sev: P2},
 		{name: "stalled at exactly 2h is not a breach", now: monday10, m: func(m *Metrics) { m.LastEventAt = monday10.Add(-2 * time.Hour) }},
 		{name: "no events this week is not a stall", now: monday10, m: func(m *Metrics) { m.LastEventAt = time.Time{} }},
-		{name: "stall at 06:59 Lao not checked", now: lao(2026, 11, 23, 6, 59), m: func(m *Metrics) { m.LastEventAt = monday10.Add(-24 * time.Hour) }},
-		{name: "stall at 23:00 Lao not checked", now: lao(2026, 11, 23, 23, 0), m: func(m *Metrics) { m.LastEventAt = monday10.Add(-24 * time.Hour) }},
+		{name: "stall at 06:59 Lao not checked", now: lao(2026, 11, 23, 6, 59), m: func(m *Metrics) { m.LastEventAt = monday10.Add(-24 * time.Hour) }, skip: true},
+		{name: "stall at 23:00 Lao not checked", now: lao(2026, 11, 23, 23, 0), m: func(m *Metrics) { m.LastEventAt = monday10.Add(-24 * time.Hour) }, skip: true},
 		{name: "stall at 07:00 Lao checked", now: lao(2026, 11, 23, 7, 0), m: func(m *Metrics) { m.LastEventAt = monday10.Add(-24 * time.Hour) }, want: []string{RuleEventsStalled}, sev: P2},
 	}
 	for _, tt := range tests {
@@ -78,9 +79,8 @@ func TestEvaluateRules(t *testing.T) {
 					t.Errorf("breach %+v: want severity %s, a summary and a rule-prefixed fingerprint", b, tt.sev)
 				}
 			}
-			h := tt.now.Add(7 * time.Hour).UTC().Hour()
-			if skipped := r.Skipped[RuleEventsStalled]; skipped != (h < 7 || h >= 23) {
-				t.Errorf("events_stalled skipped = %v at %02d:00 Lao", skipped, h)
+			if skipped := r.Skipped[RuleEventsStalled]; skipped != tt.skip {
+				t.Errorf("events_stalled skipped = %v, want %v", skipped, tt.skip)
 			}
 		})
 	}

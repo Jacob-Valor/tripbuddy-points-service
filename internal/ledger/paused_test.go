@@ -9,7 +9,7 @@ import (
 )
 
 func TestEarnPausedBySwitch(t *testing.T) {
-	for _, key := range ledger.EarnPauseKeys {
+	for _, key := range []string{"earn.rule.post", "earn.category.create"} {
 		t.Run(key, func(t *testing.T) {
 			repo := newMemRepo()
 			switches := offSwitches{key: true}

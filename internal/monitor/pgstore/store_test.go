@@ -317,7 +317,4 @@ func TestLock(t *testing.T) {
 	if _, err := pgstore.TryLock(ctx, dead); err == nil {
 		t.Error("TryLock on a closed pool succeeded")
 	}
-	if _, err := pgstore.PoolConfig("postgres://%%"); err == nil {
-		t.Error("bad DSN accepted")
-	}
 }

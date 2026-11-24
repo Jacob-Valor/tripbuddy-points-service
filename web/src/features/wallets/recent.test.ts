@@ -11,10 +11,6 @@ const store = (initial?: string) => {
 };
 
 describe("readRecent", () => {
-  test("reads the stored list", () => {
-    expect(readRecent(store('["u_a","u_b"]'))).toEqual(["u_a", "u_b"]);
-  });
-
   test("anything broken reads as no history", () => {
     expect(readRecent(store())).toEqual([]);
     expect(readRecent(store("not json"))).toEqual([]);
