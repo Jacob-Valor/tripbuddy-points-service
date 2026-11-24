@@ -208,3 +208,16 @@ func (m *memRepo) EntriesAfter(_ context.Context, after int64, limit int, before
 	}
 	return out, m.fail("EntriesAfter")
 }
+
+func (m *memRepo) UserEntries(_ context.Context, userID string, before int64, limit int) ([]ledger.FeedEntry, error) {
+	var out []ledger.FeedEntry
+	for i := len(m.entries) - 1; i >= 0 && len(out) < limit; i-- {
+		e, id := m.entries[i], int64(i+1)
+		if e.UserID != userID || (before > 0 && id >= before) {
+			continue
+		}
+		out = append(out, ledger.FeedEntry{ID: id, UserID: e.UserID, Type: e.Type, Amount: e.Amount,
+			RuleKey: e.RuleKey, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: e.CreatedAt})
+	}
+	return out, m.fail("UserEntries")
+}

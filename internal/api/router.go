@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -60,13 +59,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 	s := &server{d}
 	r := chi.NewRouter()
-	r.Use(httpx.WithRequestID, s.logRequests, s.recoverPanics)
-	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteError(w, r, httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Resource not found"))
-	})
-	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteError(w, r, httpx.NewError(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed"))
-	})
+	r.Use(httpx.WithRequestID, httpx.LogRequests(s.Log), httpx.RecoverPanics(s.Log))
+	r.NotFound(httpx.NotFound)
+	r.MethodNotAllowed(httpx.MethodNotAllowed)
 
 	r.Get("/healthz", s.healthz)
 	r.Post("/internal/v1/events", s.postEvent)
@@ -128,35 +123,4 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 	}
 	s.Log.ErrorContext(r.Context(), "request failed", slog.Any("error", err), slog.String("request_id", httpx.RequestID(r.Context())))
 	httpx.WriteError(w, r, err)
-}
-
-// logRequests logs one line per request: no bodies, headers or query strings (tokens and signatures live there).
-func (s *server) logRequests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-		next.ServeHTTP(ww, r)
-		s.Log.LogAttrs(r.Context(), slog.LevelInfo, "request",
-			slog.String("request_id", httpx.RequestID(r.Context())),
-			slog.String("method", r.Method),
-			slog.String("path", r.URL.Path),
-			slog.Int("status", ww.Status()),
-			slog.Duration("duration", time.Since(start)),
-		)
-	})
-}
-
-func (s *server) recoverPanics(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if v := recover(); v != nil {
-				if v == http.ErrAbortHandler { //nolint:errorlint // sentinel compared by identity, as net/http does
-					panic(v)
-				}
-				s.Log.ErrorContext(r.Context(), "panic", slog.Any("panic", v), slog.String("request_id", httpx.RequestID(r.Context())))
-				httpx.WriteError(w, r, nil)
-			}
-		}()
-		next.ServeHTTP(w, r)
-	})
 }

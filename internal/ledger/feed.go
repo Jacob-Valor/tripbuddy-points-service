@@ -13,16 +13,35 @@ const (
 	FeedHorizon = 2 * time.Second
 )
 
-// FeedEntry is a ledger row as the repo reads it for the feed.
+// FeedEntry is a ledger row as the repo reads it (feed, staff wallet view).
 type FeedEntry struct {
-	ID         int64
-	UserID     string
-	Type       string
-	Amount     int
-	RuleKey    string
-	SourceType string
-	SourceID   string
-	CreatedAt  time.Time
+	ID         int64     `json:"id"`
+	UserID     string    `json:"user_id"`
+	Type       string    `json:"type"`
+	Category   string    `json:"category,omitempty"`
+	Amount     int       `json:"amount"`
+	RuleKey    string    `json:"rule_key"`
+	Reason     string    `json:"reason"`
+	SourceType string    `json:"source_type"`
+	SourceID   string    `json:"source_id"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// UserEntries lists a user's entries newest first, with id < before when before > 0 (staff view).
+func (s *Service) UserEntries(ctx context.Context, userID string, before int64, limit int) ([]FeedEntry, error) {
+	if userID == "" {
+		return nil, invalid("user_id is required")
+	}
+	if limit <= 0 || limit > MaxFeedLimit {
+		limit = 50
+	}
+	var rows []FeedEntry
+	err := s.repo.InSnapshot(ctx, func(r Reader) error {
+		var err error
+		rows, err = r.UserEntries(ctx, userID, before, limit)
+		return err
+	})
+	return rows, err
 }
 
 // FeedItem is one feed row as the backend reads it: Type is the event name, not the entry type.

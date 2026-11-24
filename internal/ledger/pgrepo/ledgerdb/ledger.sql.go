@@ -341,6 +341,64 @@ func (q *Queries) SumCountingEarnOnDay(ctx context.Context, arg SumCountingEarnO
 	return earned, err
 }
 
+const userEntries = `-- name: UserEntries :many
+SELECT id, user_id, type, COALESCE(category, '')::text AS category, amount, rule_key, reason, source_type, source_id, created_at
+FROM point_entries
+WHERE user_id = $1 AND ($2::bigint = 0 OR id < $2::bigint)
+ORDER BY id DESC
+LIMIT $3::int
+`
+
+type UserEntriesParams struct {
+	UserID   string
+	Before   int64
+	RowLimit int32
+}
+
+type UserEntriesRow struct {
+	ID         int64
+	UserID     string
+	Type       string
+	Category   string
+	Amount     int32
+	RuleKey    string
+	Reason     string
+	SourceType string
+	SourceID   string
+	CreatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) UserEntries(ctx context.Context, arg UserEntriesParams) ([]UserEntriesRow, error) {
+	rows, err := q.db.Query(ctx, userEntries, arg.UserID, arg.Before, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserEntriesRow
+	for rows.Next() {
+		var i UserEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Type,
+			&i.Category,
+			&i.Amount,
+			&i.RuleKey,
+			&i.Reason,
+			&i.SourceType,
+			&i.SourceID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const walletMismatches = `-- name: WalletMismatches :many
 SELECT user_id, wallet_balance, ledger_balance, wallet_last_activity_at, ledger_last_activity_at
 FROM v_wallet_ledger_mismatch

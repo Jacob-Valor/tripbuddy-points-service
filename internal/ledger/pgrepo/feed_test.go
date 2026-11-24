@@ -49,3 +49,20 @@ func TestFeedReadsCommittedEntriesInIDOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestUserEntriesOnPostgres(t *testing.T) {
+	requireDB(t)
+	ctx := context.Background()
+	u := user(t)
+	for _, p := range []post{{eventID: "e1", postID: "p1", at: t0}, {eventID: "e2", postID: "p2", at: t0}, {eventID: "e3", postID: "p3", at: t0}} {
+		send(t, service(t0), u, p)
+	}
+	page, err := service(t0).UserEntries(ctx, u, 0, 2)
+	if err != nil || len(page) != 2 || page[0].ID <= page[1].ID || page[0].SourceID != "p3" || page[0].Category != "create" || page[0].Reason == "" {
+		t.Fatalf("page 1 = %+v %v", page, err)
+	}
+	rest, err := service(t0).UserEntries(ctx, u, page[1].ID, 10)
+	if err != nil || len(rest) != 1 || rest[0].SourceID != "p1" {
+		t.Fatalf("page 2 = %+v %v", rest, err)
+	}
+}

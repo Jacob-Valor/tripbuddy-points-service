@@ -1,0 +1,43 @@
+package config_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+)
+
+func setAdmin(t *testing.T) {
+	t.Setenv("ADMIN_DATABASE_URL", "postgres://points_admin@localhost/points")
+	t.Setenv("JWKS_URL", "https://api.tripbuddy.la/.well-known/jwks.json")
+	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "ADJUST_APPROVAL_THRESHOLD"} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestLoadAdminDefaults(t *testing.T) {
+	setAdmin(t)
+	c, err := config.LoadAdmin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Port != 8081 || c.ApprovalThreshold != 1000 || c.DBMaxConns != 5 {
+		t.Errorf("defaults = %+v", c)
+	}
+}
+
+func TestLoadAdminRejects(t *testing.T) {
+	for _, tc := range []struct{ key, value, want string }{
+		{"ADMIN_DATABASE_URL", "", "ADMIN_DATABASE_URL"},
+		{"JWKS_URL", "", "JWKS_URL"},
+		{"JWKS_URL", "jwks.json", "JWKS_URL"},
+		{"ADJUST_APPROVAL_THRESHOLD", "0", "ADJUST_APPROVAL_THRESHOLD"},
+		{"DB_MAX_CONNS", "0", "DB_MAX_CONNS"},
+	} {
+		setAdmin(t)
+		t.Setenv(tc.key, tc.value)
+		if _, err := config.LoadAdmin(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s=%q: err = %v", tc.key, tc.value, err)
+		}
+	}
+}

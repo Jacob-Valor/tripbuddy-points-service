@@ -27,6 +27,8 @@ type Reader interface {
 	WalletMismatches(ctx context.Context) ([]WalletMismatch, error)
 	// EntriesAfter lists up to limit entries with id > after and created_at < before, by id.
 	EntriesAfter(ctx context.Context, after int64, limit int, before time.Time) ([]FeedEntry, error)
+	// UserEntries lists up to limit of a user's entries newest first, id < before when before > 0.
+	UserEntries(ctx context.Context, userID string, before int64, limit int) ([]FeedEntry, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no

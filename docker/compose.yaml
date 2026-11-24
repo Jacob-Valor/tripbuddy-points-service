@@ -57,6 +57,8 @@ services:
       - ON_ERROR_STOP=1
       - -c
       - ALTER ROLE points_app PASSWORD '${APP_PASSWORD:?set APP_PASSWORD in docker/.env}'
+      - -c
+      - ALTER ROLE points_admin PASSWORD '${ADMIN_DB_PASSWORD:?set ADMIN_DB_PASSWORD in docker/.env}'
     depends_on:
       roles:
         condition: service_completed_successfully
@@ -75,6 +77,36 @@ services:
     depends_on:
       app-password:
         condition: service_completed_successfully
+
+  # Dev-only JWKS: serves docker/.test-keys/jwks.json (made by scripts/test-keys.sh, `make up`) in
+  # place of the backend's /.well-known/jwks.json. busybox nc, one request at a time; never deployed.
+  jwks:
+    image: *pg-image
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        while true; do
+        { printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n'; cat /keys/jwks.json; }
+        | nc -l -p 8000 >/dev/null; done
+    volumes:
+      - ./.test-keys:/keys:ro
+
+  # Staff API (cmd/admin) as points_admin; staff tokens: scripts/mint-jwt.sh with JWT_KEY.
+  admin:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    entrypoint: ["/admin"]
+    environment:
+      ADMIN_DATABASE_URL: postgres://points_admin:${ADMIN_DB_PASSWORD}@postgres:5432/points?sslmode=disable
+      JWKS_URL: http://jwks:8000/jwks.json
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${ADMIN_PORT:-8081}:8081"
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+      jwks:
+        condition: service_started
 
   # Transaction monitor; alerts go to its log locally (MONITOR_SINK=log), never Telegram/SMS.
   monitor:

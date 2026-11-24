@@ -223,3 +223,23 @@ func (r reader) EntriesAfter(ctx context.Context, after int64, limit int, before
 	}
 	return out, nil
 }
+
+func (r reader) UserEntries(ctx context.Context, userID string, before int64, limit int) ([]ledger.FeedEntry, error) {
+	n, err := int4(limit)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.UserEntries(ctx, ledgerdb.UserEntriesParams{UserID: userID, Before: before, RowLimit: n})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.FeedEntry, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.FeedEntry{
+			ID: row.ID, UserID: row.UserID, Type: row.Type, Category: row.Category, Amount: int(row.Amount),
+			RuleKey: row.RuleKey, Reason: row.Reason, SourceType: row.SourceType, SourceID: row.SourceID,
+			CreatedAt: row.CreatedAt.Time.UTC(),
+		})
+	}
+	return out, nil
+}

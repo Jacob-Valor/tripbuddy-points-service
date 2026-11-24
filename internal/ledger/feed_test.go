@@ -77,3 +77,26 @@ func TestFeedHidesFreshRows(t *testing.T) {
 		t.Fatalf("row hidden after horizon: %+v", items)
 	}
 }
+
+func TestUserEntriesNewestFirstWithCursor(t *testing.T) {
+	repo := newMemRepo()
+	written := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
+	seedEntries(repo, written, "earn", "earn", "admin")
+	repo.entries = append(repo.entries, ledger.NewEntry{UserID: "u2", Type: "earn", Amount: 5, RuleKey: "other", CreatedAt: written})
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
+
+	page, err := svc.UserEntries(context.Background(), "u1", 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].ID != 3 || page[1].ID != 2 || page[0].Type != "admin" {
+		t.Fatalf("page 1 = %+v", page)
+	}
+	page, err = svc.UserEntries(context.Background(), "u1", page[1].ID, 2)
+	if err != nil || len(page) != 1 || page[0].ID != 1 {
+		t.Fatalf("page 2 = %+v %v", page, err)
+	}
+	if _, err := svc.UserEntries(context.Background(), "", 0, 10); err == nil {
+		t.Error("empty user accepted")
+	}
+}

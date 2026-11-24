@@ -1,5 +1,5 @@
 # Tools (go, golangci-lint, sqlc) come from PATH: `nix develop` or your own install.
-.PHONY: build test test-short cover cover-check lint lint-ci vulncheck sqlc sqlc-diff vet tidy-check check migrate run run-monitor docker up down smoke eval-harness plan-sync hooks
+.PHONY: build test test-short cover cover-check lint lint-ci vulncheck sqlc sqlc-diff vet tidy-check check migrate run run-admin run-monitor docker up down smoke eval-harness plan-sync hooks
 
 build:
 	go build -o bin/ ./cmd/...
@@ -67,6 +67,9 @@ migrate:
 run:
 	go run ./cmd/api
 
+run-admin:
+	go run ./cmd/admin
+
 run-monitor:
 	go run ./cmd/monitor
 
@@ -76,7 +79,9 @@ docker:
 # Local stack (docker/compose.yaml); needs docker/.env (copy docker/.env.example).
 COMPOSE = docker compose -f docker/compose.yaml
 
+# `up` first makes the dev staff signing key and JWKS (scripts/test-keys.sh, docker/.test-keys/).
 up:
+	scripts/test-keys.sh >/dev/null
 	$(COMPOSE) up -d --build
 
 down:

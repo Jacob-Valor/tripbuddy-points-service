@@ -116,15 +116,24 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
   `cmd/migrate`), `DB_MAX_CONNS`, `PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` (optional). Monitor env
   (`internal/config/monitor.go`): `ops/monitor.md`.
+- Staff API (`cmd/admin`, port 8081, `internal/adminapi`, intent 0007): `/api/v1/admin/{me,
+  adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts}`.
+  EdDSA staff token only (`aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
+  `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Env: `ADMIN_DATABASE_URL` (role
+  `points_admin`), `JWKS_URL` (both required), `ADJUST_APPROVAL_THRESHOLD` (1000), `PORT`,
+  `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`. Locally: `make run-admin`; compose serves a dev
+  JWKS from `docker/.test-keys/` (`scripts/test-keys.sh`, run by `make up`).
 
 ### Architecture
 One package per area; each area owns its rules, its port and its Postgres adapter.
-- `cmd/api` HTTP server, `cmd/migrate` migrations (`up|down|status|roles`), `cmd/monitor` alert
-  loop, `cmd/reconcile` wallet vs ledger check. Wiring only: config, pools, adapters.
-- `internal/config`: `api.go` (`Load`), `migrate.go` (`LoadMigrate`, `LoadReconcile`), `monitor.go`
-  (`LoadMonitor` and its validation).
-- `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`).
-  `internal/platform`: authn (JWT, HMAC), httpx (envelope), pgutil (pool limits, retryable
+- `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/migrate` migrations (`up|down|status|roles`),
+  `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger check. Wiring only: config, pools, adapters.
+- `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `migrate.go` (`LoadMigrate`,
+  `LoadReconcile`), `monitor.go` (`LoadMonitor` and its validation).
+- `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
+  `feed.go`). `internal/adminapi`: staff router (`router.go`: auth, permissions, error mapping) and
+  `handlers.go`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC), httpx (envelope, request
+  log, panic recovery), pgutil (pool limits, retryable
   errors; adapters and `cmd/*` only), telegram and telbiz (HTTP clients, configurable base URL).
 - Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
   wallet, `Reconcile`, `Feed`, `InAdjustment`); `internal/killswitch` (keys, validation, List/Set);

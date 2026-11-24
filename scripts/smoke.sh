@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Smoke test against the running compose stack (`make up`): healthz, one signed post.created,
-# the wallet with a real JWT, the pull feed, the earn.rule.post kill switch (off → paused, on → awarded), the
-# monitor container, then the read-only ledger reconcile (/reconcile, exit 1 on mismatch). Used locally (`make smoke`) and in CI.
+# the wallet with a real JWT, the pull feed, the earn.rule.post kill switch (off → paused, on → awarded),
+# the staff API (EdDSA staff tokens: request 2,000 points, self-approval refused, second person
+# approves, wallet shows it), the monitor container, then the read-only ledger reconcile
+# (/reconcile, exit 1 on mismatch). Used locally (`make smoke`) and in CI.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -53,6 +55,30 @@ trap - EXIT
 event=$("$root/scripts/send-event.sh" "p_smoke_${run}_on" "$user")
 echo "$event"
 jq -e '.success and .data.outcome == "awarded"' <<<"$event" >/dev/null
+
+# Staff API: tokens signed with the dev key the compose JWKS serves (make up → scripts/test-keys.sh).
+ADMIN_URL="http://localhost:${ADMIN_PORT:-8081}"
+for _ in $(seq 30); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "$ADMIN_URL/healthz")" = 200 ] && break
+  sleep 1
+done
+key="$root/docker/.test-keys/dev-1.pem"
+staff_a=$(JWT_KEY="$key" AUD=points-dashboard BP=bp.read,bp.adjust,bp.approve "$root/scripts/mint-jwt.sh" smoke-staff-a)
+staff_b=$(JWT_KEY="$key" AUD=points-dashboard BP=bp.read,bp.approve "$root/scripts/mint-jwt.sh" smoke-staff-b)
+staff_user="u_smoke_staff_$run"
+adj=$(curl -fsS -X POST "$ADMIN_URL/api/v1/admin/adjustments" -H "Authorization: Bearer $staff_a" \
+  -H 'Content-Type: application/json' --data "{\"user_id\":\"$staff_user\",\"amount\":2000,\"reason\":\"smoke prize\"}")
+echo "$adj"
+adj_id=$(jq -er '.data.id' <<<"$adj")
+jq -e '.data.status == "pending"' <<<"$adj" >/dev/null
+self=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$ADMIN_URL/api/v1/admin/adjustments/$adj_id/approve" \
+  -H "Authorization: Bearer $staff_a" -H 'Content-Type: application/json' --data '{}')
+[ "$self" = 403 ] || { echo "self-approval answered $self, want 403" >&2; exit 1; }
+curl -fsS -X POST "$ADMIN_URL/api/v1/admin/adjustments/$adj_id/approve" -H "Authorization: Bearer $staff_b" \
+  -H 'Content-Type: application/json' --data '{}' | jq -e '.data.status == "approved"' >/dev/null
+staff_wallet=$(curl -fsS "$ADMIN_URL/api/v1/admin/wallets/$staff_user" -H "Authorization: Bearer $staff_b")
+echo "$staff_wallet"
+jq -e '.data.balance == 2000 and (.data.entries | length) == 1 and .data.entries[0].type == "admin"' <<<"$staff_wallet" >/dev/null
 
 docker compose -f "$root/docker/compose.yaml" ps --status running --services | grep -qx monitor \
   || { echo "monitor container is not running" >&2; exit 1; }

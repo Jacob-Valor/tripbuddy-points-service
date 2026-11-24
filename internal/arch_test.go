@@ -111,6 +111,10 @@ var forbidden = []struct {
 	{"internal/platform", "internal/adjust", "platform code knows no domain"},
 	{"internal/platform", "internal/audit", "platform code knows no domain"},
 	{"internal/config", "internal/adjust", "config only reads the environment"},
+	{"internal/api", "internal/adminapi", "the public API and the staff API are separate processes"},
+	{"internal/adminapi", "internal/api", "the public API and the staff API are separate processes"},
+	{"internal/platform", "internal/adminapi", "platform code knows no domain"},
+	{"internal/config", "internal/adminapi", "config only reads the environment"},
 }
 
 func TestForbiddenEdges(t *testing.T) {
