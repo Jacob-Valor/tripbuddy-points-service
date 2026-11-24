@@ -15,7 +15,11 @@ export function AdjustmentTable({ rows, loading }: { rows: Adjustment[] | undefi
     col.accessor("requested_at", {
       header: t("adj.requestedAt"),
       cell: (c) => (
-        <Link to="/adjustments/$adjustmentId" params={{ adjustmentId: c.row.original.id }} className="underline">
+        <Link
+          to="/adjustments/$adjustmentId"
+          params={{ adjustmentId: c.row.original.id }}
+          className="font-semibold whitespace-nowrap hover:underline"
+        >
           {formatVientiane(c.getValue())}
         </Link>
       ),
@@ -23,18 +27,25 @@ export function AdjustmentTable({ rows, loading }: { rows: Adjustment[] | undefi
     col.accessor("user_id", {
       header: t("adj.user"),
       cell: (c) => (
-        <Link to="/wallets/$userId" params={{ userId: c.getValue() }} className="underline">
-          <code>{c.getValue()}</code>
+        <Link
+          to="/wallets/$userId"
+          params={{ userId: c.getValue() }}
+          className="mono text-ink-2 [overflow-wrap:anywhere] hover:text-ink hover:underline"
+        >
+          {c.getValue()}
         </Link>
       ),
     }),
     col.accessor("amount", {
       header: t("common.points"),
       meta: { align: "right" },
-      cell: (c) => <Points value={c.getValue()} />,
+      cell: (c) => <Points value={c.getValue()} signed />,
     }),
     col.accessor("reason", { header: t("ks.reason") }),
-    col.accessor("requested_by", { header: t("adj.requestedBy") }),
+    col.accessor("requested_by", {
+      header: t("adj.requestedBy"),
+      cell: (c) => <span className="text-ink-2">{c.getValue()}</span>,
+    }),
     col.accessor("status", { header: t("ks.state"), cell: (c) => <StatusBadge status={c.getValue()} /> }),
   ];
   return <DataTable label={t("nav.adjustments")} columns={columns} data={rows} loading={loading} />;

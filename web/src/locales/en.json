@@ -117,5 +117,13 @@
   "overview.seeAll": "See all",
   "query.error": "Can't reach the points service.",
   "query.stale": "Showing the last data we got.",
-  "query.retry": "Retry"
+  "query.retry": "Retry",
+  "adj.filter": "Filter by user id or reason",
+  "adj.newHelp": "Up to 1,000 points go to the wallet at once; more than that waits for a second person to approve.",
+  "adj.previewEmpty": "Type an amount to see what happens.",
+  "adj.appliesNow": "Goes to the wallet as soon as you confirm.",
+  "adj.applyNow": "Apply now",
+  "adj.sendForApproval": "Send for approval",
+  "adj.decision": "Decision",
+  "adj.undecided": "Waiting for a second person to approve or reject."
 }
