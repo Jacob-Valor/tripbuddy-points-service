@@ -72,6 +72,60 @@ func (q *Queries) EnsureWallet(ctx context.Context, userID string) error {
 	return err
 }
 
+const entriesAfter = `-- name: EntriesAfter :many
+SELECT id, user_id, type, amount, rule_key, source_type, source_id, created_at
+FROM point_entries
+WHERE id > $1::bigint AND created_at < $2::timestamptz
+ORDER BY id
+LIMIT $3::int
+`
+
+type EntriesAfterParams struct {
+	After    int64
+	Before   pgtype.Timestamptz
+	RowLimit int32
+}
+
+type EntriesAfterRow struct {
+	ID         int64
+	UserID     string
+	Type       string
+	Amount     int32
+	RuleKey    string
+	SourceType string
+	SourceID   string
+	CreatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) EntriesAfter(ctx context.Context, arg EntriesAfterParams) ([]EntriesAfterRow, error) {
+	rows, err := q.db.Query(ctx, entriesAfter, arg.After, arg.Before, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EntriesAfterRow
+	for rows.Next() {
+		var i EntriesAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Type,
+			&i.Amount,
+			&i.RuleKey,
+			&i.SourceType,
+			&i.SourceID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getInboundEvent = `-- name: GetInboundEvent :one
 SELECT result, payload_sha256 FROM inbound_events WHERE event_id = $1
 `
