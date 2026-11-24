@@ -1,0 +1,17 @@
+import { describe, expect, test } from "bun:test";
+import { formatLAK, formatPoints, pointsToLAK } from "./money";
+
+describe("money", () => {
+  test("points use Lao grouping and keep the sign", () => {
+    expect(formatPoints(1234567)).toBe("1.234.567");
+    expect(formatPoints(-2000)).toBe("-2.000");
+    expect(formatPoints(0)).toBe("0");
+  });
+  test("LAK is points × 10 and always labelled", () => {
+    expect(pointsToLAK(1225)).toBe(12250);
+    expect(formatLAK(12250)).toBe("12.250 LAK");
+  });
+  test("refuses fractions: points are whole numbers", () => {
+    expect(() => formatPoints(1.5)).toThrow();
+  });
+});

@@ -1,0 +1,58 @@
+{
+  "name": "points-dashboard",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.13"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && touch dist/.gitkeep",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "types": "pnpm dlx --package openapi-typescript@7.13.0 --package typescript@5.9.3 openapi-typescript ../contracts/http/admin.openapi.json -o src/lib/api/generated/admin.ts",
+    "types-diff": "pnpm dlx --package openapi-typescript@7.13.0 --package typescript@5.9.3 openapi-typescript ../contracts/http/admin.openapi.json -o ${TMPDIR:-/tmp}/points-admin-types.ts && diff -q src/lib/api/generated/admin.ts ${TMPDIR:-/tmp}/points-admin-types.ts",
+    "budget": "node scripts/budget.mjs",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-lao": "5.3.0",
+    "@hookform/resolvers": "7.0.8",
+    "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-table": "9.3.1",
+    "@tanstack/react-virtual": "3.14.28",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "date-fns": "4.4.0",
+    "lucide-react": "1.78.0",
+    "openapi-fetch": "0.17.0",
+    "radix-ui": "1.8.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.92.0",
+    "sonner": "2.0.8",
+    "tailwind-merge": "3.7.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@babel/core": "8.1.3",
+    "@biomejs/biome": "2.6.8",
+    "@playwright/test": "1.65.1",
+    "@rolldown/plugin-babel": "0.3.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@tanstack/router-plugin": "1.169.0",
+    "@types/bun": "1.4.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "babel-plugin-react-compiler": "1.0.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vite-plugin-compression2": "2.5.4"
+  }
+}

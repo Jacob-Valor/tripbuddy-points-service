@@ -69,15 +69,23 @@ jobs:
       # Throwaway CI values; the API rejects secrets under 32 chars or equal to each other.
       OWNER_PASSWORD: ci-owner-pw
       APP_PASSWORD: ci-app-pw
+      ADMIN_DB_PASSWORD: ci-admin-db-pw
+      REPORT_DB_PASSWORD: ci-report-db-pw
       JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789
       EVENTS_SECRET: ci-events-secret-0123456789abcdef01234567
       ADMIN_SECRET: ci-admin-secret-0123456789abcdef012345678
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Start stack (build, migrate up, roles, API + monitor as points_app)
+      - name: Start stack (build, migrate up, roles, API, staff API, dev JWKS, monitor)
         run: make up
-      - name: Smoke test (healthz, event, wallet, kill switch, monitor, reconcile)
+      - name: Smoke test (healthz, event, wallet, feed, kill switch, staff approval, report, monitor, reconcile)
         run: make smoke
+      - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3
+      - name: Dashboard end to end (Playwright against the stack's staff API)
+        run: |
+          nix develop --command bash -c 'cd web && pnpm install --frozen-lockfile && pnpm run build'
+          cd web && npx --yes playwright@1.65.1 install --with-deps chromium
+          nix develop --command bash -c 'cd web && pnpm exec playwright test'
       - name: Stack logs
         if: always()
         run: docker compose -f docker/compose.yaml logs --no-color

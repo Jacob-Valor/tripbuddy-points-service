@@ -16,9 +16,20 @@ RUN go build -trimpath -ldflags='-s -w' -o /out/api ./cmd/api \
  && go build -trimpath -ldflags='-s -w' -o /out/reconcile ./cmd/reconcile \
  && go build -trimpath -ldflags='-s -w' -o /out/report ./cmd/report
 
+# The dashboard app: pnpm installs from the lockfile (org "pnpm only"), Vite builds web/dist.
+FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS web
+WORKDIR /src/web
+RUN npm install --global pnpm@12.23.0
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY contracts /src/contracts
+COPY web/ ./
+RUN pnpm run build
+
 # web/dist is embedded at compile time (web/embed.go).
 FROM go-base AS build-dashboard
 COPY . .
+COPY --from=web /src/web/dist web/dist
 RUN go build -trimpath -ldflags='-s -w' -o /out/dashboard ./cmd/dashboard
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS dashboard

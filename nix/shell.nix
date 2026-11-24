@@ -21,6 +21,10 @@ pkgs.mkShell {
     python3
     openssl
     curl
+    # web/ (points dashboard): Node 26 LTS builds, pnpm installs, bun runs scripts and unit tests
+    nodejs_26
+    pnpm
+    bun
   ];
 
   # Use the nix Go only. With "auto", a newer `go` line in go.mod silently downloads another
