@@ -1,4 +1,14 @@
-// The server sends UTC instants; staff read Vientiane time (UTC+7, no DST).
+// The server sends UTC instants; staff read Vientiane time (UTC+7, no DST). Everything that names a
+// Lao day or time of day lives here, so the page's day groups, the chart's window and the unlock
+// dates agree with each other and with the server's Lao day (adjust daily cap, earn caps).
+export const DAY_MS = 86_400_000;
+const VIENTIANE_MS = 7 * 3_600_000;
+
+// The Vientiane calendar day of an instant, "2026-11-21".
+export function laoDay(at: string | number | Date): string {
+  return new Date(new Date(at).getTime() + VIENTIANE_MS).toISOString().slice(0, 10);
+}
+
 const vientiane = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Vientiane",
   day: "2-digit",

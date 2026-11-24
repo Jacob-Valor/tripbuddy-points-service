@@ -62,6 +62,9 @@ func TestUserEntriesOnPostgres(t *testing.T) {
 	if err != nil || len(page) != 2 || page[0].ID <= page[1].ID || page[0].SourceID != "p3" || page[0].Category != "create" || page[0].Reason == "" {
 		t.Fatalf("page 1 = %+v %v", page, err)
 	}
+	if lock := page[0].SpendableAfter; lock == nil || !lock.Equal(t0.Add(7*24*time.Hour)) {
+		t.Errorf("spendable_after = %v, want write time + 7 days", lock)
+	}
 	rest, err := service(t0).UserEntries(ctx, u, page[1].ID, 10)
 	if err != nil || len(rest) != 1 || rest[0].SourceID != "p1" {
 		t.Fatalf("page 2 = %+v %v", rest, err)

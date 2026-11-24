@@ -225,11 +225,16 @@ func (r reader) UserEntries(ctx context.Context, userID string, before int64, li
 	}
 	out := make([]ledger.FeedEntry, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, ledger.FeedEntry{
+		e := ledger.FeedEntry{
 			ID: row.ID, UserID: row.UserID, Type: row.Type, Category: row.Category, Amount: int(row.Amount),
 			RuleKey: row.RuleKey, Reason: row.Reason, SourceType: row.SourceType, SourceID: row.SourceID,
 			CreatedAt: row.CreatedAt.Time.UTC(),
-		})
+		}
+		if row.SpendableAfter.Valid {
+			at := row.SpendableAfter.Time.UTC()
+			e.SpendableAfter = &at
+		}
+		out = append(out, e)
 	}
 	return out, nil
 }

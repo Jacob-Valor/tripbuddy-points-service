@@ -2,17 +2,19 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { ApiError } from "../lib/api/errors";
+import { useSettings } from "../features/auth/me";
+import { errorText } from "../lib/api/errors";
 import { useI18n } from "../lib/i18n";
 import { reasonSchema } from "../lib/reason";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
 import { Label, Textarea } from "./ui/input";
 
-const form = z.object({ reason: reasonSchema });
+type ReasonForm = { reason: string };
 
 // Every money or switch write goes through here: before → after, a required reason, and the
-// server's own error message when it refuses.
+// server's own error message when it refuses. The reason's minimum length is the server's
+// (/me settings); until that is known any text is accepted and the server judges it.
 export function ReasonDialog({
   open,
   onOpenChange,
@@ -34,11 +36,13 @@ export function ReasonDialog({
   extra?: ReactNode;
 }) {
   const { t } = useI18n();
+  const minLen = useSettings()?.min_reason_len;
   const [serverError, setServerError] = useState<string | null>(null);
-  const { register, handleSubmit, formState, reset } = useForm<z.infer<typeof form>>({
-    resolver: zodResolver(form),
+  const { register, handleSubmit, formState, reset } = useForm<ReasonForm>({
+    resolver: zodResolver(z.object({ reason: reasonSchema(minLen ?? 1) })),
     defaultValues: { reason: "" },
   });
+  const label = minLen === undefined ? t("common.reasonPlain") : t("common.reason", { n: minLen });
   const submit = handleSubmit(async ({ reason }) => {
     setServerError(null);
     try {
@@ -46,7 +50,7 @@ export function ReasonDialog({
       reset();
       onOpenChange(false);
     } catch (e) {
-      setServerError(e instanceof ApiError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e));
+      setServerError(errorText(e));
     }
   });
   return (
@@ -55,10 +59,10 @@ export function ReasonDialog({
         <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
         {extra}
         <Label>
-          {t("common.reason")}
+          {label}
           <Textarea autoFocus aria-invalid={!!formState.errors.reason} {...register("reason")} />
         </Label>
-        {formState.errors.reason && <p className="text-sm text-red">{t("common.reason")}</p>}
+        {formState.errors.reason && <p className="text-sm text-red">{label}</p>}
         {serverError && (
           <p role="alert" className="text-sm text-red">
             {serverError}

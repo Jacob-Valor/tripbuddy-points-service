@@ -18,9 +18,8 @@ import (
 
 // RuntimeConfig is what the browser app reads from /config.json, so one image runs in every environment.
 type RuntimeConfig struct {
-	BackendURL   string `json:"backend_url"`    // staff sign-in (tripbuddy-backend)
-	AdminAPIBase string `json:"admin_api_base"` // staff API on the same origin (ingress path)
-	Environment  string `json:"environment"`
+	BackendURL  string `json:"backend_url"` // staff sign-in (tripbuddy-backend)
+	Environment string `json:"environment"`
 }
 
 const (

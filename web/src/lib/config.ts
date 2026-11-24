@@ -1,5 +1,6 @@
 // Runtime settings from cmd/dashboard's /config.json, so one build runs in every environment.
-export type RuntimeConfig = { backend_url: string; admin_api_base: string; environment: "dev" | "uat" | "prod" };
+type Environment = "dev" | "uat" | "prod";
+export type RuntimeConfig = { backend_url: string; environment: Environment };
 
 let current: RuntimeConfig | null = null;
 
@@ -13,4 +14,10 @@ export async function loadConfig(): Promise<RuntimeConfig> {
 export function config(): RuntimeConfig {
   if (!current) throw new Error("config not loaded");
   return current;
+}
+
+// The environment to name on every screen (a strip, a sidebar tag), or null in prod where the screens stay plain.
+export function nonProdEnv(): Exclude<Environment, "prod"> | null {
+  const env = config().environment;
+  return env === "prod" ? null : env;
 }

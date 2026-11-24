@@ -1,7 +1,8 @@
 // What the sidebar's status line may claim. It names the open alerts, but "checked X ago" covers
 // all three counts the sidebar shows (alerts, waiting adjustments, switches off), so it is as old
-// as the oldest one that loaded.
-export type CountState = { n: number | undefined; failed: boolean; at: number };
+// as the oldest one that loaded. `capped`: the list was fetched up to its maximum page, so a full
+// page may hide more.
+export type CountState = { n: number | undefined; failed: boolean; at: number; capped: boolean };
 export type SidebarStatus = { state: "checking" } | { state: "unknown" } | { state: "open" | "clear"; open: number; at: number };
 
 export function sidebarStatus(c: { alerts: CountState; pending: CountState; off: CountState }): SidebarStatus {
@@ -14,7 +15,7 @@ export function sidebarStatus(c: { alerts: CountState; pending: CountState; off:
   return { state: c.alerts.n > 0 ? "open" : "clear", open: c.alerts.n, at };
 }
 
-// Lists are fetched up to the contract maximum; a full page may hide more.
-export function countText(n: number, cap: number): string {
-  return n >= cap ? `${cap}+` : String(n);
+// "3", or "200+" for a count that reached its list's maximum: the same words wherever the count shows.
+export function countText(c: CountState): string {
+  return `${c.n ?? 0}${c.capped ? "+" : ""}`;
 }

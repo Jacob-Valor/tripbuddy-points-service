@@ -8,13 +8,13 @@ import { Button, buttonClass } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { NewAdjustmentDialog } from "../../../features/adjustments/components/NewAdjustmentDialog";
-import { BUCKET_TYPES, type Bucket } from "../../../features/wallets/activity";
+import { useMe } from "../../../features/auth/me";
+import { type Bucket, inBucket } from "../../../features/wallets/activity";
 import { useWallet } from "../../../features/wallets/api";
 import { ACTIVITY_HEADING, Activity } from "../../../features/wallets/components/Activity";
 import { BalanceCard } from "../../../features/wallets/components/BalanceCard";
 import { MemberRail, PendingCard } from "../../../features/wallets/components/MemberRail";
-import { filterEntries } from "../../../features/wallets/filter";
-import { RECENT_EVENT, rememberWallet } from "../../../features/wallets/recent";
+import { rememberWallet } from "../../../features/wallets/recent";
 import { balancesAfter, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "../../../features/wallets/statement";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
@@ -34,16 +34,18 @@ function Wallet() {
 function WalletView({ userId }: { userId: string }) {
   const { t } = useI18n();
   const q = useWallet(userId);
+  const me = useMe();
+  const settings = me.data?.settings;
   // Remember the wallets staff actually opened (lookup page and sidebar show them). An id with
   // no entries is usually a typo: it would only crowd out real wallets.
-  const hasEntries = (q.data?.pages[0]?.entries?.length ?? 0) > 0;
+  const hasEntries = (q.data?.pages[0]?.entries.length ?? 0) > 0;
   useEffect(() => {
-    if (hasEntries) rememberWallet(localStorage, userId, () => dispatchEvent(new Event(RECENT_EVENT)));
+    if (hasEntries) rememberWallet(userId);
   }, [hasEntries, userId]);
 
   const first = q.data?.pages[0];
-  const loaded = q.data?.pages.flatMap((p) => p?.entries ?? []) ?? [];
-  // Pages of 50 until the last 30 days are covered (capped), so the chart covers what it says.
+  const loaded = q.data?.pages.flatMap((p) => p.entries) ?? [];
+  // The server's pages until the last 30 days are covered (capped), so the chart covers what it says.
   // A failed page stops that: the chart then says what it covers, and Retry tries once more.
   const { fetchNextPage, isFetchingNextPage, isFetchNextPageError: olderFailed } = q;
   const loadingRange = !olderFailed && needsMorePages(loaded, new Date(), q.hasNextPage);
@@ -113,23 +115,32 @@ function WalletView({ userId }: { userId: string }) {
 
       {/* Announced once the wallet arrives; the rest of the page is read on demand. */}
       <p role="status" className="sr-only">
-        {first ? t("wallet.loadedSr", { b: formatPoints(first.balance ?? 0) }) : ""}
+        {first ? t("wallet.loadedSr", { b: formatPoints(first.balance) }) : ""}
       </p>
       <QueryState query={q} skeleton={<WalletSkeleton />}>
         {(data) => {
+          // The page quotes the server's policy (LAK rate, lock days, threshold): it shows once /me
+          // has answered, or says why not.
+          if (!settings)
+            return (
+              <QueryState query={me} skeleton={<WalletSkeleton />}>
+                {() => null}
+              </QueryState>
+            );
           const page = data.pages[0];
-          const entries = data.pages.flatMap((p) => p?.entries ?? []);
+          const entries = data.pages.flatMap((p) => p.entries);
           const balance = page?.balance ?? 0;
           const locked = page?.locked ?? 0;
           const now = new Date();
           const win = windowOf(entries, now, q.hasNextPage);
-          const inWindow = entries.filter((x) => Date.parse(x.created_at ?? "") >= Date.parse(win.from));
+          const inWindow = entries.filter((x) => Date.parse(x.created_at) >= Date.parse(win.from));
           const steps = waterfall(entries, balance, win);
           const { after, dayEnd } = balancesAfter(entries, balance);
-          const filtered = filter === "all" ? entries.length : filterEntries(entries, BUCKET_TYPES[filter]).length;
+          const filtered = inBucket(entries, filter).length;
           return (
             <>
               <BalanceCard
+                settings={settings}
                 balance={balance}
                 spendable={page?.spendable ?? 0}
                 locked={locked}
@@ -203,7 +214,7 @@ function WalletView({ userId }: { userId: string }) {
                   )}
                 </div>
                 <div className="lg:col-start-2 lg:row-start-2 lg:self-stretch">
-                  <MemberRail userId={userId} src={sources(inWindow)} refunds={steps.refunds} />
+                  <MemberRail userId={userId} settings={settings} src={sources(inWindow)} refunds={steps.refunds} />
                 </div>
               </div>
             </>

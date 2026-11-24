@@ -37,11 +37,7 @@
             "type": "string"
           },
           "status": {
-            "enum": [
-              "pending",
-              "approved",
-              "rejected"
-            ]
+            "$ref": "#/components/schemas/AdjustmentStatus"
           },
           "user_id": {
             "type": "string"
@@ -58,6 +54,13 @@
           "status"
         ],
         "type": "object"
+      },
+      "AdjustmentStatus": {
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ]
       },
       "Alert": {
         "properties": {
@@ -78,13 +81,27 @@
             "type": "string"
           },
           "severity": {
-            "type": "string"
+            "$ref": "#/components/schemas/AlertSeverity"
           },
           "summary": {
             "type": "string"
           }
         },
+        "required": [
+          "id",
+          "rule",
+          "severity",
+          "summary",
+          "opened_at",
+          "resolved"
+        ],
         "type": "object"
+      },
+      "AlertSeverity": {
+        "enum": [
+          "P1",
+          "P2"
+        ]
       },
       "Entry": {
         "properties": {
@@ -92,7 +109,7 @@
             "type": "integer"
           },
           "category": {
-            "type": "string"
+            "$ref": "#/components/schemas/EntryCategory"
           },
           "created_at": {
             "format": "date-time",
@@ -113,14 +130,51 @@
           "source_type": {
             "type": "string"
           },
-          "type": {
+          "spendable_after": {
+            "description": "When an earn or refund entry stops being locked; absent on entries with no lock.",
+            "format": "date-time",
             "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EntryType"
           },
           "user_id": {
             "type": "string"
           }
         },
+        "required": [
+          "id",
+          "user_id",
+          "type",
+          "amount",
+          "rule_key",
+          "reason",
+          "source_type",
+          "source_id",
+          "created_at"
+        ],
         "type": "object"
+      },
+      "EntryCategory": {
+        "description": "point_entries.category; set on earn and admin entries only.",
+        "enum": [
+          "daily",
+          "create",
+          "visit",
+          "play",
+          "admin"
+        ]
+      },
+      "EntryType": {
+        "description": "point_entries.type",
+        "enum": [
+          "earn",
+          "spend",
+          "take_back",
+          "expiry",
+          "refund",
+          "admin"
+        ]
       },
       "ErrorEnvelope": {
         "properties": {
@@ -259,6 +313,43 @@
         ],
         "type": "object"
       },
+      "Me": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "permissions",
+          "expires_at",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "Permission": {
+        "description": "A permission in the staff token's bp claim; the route table in internal/adminapi/router.go.",
+        "enum": [
+          "bp.read",
+          "bp.adjust",
+          "bp.approve",
+          "bp.kill_switch",
+          "bp.report"
+        ]
+      },
       "ReportRun": {
         "properties": {
           "closing": {
@@ -288,6 +379,39 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Settings": {
+        "description": "The policy the server enforces, for the dashboard to show before it asks.",
+        "properties": {
+          "approval_threshold": {
+            "description": "An adjustment of up to this many points (alone, per user 24 h, per requester Lao day) applies at once; above it, a second person approves.",
+            "type": "integer"
+          },
+          "lock_days": {
+            "description": "Days an earned entry stays locked (spendable_after = created_at + lock_days).",
+            "type": "integer"
+          },
+          "max_amount": {
+            "description": "One adjustment is at most this many points in either direction.",
+            "type": "integer"
+          },
+          "min_reason_len": {
+            "description": "Shortest reason (trimmed, in characters) a staff action may carry.",
+            "type": "integer"
+          },
+          "point_value_lak": {
+            "description": "LAK value of one point (the monthly report's).",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_threshold",
+          "max_amount",
+          "min_reason_len",
+          "point_value_lak",
+          "lock_days"
+        ],
         "type": "object"
       },
       "Success": {
@@ -340,6 +464,44 @@
           "spendable"
         ],
         "type": "object"
+      },
+      "WalletPage": {
+        "properties": {
+          "balance": {
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": "array"
+          },
+          "last_activity_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locked": {
+            "type": "integer"
+          },
+          "next_before": {
+            "description": "Entry id to pass as `before` for the next page; present only when older entries exist.",
+            "type": "integer"
+          },
+          "spendable": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "balance",
+          "locked",
+          "spendable",
+          "last_activity_at",
+          "entries"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -378,11 +540,7 @@
             "in": "query",
             "name": "status",
             "schema": {
-              "enum": [
-                "pending",
-                "approved",
-                "rejected"
-              ]
+              "$ref": "#/components/schemas/AdjustmentStatus"
             }
           },
           {
@@ -454,7 +612,7 @@
         ]
       },
       "post": {
-        "description": "Needs `bp.adjust` in the token's bp claim. Applies at once up to 1,000 points (alone, per user 24 h, per requester Lao day); above, pending for a second person.",
+        "description": "Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. At most `settings.max_amount` in either direction.",
         "operationId": "createAdjustment",
         "requestBody": {
           "content": {
@@ -1078,22 +1236,7 @@
                     {
                       "properties": {
                         "data": {
-                          "properties": {
-                            "expires_at": {
-                              "format": "date-time",
-                              "type": "string"
-                            },
-                            "permissions": {
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
-                            },
-                            "subject": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
+                          "$ref": "#/components/schemas/Me"
                         }
                       }
                     }
@@ -1271,7 +1414,7 @@
     },
     "/api/v1/admin/wallets/{userID}": {
       "get": {
-        "description": "Needs `bp.read` in the token's bp claim. 50 entries per page, newest first.",
+        "description": "Needs `bp.read` in the token's bp claim. 50 entries per page, newest first; `next_before` is present only when older entries exist, pass it as `before`.",
         "operationId": "getWalletStaff",
         "parameters": [
           {
@@ -1303,33 +1446,7 @@
                     {
                       "properties": {
                         "data": {
-                          "properties": {
-                            "balance": {
-                              "type": "integer"
-                            },
-                            "entries": {
-                              "items": {
-                                "$ref": "#/components/schemas/Entry"
-                              },
-                              "type": "array"
-                            },
-                            "last_activity_at": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "locked": {
-                              "type": "integer"
-                            },
-                            "next_before": {
-                              "type": "integer"
-                            },
-                            "spendable": {
-                              "type": "integer"
-                            }
-                          },
-                          "type": "object"
+                          "$ref": "#/components/schemas/WalletPage"
                         }
                       }
                     }

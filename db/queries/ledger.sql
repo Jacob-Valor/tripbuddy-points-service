@@ -83,7 +83,7 @@ ORDER BY id
 LIMIT sqlc.arg(row_limit)::int;
 
 -- name: UserEntries :many
-SELECT id, user_id, type, COALESCE(category, '')::text AS category, amount, rule_key, reason, source_type, source_id, created_at
+SELECT id, user_id, type, COALESCE(category, '')::text AS category, amount, rule_key, reason, source_type, source_id, created_at, spendable_after
 FROM point_entries
 WHERE user_id = sqlc.arg(user_id) AND (sqlc.arg(before)::bigint = 0 OR id < sqlc.arg(before)::bigint)
 ORDER BY id DESC

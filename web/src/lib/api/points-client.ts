@@ -1,5 +1,5 @@
 import createClient, { type Middleware } from "openapi-fetch";
-import { ApiError } from "./errors";
+import { toApiError } from "./errors";
 import type { paths } from "./generated/admin";
 
 // The staff API is on this origin (ingress path); the token comes from the live session.
@@ -25,9 +25,6 @@ type Result<T> = { data?: { data?: T }; error?: unknown; response: Response };
 // unwrap returns the envelope's data or throws the envelope's error code and message.
 export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
   const { data, error, response } = await call;
-  if (error || !response.ok) {
-    const e = (error ?? {}) as { error?: { code?: string; message?: string } };
-    throw new ApiError(response.status, e.error?.code ?? `HTTP_${response.status}`, e.error?.message ?? response.statusText);
-  }
+  if (error || !response.ok) throw toApiError(response, error);
   return data?.data as T;
 }

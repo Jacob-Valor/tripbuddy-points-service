@@ -11,7 +11,7 @@ import (
 )
 
 func TestNewServerServesBuiltApp(t *testing.T) {
-	cfg := config.Dashboard{BackendURL: "https://api.tripbuddy.la", AdminAPIBase: "/api/v1/admin", Environment: "dev", Port: 0}
+	cfg := config.Dashboard{BackendURL: "https://api.tripbuddy.la", Environment: "dev", Port: 0}
 	files := fstest.MapFS{"index.html": {Data: []byte("<title>Points</title>")}}
 	srv, err := newServer(cfg, files)
 	if err != nil {

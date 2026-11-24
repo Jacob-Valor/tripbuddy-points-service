@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ApiError } from "../../lib/api/errors";
+import { ApiError, toApiError } from "../../lib/api/errors";
 import type { components } from "../../lib/api/generated/admin";
 import { points, unwrap } from "../../lib/api/points-client";
 
@@ -11,11 +11,11 @@ export function useReports() {
 
 // download saves the stored CSV byte for byte and checks it against the server's sha256.
 export async function downloadReport(month: string): Promise<void> {
-  const { data, response } = await points.GET("/api/v1/admin/reports/{month}.csv", {
+  const { data, error, response } = await points.GET("/api/v1/admin/reports/{month}.csv", {
     params: { path: { month } },
     parseAs: "blob",
   });
-  if (!response.ok || !data) throw new ApiError(response.status, `HTTP_${response.status}`, response.statusText);
+  if (!response.ok || !data) throw toApiError(response, error);
   const blob = data as Blob;
   const want = response.headers.get("X-Content-SHA256") ?? "";
   const got = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))]

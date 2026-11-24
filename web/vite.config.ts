@@ -9,7 +9,6 @@ import { compression } from "vite-plugin-compression2";
 function devRuntimeConfig(): Plugin {
   const body = JSON.stringify({
     backend_url: process.env.BACKEND_URL ?? "http://localhost:8000",
-    admin_api_base: "/api/v1/admin",
     environment: "dev",
   });
   // Returns nothing: a function returned from these hooks would run as a post-middleware.

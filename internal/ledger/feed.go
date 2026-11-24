@@ -18,18 +18,20 @@ const (
 	FeedHorizon = 15 * time.Second
 )
 
-// FeedEntry is a ledger row as the repo reads it (feed, staff wallet view).
+// FeedEntry is a ledger row as the repo reads it (feed, staff wallet view). SpendableAfter is set on
+// the entries that carry a lock (earn, refund) and only the staff wallet view reads it.
 type FeedEntry struct {
-	ID         int64     `json:"id"`
-	UserID     string    `json:"user_id"`
-	Type       string    `json:"type"`
-	Category   string    `json:"category,omitempty"`
-	Amount     int       `json:"amount"`
-	RuleKey    string    `json:"rule_key"`
-	Reason     string    `json:"reason"`
-	SourceType string    `json:"source_type"`
-	SourceID   string    `json:"source_id"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID             int64      `json:"id"`
+	UserID         string     `json:"user_id"`
+	Type           string     `json:"type"`
+	Category       string     `json:"category,omitempty"`
+	Amount         int        `json:"amount"`
+	RuleKey        string     `json:"rule_key"`
+	Reason         string     `json:"reason"`
+	SourceType     string     `json:"source_type"`
+	SourceID       string     `json:"source_id"`
+	CreatedAt      time.Time  `json:"created_at"`
+	SpendableAfter *time.Time `json:"spendable_after,omitempty"`
 }
 
 // UserEntries lists a user's entries newest first, with id < before when before > 0 (staff view).

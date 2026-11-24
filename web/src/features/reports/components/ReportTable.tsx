@@ -7,7 +7,7 @@ import { QueryState } from "../../../components/QueryState";
 import { Button } from "../../../components/ui/button";
 import { Pill } from "../../../components/ui/pill";
 import { Skeleton } from "../../../components/ui/skeleton";
-import { ApiError } from "../../../lib/api/errors";
+import { errorText } from "../../../lib/api/errors";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
 import { downloadReport, type ReportRun, useReports } from "../api";
@@ -45,14 +45,7 @@ export function ReportTable() {
       id: "download",
       header: "",
       cell: (c) => (
-        <Button
-          size="sm"
-          onClick={() =>
-            downloadReport(c.row.original.month ?? "").catch((e) =>
-              toast.error(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e)),
-            )
-          }
-        >
+        <Button size="sm" onClick={() => downloadReport(c.row.original.month ?? "").catch((e) => toast.error(errorText(e)))}>
           <Download aria-hidden />
           {t("reports.download")}
         </Button>

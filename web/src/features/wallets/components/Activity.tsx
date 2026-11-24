@@ -16,12 +16,12 @@ import { Card } from "../../../components/ui/card";
 import { formatDay, formatTimeVientiane, formatVientiane } from "../../../lib/dates";
 import { type Translate, useI18n } from "../../../lib/i18n";
 import { formatPoints, signedPoints } from "../../../lib/money";
-import { BUCKET_TYPES, type Bucket, groupByDay } from "../activity";
-import type { Entry } from "../api";
-import { filterEntries } from "../filter";
+import { BUCKETS, type Bucket, groupByDay, inBucket } from "../activity";
+import type { Entry, EntryType } from "../api";
 import { entryTitle, typeLabel } from "../labels";
 
-const ICONS: Record<string, LucideIcon> = {
+// One icon for each ledger type of the contract: a type it adds fails to compile here.
+const ICONS: Record<EntryType, LucideIcon> = {
   earn: ArrowUpRight,
   spend: ArrowDownLeft,
   refund: Undo2,
@@ -29,7 +29,7 @@ const ICONS: Record<string, LucideIcon> = {
   expiry: Hourglass,
   take_back: RotateCcw,
 };
-const FILTERS: (Bucket | "all")[] = ["all", "earned", "spent", "adjusted", "lost"];
+const FILTERS: (Bucket | "all")[] = ["all", ...BUCKETS];
 
 // The wallet's ledger, read like a statement: one group per Vientiane day with its net change and
 // the balance at the end of that day. The filter is shared with the waterfall's bars. A row opens
@@ -75,7 +75,7 @@ export function Activity({
     list.current?.querySelectorAll<HTMLButtonElement>("li > button")[focusRow.current]?.focus();
     focusRow.current = null;
   });
-  const shown = filter === "all" ? entries : filterEntries(entries, BUCKET_TYPES[filter]);
+  const shown = inBucket(entries, filter);
   const groups = groupByDay(shown, new Date());
   // Whole days only, so a day's net and end-of-day balance always describe every row under it.
   const visible: typeof groups = [];
@@ -140,9 +140,9 @@ export function Activity({
                   <Row
                     key={entry.id}
                     entry={entry}
-                    after={after.get(entry.id ?? 0)}
-                    open={open.has(entry.id ?? 0)}
-                    onToggle={() => toggle(entry.id ?? 0)}
+                    after={after.get(entry.id)}
+                    open={open.has(entry.id)}
+                    onToggle={() => toggle(entry.id)}
                   />
                 ))}
               </ul>
@@ -176,7 +176,7 @@ function dayLabel(t: Translate, kind: string, day: string, lang: "lo" | "en"): s
 
 function Row({ entry, after, open, onToggle }: { entry: Entry; after?: number; open: boolean; onToggle: () => void }) {
   const { t } = useI18n();
-  const Icon = ICONS[entry.type ?? ""] ?? ArrowUpDown;
+  const Icon = ICONS[entry.type];
   const kind = typeLabel(t, entry.type);
   const title = entryTitle(t, entry);
   const panel = `entry-${entry.id}`;
@@ -201,8 +201,8 @@ function Row({ entry, after, open, onToggle }: { entry: Entry; after?: number; o
           )}
         </span>
         <span className="grid justify-items-end">
-          <Points value={entry.amount ?? 0} signed className="text-base" />
-          <small className="num text-xs text-muted">{formatTimeVientiane(entry.created_at ?? "")}</small>
+          <Points value={entry.amount} signed className="text-base" />
+          <small className="num text-xs text-muted">{formatTimeVientiane(entry.created_at)}</small>
         </span>
         <ChevronDown aria-hidden className={`size-4 text-muted ${open ? "rotate-180" : ""}`} />
       </button>
@@ -214,7 +214,7 @@ function Row({ entry, after, open, onToggle }: { entry: Entry; after?: number; o
           <dt className="text-muted">{t("wallet.d.id")}</dt>
           <dd className="mono m-0 text-xs leading-5">#{entry.id}</dd>
           <dt className="text-muted">{t("wallet.d.time")}</dt>
-          <dd className="num m-0">{formatVientiane(entry.created_at ?? "")}</dd>
+          <dd className="num m-0">{formatVientiane(entry.created_at)}</dd>
           <dt className="text-muted">{t("wallet.d.source")}</dt>
           <dd className="m-0 min-w-0">
             {entry.source_type === "adjustment" && entry.source_id ? (
@@ -226,7 +226,7 @@ function Row({ entry, after, open, onToggle }: { entry: Entry; after?: number; o
                 {t("wallet.openAdjustment")}
               </Link>
             ) : (
-              <span className="mono text-xs leading-5 break-all">{`${entry.source_type ?? ""} ${entry.source_id ?? ""}`}</span>
+              <span className="mono text-xs leading-5 break-all">{`${entry.source_type} ${entry.source_id}`}</span>
             )}
           </dd>
           {after !== undefined && (

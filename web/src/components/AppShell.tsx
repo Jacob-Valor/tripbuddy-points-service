@@ -1,10 +1,9 @@
 import { Outlet, useNavigate } from "@tanstack/react-router";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../features/auth/SessionProvider";
 import { cn } from "../lib/cn";
-import { config } from "../lib/config";
 import { useI18n } from "../lib/i18n";
-import { EnvStrip } from "./shell/EnvStrip";
+import { EnvStrip, envOffset } from "./shell/EnvStrip";
 import { type GotoState, gotoKey, nextGoto } from "./shell/goto";
 import { visibleNav } from "./shell/nav";
 import { SearchPalette } from "./shell/SearchPalette";
@@ -64,7 +63,7 @@ export function AppShell() {
     if (sidebar.mode !== "drawer") setNavOpen(false);
   }, [sidebar.mode]);
 
-  // "G then O/L/A/W/K/R" page jumps: never while typing, with modifiers, or over a dialog; only to
+  // "G then <letter>" page jumps (the letters are the nav table's): never while typing, with modifiers, or over a dialog; only to
   // pages this session can see. Keys come from the physical key, so a Lao layout works too.
   useEffect(() => {
     const allowed = new Set(visibleNav(session).flatMap((g) => g.items.map((i) => i.to)));
@@ -80,11 +79,8 @@ export function AppShell() {
   }, [session, navigate]);
 
   return (
-    // --env-h: the environment strip's height, so the pinned sidebar and top bar sit under it.
-    <div
-      className="flex min-h-dvh flex-col"
-      style={{ "--env-h": config().environment === "prod" ? "0px" : "28px" } as CSSProperties}
-    >
+    // --env-h (EnvStrip): the strip's height, so the pinned sidebar and top bar sit under it.
+    <div className="flex min-h-dvh flex-col" style={envOffset()}>
       <a
         href="#main"
         inert={drawerOpen}

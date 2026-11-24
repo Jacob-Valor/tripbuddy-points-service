@@ -13,7 +13,6 @@ configMapGenerator:
   - LOG_LEVEL=info
   - ENVIRONMENT=prod
   - BACKEND_URL=https://api.tripbuddy.co
-  - ADMIN_API_BASE=/api/v1/admin
   - MONITOR_SINK=telegram
   - RUNBOOK_URL=https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md
 images:

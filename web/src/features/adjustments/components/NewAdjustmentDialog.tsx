@@ -4,18 +4,36 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { Lak } from "../../../components/MoneyCell";
 import { Button } from "../../../components/ui/button";
 import { Sheet } from "../../../components/ui/dialog";
 import { Input, Label, Textarea } from "../../../components/ui/input";
-import { ApiError } from "../../../lib/api/errors";
+import { errorText } from "../../../lib/api/errors";
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../../lib/i18n";
-import { formatLAK, formatPoints, pointsToLAK } from "../../../lib/money";
+import { formatPoints } from "../../../lib/money";
+import { type Settings, useSettings } from "../../auth/me";
 import { useCreateAdjustment } from "../api";
 import { type NewAdjustmentInput, needsSecondPerson, newAdjustmentSchema } from "../schema";
 
-// A side sheet keeps the list (and the wallet, when opened from one) in view (spec §8).
+// The form quotes the server's policy (threshold, cap, reason length), so it opens once /me has
+// answered; until then the button is there but disabled.
 export function NewAdjustmentDialog({ userId }: { userId?: string }) {
+  const settings = useSettings();
+  const { t } = useI18n();
+  if (!settings) {
+    return (
+      <Button variant="primary" disabled>
+        <Plus aria-hidden />
+        {t("adj.new")}
+      </Button>
+    );
+  }
+  return <NewAdjustmentForm userId={userId} settings={settings} />;
+}
+
+// A side sheet keeps the list (and the wallet, when opened from one) in view (spec §8).
+function NewAdjustmentForm({ userId, settings }: { userId?: string; settings: Settings }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const create = useCreateAdjustment();
@@ -26,12 +44,12 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
     unknown,
     { user_id: string; amount: number; reason: string }
   >({
-    resolver: zodResolver(newAdjustmentSchema),
+    resolver: zodResolver(newAdjustmentSchema(settings)),
     defaultValues: { user_id: userId ?? "", amount: "", reason: "" },
   });
   const amountRaw = useWatch({ control, name: "amount" });
   const amount = /^-?\d+$/.test(String(amountRaw).trim()) ? Number(amountRaw) : 0;
-  const second = needsSecondPerson(amount);
+  const second = needsSecondPerson(amount, settings);
 
   const submit = handleSubmit(async (body) => {
     setServerError(null);
@@ -42,7 +60,7 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
       setOpen(false);
       navigate({ to: "/adjustments/$adjustmentId", params: { adjustmentId: a.id } });
     } catch (e) {
-      setServerError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
+      setServerError(errorText(e));
     }
   });
 
@@ -60,7 +78,12 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
         <Plus aria-hidden />
         {t("adj.new")}
       </Button>
-      <Sheet open={open} onOpenChange={(o) => (o ? setOpen(true) : close())} title={t("adj.new")} description={t("adj.newHelp")}>
+      <Sheet
+        open={open}
+        onOpenChange={(o) => (o ? setOpen(true) : close())}
+        title={t("adj.new")}
+        description={t("adj.newHelp", { n: formatPoints(settings.approval_threshold) })}
+      >
         <form onSubmit={submit} className="grid gap-5">
           <Label>
             {t("adj.user")}
@@ -90,7 +113,7 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
                     {amount > 0 ? "+" : ""}
                     {formatPoints(amount)}
                   </span>{" "}
-                  {t("common.points")} <span className="num text-muted">= {formatLAK(pointsToLAK(amount))}</span>
+                  {t("common.points")} <Lak points={amount} prefix="= " className="text-muted" />
                 </span>
                 <span className={second ? "font-semibold text-orange" : "text-ink-2"}>
                   {second ? t("adj.needsSecond") : t("adj.appliesNow")}
@@ -99,10 +122,12 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
             )}
           </div>
           <Label>
-            {t("common.reason")}
+            {t("common.reason", { n: settings.min_reason_len })}
             <Textarea {...register("reason")} aria-invalid={!!formState.errors.reason} />
           </Label>
-          {Object.keys(formState.errors).length > 0 && <p className="m-0 text-sm text-red">{t("adj.invalid")}</p>}
+          {Object.keys(formState.errors).length > 0 && (
+            <p className="m-0 text-sm text-red">{t("adj.invalid", { max: formatPoints(settings.max_amount) })}</p>
+          )}
           {serverError && (
             <p role="alert" className="m-0 text-sm text-red">
               {serverError}

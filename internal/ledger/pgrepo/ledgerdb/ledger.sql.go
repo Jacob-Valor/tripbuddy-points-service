@@ -343,7 +343,7 @@ func (q *Queries) SumCountingEarnOnDay(ctx context.Context, arg SumCountingEarnO
 }
 
 const userEntries = `-- name: UserEntries :many
-SELECT id, user_id, type, COALESCE(category, '')::text AS category, amount, rule_key, reason, source_type, source_id, created_at
+SELECT id, user_id, type, COALESCE(category, '')::text AS category, amount, rule_key, reason, source_type, source_id, created_at, spendable_after
 FROM point_entries
 WHERE user_id = $1 AND ($2::bigint = 0 OR id < $2::bigint)
 ORDER BY id DESC
@@ -357,16 +357,17 @@ type UserEntriesParams struct {
 }
 
 type UserEntriesRow struct {
-	ID         int64
-	UserID     string
-	Type       string
-	Category   string
-	Amount     int32
-	RuleKey    string
-	Reason     string
-	SourceType string
-	SourceID   string
-	CreatedAt  pgtype.Timestamptz
+	ID             int64
+	UserID         string
+	Type           string
+	Category       string
+	Amount         int32
+	RuleKey        string
+	Reason         string
+	SourceType     string
+	SourceID       string
+	CreatedAt      pgtype.Timestamptz
+	SpendableAfter pgtype.Timestamptz
 }
 
 func (q *Queries) UserEntries(ctx context.Context, arg UserEntriesParams) ([]UserEntriesRow, error) {
@@ -389,6 +390,7 @@ func (q *Queries) UserEntries(ctx context.Context, arg UserEntriesParams) ([]Use
 			&i.SourceType,
 			&i.SourceID,
 			&i.CreatedAt,
+			&i.SpendableAfter,
 		); err != nil {
 			return nil, err
 		}

@@ -1,16 +1,15 @@
-import { BUCKET_TYPES, type Bucket, laoDay } from "./activity";
+import { DAY_MS, laoDay } from "../../lib/dates";
+import { type Bucket, bucketOf } from "./activity";
 import type { Entry } from "./api";
 
 // The wallet page's numbers, all from the loaded ledger entries (newest first) and the server's
 // balance and locked total. Amounts are signed, so every sum here is a plain sum.
 
-const DAY_MS = 86_400_000;
 const WINDOW_MS = 30 * DAY_MS;
-const LOCK_MS = 7 * DAY_MS; // earnings unlock 7 days after they are earned
-// The page loads pages of 50 until it reaches 30 days back, but never more than this many entries.
+// The page loads the server's pages until it reaches 30 days back, but never more than this many entries.
 const MAX_ENTRIES = 200;
 
-const at = (x: Entry) => Date.parse(x.created_at ?? "");
+const at = (x: Entry) => Date.parse(x.created_at);
 
 export function needsMorePages(entries: Entry[], now: Date, hasNextPage: boolean): boolean {
   if (!hasNextPage || entries.length >= MAX_ENTRIES) return false;
@@ -26,7 +25,7 @@ export function windowOf(entries: Entry[], now: Date, hasNextPage: boolean): Win
   const thirty = new Date(now.getTime() - WINDOW_MS).toISOString();
   const oldest = entries.at(-1);
   if (!hasNextPage || !oldest || at(oldest) < now.getTime() - WINDOW_MS) return { from: thirty, capped: false };
-  return { from: oldest.created_at ?? thirty, capped: true };
+  return { from: oldest.created_at, capped: true };
 }
 
 export type Waterfall = { start: number; totals: Record<Bucket, number>; net: number; refunds: number; count: number };
@@ -35,15 +34,13 @@ export type Waterfall = { start: number; totals: Record<Bucket, number>; net: nu
 // minus everything since), not stored, so start plus the bars is today's balance by construction.
 export function waterfall(entries: Entry[], balance: number, w: Window): Waterfall {
   const from = Date.parse(w.from);
-  const inside = entries.filter((x) => at(x) >= from);
   const totals: Record<Bucket, number> = { earned: 0, spent: 0, adjusted: 0, lost: 0 };
   let refunds = 0;
   let count = 0;
-  for (const x of inside) {
-    const bucket = (Object.keys(BUCKET_TYPES) as Bucket[]).find((b) => BUCKET_TYPES[b].includes(x.type ?? ""));
-    if (!bucket) continue;
-    totals[bucket] += x.amount ?? 0;
-    if (x.type === "refund") refunds += x.amount ?? 0;
+  for (const x of entries) {
+    if (at(x) < from) continue;
+    totals[bucketOf(x.type)] += x.amount;
+    if (x.type === "refund") refunds += x.amount;
     count++;
   }
   const net = totals.earned + totals.spent + totals.adjusted + totals.lost;
@@ -59,7 +56,7 @@ export function sources(entries: Entry[]): Sources {
   let earned = 0;
   let staff = 0;
   for (const x of entries) {
-    const n = x.amount ?? 0;
+    const n = x.amount;
     if (n <= 0 || (x.type !== "earn" && x.type !== "admin")) continue;
     const key = x.type === "admin" ? "admin" : x.category || "other";
     by.set(key, (by.get(key) ?? 0) + n);
@@ -73,16 +70,17 @@ export function sources(entries: Entry[]): Sources {
   return { parts, total: earned + staff, earned, staff };
 }
 
-// Earnings still inside their lock, by the Vientiane day they unlock. The server's locked total is
-// the truth; when the loaded earnings add up to less, the list is short and says so.
+// Earnings still inside their lock, by the Vientiane day they unlock: each entry says when itself
+// (spendable_after, set by the server from its lock period). The server's locked total is the
+// truth; when the loaded earnings add up to less, the list is short and says so.
 export type Unlocks = { days: { day: string; points: number }[]; listed: number; short: boolean };
 
 export function unlockSchedule(entries: Entry[], now: Date, locked: number): Unlocks {
   const by = new Map<string, number>();
   for (const x of entries) {
-    if (x.type !== "earn" || at(x) + LOCK_MS <= now.getTime()) continue;
-    const day = laoDay(new Date(at(x) + LOCK_MS).toISOString());
-    by.set(day, (by.get(day) ?? 0) + (x.amount ?? 0));
+    if (!x.spendable_after || Date.parse(x.spendable_after) <= now.getTime()) continue;
+    const day = laoDay(x.spendable_after);
+    by.set(day, (by.get(day) ?? 0) + x.amount);
   }
   const days = [...by].map(([day, points]) => ({ day, points })).sort((a, b) => a.day.localeCompare(b.day));
   const listed = days.reduce((s, d) => s + d.points, 0);
@@ -95,9 +93,9 @@ export function balancesAfter(entries: Entry[], balance: number): { after: Map<n
   const dayEnd: Record<string, number> = {};
   let run = balance;
   for (const x of entries) {
-    after.set(x.id ?? 0, run);
-    dayEnd[laoDay(x.created_at ?? "")] ??= run;
-    run -= x.amount ?? 0;
+    after.set(x.id, run);
+    dayEnd[laoDay(x.created_at)] ??= run;
+    run -= x.amount;
   }
   return { after, dayEnd };
 }

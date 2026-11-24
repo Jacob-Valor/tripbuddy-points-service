@@ -3,8 +3,19 @@ import type { Entry } from "./api";
 import { balancesAfter, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "./statement";
 
 let id = 1000;
-const e = (type: string, amount: number, created_at: string, category?: string): Entry =>
-  ({ id: id--, type, amount, created_at, category, user_id: "u_1", source_type: "s", source_id: "1" }) as Entry;
+// The server locks earnings: spendable_after = created_at + its lock days (7 by default).
+const e = (type: string, amount: number, created_at: string, category?: string, lockDays = type === "earn" ? 7 : 0): Entry =>
+  ({
+    id: id--,
+    type,
+    amount,
+    created_at,
+    category,
+    spendable_after: lockDays ? new Date(Date.parse(created_at) + lockDays * 86_400_000).toISOString() : undefined,
+    user_id: "u_1",
+    source_type: "s",
+    source_id: "1",
+  }) as Entry;
 // 24 Nov 2026 13:00 in Vientiane; 30 days back is 25 Oct 06:00 UTC.
 const now = new Date("2026-11-24T06:00:00Z");
 
@@ -108,6 +119,11 @@ describe("unlockSchedule", () => {
 
   test("listing more than the server's locked total is not 'short' (the server is the truth)", () => {
     expect(unlockSchedule([e("earn", 500, "2026-11-24T01:00:00Z")], now, 300)).toMatchObject({ short: false });
+  });
+
+  test("reads each entry's own unlock time, whatever the lock period is", () => {
+    const s = unlockSchedule([e("earn", 40, "2026-11-24T01:00:00Z", undefined, 3)], now, 40);
+    expect(s.days).toEqual([{ day: "2026-11-27", points: 40 }]);
   });
 });
 

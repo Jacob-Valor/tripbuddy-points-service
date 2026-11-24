@@ -5,11 +5,11 @@ import { PageHeader } from "../../../components/PageHeader";
 import { QueryState } from "../../../components/QueryState";
 import { RequirePermission } from "../../../components/RequirePermission";
 import { Skeleton } from "../../../components/ui/skeleton";
-import { useAdjustments } from "../../../features/adjustments/api";
+import { type AdjustmentStatus, useAdjustments, usePendingAdjustments } from "../../../features/adjustments/api";
 import { AdjustmentTable } from "../../../features/adjustments/components/AdjustmentTable";
 import { NewAdjustmentDialog } from "../../../features/adjustments/components/NewAdjustmentDialog";
-import { type AdjustmentStatus, filterAdjustments, LIST_LIMIT, STATUSES } from "../../../features/adjustments/status";
-import { usePendingAdjustments } from "../../../features/overview/api";
+import { filterAdjustments, LIST_LIMIT } from "../../../features/adjustments/status";
+import { adjustmentStatusValues } from "../../../lib/api/generated/admin";
 import { useI18n } from "../../../lib/i18n";
 
 // The ring is on the wrapping label (focus-within), around the icon and the field together.
@@ -17,7 +17,7 @@ const filterField = "h-full min-w-0 flex-1 bg-transparent text-sm outline-none p
 
 export const Route = createFileRoute("/_staff/adjustments/")({
   validateSearch: (s: Record<string, unknown>): { status?: AdjustmentStatus; user?: string } => ({
-    status: STATUSES.find((x) => x === s.status),
+    status: adjustmentStatusValues.find((x) => x === s.status),
     user: typeof s.user === "string" && s.user.trim() ? s.user.trim() : undefined,
   }),
   component: Adjustments,
@@ -44,7 +44,7 @@ function Adjustments() {
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label={t("ks.state")} className="flex flex-wrap gap-1 rounded-control bg-hover p-0.5">
-          {[undefined, ...STATUSES].map((s) => (
+          {[undefined, ...adjustmentStatusValues].map((s) => (
             <button
               key={s ?? "all"}
               type="button"

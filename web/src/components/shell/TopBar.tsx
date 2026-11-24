@@ -1,24 +1,22 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Bell, ChevronRight, Menu } from "lucide-react";
 import type { ReactNode } from "react";
-import { useOpenAlerts } from "../../features/alerts/api";
-import { useAuth } from "../../features/auth/SessionProvider";
-import { can } from "../../features/auth/session";
+import { useAuth, useCan } from "../../features/auth/SessionProvider";
 import { useI18n } from "../../lib/i18n";
 import { AccountMenu } from "./AccountMenu";
-import { groupOf, visibleNav } from "./nav";
+import { groupOf, onPage, visibleNav } from "./nav";
+import { useNavCounts } from "./useNavCounts";
 
 export function TopBar({ navOpen, onMenu, search }: { navOpen: boolean; onMenu: () => void; search?: ReactNode }) {
   const { t } = useI18n();
   const { session } = useAuth();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const reads = can(session, "bp.read");
-  const alerts = useOpenAlerts({ enabled: reads });
-  const open = alerts.data?.length ?? 0;
+  const reads = useCan("bp.read");
+  const open = useNavCounts().alerts.n ?? 0;
   const group = groupOf(path);
   const page = visibleNav(session)
     .flatMap((g) => g.items)
-    .find((i) => (i.to === "/" ? path === "/" : path === i.to || path.startsWith(`${i.to}/`)));
+    .find((i) => onPage(path, i.to));
   return (
     <header className="sticky top-(--env-h) z-30 flex h-14 items-center gap-3 border-b border-line bg-bg px-6 max-[600px]:px-3">
       <button

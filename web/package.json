@@ -15,8 +15,8 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "types-tool": "bun install --cwd tools/openapi-types --frozen-lockfile",
-    "types": "bun run types-tool && tools/openapi-types/node_modules/.bin/openapi-typescript ../contracts/http/admin.openapi.json -o src/lib/api/generated/admin.ts",
-    "types-diff": "bun run types-tool && tools/openapi-types/node_modules/.bin/openapi-typescript ../contracts/http/admin.openapi.json -o ${TMPDIR:-/tmp}/points-admin-types.ts && diff -q src/lib/api/generated/admin.ts ${TMPDIR:-/tmp}/points-admin-types.ts",
+    "types": "bun run types-tool && tools/openapi-types/node_modules/.bin/openapi-typescript ../contracts/http/admin.openapi.json --enum-values -o src/lib/api/generated/admin.ts",
+    "types-diff": "bun run types-tool && tools/openapi-types/node_modules/.bin/openapi-typescript ../contracts/http/admin.openapi.json --enum-values -o ${TMPDIR:-/tmp}/points-admin-types.ts && diff -q src/lib/api/generated/admin.ts ${TMPDIR:-/tmp}/points-admin-types.ts",
     "budget": "node scripts/budget.mjs",
     "e2e": "playwright test"
   },

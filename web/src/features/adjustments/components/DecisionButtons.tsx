@@ -4,10 +4,9 @@ import { Points } from "../../../components/MoneyCell";
 import { ReasonDialog } from "../../../components/ReasonDialog";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
-import { ApiError } from "../../../lib/api/errors";
+import { errorText } from "../../../lib/api/errors";
 import { useI18n } from "../../../lib/i18n";
-import { useAuth } from "../../auth/SessionProvider";
-import { can } from "../../auth/session";
+import { useAuth, useCan } from "../../auth/SessionProvider";
 import { type Adjustment, useApprove, useReject } from "../api";
 
 // Approve / reject a pending request. The requester never sees Approve on their own request; the
@@ -15,12 +14,13 @@ import { type Adjustment, useApprove, useReject } from "../api";
 export function DecisionButtons({ a }: { a: Adjustment }) {
   const { t } = useI18n();
   const { session } = useAuth();
+  const mayApprove = useCan("bp.approve");
   const approve = useApprove();
   const reject = useReject();
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (a.status !== "pending" || !can(session, "bp.approve")) return null;
+  if (a.status !== "pending" || !mayApprove) return null;
   const own = a.requested_by === session?.subject;
   const summary = (
     <span>
@@ -59,7 +59,7 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
                 toast.success(t("adj.approved"));
                 setApproving(false);
               } catch (e) {
-                setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
+                setError(errorText(e));
               }
             }}
           >

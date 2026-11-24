@@ -5,7 +5,7 @@ import { Pill } from "../../../components/ui/pill";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
-import { type Alert, useAlerts } from "../api";
+import { type Alert, SEVERITY_TONE, useAlerts } from "../api";
 
 const col = createColumnHelper<typeof features, Alert>();
 
@@ -16,12 +16,12 @@ export function AlertTable() {
   const columns = [
     col.accessor("opened_at", {
       header: t("alerts.opened"),
-      cell: (c) => <span className="whitespace-nowrap">{formatVientiane(c.getValue() ?? "")}</span>,
+      cell: (c) => <span className="whitespace-nowrap">{formatVientiane(c.getValue())}</span>,
     }),
     col.accessor("severity", {
       header: t("alerts.severity"),
       cell: (c) => (
-        <Pill tone={c.getValue() === "P1" ? "bad" : "warn"} dot={false}>
+        <Pill tone={SEVERITY_TONE[c.getValue()]} dot={false}>
           {c.getValue()}
         </Pill>
       ),

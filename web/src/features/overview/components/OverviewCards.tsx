@@ -2,6 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpDown, Bell, ExternalLink, type LucideIcon, Power } from "lucide-react";
 import type { ReactNode } from "react";
 import { QueryState } from "../../../components/QueryState";
+import type { NavPath } from "../../../components/shell/nav";
+import { type CountState, countText } from "../../../components/shell/status";
+import { useNavCounts } from "../../../components/shell/useNavCounts";
 import { Card } from "../../../components/ui/card";
 import { Pill } from "../../../components/ui/pill";
 import { Skeleton } from "../../../components/ui/skeleton";
@@ -11,16 +14,13 @@ import { useI18n } from "../../../lib/i18n";
 import { RUNBOOK_URL } from "../../../lib/links";
 import { useAdjustments } from "../../adjustments/api";
 import { AdjustmentTable } from "../../adjustments/components/AdjustmentTable";
-import { type Alert, useOpenAlerts } from "../../alerts/api";
-import { useKillSwitches } from "../../kill-switches/api";
-import { usePendingAdjustments } from "../api";
+import { type Alert, SEVERITY_TONE, useOpenAlerts } from "../../alerts/api";
 
 // The first screen answers "is anything wrong?" (AdminDashboard §4.5, spec §7).
 export function OverviewCards() {
   const { t } = useI18n();
   const alerts = useOpenAlerts();
-  const pending = usePendingAdjustments();
-  const switches = useKillSwitches();
+  const counts = useNavCounts();
   const latest = useAdjustments();
   return (
     <>
@@ -28,30 +28,9 @@ export function OverviewCards() {
         {(open) => <StatusCard open={open} checkedAt={alerts.dataUpdatedAt} />}
       </QueryState>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Tile
-          icon={Bell}
-          label={t("overview.openAlerts")}
-          to="/alerts"
-          n={alerts.data?.length}
-          failed={alerts.isError}
-          tone="bad"
-        />
-        <Tile
-          icon={ArrowUpDown}
-          label={t("overview.pending")}
-          to="/adjustments"
-          n={pending.data?.length}
-          failed={pending.isError}
-          tone="warn"
-        />
-        <Tile
-          icon={Power}
-          label={t("overview.switchesOff")}
-          to="/kill-switches"
-          n={switches.data?.filter((s) => s.off).length}
-          failed={switches.isError}
-          tone="bad"
-        />
+        <Tile icon={Bell} label={t("overview.openAlerts")} to="/alerts" count={counts.alerts} tone="bad" />
+        <Tile icon={ArrowUpDown} label={t("overview.pending")} to="/adjustments" count={counts.pending} tone="warn" />
+        <Tile icon={Power} label={t("overview.switchesOff")} to="/kill-switches" count={counts.off} tone="bad" />
       </div>
       <section className="grid gap-3">
         <div className="flex items-baseline justify-between gap-3">
@@ -101,14 +80,14 @@ function StatusCard({ open, checkedAt }: { open: Alert[]; checkedAt: number }) {
             key={a.id}
             className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-control border border-line bg-raised px-4 py-3"
           >
-            <Pill tone={a.severity === "P1" ? "bad" : "warn"} dot={false}>
+            <Pill tone={SEVERITY_TONE[a.severity]} dot={false}>
               {a.severity}
             </Pill>
             <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
               <b className="text-base">{a.summary}</b>
               <span className="text-sm text-muted">
                 {t("alerts.rule")} <span className="mono text-ink-2">{a.rule}</span> · {t("alerts.opened")}{" "}
-                {formatVientiane(a.opened_at ?? "")} · {a.acked_by ? `${t("alerts.acked")} ${a.acked_by}` : t("overview.noAck")}
+                {formatVientiane(a.opened_at)} · {a.acked_by ? `${t("alerts.acked")} ${a.acked_by}` : t("overview.noAck")}
               </span>
             </div>
             <a
@@ -127,21 +106,21 @@ function StatusCard({ open, checkedAt }: { open: Alert[]; checkedAt: number }) {
   );
 }
 
+// The count is the sidebar's: the same words ("200+" for a full page) and the same states.
 function Tile({
   icon: Icon,
   label,
   to,
-  n,
-  failed,
+  count,
   tone,
 }: {
   icon: LucideIcon;
   label: string;
-  to: string;
-  n: number | undefined;
-  failed: boolean;
+  to: NavPath;
+  count: CountState;
   tone: "bad" | "warn";
 }): ReactNode {
+  const n = count.n;
   return (
     <Link
       to={to}
@@ -151,12 +130,14 @@ function Tile({
         <Icon aria-hidden />
         {label}
       </span>
-      {n === undefined && failed ? (
+      {n === undefined && count.failed ? (
         <span className="text-3xl font-bold text-muted">—</span>
       ) : n === undefined ? (
         <Skeleton className="h-10 w-12" />
       ) : (
-        <span className={cn("num text-3xl font-bold", n > 0 && (tone === "bad" ? "text-red" : "text-orange"))}>{n}</span>
+        <span className={cn("num text-3xl font-bold", n > 0 && (tone === "bad" ? "text-red" : "text-orange"))}>
+          {countText(count)}
+        </span>
       )}
     </Link>
   );

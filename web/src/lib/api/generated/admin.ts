@@ -47,7 +47,7 @@ export interface paths {
         /** @description Needs `bp.read` in the token's bp claim. */
         get: operations["listAdjustments"];
         put?: never;
-        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to 1,000 points (alone, per user 24 h, per requester Lao day); above, pending for a second person. */
+        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. At most `settings.max_amount` in either direction. */
         post: operations["createAdjustment"];
         delete?: never;
         options?: never;
@@ -147,7 +147,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. 50 entries per page, newest first. */
+        /** @description Needs `bp.read` in the token's bp claim. 50 entries per page, newest first; `next_before` is present only when older entries exist, pass it as `before`. */
         get: operations["getWalletStaff"];
         put?: never;
         post?: never;
@@ -236,6 +236,45 @@ export interface components {
             };
             meta: Record<string, never>;
         };
+        /**
+         * @description A permission in the staff token's bp claim; the route table in internal/adminapi/router.go.
+         * @enum {unknown}
+         */
+        Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report";
+        /** @enum {unknown} */
+        AdjustmentStatus: "pending" | "approved" | "rejected";
+        /**
+         * @description point_entries.type
+         * @enum {unknown}
+         */
+        EntryType: "earn" | "spend" | "take_back" | "expiry" | "refund" | "admin";
+        /**
+         * @description point_entries.category; set on earn and admin entries only.
+         * @enum {unknown}
+         */
+        EntryCategory: "daily" | "create" | "visit" | "play" | "admin";
+        /** @enum {unknown} */
+        AlertSeverity: "P1" | "P2";
+        /** @description The policy the server enforces, for the dashboard to show before it asks. */
+        Settings: {
+            /** @description An adjustment of up to this many points (alone, per user 24 h, per requester Lao day) applies at once; above it, a second person approves. */
+            approval_threshold: number;
+            /** @description One adjustment is at most this many points in either direction. */
+            max_amount: number;
+            /** @description Shortest reason (trimmed, in characters) a staff action may carry. */
+            min_reason_len: number;
+            /** @description LAK value of one point (the monthly report's). */
+            point_value_lak: number;
+            /** @description Days an earned entry stays locked (spendable_after = created_at + lock_days). */
+            lock_days: number;
+        };
+        Me: {
+            subject: string;
+            permissions: components["schemas"]["Permission"][];
+            /** Format: date-time */
+            expires_at: string;
+            settings: components["schemas"]["Settings"];
+        };
         Adjustment: {
             /** Format: uuid */
             id: string;
@@ -246,8 +285,7 @@ export interface components {
             /** Format: date-time */
             requested_at: string;
             needs_approval: boolean;
-            /** @enum {unknown} */
-            status: "pending" | "approved" | "rejected";
+            status: components["schemas"]["AdjustmentStatus"];
             decided_by?: string;
             /** Format: date-time */
             decided_at?: string;
@@ -263,27 +301,42 @@ export interface components {
             changed_at: string;
         };
         Entry: {
-            id?: number;
-            user_id?: string;
-            type?: string;
-            category?: string;
-            amount?: number;
-            rule_key?: string;
-            reason?: string;
-            source_type?: string;
-            source_id?: string;
+            id: number;
+            user_id: string;
+            type: components["schemas"]["EntryType"];
+            category?: components["schemas"]["EntryCategory"];
+            amount: number;
+            rule_key: string;
+            reason: string;
+            source_type: string;
+            source_id: string;
             /** Format: date-time */
-            created_at?: string;
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When an earn or refund entry stops being locked; absent on entries with no lock.
+             */
+            spendable_after?: string;
         };
         Alert: {
-            id?: number;
-            rule?: string;
-            severity?: string;
-            summary?: string;
+            id: number;
+            rule: string;
+            severity: components["schemas"]["AlertSeverity"];
+            summary: string;
             /** Format: date-time */
-            opened_at?: string;
+            opened_at: string;
             acked_by?: string;
-            resolved?: boolean;
+            resolved: boolean;
+        };
+        WalletPage: {
+            balance: number;
+            locked: number;
+            spendable: number;
+            /** Format: date-time */
+            last_activity_at: string | null;
+            entries: components["schemas"]["Entry"][];
+            /** @description Entry id to pass as `before` for the next page; present only when older entries exist. */
+            next_before?: number;
         };
         ReportRun: {
             month?: string;
@@ -346,12 +399,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Success"] & {
-                        data?: {
-                            subject?: string;
-                            permissions?: string[];
-                            /** Format: date-time */
-                            expires_at?: string;
-                        };
+                        data?: components["schemas"]["Me"];
                     };
                 };
             };
@@ -378,7 +426,7 @@ export interface operations {
     listAdjustments: {
         parameters: {
             query?: {
-                status?: "pending" | "approved" | "rejected";
+                status?: components["schemas"]["AdjustmentStatus"];
                 user_id?: string;
                 limit?: number;
             };
@@ -802,14 +850,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Success"] & {
-                        data?: {
-                            balance?: number;
-                            locked?: number;
-                            spendable?: number;
-                            last_activity_at?: string | null;
-                            entries?: components["schemas"]["Entry"][];
-                            next_before?: number;
-                        };
+                        data?: components["schemas"]["WalletPage"];
                     };
                 };
             };
@@ -982,3 +1023,16 @@ export interface operations {
         };
     };
 }
+type FlattenedDeepRequired<T> = {
+    [K in keyof T]-?: FlattenedDeepRequired<T[K] extends unknown[] | undefined | null ? Extract<T[K], unknown[]>[number] : T[K]>;
+};
+type ReadonlyArray<T> = [
+    Exclude<T, undefined>
+] extends [
+    unknown[]
+] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
+export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"];
+export const adjustmentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentStatus"]> = ["pending", "approved", "rejected"];
+export const entryTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryType"]> = ["earn", "spend", "take_back", "expiry", "refund", "admin"];
+export const entryCategoryValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryCategory"]> = ["daily", "create", "visit", "play", "admin"];
+export const alertSeverityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AlertSeverity"]> = ["P1", "P2"];

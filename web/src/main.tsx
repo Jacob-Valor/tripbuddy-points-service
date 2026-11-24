@@ -5,6 +5,7 @@ import { StrictMode, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { SessionProvider, useAuth } from "./features/auth/SessionProvider";
 import { afterSessionChange } from "./features/auth/signout";
+import { clearRecentWallets } from "./features/wallets/recent";
 import { loadConfig } from "./lib/config";
 import { I18nProvider } from "./lib/i18n";
 import { queryClient } from "./lib/query-client";
@@ -28,7 +29,7 @@ function App() {
   const had = useRef(auth.session !== null);
   // Runs after RouterProvider has the new context, so the re-run guards see the missing session.
   useEffect(() => {
-    afterSessionChange(had.current, auth.session !== null, { queryClient, router, storage: localStorage });
+    afterSessionChange(had.current, auth.session !== null, { queryClient, router, forget: clearRecentWallets });
     had.current = auth.session !== null;
   }, [auth.session]);
   return <RouterProvider router={router} context={{ auth, queryClient }} />;

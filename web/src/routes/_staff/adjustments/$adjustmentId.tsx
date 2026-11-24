@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
-import { Points } from "../../../components/MoneyCell";
+import { Lak, Points } from "../../../components/MoneyCell";
 import { PageHeader } from "../../../components/PageHeader";
 import { QueryState } from "../../../components/QueryState";
 import { Card } from "../../../components/ui/card";
@@ -11,7 +11,6 @@ import { DecisionButtons } from "../../../features/adjustments/components/Decisi
 import { StatusBadge } from "../../../features/adjustments/components/StatusBadge";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
-import { formatLAK, pointsToLAK } from "../../../lib/money";
 
 export const Route = createFileRoute("/_staff/adjustments/$adjustmentId")({ component: AdjustmentDetail });
 
@@ -43,7 +42,7 @@ function AdjustmentDetail() {
                   <span className="text-sm text-muted">{t("common.points")}</span>
                   <span className="flex flex-wrap items-baseline gap-x-3">
                     <Points value={a.amount} signed className="text-3xl font-bold" />
-                    <span className="num text-base text-muted">{formatLAK(pointsToLAK(a.amount))}</span>
+                    <Lak points={a.amount} className="text-base text-muted" />
                   </span>
                   {a.needs_approval && <span className="text-sm font-semibold text-orange">{t("adj.needsSecond")}</span>}
                 </div>

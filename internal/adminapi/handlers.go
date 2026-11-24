@@ -168,6 +168,8 @@ func (s *server) putKillSwitch(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccess(w, r, http.StatusOK, sw, "Kill switch updated")
 }
 
+// walletPage is a wallet and one page of its entries, newest first; NextBefore is set only when
+// older entries exist, so a client pages while it is present.
 type walletPage struct {
 	ledger.WalletView
 	Entries    []ledger.FeedEntry `json:"entries"`
@@ -192,17 +194,18 @@ func (s *server) getWallet(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, s.Log, err)
 		return
 	}
-	entries, err := s.Wallets.UserEntries(r.Context(), userID, before, walletPageSize)
+	entries, err := s.Wallets.UserEntries(r.Context(), userID, before, walletPageSize+1)
 	if err != nil {
 		httpx.Fail(w, r, s.Log, err)
 		return
 	}
 	page := walletPage{WalletView: view, Entries: entries}
+	if len(entries) > walletPageSize {
+		page.Entries = entries[:walletPageSize]
+		page.NextBefore = page.Entries[walletPageSize-1].ID
+	}
 	if page.Entries == nil {
 		page.Entries = []ledger.FeedEntry{}
-	}
-	if n := len(entries); n > 0 {
-		page.NextBefore = entries[n-1].ID
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, page, "Wallet retrieved successfully")
 }

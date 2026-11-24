@@ -53,16 +53,18 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 	repo := killswitchpg.New(pool)
 	switches := killswitch.NewService(repo, nil)
 	led := ledger.NewService(ledgerpg.New(pool), repo, earn.Default, nil)
-	adj := adjust.NewService(adjustpg.New(pool, led), adjust.Settings{ApprovalThreshold: cfg.ApprovalThreshold}, nil)
+	settings := adjust.Settings{ApprovalThreshold: cfg.ApprovalThreshold}
+	adj := adjust.NewService(adjustpg.New(pool, led), settings, nil)
 	handler := adminapi.NewRouter(adminapi.Deps{
-		Tokens:       authn.NewKeySet(cfg.JWKSURL, log),
-		Adjustments:  adj,
-		Wallets:      led,
-		KillSwitches: switches,
-		Alerts:       monitorpg.New(pool),
-		Reports:      reportpg.New(pool),
-		Ping:         pool.Ping,
-		Log:          log,
+		Tokens:         authn.NewKeySet(cfg.JWKSURL, log),
+		Adjustments:    adj,
+		AdjustSettings: settings,
+		Wallets:        led,
+		KillSwitches:   switches,
+		Alerts:         monitorpg.New(pool),
+		Reports:        reportpg.New(pool),
+		Ping:           pool.Ping,
+		Log:            log,
 	})
 	return serve.Server(cfg.Port, handler), pool, nil
 }

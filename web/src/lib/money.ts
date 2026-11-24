@@ -1,6 +1,3 @@
-// Points are whole numbers; LAK face value is points × POINT_VALUE_LAK (Appendix A [10]).
-export const POINT_VALUE_LAK = 10;
-
 // "en-US" only for its fixed "," grouping: lo-LA's separator depends on the runtime's ICU data.
 const lo = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, useGrouping: true });
 
@@ -18,8 +15,9 @@ export function signedPoints(n: number): string {
   return `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatPoints(Math.abs(n))}`;
 }
 
-export function pointsToLAK(points: number): number {
-  return whole(points) * POINT_VALUE_LAK;
+// LAK face value is points × the server's rate (settings.point_value_lak, Appendix A [10]).
+export function pointsToLAK(points: number, valueLak: number): number {
+  return whole(points) * valueLak;
 }
 
 export function formatLAK(lak: number): string {

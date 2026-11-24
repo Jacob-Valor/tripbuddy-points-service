@@ -32,5 +32,5 @@ Removing a permission in the backend takes effect within 15 minutes (the next to
 ## Release
 
 Image `tripbuddy-points-dashboard` (target `dashboard`) with the app embedded; config only from env
-(`BACKEND_URL`, `ADMIN_API_BASE`, `ENVIRONMENT`). Headers (CSP, HSTS, framing) are tested in
+(`BACKEND_URL`, `ENVIRONMENT`). Headers (CSP, HSTS, framing) are tested in
 `internal/dashboard`; the end-to-end run (`web/e2e`) uses the compose stack in CI.

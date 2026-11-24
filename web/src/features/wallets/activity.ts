@@ -1,40 +1,55 @@
-import type { Entry } from "./api";
+import { entryTypeValues } from "../../lib/api/generated/admin";
+import { DAY_MS, laoDay } from "../../lib/dates";
+import type { Entry, EntryType } from "./api";
 
 // The wallet page reads like a statement: entries grouped by Vientiane day, and a 30-day summary in
 // four buckets. Amounts are signed in the ledger, so a bucket is a plain sum (refunds net against
 // spending).
 export type Bucket = "earned" | "spent" | "adjusted" | "lost";
 
-export const BUCKET_TYPES: Record<Bucket, readonly string[]> = {
-  earned: ["earn"],
-  spent: ["spend", "refund"],
-  adjusted: ["admin"],
-  lost: ["expiry", "take_back"],
+// Every ledger entry type (the contract's enum) is in exactly one bucket: a type the contract adds
+// fails to compile here, instead of vanishing from the chart (which would then not sum to the balance).
+const BUCKET_OF: Record<EntryType, Bucket> = {
+  earn: "earned",
+  spend: "spent",
+  refund: "spent",
+  admin: "adjusted",
+  expiry: "lost",
+  take_back: "lost",
 };
 
-const VIENTIANE_MS = 7 * 3600_000; // UTC+7, no daylight saving
-const DAY_MS = 86_400_000;
+export const BUCKETS: readonly Bucket[] = ["earned", "spent", "adjusted", "lost"];
 
-export function laoDay(iso: string): string {
-  return new Date(Date.parse(iso) + VIENTIANE_MS).toISOString().slice(0, 10);
+export const BUCKET_TYPES: Record<Bucket, readonly EntryType[]> = {
+  earned: entryTypeValues.filter((t) => BUCKET_OF[t] === "earned"),
+  spent: entryTypeValues.filter((t) => BUCKET_OF[t] === "spent"),
+  adjusted: entryTypeValues.filter((t) => BUCKET_OF[t] === "adjusted"),
+  lost: entryTypeValues.filter((t) => BUCKET_OF[t] === "lost"),
+};
+
+export const bucketOf = (type: EntryType): Bucket => BUCKET_OF[type];
+
+// The entries one filter button or chart bar selects ("all" selects every one).
+export function inBucket(entries: Entry[], filter: Bucket | "all"): Entry[] {
+  return filter === "all" ? entries : entries.filter((e) => BUCKET_OF[e.type] === filter);
 }
 
 export type DayGroup = { day: string; kind: "today" | "yesterday" | "date"; net: number; entries: Entry[] };
 
 // Entries arrive newest first; groups keep that order.
 export function groupByDay(entries: Entry[], now: Date): DayGroup[] {
-  const today = laoDay(now.toISOString());
-  const yesterday = laoDay(new Date(now.getTime() - DAY_MS).toISOString());
+  const today = laoDay(now);
+  const yesterday = laoDay(now.getTime() - DAY_MS);
   const groups: DayGroup[] = [];
   for (const entry of entries) {
-    const day = laoDay(entry.created_at ?? "");
+    const day = laoDay(entry.created_at);
     let g = groups.at(-1);
     if (g?.day !== day) {
       g = { day, kind: day === today ? "today" : day === yesterday ? "yesterday" : "date", net: 0, entries: [] };
       groups.push(g);
     }
     g.entries.push(entry);
-    g.net += entry.amount ?? 0;
+    g.net += entry.amount;
   }
   return groups;
 }

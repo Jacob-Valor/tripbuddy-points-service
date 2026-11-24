@@ -136,7 +136,7 @@ One package per area; each area owns its rules, its port and its Postgres adapte
   embedded from `web/dist` by `web/embed.go`; only `cmd/dashboard` may import `web`). Wiring only:
   config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
 - `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `report.go` (`LoadReport`),
-  `dashboard.go` (`LoadDashboard`: `BACKEND_URL`, `ADMIN_API_BASE`, `ENVIRONMENT`, `PORT` 8082; all
+  `dashboard.go` (`LoadDashboard`: `BACKEND_URL`, `ENVIRONMENT`, `PORT` 8082; all
   public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`),
   `monitor.go` (`LoadMonitor` and its validation).
 - `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,

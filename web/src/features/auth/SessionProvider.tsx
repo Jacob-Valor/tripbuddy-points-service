@@ -2,7 +2,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 import { backendAuth } from "../../lib/api/backend-client";
 import { ApiError } from "../../lib/api/errors";
 import { setTokenSource } from "../../lib/api/points-client";
-import { claimsOf, loadSession, refreshDelay, type Session, saveSession } from "./session";
+import { can, claimsOf, loadSession, type Permission, refreshDelay, type Session, saveSession } from "./session";
 
 export type Auth = {
   session: Session | null;
@@ -49,7 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => update(null), [update]);
 
   // Renew a minute before the staff token ends; refresh the backend login first when it expired.
-  // Any failure signs out: a removed permission must stop working within the token's 15 minutes.
+  // Any failure signs out: a removed permission must stop working within one staff token's life.
   useEffect(() => {
     if (!session) return;
     const timer = setTimeout(
@@ -81,4 +81,9 @@ export function useAuth(): Auth {
   const v = useContext(Ctx);
   if (!v) throw new Error("useAuth outside SessionProvider");
   return v;
+}
+
+// Whether the signed-in staff member holds a permission: the one way a component asks (the staff API checks every call anyway).
+export function useCan(perm: Permission): boolean {
+  return can(useAuth().session, perm);
 }

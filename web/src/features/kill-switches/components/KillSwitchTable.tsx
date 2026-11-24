@@ -12,8 +12,7 @@ import { Skeleton } from "../../../components/ui/skeleton";
 import { cn } from "../../../lib/cn";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
-import { useAuth } from "../../auth/SessionProvider";
-import { can } from "../../auth/session";
+import { useCan } from "../../auth/SessionProvider";
 import { type KillSwitch, useKillSwitches, useSetKillSwitch } from "../api";
 
 const col = createColumnHelper<typeof features, KillSwitch>();
@@ -23,8 +22,7 @@ type Target = { key: string; off: boolean };
 
 export function KillSwitchTable() {
   const { t } = useI18n();
-  const { session } = useAuth();
-  const mayChange = can(session, "bp.kill_switch");
+  const mayChange = useCan("bp.kill_switch");
   const list = useKillSwitches();
   const set = useSetKillSwitch();
   const [target, setTarget] = useState<Target | null>(null);

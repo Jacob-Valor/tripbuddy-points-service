@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { BUCKET_TYPES, groupByDay, laoDay } from "./activity";
+import { entryTypeValues } from "../../lib/api/generated/admin";
+import { BUCKET_TYPES, groupByDay, inBucket } from "./activity";
 import type { Entry } from "./api";
 
 const e = (id: number, type: string, amount: number, created_at: string): Entry =>
   ({ id, type, amount, created_at, user_id: "u_1", reason: "r", rule_key: `k${id}`, source_type: "s", source_id: "1" }) as Entry;
 // 24 Nov 2026 13:00 in Vientiane.
 const now = new Date("2026-11-24T06:00:00Z");
-
-describe("laoDay", () => {
-  test("is the calendar day in Vientiane (UTC+7), not in UTC", () => {
-    expect(laoDay("2026-11-24T16:59:59Z")).toBe("2026-11-24");
-    expect(laoDay("2026-11-24T17:00:00Z")).toBe("2026-11-25");
-  });
-});
 
 describe("groupByDay", () => {
   test("groups newest first into today, yesterday and older days, each with its net", () => {
@@ -39,8 +33,25 @@ describe("groupByDay", () => {
 });
 
 describe("BUCKET_TYPES", () => {
-  test("every ledger type falls in exactly one bucket", () => {
+  test("every ledger type of the contract falls in exactly one bucket", () => {
     const all = Object.values(BUCKET_TYPES).flat().sort();
-    expect(all).toEqual(["admin", "earn", "expiry", "refund", "spend", "take_back"]);
+    expect(all).toEqual([...entryTypeValues].sort());
+  });
+});
+
+describe("inBucket", () => {
+  const entries = [
+    e(1, "earn", 10, "2026-11-24T05:00:00Z"),
+    e(2, "spend", -5, "2026-11-24T05:00:00Z"),
+    e(3, "refund", 5, "2026-11-24T05:00:00Z"),
+  ];
+
+  test("all keeps every entry", () => {
+    expect(inBucket(entries, "all").map((x) => x.id)).toEqual([1, 2, 3]);
+  });
+
+  test("a bucket keeps its types, in order (refunds count as spent)", () => {
+    expect(inBucket(entries, "spent").map((x) => x.id)).toEqual([2, 3]);
+    expect(inBucket(entries, "earned").map((x) => x.id)).toEqual([1]);
   });
 });

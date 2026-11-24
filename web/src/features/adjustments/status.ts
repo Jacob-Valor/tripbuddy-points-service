@@ -1,9 +1,7 @@
-import type { Adjustment } from "./api";
+import type { Adjustment, AdjustmentStatus } from "./api";
 
-export type AdjustmentStatus = Adjustment["status"];
-export const STATUSES: AdjustmentStatus[] = ["pending", "approved", "rejected"];
-
-// The contract's maximum page. The server's default is 50, newest first.
+// The contract's maximum page (`limit`, maximum: 200; the server's default is 50), newest first.
+// It is also the largest count shown as a number: a full page may hide more ("200+").
 export const LIST_LIMIT = 200;
 
 // Status and member are the server's filters: filtering a capped page in the browser lost older

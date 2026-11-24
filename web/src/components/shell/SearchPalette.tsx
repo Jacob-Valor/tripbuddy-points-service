@@ -2,12 +2,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { FileText, Search, Wallet } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useId, useMemo, useState } from "react";
-import { useAuth } from "../../features/auth/SessionProvider";
-import { can } from "../../features/auth/session";
+import { useAuth, useCan } from "../../features/auth/SessionProvider";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import { visibleNav } from "./nav";
-import { matchPalette, type PaletteItem } from "./palette";
+import { matchPalette, type PageItem, type PaletteItem } from "./palette";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 // The only field in a modal dialog: the caret marks focus, a ring around it would only add noise.
@@ -16,20 +15,21 @@ const field = "h-full flex-1 bg-transparent text-base outline-none placeholder:t
 export function SearchPalette() {
   const { t } = useI18n();
   const { session } = useAuth();
+  const mayReadWallets = useCan("bp.read");
   const navigate = useNavigate();
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
 
-  const pages = useMemo<PaletteItem[]>(
+  const pages = useMemo<PageItem[]>(
     () =>
       visibleNav(session)
         .flatMap((g) => g.items)
         .map((i) => ({ kind: "page", label: t(i.key), to: i.to })),
     [session, t],
   );
-  const items = matchPalette(q, pages, { wallets: can(session, "bp.read") });
+  const items = matchPalette(q, pages, { wallets: mayReadWallets });
 
   // ⌘K / Ctrl+K anywhere; "/" when not typing in a field.
   useEffect(() => {
@@ -48,7 +48,7 @@ export function SearchPalette() {
     if (!item) return;
     setOpen(false);
     setQ("");
-    if (item.params) navigate({ to: "/wallets/$userId", params: item.params });
+    if (item.kind === "wallet") navigate({ to: item.to, params: item.params });
     else navigate({ to: item.to });
   };
 

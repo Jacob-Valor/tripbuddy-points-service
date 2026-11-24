@@ -14,9 +14,9 @@ const session = (staffExpiresAt: number): Session => ({
 });
 
 describe("session", () => {
-  test("reads sub, bp, aud and exp from a staff token", () => {
+  test("reads sub and bp from a staff token", () => {
     const c = claimsOf(jwt({ sub: "staff-a", bp: ["bp.read"], aud: ["points-dashboard"], exp: 1_800_000_000 }));
-    expect(c).toEqual({ sub: "staff-a", bp: ["bp.read"], aud: ["points-dashboard"], exp: 1_800_000_000 });
+    expect(c).toEqual({ sub: "staff-a", bp: ["bp.read"] });
   });
   test("a token without the dashboard audience is refused", () => {
     expect(() => claimsOf(jwt({ sub: "u1", exp: 1 }))).toThrow("points-dashboard");

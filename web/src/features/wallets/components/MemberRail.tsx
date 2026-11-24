@@ -5,9 +5,10 @@ import { Pill } from "../../../components/ui/pill";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
-import { formatPoints, POINT_VALUE_LAK } from "../../../lib/money";
+import { formatPoints } from "../../../lib/money";
 import { useAdjustments } from "../../adjustments/api";
-import { APPROVAL_THRESHOLD } from "../../adjustments/schema";
+import { StatusBadge } from "../../adjustments/components/StatusBadge";
+import type { Settings } from "../../auth/me";
 import { sourceLabel } from "../labels";
 import type { Sources } from "../statement";
 
@@ -39,7 +40,7 @@ export function PendingCard({ userId }: { userId: string }) {
             <span className="flex items-baseline justify-between gap-2">
               {/* Not in the wallet yet: ink, not the green of a real gain. */}
               <Points value={a.amount} signed className="text-ink" />
-              <Pill tone="warn">{t("adj.status.pending")}</Pill>
+              <StatusBadge status="pending" />
             </span>
             <span className="text-ink-2">{a.reason}</span>
             <small className="text-xs text-muted">
@@ -61,7 +62,17 @@ export function PendingCard({ userId }: { userId: string }) {
 
 // After Activity: where the points came from (G), recent staff decisions, and the rules staff are
 // asked about. Sticky on wide screens, scrolling inside itself when taller than the window.
-export function MemberRail({ userId, src, refunds }: { userId: string; src: Sources | null; refunds: number }) {
+export function MemberRail({
+  userId,
+  settings,
+  src,
+  refunds,
+}: {
+  userId: string;
+  settings: Settings;
+  src: Sources | null;
+  refunds: number;
+}) {
   const { t } = useI18n();
   const approved = useAdjustments("approved", userId);
   const rejected = useAdjustments("rejected", userId);
@@ -85,11 +96,7 @@ export function MemberRail({ userId, src, refunds }: { userId: string; src: Sour
               <span className="flex items-baseline justify-between gap-2">
                 {/* A rejected request never reached the wallet: ink, struck through. */}
                 <Points value={a.amount} signed className={a.status === "rejected" ? "text-muted line-through" : undefined} />
-                {a.status === "rejected" ? (
-                  <Pill tone="bad">{t("adj.status.rejected")}</Pill>
-                ) : (
-                  <Pill tone="ok">{t("adj.status.approved")}</Pill>
-                )}
+                <StatusBadge status={a.status} />
               </span>
               <small className="text-xs text-muted">
                 {a.reason} ·{" "}
@@ -107,11 +114,11 @@ export function MemberRail({ userId, src, refunds }: { userId: string; src: Sour
         <CardTitle>{t("wallet.rules")}</CardTitle>
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-muted">{t("wallet.rule.value")}</dt>
-          <dd className="num m-0 text-right">{t("wallet.rule.valueText", { lak: POINT_VALUE_LAK })}</dd>
+          <dd className="num m-0 text-right">{t("wallet.rule.valueText", { lak: settings.point_value_lak })}</dd>
           <dt className="text-muted">{t("wallet.rule.lock")}</dt>
-          <dd className="m-0 text-right">{t("wallet.rule.lockText")}</dd>
+          <dd className="m-0 text-right">{t("wallet.rule.lockText", { n: settings.lock_days })}</dd>
           <dt className="text-muted">{t("wallet.rule.second")}</dt>
-          <dd className="num m-0 text-right">{t("wallet.rule.secondText", { n: formatPoints(APPROVAL_THRESHOLD) })}</dd>
+          <dd className="num m-0 text-right">{t("wallet.rule.secondText", { n: formatPoints(settings.approval_threshold) })}</dd>
         </dl>
       </Card>
     </div>

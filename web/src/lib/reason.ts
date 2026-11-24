@@ -1,4 +1,4 @@
 import { z } from "zod";
 
-// Same rule as the staff API and audit_log: at least 5 characters once trimmed.
-export const reasonSchema = z.string().trim().min(5);
+// The staff API and audit_log refuse a reason shorter than settings.min_reason_len once trimmed.
+export const reasonSchema = (minLen: number) => z.string().trim().min(minLen);

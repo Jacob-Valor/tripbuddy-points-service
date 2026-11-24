@@ -9,9 +9,10 @@ approver, wallet lookup, alerts and the monthly report. Built here, served by `c
 | Stack | React 19.3 + React Compiler 1.0, TypeScript 7, Vite 8, TanStack Router (file routes) / Query / Table 9, Tailwind 4, Radix (shadcn style), react-hook-form + zod, Biome, Playwright |
 | Packages | **bun** 1.4.5 (`packageManager`; the nix shell pins it): installs from `bun.lock`, runs the scripts and the unit tests. `bunfig.toml`: strict (isolated) `node_modules`, no versions under a day old |
 | Node | 26 LTS (`.nvmrc`) runs Vite, Playwright and the budget script; the nix shell has Node 26 and bun |
-| API types | `src/lib/api/generated/admin.ts` from `../contracts/http/admin.openapi.json`: `bun run types` (CI: `types-diff`), with the generator locked in `tools/openapi-types` (it needs the TypeScript 5 API) |
-| Sign-in | tripbuddy-backend `POST /api/v1/auth/login`, then `POST /api/v1/auth/staff-token` → 15-min EdDSA token with `aud=points-dashboard` and `bp.*` (**backend T4 work, not built yet**); renewed a minute before it ends |
-| Runtime config | `/config.json` (`backend_url`, `admin_api_base`, `environment`) from `cmd/dashboard`; in dev and preview from `vite.config.ts` |
+| API types | `src/lib/api/generated/admin.ts` (types, and runtime lists of the contract's enums: permissions, ledger types and categories, alert severities, adjustment statuses) from `../contracts/http/admin.openapi.json`: `bun run types` (CI: `types-diff`), with the generator locked in `tools/openapi-types` (it needs the TypeScript 5 API) |
+| Policy | Numbers the server enforces (approval threshold, adjustment cap, reason length, LAK per point, lock days) come from `/api/v1/admin/me` (`settings`), never from the web |
+| Sign-in | tripbuddy-backend `POST /api/v1/auth/login`, then `POST /api/v1/auth/staff-token` → short-lived EdDSA token (`expires_in`) with `aud=points-dashboard` and `bp.*` (**backend T4 work, not built yet**); renewed a minute before it ends |
+| Runtime config | `/config.json` (`backend_url`, `environment`) from `cmd/dashboard`; in dev and preview from `vite.config.ts` |
 
 ```bash
 bun install
@@ -23,5 +24,5 @@ bun run lint && bun run typecheck && bun run budget
 ```
 
 Rules: no optimistic updates on money or switches (the screen shows the server's answer); every
-write goes through `ReasonDialog` (before → after, reason ≥ 5 characters, server error shown);
+write goes through `ReasonDialog` (before → after, the server's minimum reason length, server error shown);
 money is right-aligned tabular numbers (`MoneyCell`); times shown in Asia/Vientiane, sent as UTC.

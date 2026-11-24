@@ -1,16 +1,28 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components } from "../../lib/api/generated/admin";
 import { points, unwrap } from "../../lib/api/points-client";
-import { type AdjustmentStatus, adjustmentsQuery } from "./status";
+import { adjustmentsQuery } from "./status";
 
 export type Adjustment = components["schemas"]["Adjustment"];
+export type AdjustmentStatus = components["schemas"]["AdjustmentStatus"];
 
-export function useAdjustments(status?: AdjustmentStatus, userId?: string) {
+// Every view of one filter shares this query (and so its cache entry): the Pending tab, the sidebar
+// badge and the overview tile cannot disagree about what was asked.
+function adjustmentsOptions(status?: AdjustmentStatus, userId?: string) {
   const { queryKey, params } = adjustmentsQuery(status, userId);
-  return useQuery({
+  return queryOptions({
     queryKey,
     queryFn: () => unwrap<Adjustment[]>(points.GET("/api/v1/admin/adjustments", { params: { query: params } })),
   });
+}
+
+export function useAdjustments(status?: AdjustmentStatus, userId?: string) {
+  return useQuery(adjustmentsOptions(status, userId));
+}
+
+// The Pending query, kept as fresh as the alerts: the badge a second approver watches.
+export function usePendingAdjustments({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...adjustmentsOptions("pending"), enabled, refetchInterval: 60_000 });
 }
 
 export function useAdjustment(id: string) {

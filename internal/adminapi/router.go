@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
@@ -66,14 +68,16 @@ type Reports interface {
 }
 
 type Deps struct {
-	Tokens       Tokens
-	Adjustments  Adjustments
-	Wallets      Wallets
-	KillSwitches KillSwitches
-	Alerts       Alerts
-	Reports      Reports
-	Ping         func(ctx context.Context) error
-	Log          *slog.Logger
+	Tokens      Tokens
+	Adjustments Adjustments
+	// AdjustSettings are the values Adjustments was built with; /me tells the dashboard the threshold.
+	AdjustSettings adjust.Settings
+	Wallets        Wallets
+	KillSwitches   KillSwitches
+	Alerts         Alerts
+	Reports        Reports
+	Ping           func(ctx context.Context) error
+	Log            *slog.Logger
 }
 
 type server struct{ Deps }
@@ -146,11 +150,35 @@ func need(perm string) func(http.Handler) http.Handler {
 	}
 }
 
+// settingsView is the policy the dashboard shows staff before the server enforces it. Each value is
+// the Go one: the adjust threshold the service runs with, the adjust and audit constants, the report's
+// LAK value of a point, and the post-earn lock of the default earn settings (what cmd/admin's ledger uses).
+type settingsView struct {
+	ApprovalThreshold int   `json:"approval_threshold"`
+	MaxAmount         int   `json:"max_amount"`
+	MinReasonLen      int   `json:"min_reason_len"`
+	PointValueLAK     int64 `json:"point_value_lak"`
+	LockDays          int   `json:"lock_days"`
+}
+
+type meView struct {
+	Subject     string       `json:"subject"`
+	Permissions []string     `json:"permissions"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+	Settings    settingsView `json:"settings"`
+}
+
 func (s *server) me(w http.ResponseWriter, r *http.Request) {
 	c := claims(r)
 	perms := c.Permissions
 	if perms == nil {
 		perms = []string{}
 	}
-	httpx.WriteSuccess(w, r, http.StatusOK, map[string]any{"subject": c.Subject, "permissions": perms, "expires_at": c.ExpiresAt}, "Staff session")
+	httpx.WriteSuccess(w, r, http.StatusOK, meView{Subject: c.Subject, Permissions: perms, ExpiresAt: c.ExpiresAt, Settings: settingsView{
+		ApprovalThreshold: s.AdjustSettings.ApprovalThreshold,
+		MaxAmount:         adjust.MaxAmount,
+		MinReasonLen:      audit.MinReasonLen,
+		PointValueLAK:     report.Default.PointValueLAK,
+		LockDays:          int(earn.Default.PostLock / (24 * time.Hour)),
+	}}, "Staff session")
 }

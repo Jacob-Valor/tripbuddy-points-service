@@ -1,19 +1,18 @@
 import { useState } from "react";
-import { Points } from "../../../components/MoneyCell";
+import { Lak, Points } from "../../../components/MoneyCell";
 import { cn } from "../../../lib/cn";
-import { formatDay } from "../../../lib/dates";
+import { DAY_MS, formatDay, formatTimeVientiane, laoDay } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
-import { formatLAK, formatPoints, pointsToLAK, signedPoints as signed } from "../../../lib/money";
+import { formatPoints, signedPoints as signed } from "../../../lib/money";
+import type { Settings } from "../../auth/me";
 import type { Bucket } from "../activity";
 import type { Waterfall as Steps, Unlocks } from "../statement";
 import { Waterfall } from "./Waterfall";
 
-const dayOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
-const timeOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(11, 16);
-
 // One balance, explained (spec §9): what can be used now, what is still locked and when it unlocks,
 // and how the balance got here over the last 30 days (D: a waterfall whose bars filter Activity).
 export function BalanceCard({
+  settings,
   balance,
   spendable,
   locked,
@@ -30,6 +29,7 @@ export function BalanceCard({
   onClear,
   onJump,
 }: {
+  settings: Settings;
   balance: number;
   spendable: number;
   locked: number;
@@ -49,8 +49,8 @@ export function BalanceCard({
   const { t, lang } = useI18n();
   const spendPct = balance > 0 ? Math.round((spendable / balance) * 100) : 0;
   // The window's edge to the minute when the cap cut a day in two.
-  const day = formatDay(dayOf(from), lang);
-  const fromLabel = capped ? `${day} ${timeOf(from)}` : day;
+  const day = formatDay(laoDay(from), lang);
+  const fromLabel = capped ? `${day} ${formatTimeVientiane(from)}` : day;
   const nums = { d: fromLabel, n: count, s: formatPoints(steps.start), b: formatPoints(balance), net: signed(steps.net) };
   const note = loadingRange
     ? t("wallet.noteLoading")
@@ -67,7 +67,7 @@ export function BalanceCard({
           <Points value={balance} className="text-3xl leading-tight font-bold tracking-tight" />
           <span className="font-semibold text-muted">{t("common.points")}</span>
         </span>
-        <span className="num text-muted">= {formatLAK(pointsToLAK(balance))}</span>
+        <Lak points={balance} prefix="= " className="text-muted" />
         <div
           role="img"
           aria-label={t("wallet.split", { spendable: formatPoints(spendable), locked: formatPoints(locked) })}
@@ -82,12 +82,12 @@ export function BalanceCard({
           <Part label={t("wallet.spendable")} help={t("wallet.spendableHelp")} value={spendable} swatch="bg-ink-2" />
           <Part
             label={t("wallet.locked")}
-            help={t("wallet.lockedHelp")}
+            help={t("wallet.lockedHelp", { n: settings.lock_days })}
             value={locked}
             swatch="border border-muted bg-[repeating-linear-gradient(-45deg,var(--muted),var(--muted)_2px,transparent_2px,transparent_4px)]"
           />
         </div>
-        {locked > 0 && <UnlockList unlocks={unlocks} locked={locked} />}
+        {locked > 0 && <UnlockList unlocks={unlocks} locked={locked} lockDays={settings.lock_days} />}
       </div>
 
       <div className="flex flex-col gap-1 border-line p-5 max-[900px]:border-t md:p-6 min-[901px]:border-l">
@@ -138,11 +138,11 @@ const linkButton =
 
 // Earnings still locked, by the day they unlock, checked against the server's locked total. Folded
 // by default on phones so the chart comes sooner; the summary still shows when the list is short.
-function UnlockList({ unlocks, locked }: { unlocks: Unlocks; locked: number }) {
+function UnlockList({ unlocks, locked, lockDays }: { unlocks: Unlocks; locked: number; lockDays: number }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = useState(() => !matchMedia("(max-width: 760px)").matches);
-  const today = dayOf(new Date().toISOString());
-  const tomorrow = dayOf(new Date(Date.now() + 86_400_000).toISOString());
+  const today = laoDay(new Date());
+  const tomorrow = laoDay(Date.now() + DAY_MS);
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group mt-4 border-t border-line pt-3">
       <summary className="flex min-h-6 cursor-pointer list-none items-center gap-2 text-xs font-semibold text-muted [&::-webkit-details-marker]:hidden">
@@ -172,7 +172,7 @@ function UnlockList({ unlocks, locked }: { unlocks: Unlocks; locked: number }) {
       <p className={cn("m-0 mt-2 text-xs", unlocks.short ? "text-orange" : "text-muted")}>
         {unlocks.short
           ? t("wallet.unlockShort", { x: formatPoints(unlocks.listed), y: formatPoints(locked) })
-          : t("wallet.unlockRule")}
+          : t("wallet.unlockRule", { n: lockDays })}
       </p>
     </details>
   );

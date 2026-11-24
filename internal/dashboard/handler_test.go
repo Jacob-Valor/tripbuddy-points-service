@@ -20,7 +20,7 @@ var files = fstest.MapFS{
 	"favicon.svg":             {Data: []byte("<svg/>")},
 }
 
-var cfg = dashboard.RuntimeConfig{BackendURL: "https://api.tripbuddy.la", AdminAPIBase: "/api/v1/admin", Environment: "uat"}
+var cfg = dashboard.RuntimeConfig{BackendURL: "https://api.tripbuddy.la", Environment: "uat"}
 
 func get(t *testing.T, path string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -94,7 +94,7 @@ func TestConfigJSONFromEnv(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["backend_url"] != "https://api.tripbuddy.la" || got["admin_api_base"] != "/api/v1/admin" || got["environment"] != "uat" {
+	if got["backend_url"] != "https://api.tripbuddy.la" || got["environment"] != "uat" || len(got) != 2 {
 		t.Errorf("config = %v", got)
 	}
 	if res.Header().Get("Cache-Control") != "no-store" {

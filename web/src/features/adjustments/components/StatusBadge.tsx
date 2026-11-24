@@ -1,9 +1,11 @@
-import { Pill } from "../../../components/ui/pill";
+import { Pill, type Tone } from "../../../components/ui/pill";
 import { useI18n } from "../../../lib/i18n";
-import type { Adjustment } from "../api";
+import type { AdjustmentStatus } from "../api";
 
-export function StatusBadge({ status }: { status: Adjustment["status"] }) {
+// One tone for each status of the contract: a status it adds fails to compile here.
+const TONES: Record<AdjustmentStatus, Tone> = { pending: "warn", approved: "ok", rejected: "bad" };
+
+export function StatusBadge({ status }: { status: AdjustmentStatus }) {
   const { t } = useI18n();
-  const tone = status === "approved" ? "ok" : status === "rejected" ? "bad" : "warn";
-  return <Pill tone={tone}>{t(`adj.status.${status}`)}</Pill>;
+  return <Pill tone={TONES[status]}>{t(`adj.status.${status}`)}</Pill>;
 }

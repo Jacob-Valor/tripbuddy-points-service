@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,6 +51,7 @@ type fake struct {
 	rejected  string
 	change    *killswitch.Change
 	before    int64
+	rows      int // entries the wallet holds below the cursor; 0 means 2
 	adjustErr error
 }
 
@@ -74,9 +76,17 @@ func (f *fake) List(context.Context, adjust.Filter) ([]adjust.Request, error) {
 func (f *fake) Wallet(context.Context, string) (ledger.WalletView, error) {
 	return ledger.WalletView{Balance: 30, Locked: 10, Spendable: 20}, nil
 }
-func (f *fake) UserEntries(_ context.Context, _ string, before int64, _ int) ([]ledger.FeedEntry, error) {
+func (f *fake) UserEntries(_ context.Context, _ string, before int64, limit int) ([]ledger.FeedEntry, error) {
 	f.before = before
-	return []ledger.FeedEntry{{ID: 9}, {ID: 7}}, nil
+	n := f.rows
+	if n == 0 {
+		n = 2
+	}
+	out := make([]ledger.FeedEntry, 0, min(n, limit))
+	for i := range min(n, limit) {
+		out = append(out, ledger.FeedEntry{ID: int64(100 - i)})
+	}
+	return out, nil
 }
 
 // switches is the kill-switch port; it shares the fake's record of the last change.
@@ -94,7 +104,7 @@ func (f *fake) ActiveAlerts(context.Context) ([]monitor.Alert, error) {
 
 func newRouter(f *fake) http.Handler {
 	return adminapi.NewRouter(adminapi.Deps{
-		Tokens: staffTokens, Adjustments: f, Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{},
+		Tokens: staffTokens, Adjustments: f, AdjustSettings: adjust.Settings{ApprovalThreshold: 1000}, Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{},
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
@@ -232,19 +242,36 @@ func TestWalletLookupPaged(t *testing.T) {
 		t.Fatalf("%d %v", status, env)
 	}
 	data := env["data"].(map[string]any)
-	if f.before != 12 || data["balance"] != float64(30) || data["next_before"] != float64(7) || len(data["entries"].([]any)) != 2 {
-		t.Errorf("before = %d, data = %v", f.before, data)
+	if _, more := data["next_before"]; f.before != 12 || data["balance"] != float64(30) || more || len(data["entries"].([]any)) != 2 {
+		t.Errorf("last page: before = %d, data = %v", f.before, data)
 	}
 	if status, _ := call(t, newRouter(f), http.MethodGet, "/api/v1/admin/wallets/u1?before=x", "reader", ""); status != 422 {
 		t.Errorf("bad cursor: %d", status)
 	}
 }
 
-func TestMeShowsPermissions(t *testing.T) {
+// A full page is not the last when older entries exist: next_before is the page's last id then, and
+// absent when the page is exactly the rest.
+func TestWalletNextBeforeOnlyWithMoreRows(t *testing.T) {
+	for rows, wantNext := range map[int]float64{50: 0, 51: 51, 80: 51} {
+		_, env := call(t, newRouter(&fake{rows: rows}), http.MethodGet, "/api/v1/admin/wallets/u1", "reader", "")
+		data := env["data"].(map[string]any)
+		next, has := data["next_before"].(float64)
+		if len(data["entries"].([]any)) != 50 || has != (wantNext != 0) || (has && next != 100-49) {
+			t.Errorf("%d rows: next_before = %v (has %v), entries = %d", rows, next, has, len(data["entries"].([]any)))
+		}
+	}
+}
+
+func TestMeShowsPermissionsAndPolicy(t *testing.T) {
 	_, env := call(t, newRouter(&fake{}), http.MethodGet, "/api/v1/admin/me", "reader", "")
 	data := env["data"].(map[string]any)
 	if data["subject"] != "staff-r" || len(data["permissions"].([]any)) != 1 {
 		t.Errorf("me = %v", data)
+	}
+	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0}
+	if got := data["settings"].(map[string]any); !maps.Equal(got, want) {
+		t.Errorf("settings = %v, want %v", got, want)
 	}
 }
 

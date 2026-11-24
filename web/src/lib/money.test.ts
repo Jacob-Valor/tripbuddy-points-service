@@ -14,8 +14,9 @@ describe("money", () => {
     expect(signedPoints(-1500)).toBe("−1,500");
     expect(signedPoints(0)).toBe("0");
   });
-  test("LAK is points × 10 and always labelled", () => {
-    expect(pointsToLAK(1225)).toBe(12250);
+  test("LAK is points × the server's rate and always labelled", () => {
+    expect(pointsToLAK(1225, 10)).toBe(12250);
+    expect(pointsToLAK(1225, 12)).toBe(14700);
     expect(formatLAK(12250)).toBe("12,250 LAK");
   });
   test("refuses fractions: points are whole numbers", () => {

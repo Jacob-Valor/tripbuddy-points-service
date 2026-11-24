@@ -14,21 +14,16 @@ import {
 } from "lucide-react";
 import { Tooltip } from "radix-ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { LIST_LIMIT } from "../../features/adjustments/status";
-import { useOpenAlerts } from "../../features/alerts/api";
-import { useAuth } from "../../features/auth/SessionProvider";
-import { can } from "../../features/auth/session";
-import { useKillSwitches } from "../../features/kill-switches/api";
-import { usePendingAdjustments } from "../../features/overview/api";
+import { useAuth, useCan } from "../../features/auth/SessionProvider";
 import { useRecentWallets } from "../../features/wallets/recent";
 import { agoParts } from "../../lib/ago";
 import { cn } from "../../lib/cn";
-import { config } from "../../lib/config";
+import { nonProdEnv } from "../../lib/config";
 import { type Translate, useI18n } from "../../lib/i18n";
 import { RUNBOOK_URL } from "../../lib/links";
-import { GOTO_KEYS } from "./goto";
 import { type NavCount, type NavIcon, type NavItem, visibleNav } from "./nav";
 import { type CountState, countText, type SidebarStatus, sidebarStatus } from "./status";
+import { useNavCounts } from "./useNavCounts";
 import type { SidebarMode } from "./useSidebarMode";
 
 const icons: Record<NavIcon, LucideIcon> = {
@@ -49,10 +44,6 @@ type Props = {
   onToggleCollapse: () => void;
 };
 
-type Query = { isSuccess: boolean; isError: boolean; dataUpdatedAt: number };
-// A count is known only once its query succeeded; a failed refetch marks it unknown again.
-const countOf = (q: Query, n: number): CountState => ({ n: q.isSuccess ? n : undefined, failed: q.isError, at: q.dataUpdatedAt });
-
 // Lao clusters break apart with letter-spacing, so the group labels drop it in Lao.
 const groupLabel =
   "px-2 pb-1 text-2xs font-semibold tracking-wider text-muted uppercase [html:lang(lo)_&]:text-xs [html:lang(lo)_&]:tracking-normal";
@@ -65,12 +56,9 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
   const { t } = useI18n();
   const rail = mode === "rail";
   const drawer = mode === "drawer";
-  const reads = can(session, "bp.read");
-  const alerts = useOpenAlerts({ enabled: reads });
-  const pending = usePendingAdjustments({ enabled: reads });
-  const switches = useKillSwitches({ enabled: reads });
-  const recent = useRecentWallets().slice(0, 3);
-  const env = config().environment;
+  const reads = useCan("bp.read");
+  const recent = useRecentWallets(3);
+  const env = nonProdEnv();
   // The scroll box fades its bottom edge only when the list really runs on below it (a fade on a
   // list that fits would dim the last row's focus ring for nothing).
   const scroller = useRef<HTMLDivElement>(null);
@@ -84,11 +72,7 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
     for (const child of el.children) ro.observe(child);
     return () => ro.disconnect();
   }, []);
-  const counts: Record<NavCount, CountState> = {
-    alerts: countOf(alerts, alerts.data?.length ?? 0),
-    pending: countOf(pending, pending.data?.length ?? 0),
-    off: countOf(switches, switches.data?.filter((s) => s.off).length ?? 0),
-  };
+  const counts = useNavCounts();
 
   return (
     <aside
@@ -115,7 +99,7 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
               <b className="text-lg leading-tight">Buddy Point</b>
               <small className="text-xs text-muted">{t("app.console")}</small>
             </span>
-            {env !== "prod" && (
+            {env && (
               <span className="rounded-nested bg-orange-bg px-1.5 py-0.5 text-2xs font-bold tracking-wider text-orange">
                 {env.toUpperCase()}
               </span>
@@ -279,7 +263,7 @@ function NavLink({
   const failed = count?.failed ?? false;
   // Until its count answers, a badge says so: the nav agrees with "Checking…" in the status line.
   const loading = count !== undefined && count.n === undefined && !failed;
-  const shown = countText(n, item.count === "pending" ? LIST_LIMIT : Number.POSITIVE_INFINITY);
+  const shown = count ? countText(count) : "0";
   // A count that could not load shows "?" rather than vanishing, which would read as "none".
   const badge = loading || failed || n > 0;
   const tone =
@@ -298,8 +282,7 @@ function NavLink({
       : n > 0
         ? countDetail(t, item.count, shown)
         : undefined;
-  const key = GOTO_KEYS[item.to];
-  const hint = key ? t("sidebar.goto", { k: key }) : undefined;
+  const hint = t("sidebar.goto", { k: item.goto.toUpperCase() });
   // The shortcut is the link's description, so it is announced on keyboard focus, not only shown
   // on mouse hover.
   const hintId = useId();

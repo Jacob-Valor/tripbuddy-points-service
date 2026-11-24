@@ -1,21 +1,24 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { components, paths } from "../../lib/api/generated/admin";
+import type { components } from "../../lib/api/generated/admin";
 import { points, unwrap } from "../../lib/api/points-client";
 
-type Page = paths["/api/v1/admin/wallets/{userID}"]["get"]["responses"]["200"]["content"]["application/json"]["data"];
+export type WalletPage = components["schemas"]["WalletPage"];
 export type Entry = components["schemas"]["Entry"];
+export type EntryType = components["schemas"]["EntryType"];
+export type EntryCategory = components["schemas"]["EntryCategory"];
 
-// Keyset pages of 50 entries, newest first (`before` = last id of the previous page).
+// Keyset pages, newest first: `before` is the last id of the previous page, and the server sends
+// `next_before` only while older entries exist.
 export function useWallet(userId: string) {
   return useInfiniteQuery({
     queryKey: ["wallet", userId],
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      unwrap<Page>(
+      unwrap<WalletPage>(
         points.GET("/api/v1/admin/wallets/{userID}", {
           params: { path: { userID: userId }, query: pageParam ? { before: pageParam } : {} },
         }),
       ),
-    getNextPageParam: (last) => ((last?.entries?.length ?? 0) === 50 ? last?.next_before : undefined),
+    getNextPageParam: (last) => last.next_before,
   });
 }

@@ -1,9 +1,8 @@
-import { ApiError } from "../lib/api/errors";
+import { errorText, isRefusal } from "../lib/api/errors";
 
-// A 4xx is the server answering "no" (not found, not allowed): show its words and offer no
-// Retry, it would only say the same. Anything else (5xx, no answer) is an outage: our message,
-// with Retry.
+// A refusal is the server answering "no": show its words and offer no Retry, it would only say the
+// same. Anything else is an outage: our message, with Retry.
 export function describeQueryError(e: unknown): { message: string | null; retry: boolean } {
-  if (e instanceof ApiError && e.status >= 400 && e.status < 500) return { message: `${e.code}: ${e.message}`, retry: false };
+  if (isRefusal(e)) return { message: errorText(e), retry: false };
   return { message: null, retry: true };
 }

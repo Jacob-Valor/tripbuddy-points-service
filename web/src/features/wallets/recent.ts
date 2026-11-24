@@ -1,40 +1,67 @@
-import { useEffect, useState } from "react";
-import { pushRecent, RECENT_KEY } from "./filter";
+import { useMemo, useSyncExternalStore } from "react";
 
-// The wallets staff opened last, newest first. Shown on the lookup page and in the sidebar; the
-// sidebar listens for RECENT_EVENT so it updates as soon as a wallet opens. Cleared on sign-out.
-export const RECENT_EVENT = "bp-recent-wallets";
+// The wallets staff opened last, newest first: kept in this browser, shown on the lookup page and
+// in the sidebar, and forgotten on sign-out (clearRecentWallets, shared machines). Everything about
+// the list lives here: its key, its cap, who is told when it changes.
+const KEY = "bp-recent-wallets";
+const MAX_RECENT = 5;
 
-type Readable = Pick<Storage, "getItem">;
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export function readRecent(storage: Readable): string[] {
+const listeners = new Set<() => void>();
+const notify = () => {
+  for (const l of listeners) l();
+};
+
+// In this tab through `notify`, and in other tabs through the browser's storage event.
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  addEventListener("storage", listener);
+  return () => {
+    listeners.delete(listener);
+    removeEventListener("storage", listener);
+  };
+}
+
+export function pushRecent(recent: readonly string[], userId: string): string[] {
+  const id = userId.trim();
+  if (!id) return [...recent];
+  return [id, ...recent.filter((r) => r !== id)].slice(0, MAX_RECENT);
+}
+
+function parse(raw: string | null): string[] {
   try {
-    const v: unknown = JSON.parse(storage.getItem(RECENT_KEY) ?? "[]");
+    const v: unknown = JSON.parse(raw ?? "[]");
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
   }
 }
 
-export function rememberWallet(storage: Pick<Storage, "getItem" | "setItem">, userId: string, notify: () => void): void {
+export function readRecent(storage: Pick<Storage, "getItem"> = localStorage): string[] {
+  return parse(storage.getItem(KEY));
+}
+
+export function rememberWallet(userId: string, storage: Store = localStorage): void {
   try {
-    storage.setItem(RECENT_KEY, JSON.stringify(pushRecent(readRecent(storage), userId)));
+    storage.setItem(KEY, JSON.stringify(pushRecent(readRecent(storage), userId)));
   } catch {
     return; // storage full or blocked: history is a convenience, never an error
   }
   notify();
 }
 
-export function useRecentWallets(): string[] {
-  const [list, setList] = useState(() => readRecent(localStorage));
-  useEffect(() => {
-    const update = () => setList(readRecent(localStorage));
-    addEventListener(RECENT_EVENT, update);
-    addEventListener("storage", update); // other tabs
-    return () => {
-      removeEventListener(RECENT_EVENT, update);
-      removeEventListener("storage", update);
-    };
-  }, []);
-  return list;
+export function clearRecentWallets(storage: Store = localStorage): void {
+  storage.removeItem(KEY);
+  notify();
+}
+
+// The list, newest first, at most `limit` of the stored five (the sidebar shows fewer than the lookup page).
+export function useRecentWallets(limit = MAX_RECENT): string[] {
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => localStorage.getItem(KEY),
+    () => null,
+  );
+  return useMemo(() => parse(raw).slice(0, limit), [raw, limit]);
 }
