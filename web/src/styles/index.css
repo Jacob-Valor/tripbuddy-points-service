@@ -153,13 +153,18 @@
   }
 }
 
+/* The root keeps the browser's 16 px: Tailwind's spacing is in rem, so a 14 px root would shrink
+   every padding and height by an eighth. Body text is 14 px (spec §1). */
 html {
   font-family: var(--font-sans);
-  font-size: var(--text-base);
   line-height: 1.55;
   background: var(--bg);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-size: var(--text-base);
 }
 
 :focus-visible {
