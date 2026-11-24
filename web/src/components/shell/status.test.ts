@@ -14,17 +14,18 @@ describe("sidebarStatus", () => {
     expect(sidebarStatus({ alerts: ok(0, 10), pending: ok(0, 10), off: ok(0, 10) }).state).toBe("clear");
   });
 
-  test("until the alerts arrive it says it is checking, rather than nothing", () => {
+  test("until every count has answered it says it is checking, so 'checked' never covers one of three", () => {
     expect(sidebarStatus({ alerts: waiting, pending: ok(3, 10), off: ok(0, 10) }).state).toBe("checking");
+    expect(sidebarStatus({ alerts: ok(0, 10), pending: waiting, off: ok(0, 10) }).state).toBe("checking");
   });
 
-  test("when the alerts fail it says it can't check, never 'all clear'", () => {
+  test("when the alerts fail it says it can't check, with no 'checked' time beside it", () => {
     const s = sidebarStatus({ alerts: { n: undefined, failed: true, at: 0 }, pending: ok(0, 10), off: ok(0, 10) });
-    expect(s.state).toBe("unknown");
+    expect(s).toEqual({ state: "unknown" });
   });
 
-  test("a count that failed or has not loaded does not make 'checked' look newer", () => {
-    const s = sidebarStatus({ alerts: ok(0, 9000), pending: { n: undefined, failed: true, at: 0 }, off: waiting });
+  test("a count that failed does not make 'checked' look newer", () => {
+    const s = sidebarStatus({ alerts: ok(0, 9000), pending: { n: undefined, failed: true, at: 0 }, off: ok(0, 9500) });
     expect(s).toMatchObject({ at: 9000 });
   });
 });

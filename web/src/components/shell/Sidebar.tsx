@@ -13,7 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Tooltip } from "radix-ui";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LIST_LIMIT } from "../../features/adjustments/status";
 import { useOpenAlerts } from "../../features/alerts/api";
 import { useAuth } from "../../features/auth/SessionProvider";
@@ -54,7 +54,8 @@ type Query = { isSuccess: boolean; isError: boolean; dataUpdatedAt: number };
 const countOf = (q: Query, n: number): CountState => ({ n: q.isSuccess ? n : undefined, failed: q.isError, at: q.dataUpdatedAt });
 
 // Lao clusters break apart with letter-spacing, so the group labels drop it in Lao.
-const groupLabel = "px-2 pb-1 text-2xs font-semibold tracking-wider text-muted uppercase [html:lang(lo)_&]:tracking-normal";
+const groupLabel =
+  "px-2 pb-1 text-2xs font-semibold tracking-wider text-muted uppercase [html:lang(lo)_&]:text-xs [html:lang(lo)_&]:tracking-normal";
 
 // Navigation first, then what staff reach for (recent wallets, runbooks), then the state of the
 // service and who is signed in. In the rail only icons, counts and status dots remain; names show
@@ -70,6 +71,19 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
   const switches = useKillSwitches({ enabled: reads });
   const recent = useRecentWallets().slice(0, 3);
   const env = config().environment;
+  // The scroll box fades its bottom edge only when the list really runs on below it (a fade on a
+  // list that fits would dim the last row's focus ring for nothing).
+  const scroller = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const check = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    for (const child of el.children) ro.observe(child);
+    return () => ro.disconnect();
+  }, []);
   const counts: Record<NavCount, CountState> = {
     alerts: countOf(alerts, alerts.data?.length ?? 0),
     pending: countOf(pending, pending.data?.length ?? 0),
@@ -111,11 +125,12 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
       </div>
 
       <Tooltip.Provider delayDuration={200}>
-        {/* Padding inside the scroll box keeps focus rings whole; the bottom edge fades when the
-            list runs on below it. */}
+        {/* Padding inside the scroll box keeps focus rings whole. */}
         <div
+          ref={scroller}
           className={cn(
-            "-my-1 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto py-1 [mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent)]",
+            "-my-1 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto py-1",
+            overflows && "[mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent)]",
             rail ? "items-center px-1" : "-mx-3 px-3",
           )}
         >
@@ -142,7 +157,8 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
           </nav>
 
           {!rail && reads && recent.length > 0 && (
-            <nav aria-label={t("sidebar.recent")} className="grid gap-0.5">
+            // Short windows keep the room for the navigation: recents go below 700px tall.
+            <nav aria-label={t("sidebar.recent")} className="grid gap-0.5 [@media(max-height:700px)]:hidden">
               <div className={groupLabel}>{t("sidebar.recent")}</div>
               {recent.map((id, i) => (
                 <Link
@@ -268,8 +284,8 @@ function NavLink({
           // The tint alone is 1.1:1; a 3px ink bar marks the current page at well over 3:1.
           "data-[status=active]:before:absolute data-[status=active]:before:inset-y-2 data-[status=active]:before:w-[3px] data-[status=active]:before:rounded-pill data-[status=active]:before:bg-ink data-[status=active]:before:content-['']",
           rail
-            ? "size-10 justify-center data-[status=active]:before:-left-3"
-            : cn("px-2 data-[status=active]:before:-left-2", drawer ? "min-h-11" : "h-9"),
+            ? "size-10 justify-center data-[status=active]:before:left-0"
+            : cn("px-2 data-[status=active]:before:left-0", drawer ? "min-h-11" : "h-9"),
         )}
       >
         <Icon aria-hidden className="size-[18px] shrink-0" />
@@ -309,7 +325,8 @@ function StatusLine({ rail, status }: { rail: boolean; status: SidebarStatus }) 
     const id = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(id);
   }, []);
-  const at = status.state === "checking" ? 0 : status.at;
+  // "checked" only beside a verdict: never next to "Checking…" or "Can't check alerts".
+  const at = "at" in status ? status.at : 0;
   const ago = agoParts(now - at);
   const checked = at ? t("sidebar.checked", { ago: t(`time.ago.${ago.unit}`, { n: ago.n }) }) : undefined;
   const tone = status.state === "open" ? "bg-red" : status.state === "clear" ? "bg-green" : "bg-muted";

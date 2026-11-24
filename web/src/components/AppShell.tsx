@@ -32,7 +32,8 @@ export function AppShell() {
   // behind is inert (see below) and does not scroll, and Esc closes it.
   useEffect(() => {
     if (!drawerOpen) return;
-    document.querySelector<HTMLElement>("#sidebar nav a")?.focus();
+    // After the drawer is visible: focusing it in the same frame it stops being hidden does nothing.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>("#sidebar nav a")?.focus()));
     const html = document.documentElement;
     const overflow = html.style.overflow;
     html.style.overflow = "hidden";

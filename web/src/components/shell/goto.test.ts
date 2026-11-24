@@ -32,9 +32,14 @@ describe("nextGoto", () => {
 
 describe("gotoKey", () => {
   // On a Lao layout e.key is a Lao letter ("ເ" on the G key); the physical key is still KeyG.
-  test("reads the physical key, so the shortcuts work on any keyboard layout", () => {
+  test("on a non-Latin layout (Lao) the physical key is used", () => {
     expect(gotoKey({ code: "KeyG", key: "ເ" })).toBe("g");
     expect(gotoKey({ code: "KeyW", key: "ໄ" })).toBe("w");
+  });
+
+  test("on a Latin layout the letter printed on the key counts (AZERTY's A is KeyQ)", () => {
+    expect(gotoKey({ code: "KeyQ", key: "a" })).toBe("a");
+    expect(gotoKey({ code: "KeyG", key: "G" })).toBe("g");
   });
 
   test("keys that are not letters pass through unchanged", () => {
