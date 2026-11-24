@@ -5,8 +5,8 @@ import { type AdjustmentStatus, adjustmentsQuery } from "./status";
 
 export type Adjustment = components["schemas"]["Adjustment"];
 
-export function useAdjustments(status?: AdjustmentStatus) {
-  const { queryKey, params } = adjustmentsQuery(status);
+export function useAdjustments(status?: AdjustmentStatus, userId?: string) {
+  const { queryKey, params } = adjustmentsQuery(status, userId);
   return useQuery({
     queryKey,
     queryFn: () => unwrap<Adjustment[]>(points.GET("/api/v1/admin/adjustments", { params: { query: params } })),

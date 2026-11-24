@@ -33,6 +33,20 @@ describe("adjustmentsQuery", () => {
   test("each status has its own cache entry", () => {
     expect(adjustmentsQuery("pending").queryKey).not.toEqual(adjustmentsQuery("approved").queryKey);
   });
+
+  test("a member's requests are filtered by the server, with or without a status", () => {
+    expect(adjustmentsQuery("pending", "u_1").params).toEqual({ status: "pending", user_id: "u_1", limit: 200 });
+    expect(adjustmentsQuery(undefined, "u_1").params).toEqual({ user_id: "u_1", limit: 200 });
+  });
+
+  test("one member's list never shares a cache entry with everyone's", () => {
+    expect(adjustmentsQuery("pending", "u_1").queryKey).not.toEqual(adjustmentsQuery("pending").queryKey);
+    expect(adjustmentsQuery("pending", "u_1").queryKey).not.toEqual(adjustmentsQuery("pending", "u_2").queryKey);
+  });
+
+  test("a blank member id means everyone", () => {
+    expect(adjustmentsQuery("pending", "  ")).toEqual(adjustmentsQuery("pending"));
+  });
 });
 
 describe("filterAdjustments", () => {

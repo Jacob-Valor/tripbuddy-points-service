@@ -172,5 +172,7 @@
   "time.ago.s": "{n} s ago",
   "time.ago.min": "{n} min ago",
   "time.ago.h": "{n} h ago",
-  "time.ago.d": "{n} d ago"
+  "time.ago.d": "{n} d ago",
+  "adj.member": "Member",
+  "adj.clearMember": "Show every member"
 }

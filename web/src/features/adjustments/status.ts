@@ -6,12 +6,17 @@ export const STATUSES: AdjustmentStatus[] = ["pending", "approved", "rejected"];
 // The contract's maximum page. The server's default is 50, newest first.
 export const LIST_LIMIT = 200;
 
-// Status is the server's filter: filtering a capped page in the browser lost older pending
-// requests. Every view of one status shares a cache entry (the sidebar badge, the Pending tab).
-export function adjustmentsQuery(status: AdjustmentStatus | undefined) {
+// Status and member are the server's filters: filtering a capped page in the browser lost older
+// requests. Every view of one filter shares a cache entry (the sidebar badge, the Pending tab).
+export function adjustmentsQuery(status: AdjustmentStatus | undefined, userId?: string) {
+  const user = userId?.trim() || null;
   return {
-    queryKey: ["adjustments", { status: status ?? null }] as const,
-    params: status ? { status, limit: LIST_LIMIT } : { limit: LIST_LIMIT },
+    queryKey: ["adjustments", { status: status ?? null, user }] as const,
+    params: {
+      ...(status && { status }),
+      ...(user && { user_id: user }),
+      limit: LIST_LIMIT,
+    },
   };
 }
 

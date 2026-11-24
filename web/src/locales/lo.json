@@ -172,5 +172,7 @@
   "time.ago.s": "{n} ວິນາທີກ່ອນ",
   "time.ago.min": "{n} ນາທີກ່ອນ",
   "time.ago.h": "{n} ຊົ່ວໂມງກ່ອນ",
-  "time.ago.d": "{n} ມື້ກ່ອນ"
+  "time.ago.d": "{n} ມື້ກ່ອນ",
+  "adj.member": "ສະມາຊິກ",
+  "adj.clearMember": "ສະແດງທຸກສະມາຊິກ"
 }
