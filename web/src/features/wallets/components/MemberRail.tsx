@@ -31,9 +31,10 @@ export function MemberRail({ userId }: { userId: string }) {
           <p className="m-0 text-sm text-muted">{t("wallet.noneWaiting")}</p>
         ) : (
           pending.data.map((a) => (
-            <div key={a.id} className="grid gap-1.5 rounded-control border border-line bg-raised p-3">
+            <div key={a.id} className="grid gap-1.5 rounded-nested border border-line bg-raised p-3">
               <span className="flex items-baseline justify-between gap-2">
-                <Points value={a.amount} signed />
+                {/* Not in the wallet yet: ink, not the green of a real gain. */}
+                <Points value={a.amount} signed className="text-ink" />
                 <Pill tone="warn">{t("adj.status.pending")}</Pill>
               </span>
               <span className="text-ink-2">{a.reason}</span>
@@ -60,7 +61,7 @@ export function MemberRail({ userId }: { userId: string }) {
               key={a.id}
               to="/adjustments/$adjustmentId"
               params={{ adjustmentId: a.id }}
-              className="grid gap-1 rounded-control border border-line bg-raised p-3 hover:bg-hover"
+              className="grid gap-1 rounded-nested border border-line bg-raised p-3 hover:bg-hover"
             >
               <span className="flex items-baseline justify-between gap-2">
                 <Points value={a.amount} signed />

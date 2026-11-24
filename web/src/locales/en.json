@@ -200,5 +200,6 @@
   "wallet.rule.lock": "Lock",
   "wallet.rule.lockText": "7 days after earning",
   "wallet.rule.second": "Second person",
-  "wallet.rule.secondText": "over {n} points"
+  "wallet.rule.secondText": "over {n} points",
+  "time.laos": "Laos time"
 }

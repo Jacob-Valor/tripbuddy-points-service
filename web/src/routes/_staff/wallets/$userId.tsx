@@ -51,14 +51,17 @@ function WalletView({ userId }: { userId: string }) {
           <WalletIcon aria-hidden />
         </span>
         <div className="grid min-w-0 flex-1 gap-0.5">
-          <h1 className="m-0 flex min-w-0 items-center gap-2 font-mono text-2xl font-bold tracking-tight max-[600px]:text-lg">
-            <span className="[overflow-wrap:anywhere]">{userId}</span>
+          {/* The copy button sits beside the heading, so the heading's name is just the id. */}
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="m-0 min-w-0 font-mono text-2xl font-bold tracking-tight [overflow-wrap:anywhere] max-[600px]:text-lg">
+              {userId}
+            </h1>
             <CopyButton value={userId} label={t("wallet.userId")} />
-          </h1>
+          </div>
           <span className="flex items-center gap-1.5 text-sm text-muted [&_svg]:size-4">
             <Clock aria-hidden />
             {first ? (
-              `${t("wallet.lastActivity")}: ${first.last_activity_at ? formatVientiane(first.last_activity_at) : "—"}`
+              `${t("wallet.lastActivity")}: ${first.last_activity_at ? `${formatVientiane(first.last_activity_at)} (${t("time.laos")})` : "—"}`
             ) : (
               <Skeleton className="h-3.5 w-44" />
             )}

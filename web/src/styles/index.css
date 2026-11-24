@@ -167,9 +167,12 @@ body {
   font-size: var(--text-base);
 }
 
+/* Yellow alone is 1.4:1 on white (WCAG 1.4.11 wants 3:1): an ink ring fills the 2px gap, so the
+   indicator reads on every surface in both themes while the accent stays the visible colour. */
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--ink);
 }
 
 /* In a layer so utilities (text-2xl, text-xs) can override them. */

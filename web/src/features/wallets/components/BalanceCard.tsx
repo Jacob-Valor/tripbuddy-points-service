@@ -47,7 +47,7 @@ export function BalanceCard({
         >
           {balance > 0 && <span className="h-full bg-ink-2" style={{ width: `${spendPct}%` }} />}
           {locked > 0 && (
-            <span className="h-full flex-1 bg-[repeating-linear-gradient(-45deg,var(--line-strong),var(--line-strong)_3px,transparent_3px,transparent_6px)]" />
+            <span className="h-full flex-1 bg-surface bg-[repeating-linear-gradient(-45deg,var(--muted),var(--muted)_2px,transparent_2px,transparent_5px)] shadow-[inset_0_0_0_1px_var(--muted)]" />
           )}
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -56,7 +56,7 @@ export function BalanceCard({
             label={t("wallet.locked")}
             help={t("wallet.lockedHelp")}
             value={locked}
-            swatch="border border-line-strong bg-[repeating-linear-gradient(-45deg,var(--line-strong),var(--line-strong)_2px,transparent_2px,transparent_4px)]"
+            swatch="border border-muted bg-[repeating-linear-gradient(-45deg,var(--muted),var(--muted)_2px,transparent_2px,transparent_4px)]"
           />
         </div>
       </div>

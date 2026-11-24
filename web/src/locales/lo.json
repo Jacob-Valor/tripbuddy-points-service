@@ -200,5 +200,6 @@
   "wallet.rule.lock": "ການລັອກ",
   "wallet.rule.lockText": "7 ມື້ຫຼັງຈາກໄດ້ຮັບ",
   "wallet.rule.second": "ຄົນທີສອງ",
-  "wallet.rule.secondText": "ເກີນ {n} ຄະແນນ"
+  "wallet.rule.secondText": "ເກີນ {n} ຄະແນນ",
+  "time.laos": "ເວລາລາວ"
 }
