@@ -31,9 +31,13 @@ export function formatTimeVientiane(iso: string): string {
   return time.format(new Date(iso));
 }
 
-// A Vientiane calendar day ("2026-11-21") as "21 Nov", in the reader's language.
+// Lao month abbreviations, spelled out: Chromium ships without Lao locale data, so Intl's lo-LA
+// falls back to English ("Nov 21") there.
+const LAO_MONTHS = ["ມ.ກ.", "ກ.ພ.", "ມ.ນ.", "ມ.ສ.", "ພ.ພ.", "ມິ.ຖ.", "ກ.ລ.", "ສ.ຫ.", "ກ.ຍ.", "ຕ.ລ.", "ພ.ຈ.", "ທ.ວ."];
+const enDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+// A Vientiane calendar day ("2026-11-21") as "21 Nov" or "21 ພ.ຈ.".
 export function formatDay(day: string, lang: "lo" | "en"): string {
-  return new Intl.DateTimeFormat(lang === "lo" ? "lo-LA" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(
-    new Date(`${day}T00:00:00Z`),
-  );
+  const d = new Date(`${day}T00:00:00Z`);
+  return lang === "lo" ? `${d.getUTCDate()} ${LAO_MONTHS[d.getUTCMonth()]}` : enDay.format(d);
 }
