@@ -18,10 +18,11 @@ test("two people: A requests 2,000 points, A cannot approve, B approves, the wal
   await form.getByLabel("Points (negative to take away)").fill("2000");
   await expect(form.getByText("needs a second person")).toBeVisible();
   await form.getByLabel("Reason (at least 5 characters)").fill("e2e event prize");
-  await form.getByRole("button", { name: "Confirm" }).click();
+  await form.getByRole("button", { name: "Send for approval" }).click();
 
-  await expect(a.getByRole("heading", { name: "Adjustment" })).toBeVisible();
-  await expect(a.getByText("Pending")).toBeVisible();
+  await a.waitForURL(/\/adjustments\/[0-9a-f-]{36}$/);
+  await expect(a.getByRole("heading", { name: /^Adjustment\b(?!s)/ })).toBeVisible();
+  await expect(a.getByRole("main").getByText("Pending", { exact: true })).toBeVisible();
   await expect(a.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await expect(a.getByText("Another person must approve your request.")).toBeVisible();
   const detailUrl = a.url();
@@ -36,10 +37,10 @@ test("two people: A requests 2,000 points, A cannot approve, B approves, the wal
   await expect(b.getByText("Approved", { exact: true })).toBeVisible();
 
   await b.getByRole("link", { name: user }).click();
-  await expect(b.getByRole("heading", { name: `Wallets: ${user}` })).toBeVisible();
+  await expect(b.getByRole("heading", { name: user })).toBeVisible();
   await expect(b.getByText("2,000", { exact: true }).first()).toBeVisible();
   const entry = b.getByRole("table", { name: "Ledger entries" }).getByRole("row", { name: /e2e event prize/ });
-  await expect(entry.getByRole("code").filter({ hasText: /^admin$/ })).toBeVisible();
+  await expect(entry.getByText("admin", { exact: true })).toBeVisible();
 });
 
 test("finance downloads a stored monthly report checked against its sha256", async ({ page }) => {
