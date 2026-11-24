@@ -150,5 +150,6 @@
   "perm.bp.adjust": "Ask for point adjustments",
   "perm.bp.approve": "Approve or reject other people's adjustments",
   "perm.bp.kill_switch": "Turn kill switches off and on",
-  "perm.bp.report": "Download the monthly report"
+  "perm.bp.report": "Download the monthly report",
+  "adj.capped": "Showing the latest {n}. The filter only searches these."
 }

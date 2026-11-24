@@ -3,6 +3,7 @@ import { FileText, Search, Wallet } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useAuth } from "../../features/auth/SessionProvider";
+import { can } from "../../features/auth/session";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import { visibleNav } from "./nav";
@@ -28,7 +29,7 @@ export function SearchPalette() {
         .map((i) => ({ kind: "page", label: t(i.key), to: i.to })),
     [session, t],
   );
-  const items = matchPalette(q, pages);
+  const items = matchPalette(q, pages, { wallets: can(session, "bp.read") });
 
   // ⌘K / Ctrl+K anywhere; "/" when not typing in a field.
   useEffect(() => {

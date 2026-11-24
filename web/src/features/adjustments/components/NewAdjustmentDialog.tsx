@@ -46,13 +46,21 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
     }
   });
 
+  // Closing throws away what was typed: the next open starts from this page's user, never a
+  // half-filled points write from earlier.
+  const close = () => {
+    setOpen(false);
+    setServerError(null);
+    reset();
+  };
+
   return (
     <>
       <Button variant="primary" onClick={() => setOpen(true)}>
         <Plus aria-hidden />
         {t("adj.new")}
       </Button>
-      <Sheet open={open} onOpenChange={setOpen} title={t("adj.new")} description={t("adj.newHelp")}>
+      <Sheet open={open} onOpenChange={(o) => (o ? setOpen(true) : close())} title={t("adj.new")} description={t("adj.newHelp")}>
         <form onSubmit={submit} className="grid gap-5">
           <Label>
             {t("adj.user")}
@@ -101,7 +109,7 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
             </p>
           )}
           <div className="flex justify-end gap-2 border-t border-line pt-4">
-            <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+            <Button onClick={close}>{t("common.cancel")}</Button>
             <Button type="submit" variant="primary" disabled={formState.isSubmitting}>
               {second ? t("adj.sendForApproval") : t("adj.applyNow")}
             </Button>

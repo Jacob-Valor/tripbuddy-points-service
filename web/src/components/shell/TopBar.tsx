@@ -3,7 +3,7 @@ import { Bell, ChevronRight, Menu } from "lucide-react";
 import type { ReactNode } from "react";
 import { useOpenAlerts } from "../../features/alerts/api";
 import { useAuth } from "../../features/auth/SessionProvider";
-import { cn } from "../../lib/cn";
+import { can } from "../../features/auth/session";
 import { useI18n } from "../../lib/i18n";
 import { AccountMenu } from "./AccountMenu";
 import { groupOf, visibleNav } from "./nav";
@@ -12,7 +12,8 @@ export function TopBar({ navOpen, onMenu, search }: { navOpen: boolean; onMenu: 
   const { t } = useI18n();
   const { session } = useAuth();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const alerts = useOpenAlerts();
+  const reads = can(session, "bp.read");
+  const alerts = useOpenAlerts({ enabled: reads });
   const open = alerts.data?.length ?? 0;
   const group = groupOf(path);
   const page = visibleNav(session)
@@ -42,22 +43,20 @@ export function TopBar({ navOpen, onMenu, search }: { navOpen: boolean; onMenu: 
         </b>
       </nav>
       {search}
-      <Link
-        to="/alerts"
-        aria-label={t("shell.alertsOpen", { n: open })}
-        className="relative grid size-9 place-items-center rounded-control text-ink-2 hover:bg-hover hover:text-ink [&_svg]:size-5"
-      >
-        <Bell aria-hidden />
-        {open > 0 && (
-          <span
-            className={cn(
-              "num absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-pill bg-red px-1 text-2xs font-bold text-on-red",
-            )}
-          >
-            {open}
-          </span>
-        )}
-      </Link>
+      {reads && (
+        <Link
+          to="/alerts"
+          aria-label={t("shell.alertsOpen", { n: open })}
+          className="relative grid size-9 place-items-center rounded-control text-ink-2 hover:bg-hover hover:text-ink [&_svg]:size-5"
+        >
+          <Bell aria-hidden />
+          {open > 0 && (
+            <span className="num absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-pill bg-red px-1 text-2xs font-bold text-on-red">
+              {open}
+            </span>
+          )}
+        </Link>
+      )}
       <AccountMenu />
     </header>
   );

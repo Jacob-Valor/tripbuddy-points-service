@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Adjustment } from "./api";
-import { countByStatus, filterAdjustments } from "./status";
+import { adjustmentsQuery, filterAdjustments, LIST_LIMIT } from "./status";
 
-const adj = (id: string, status: Adjustment["status"], user_id: string, reason: string): Adjustment => ({
+const adj = (id: string, user_id: string, reason: string): Adjustment => ({
   id,
-  status,
+  status: "approved",
   user_id,
   reason,
   amount: 100,
@@ -13,44 +13,40 @@ const adj = (id: string, status: Adjustment["status"], user_id: string, reason: 
   requested_by: "staff-a",
 });
 const list = [
-  adj("1", "pending", "u_alice", "Lost voucher"),
-  adj("2", "approved", "u_bob", "smoke prize"),
-  adj("3", "approved", "u_carol", "Event PRIZE"),
-  adj("4", "rejected", "u_dave", "duplicate"),
+  adj("1", "u_alice", "Lost voucher"),
+  adj("2", "u_bob", "smoke prize"),
+  adj("3", "u_carol", "Event PRIZE"),
+  adj("4", "u_dave", "duplicate"),
 ];
 
-describe("countByStatus", () => {
-  test("counts every status and the total", () => {
-    expect(countByStatus(list)).toEqual({ all: 4, pending: 1, approved: 2, rejected: 1 });
+describe("adjustmentsQuery", () => {
+  // The server defaults to the 50 newest; a tab that filtered those in the browser lost older
+  // pending requests. Status is the server's filter, and the list asks for the contract maximum.
+  test("a status tab asks the server for that status, up to the maximum", () => {
+    expect(adjustmentsQuery("pending").params).toEqual({ status: "pending", limit: 200 });
   });
 
-  test("an empty list counts zero everywhere", () => {
-    expect(countByStatus([])).toEqual({ all: 0, pending: 0, approved: 0, rejected: 0 });
+  test("All asks for every status, up to the maximum", () => {
+    expect(adjustmentsQuery(undefined).params).toEqual({ limit: LIST_LIMIT });
+  });
+
+  test("each status has its own cache entry", () => {
+    expect(adjustmentsQuery("pending").queryKey).not.toEqual(adjustmentsQuery("approved").queryKey);
   });
 });
 
 describe("filterAdjustments", () => {
-  const ids = (status: Adjustment["status"] | undefined, text: string) =>
-    filterAdjustments(list, { status, text }).map((a) => a.id);
+  const ids = (text: string) => filterAdjustments(list, text).map((a) => a.id);
 
-  test("no status and no text keeps everything", () => {
-    expect(ids(undefined, "")).toEqual(["1", "2", "3", "4"]);
-  });
-
-  test("a status keeps only that status", () => {
-    expect(ids("approved", "")).toEqual(["2", "3"]);
+  test("no text keeps everything", () => {
+    expect(ids("")).toEqual(["1", "2", "3", "4"]);
   });
 
   test("text matches the reason without caring about case", () => {
-    expect(ids(undefined, "prize")).toEqual(["2", "3"]);
+    expect(ids("prize")).toEqual(["2", "3"]);
   });
 
   test("text matches the user id, trimmed", () => {
-    expect(ids(undefined, "  u_dave ")).toEqual(["4"]);
-  });
-
-  test("status and text combine", () => {
-    expect(ids("approved", "carol")).toEqual(["3"]);
-    expect(ids("pending", "prize")).toEqual([]);
+    expect(ids("  u_dave ")).toEqual(["4"]);
   });
 });

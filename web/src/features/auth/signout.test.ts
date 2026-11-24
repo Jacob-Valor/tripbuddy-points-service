@@ -7,8 +7,27 @@ const setup = () => {
   queryClient.setQueryData(["wallet", "u_1"], { balance: 2000 });
   let invalidated = 0;
   const router = { invalidate: () => void invalidated++ };
-  return { queryClient, router, invalidated: () => invalidated };
+  const kept = new Map([
+    ["bp-recent-wallets", '["u_1"]'],
+    ["theme", "dark"],
+  ]);
+  const storage = { removeItem: (k: string) => void kept.delete(k) };
+  return { queryClient, router, storage, kept, invalidated: () => invalidated };
 };
+
+describe("afterSessionChange storage", () => {
+  test("signing out forgets the wallets this person looked up, and only that", () => {
+    const s = setup();
+    afterSessionChange(true, false, s);
+    expect([...s.kept.keys()]).toEqual(["theme"]);
+  });
+
+  test("a renewal keeps them", () => {
+    const s = setup();
+    afterSessionChange(true, true, s);
+    expect(s.kept.has("bp-recent-wallets")).toBe(true);
+  });
+});
 
 describe("afterSessionChange", () => {
   test("signing out drops every cached answer and re-checks the route guards", () => {

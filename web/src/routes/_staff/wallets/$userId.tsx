@@ -18,9 +18,15 @@ import { useI18n } from "../../../lib/i18n";
 
 export const Route = createFileRoute("/_staff/wallets/$userId")({ component: Wallet });
 
+// Keyed by user: moving from one wallet to another (palette, links) starts a fresh page, so no
+// filter or half-filled adjustment carries over to the wrong member.
 function Wallet() {
-  const { t } = useI18n();
   const { userId } = Route.useParams();
+  return <WalletView key={userId} userId={userId} />;
+}
+
+function WalletView({ userId }: { userId: string }) {
+  const { t } = useI18n();
   const q = useWallet(userId);
   const [types, setTypes] = useState<string[]>([]);
   const loaded = q.isSuccess;

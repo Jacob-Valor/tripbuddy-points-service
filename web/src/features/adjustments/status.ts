@@ -3,20 +3,20 @@ import type { Adjustment } from "./api";
 export type AdjustmentStatus = Adjustment["status"];
 export const STATUSES: AdjustmentStatus[] = ["pending", "approved", "rejected"];
 
-export function countByStatus(list: Adjustment[]): Record<AdjustmentStatus | "all", number> {
-  const n = { all: list.length, pending: 0, approved: 0, rejected: 0 };
-  for (const a of list) n[a.status]++;
-  return n;
+// The contract's maximum page. The server's default is 50, newest first.
+export const LIST_LIMIT = 200;
+
+// Status is the server's filter: filtering a capped page in the browser lost older pending
+// requests. Every view of one status shares a cache entry (the sidebar badge, the Pending tab).
+export function adjustmentsQuery(status: AdjustmentStatus | undefined) {
+  return {
+    queryKey: ["adjustments", { status: status ?? null }] as const,
+    params: status ? { status, limit: LIST_LIMIT } : { limit: LIST_LIMIT },
+  };
 }
 
-export function filterAdjustments(
-  list: Adjustment[],
-  { status, text }: { status: AdjustmentStatus | undefined; text: string },
-): Adjustment[] {
+export function filterAdjustments(list: Adjustment[], text: string): Adjustment[] {
   const needle = text.trim().toLowerCase();
-  return list.filter(
-    (a) =>
-      (!status || a.status === status) &&
-      (!needle || a.user_id.toLowerCase().includes(needle) || a.reason.toLowerCase().includes(needle)),
-  );
+  if (!needle) return list;
+  return list.filter((a) => a.user_id.toLowerCase().includes(needle) || a.reason.toLowerCase().includes(needle));
 }

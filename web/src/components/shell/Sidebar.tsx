@@ -3,6 +3,7 @@ import { ArrowUpDown, Bell, FileText, LayoutGrid, type LucideIcon, Power, Wallet
 import { Tooltip } from "radix-ui";
 import { useOpenAlerts } from "../../features/alerts/api";
 import { useAuth } from "../../features/auth/SessionProvider";
+import { can } from "../../features/auth/session";
 import { usePendingAdjustments } from "../../features/overview/api";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
@@ -23,8 +24,9 @@ const rail = "min-[601px]:max-[1099px]:sr-only";
 export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }) {
   const { session } = useAuth();
   const { t } = useI18n();
-  const alerts = useOpenAlerts();
-  const pending = usePendingAdjustments();
+  const reads = can(session, "bp.read");
+  const alerts = useOpenAlerts({ enabled: reads });
+  const pending = usePendingAdjustments({ enabled: reads });
   const counts = {
     alerts: alerts.data?.length ?? 0,
     pending: pending.data?.length ?? 0,

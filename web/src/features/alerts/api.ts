@@ -18,6 +18,6 @@ export function useAlerts() {
 
 const openOnly = (all: Alert[]) => all.filter((a) => !a.resolved);
 
-export function useOpenAlerts() {
-  return useQuery({ ...alertsQuery, select: openOnly });
+export function useOpenAlerts({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...alertsQuery, select: openOnly, enabled });
 }

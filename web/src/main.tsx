@@ -28,7 +28,7 @@ function App() {
   const had = useRef(auth.session !== null);
   // Runs after RouterProvider has the new context, so the re-run guards see the missing session.
   useEffect(() => {
-    afterSessionChange(had.current, auth.session !== null, { queryClient, router });
+    afterSessionChange(had.current, auth.session !== null, { queryClient, router, storage: localStorage });
     had.current = auth.session !== null;
   }, [auth.session]);
   return <RouterProvider router={router} context={{ auth, queryClient }} />;
