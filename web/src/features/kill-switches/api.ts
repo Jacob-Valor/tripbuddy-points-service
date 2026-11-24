@@ -6,8 +6,12 @@ export type KillSwitch = components["schemas"]["KillSwitch"];
 
 const key = ["kill-switches"] as const;
 
-export function useKillSwitches() {
-  return useQuery({ queryKey: key, queryFn: () => unwrap<KillSwitch[]>(points.GET("/api/v1/admin/kill-switches")) });
+export function useKillSwitches({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: key,
+    enabled,
+    queryFn: () => unwrap<KillSwitch[]>(points.GET("/api/v1/admin/kill-switches")),
+  });
 }
 
 export function useSetKillSwitch() {

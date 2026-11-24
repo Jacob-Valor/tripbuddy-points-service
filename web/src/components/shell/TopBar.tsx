@@ -20,7 +20,7 @@ export function TopBar({ navOpen, onMenu, search }: { navOpen: boolean; onMenu: 
     .flatMap((g) => g.items)
     .find((i) => (i.to === "/" ? path === "/" : path === i.to || path.startsWith(`${i.to}/`)));
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-bg px-6 max-[600px]:px-3">
+    <header className="sticky top-(--env-h) z-30 flex h-14 items-center gap-3 border-b border-line bg-bg px-6 max-[600px]:px-3">
       <button
         type="button"
         onClick={onMenu}

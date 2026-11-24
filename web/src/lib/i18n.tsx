@@ -7,7 +7,8 @@ export type I18nKey = keyof typeof en;
 type Key = I18nKey;
 const dicts: Record<Lang, Record<Key, string>> = { en, lo };
 
-type I18n = { lang: Lang; setLang: (l: Lang) => void; t: (k: Key, vars?: Record<string, string | number>) => string };
+export type Translate = (k: Key, vars?: Record<string, string | number>) => string;
+type I18n = { lang: Lang; setLang: (l: Lang) => void; t: Translate };
 const Ctx = createContext<I18n | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {

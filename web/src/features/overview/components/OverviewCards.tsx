@@ -8,13 +8,12 @@ import { Skeleton } from "../../../components/ui/skeleton";
 import { cn } from "../../../lib/cn";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
+import { RUNBOOK_URL } from "../../../lib/links";
 import { useAdjustments } from "../../adjustments/api";
 import { AdjustmentTable } from "../../adjustments/components/AdjustmentTable";
 import { type Alert, useOpenAlerts } from "../../alerts/api";
 import { useKillSwitches } from "../../kill-switches/api";
 import { usePendingAdjustments } from "../api";
-
-export const RUNBOOK_URL = "https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md";
 
 // The first screen answers "is anything wrong?" (AdminDashboard §4.5, spec §7).
 export function OverviewCards() {

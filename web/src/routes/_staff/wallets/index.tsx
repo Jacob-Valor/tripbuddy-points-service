@@ -5,25 +5,16 @@ import { PageHeader } from "../../../components/PageHeader";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { Input, Label } from "../../../components/ui/input";
-import { RECENT_KEY } from "../../../features/wallets/filter";
+import { useRecentWallets } from "../../../features/wallets/recent";
 import { useI18n } from "../../../lib/i18n";
 
 export const Route = createFileRoute("/_staff/wallets/")({ component: WalletSearch });
-
-function readRecent(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
 
 function WalletSearch() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [userId, setUserId] = useState("");
-  const recent = readRecent();
+  const recent = useRecentWallets();
   return (
     <>
       <PageHeader title={t("nav.wallets")} subtitle={t("wallet.lookupHelp")} />
