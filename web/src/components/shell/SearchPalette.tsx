@@ -9,6 +9,8 @@ import { visibleNav } from "./nav";
 import { matchPalette, type PaletteItem } from "./palette";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+// The only field in a modal dialog: the caret marks focus, a ring around it would only add noise.
+const field = "h-full flex-1 bg-transparent text-base outline-none placeholder:text-muted"; // design-qa: allow FOCUS_REMOVED
 
 export function SearchPalette() {
   const { t } = useI18n();
@@ -98,7 +100,7 @@ export function SearchPalette() {
                 else return;
                 e.preventDefault();
               }}
-              className="h-full flex-1 bg-transparent text-base outline-none placeholder:text-muted"
+              className={field}
             />
             <kbd className="rounded-nested border border-line px-1.5 font-sans text-2xs text-muted">Esc</kbd>
           </div>

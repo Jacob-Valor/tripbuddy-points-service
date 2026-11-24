@@ -23,7 +23,8 @@ export function DataTable<T extends RowData>({
   if (loading) return <Skeleton className="h-32 w-full rounded-card" />;
   return (
     <div className="overflow-x-auto rounded-card border border-line bg-surface shadow-card">
-      <table className="w-full border-collapse text-base" aria-label={label}>
+      {/* A floor on the width: on phones the table scrolls inside its card instead of squeezing ids. */}
+      <table className="w-full min-w-[44rem] border-collapse text-base" aria-label={label}>
         <thead className="bg-raised">
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>

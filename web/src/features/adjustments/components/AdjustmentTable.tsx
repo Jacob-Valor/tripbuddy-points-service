@@ -18,7 +18,7 @@ export function AdjustmentTable({ rows, loading }: { rows: Adjustment[] | undefi
         <Link
           to="/adjustments/$adjustmentId"
           params={{ adjustmentId: c.row.original.id }}
-          className="font-semibold whitespace-nowrap hover:underline"
+          className="inline-flex min-h-6 items-center font-semibold whitespace-nowrap hover:underline"
         >
           {formatVientiane(c.getValue())}
         </Link>
@@ -30,7 +30,7 @@ export function AdjustmentTable({ rows, loading }: { rows: Adjustment[] | undefi
         <Link
           to="/wallets/$userId"
           params={{ userId: c.getValue() }}
-          className="mono text-ink-2 [overflow-wrap:anywhere] hover:text-ink hover:underline"
+          className="mono inline-flex min-h-6 items-center whitespace-nowrap text-ink-2 hover:text-ink hover:underline"
         >
           {c.getValue()}
         </Link>

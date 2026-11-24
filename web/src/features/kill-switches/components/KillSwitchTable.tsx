@@ -45,7 +45,7 @@ export function KillSwitchTable() {
             aria-checked={!sw.off}
             aria-label={t("ks.toggle", { key: sw.key, state: state(sw.off) })}
             onClick={() => setTarget({ key: sw.key, off: !sw.off })}
-            className="group inline-flex items-center gap-2 text-sm font-semibold"
+            className="group inline-flex min-h-7 items-center gap-2 text-sm font-semibold"
           >
             <span aria-hidden className={cn("relative h-6 w-10 rounded-pill", sw.off ? "bg-red" : "bg-green")}>
               <span

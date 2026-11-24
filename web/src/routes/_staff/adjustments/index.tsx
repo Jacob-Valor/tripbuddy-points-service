@@ -12,6 +12,9 @@ import { type AdjustmentStatus, countByStatus, filterAdjustments, STATUSES } fro
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../../lib/i18n";
 
+// The ring is on the wrapping label (focus-within), around the icon and the field together.
+const filterField = "h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"; // design-qa: allow FOCUS_REMOVED
+
 export const Route = createFileRoute("/_staff/adjustments/")({
   validateSearch: (s: Record<string, unknown>): { status?: AdjustmentStatus } => ({
     status: STATUSES.find((x) => x === s.status),
@@ -71,7 +74,7 @@ function Adjustments() {
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     placeholder={t("adj.filter")}
-                    className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
+                    className={filterField}
                   />
                 </label>
               </div>

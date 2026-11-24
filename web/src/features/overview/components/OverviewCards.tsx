@@ -57,7 +57,10 @@ export function OverviewCards() {
       <section className="grid gap-3">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="m-0 text-lg font-semibold">{t("overview.latest")}</h2>
-          <Link to="/adjustments" className="text-sm font-semibold text-ink-2 underline underline-offset-4 hover:text-ink">
+          <Link
+            to="/adjustments"
+            className="inline-flex min-h-6 items-center text-sm font-semibold text-ink-2 underline underline-offset-4 hover:text-ink"
+          >
             {t("overview.seeAll")}
           </Link>
         </div>

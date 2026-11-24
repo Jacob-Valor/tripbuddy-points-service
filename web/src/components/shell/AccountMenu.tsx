@@ -5,8 +5,7 @@ import { useAuth } from "../../features/auth/SessionProvider";
 import { useI18n } from "../../lib/i18n";
 import { LangChoice, ThemeChoice } from "./Preferences";
 
-const item =
-  "flex h-9 cursor-pointer items-center gap-2 rounded-control px-2 text-base outline-none data-highlighted:bg-hover [&_svg]:size-4";
+const item = "flex h-9 cursor-pointer items-center gap-2 rounded-control px-2 text-base data-highlighted:bg-hover [&_svg]:size-4";
 
 export function AccountMenu() {
   const { session, signOut } = useAuth();
