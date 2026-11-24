@@ -143,3 +143,32 @@ Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jet
 `pnpm typecheck`, `pnpm test` (new: nav, palette, status counts, entry filter, blink, locale keys),
 `pnpm lint`, `pnpm build && pnpm budget`, `pnpm e2e`, design-qa script outputs, and screenshots of
 every route in light/dark at 1365 and 320 px.
+
+## As built (2026-11-24)
+Executed inline (superpowers:executing-plans), 14 commits `95fc908..523cbd7`, one fresh whole-branch
+review (0 Critical; 4 Important + 2 promoted, all fixed with a test that failed first).
+
+Departures from this plan:
+- Adjustments tabs filter on the server (`status`, `limit=200`); only Pending shows a count, from the
+  same query as the sidebar badge. Spec §8 asked for counts from one loaded list, but the server
+  returns the 50 newest by default, so counts and the Waiting tab would silently miss older requests.
+- Sheet lives in `ui/dialog.tsx`; `ReasonDialog` gained an `extra` slot (new kill-switch key).
+- `Points` gained `signed`; `.num/.mono` sit in `@layer components`; the root keeps 16 px (a 14 px
+  root shrank all rem spacing).
+- Account-menu theme/language are menu radio items (keyboard); the profile page keeps `Segmented`.
+- Permission words on Profile come from an explicit map (`t()` throws on unknown keys).
+- Added: pre-existing fixes for the shared `["alerts"]` query key and for sign-out leaving staff on
+  the page with cached data and recent wallet ids (`afterSessionChange`).
+
+Proof (last run, after the review fixes): unit 59/59, e2e 7/7 against the compose stack, `pnpm budget`
+138.1 KB / 150, design-qa `finish_lint` 0 BLOCKER/0 HIGH, `rendered_audit` 40 snapshots (all routes incl.
+sign-in and the Pending tab, light/dark, 1365/320 px) 0 BLOCKER, 0 px horizontal overflow at 320 px.
+The 38 HIGH are sr-only legends/labels the tool counts as clipped.
+
+Not done / known:
+- Withdrawing your own request above 1,000 points returns 500: `adjust.Reject` lets the requester
+  decide but migration 00007's CHECK `adjustment_second_person` forbids it (backend, needs its own
+  intent).
+- Deferred minors: fixed heights on tabs/segmented/nav links vs long Lao labels; Profile countdown
+  reads the cached `/admin/me` expiry; palette hotkey over an open dialog; drawer focus trap;
+  skeletons not announced; named breakpoints instead of `max-[600px]` literals.
