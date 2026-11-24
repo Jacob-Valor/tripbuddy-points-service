@@ -30,8 +30,8 @@ jobs:
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3
       - name: nix flake check (dev shell builds, nix files formatted)
         run: nix flake check
-      - name: Lint, sqlc diff, workflows, Dockerfile, scripts, eval harness
-        run: nix develop --command make lint sqlc-diff lint-ci
+      - name: Lint, sqlc diff, OpenAPI diff, workflows, Dockerfile, scripts, eval harness
+        run: nix develop --command make lint sqlc-diff openapi-diff lint-ci
 
   test:
     if: github.event_name != 'schedule' && github.event.action != 'edited'

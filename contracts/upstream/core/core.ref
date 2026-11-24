@@ -1,0 +1,6 @@
+# Pinned copy of tripbuddy-backend's event contract (producer: tripbuddy-backend, events module).
+# The backend has no contracts/ folder yet (option A draft O2): this copy is the proposal it adopts.
+# Once it exists, replace with: repo=paperplanehq/tripbuddy-backend path=contracts/events commit=<sha>
+repo=paperplanehq/tripbuddy-backend
+path=contracts/events
+commit=pending

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "points.feed-item.v1",
+  "title": "Pull feed item v1 (points-service → tripbuddy-backend)",
+  "type": "object",
+  "required": [
+    "id",
+    "type",
+    "user_id",
+    "amount",
+    "rule_key",
+    "source_type",
+    "source_id",
+    "created_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Cursor and dedupe key"
+    },
+    "type": {
+      "enum": [
+        "points.earned",
+        "points.spent",
+        "points.taken_back",
+        "points.expired",
+        "points.refunded",
+        "points.adjusted"
+      ]
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "integer",
+      "description": "Signed points"
+    },
+    "rule_key": {
+      "type": "string"
+    },
+    "source_type": {
+      "type": "string"
+    },
+    "source_id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

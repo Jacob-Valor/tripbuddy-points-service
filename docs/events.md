@@ -1,8 +1,10 @@
 # Events: tripbuddy-backend (Python) → points-service (Go)
 
 The Python backend owns users, posts and reviews. When something that can move points happens, it
-tells this service through a **transactional outbox** and a **relay**. This file is the contract;
-both sides change it in the same PR pair.
+tells this service through a **transactional outbox** and a **relay**. This file explains the
+contract; the machine-readable parts are in `contracts/` (payload schemas and test vectors in
+`contracts/upstream/core/`, the feed item in `contracts/events/`). Both sides change them in the
+same PR pair.
 
 ```
 request handler ──(same DB transaction)──▶ posts row + points_outbox row

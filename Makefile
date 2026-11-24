@@ -1,5 +1,5 @@
 # Tools (go, golangci-lint, sqlc) come from PATH: `nix develop` or your own install.
-.PHONY: build test test-short cover cover-check lint lint-ci vulncheck sqlc sqlc-diff vet tidy-check check migrate run run-admin run-monitor docker up down smoke eval-harness plan-sync hooks
+.PHONY: build test test-short cover cover-check lint lint-ci vulncheck sqlc sqlc-diff openapi openapi-diff vet tidy-check check migrate run run-admin run-monitor docker up down smoke eval-harness plan-sync hooks
 
 build:
 	go build -o bin/ ./cmd/...
@@ -53,13 +53,21 @@ sqlc:
 sqlc-diff:
 	sqlc diff
 
+# docs/openapi.json (org check B01) is generated from contracts/http/ (contracts/README.md).
+openapi:
+	scripts/openapi.sh
+
+openapi-diff:
+	@tmp=$$(mktemp) && scripts/openapi.sh "$$tmp" && diff -u docs/openapi.json "$$tmp" && rm -f "$$tmp" \
+		|| { echo "docs/openapi.json is stale: run make openapi" >&2; exit 1; }
+
 vet:
 	go vet ./...
 
 tidy-check:
 	go mod tidy -diff
 
-check: vet lint sqlc-diff tidy-check test
+check: vet lint sqlc-diff openapi-diff tidy-check test
 
 migrate:
 	go run ./cmd/migrate up

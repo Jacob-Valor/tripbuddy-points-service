@@ -93,8 +93,9 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
 - Monitor: `make run-monitor` (`go run ./cmd/monitor`; `MONITOR_SINK=log` for dev, runbook
   `ops/monitor.md`).
 - Build: `make build`. Lint: `make lint`; workflows, Dockerfile and shell scripts: `make lint-ci`.
-  Vulnerabilities: `make vulncheck`. Regenerate sqlc: `make sqlc`. CI runs lint, sqlc diff and
-  lint-ci inside the nix shell (versions only from `flake.lock`).
+  Vulnerabilities: `make vulncheck`. Regenerate sqlc: `make sqlc`. Contracts (`contracts/README.md`):
+  after changing `contracts/http/`, `make openapi` regenerates `docs/openapi.json`. CI runs lint,
+  sqlc diff, OpenAPI diff and lint-ci inside the nix shell (versions only from `flake.lock`).
 - Test: `make test` — integration tests start `postgres:19-alpine` with testcontainers, so they
   need Docker; without Docker or with `-short` they skip. Unit only: `make test-short`.
   Coverage: `make cover`; CI runs `make cover-check` (`scripts/cover-check.sh`) and
