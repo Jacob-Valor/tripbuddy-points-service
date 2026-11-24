@@ -8,6 +8,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AdjustmentRequest struct {
+	ID             pgtype.UUID
+	UserID         string
+	Amount         int32
+	Reason         string
+	RequestedBy    string
+	RequestedAt    pgtype.Timestamptz
+	NeedsApproval  bool
+	Status         string
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
+	EntryID        pgtype.Int8
+}
+
+type AuditLog struct {
+	ID          int64
+	Actor       string
+	Action      string
+	SubjectType string
+	SubjectID   string
+	Reason      string
+	Before      []byte
+	After       []byte
+	CreatedAt   pgtype.Timestamptz
+}
+
 type FraudWriteOff struct {
 	ID         int64
 	UserID     string

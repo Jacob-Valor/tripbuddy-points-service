@@ -29,9 +29,13 @@ func (r *Repo) Ping(ctx context.Context) error { return r.pool.Ping(ctx) }
 
 func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
 	return busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(txRepo{q: r.q.WithTx(t)})
+		return fn(txRepo{q: r.q.WithTx(t), tx: t})
 	}))
 }
+
+// TxHandle returns the database transaction behind a ledger.Tx from this repo, so other adapters
+// (adjustments, audit) can write in the same transaction. It panics on any other ledger.Tx.
+func TxHandle(tx ledger.Tx) pgx.Tx { return tx.(txRepo).tx }
 
 func (r *Repo) InSnapshot(ctx context.Context, fn func(ledger.Reader) error) error {
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
@@ -84,7 +88,10 @@ func (r reader) WalletMismatches(ctx context.Context) ([]ledger.WalletMismatch, 
 	return out, nil
 }
 
-type txRepo struct{ q *ledgerdb.Queries }
+type txRepo struct {
+	q  *ledgerdb.Queries
+	tx pgx.Tx
+}
 
 func (t txRepo) InsertInboundEvent(ctx context.Context, e ledger.InboundEvent) (bool, error) {
 	n, err := t.q.InsertInboundEvent(ctx, ledgerdb.InsertInboundEventParams{

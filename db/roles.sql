@@ -28,3 +28,26 @@ GRANT SELECT, INSERT, UPDATE ON monitor_alerts, monitor_state TO points_app;
 -- Reporting views (00006), read by cmd/monitor and cmd/reconcile.
 GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
+
+-- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
+-- adjustments through the ledger (append-only entries, wallet cache), decides requests, writes the
+-- audit log (append-only) and flips kill switches. It cannot touch events or post decisions.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'points_admin') THEN
+        CREATE ROLE points_admin LOGIN;
+    END IF;
+END
+$$;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM points_admin;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM points_admin;
+GRANT USAGE ON SCHEMA public TO points_admin;
+GRANT SELECT, INSERT ON point_entries TO points_admin;
+GRANT SELECT, INSERT, UPDATE ON wallets TO points_admin;
+GRANT SELECT, INSERT, UPDATE ON adjustment_requests TO points_admin;
+GRANT SELECT, INSERT ON audit_log TO points_admin;
+GRANT SELECT, INSERT, UPDATE ON kill_switches TO points_admin;
+GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
+GRANT SELECT ON monitor_alerts TO points_admin;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;

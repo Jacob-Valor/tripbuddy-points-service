@@ -127,20 +127,24 @@ One package per area; each area owns its rules, its port and its Postgres adapte
   `internal/platform`: authn (JWT, HMAC), httpx (envelope), pgutil (pool limits, retryable
   errors; adapters and `cmd/*` only), telegram and telbiz (HTTP clients, configurable base URL).
 - Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
-  wallet, `Reconcile`); `internal/killswitch` (keys, validation, List/Set); `internal/monitor`
-  (rules, alert lifecycle).
+  wallet, `Reconcile`, `Feed`, `InAdjustment`); `internal/killswitch` (keys, validation, List/Set);
+  `internal/monitor` (rules, alert lifecycle); `internal/adjust` (staff adjustments, second
+  approver); `internal/audit` (audit entry and its checks).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
-  `internal/monitor/pgstore`. Each has its own sqlc package (`ledgerdb`, `killswitchdb`,
-  `monitordb`) generated from `db/queries/{ledger,kill_switches,monitor}.sql`. Only `cmd/*`
-  imports an adapter.
+  `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`. Each has its own
+  sqlc package (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`) generated from
+  `db/queries/{ledger,kill_switches,monitor,adjust,audit}.sql`. Only `cmd/*` and other adapters
+  import an adapter: `adjust/pgrepo.Bind` writes requests and audit rows in the ledger's
+  transaction through `ledger/pgrepo.TxHandle`.
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
   `v_wallet_ledger_mismatch` (migration 00006) plus its own `monitor_*` tables; a test fails if
   `db/queries/monitor.sql` names anything else.
 - `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): api ↛
-  adapters, pgutil or monitor; earn ↛ ledger, killswitch, monitor; ledger ↛ killswitch, monitor;
-  killswitch ↛ ledger, monitor; monitor ↛ ledger, killswitch; platform ↛ any area, api or config;
-  config ↛ any area. Also: areas stay pure, only `cmd/*` wires adapters, `testpg` never reaches a
-  binary. Add an edge to the table, not a comment.
+  adapters, pgutil, monitor or adjust; earn ↛ ledger, killswitch, monitor; ledger ↛ killswitch,
+  monitor, adjust; killswitch ↛ ledger, monitor, adjust; monitor ↛ ledger, killswitch, adjust;
+  audit ↛ ledger, adjust; platform ↛ any area, api or config; config ↛ any area. Also: areas stay
+  pure, only `cmd/*` and adapters wire adapters, `testpg` never reaches a binary. Add an edge to
+  the table, not a comment.
 - Kill switches: the ledger asks a narrow `Switches` port **before** the event transaction; an
   earn switched off is `paused` (post decided, never paid later). A switch applies to events
   received after its change commits; an event racing the change may still earn.

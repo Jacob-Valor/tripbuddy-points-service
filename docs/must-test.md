@@ -94,6 +94,8 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | `cmd/api`: fails without a database or with a bad URL or a taken port, serves `/healthz`, stops on cancel and on SIGTERM | `TestNewServerFailsWithoutDatabase`, `TestRunRejectsBadDatabaseURL`, `TestRunFailsWhenPortTaken`, `TestNewServerServesHealthz`, `TestRunStopsGracefully`, `TestSIGTERMStopsRun`, `TestMainServesUntilSIGTERM` |
 | `occurred_at` window bounds: exact bounds accepted, 1 ns past rejected, nothing written | `TestHandleEventOccurredAtWindow` (`internal/ledger`) |
 | `cmd/migrate`: subcommands and usage errors | `TestCommands`, `TestUsageErrors` |
+| Pull feed: cursor, limit bounds, 2 s horizon, HMAC, id order on Postgres | `TestFeedReturnsEntriesAfterCursor`, `TestFeedLimitBounds`, `TestFeedHidesFreshRows` (`internal/ledger`), `TestFeedRejects` (`internal/api`), `TestFeedReadsCommittedEntriesInIDOrder` (`internal/ledger/pgrepo`) |
+| Adjustments: reason required, below threshold applies at once, above waits, second person (also a DB CHECK), retried approval writes nothing, debit never below 0, audit in the same transaction | `TestRequestNeedsReason`, `TestSmallAdjustmentAppliesAtOnce`, `TestLargeAdjustmentWaitsForApprover`, `TestApproveBySameStaffRejected`, `TestApproveIsIdempotent`, `TestApproveWritesAuditInSameTx` (`internal/adjust`), `TestNegativeAdjustmentCannotGoBelowZero` (`internal/ledger`), `TestAuditFailureRollsBackOnPostgres`, `TestConcurrentApprovalsPostOneEntry`, `TestDatabaseGuards` (`internal/adjust/pgrepo`) |
 
-Not yet built, so no test yet: take-backs clamping at 0 with the rest to `fraud_write_offs`, spend,
-second approver. Each lands with its test when its intent is built.
+Not yet built, so no test yet: take-backs clamping at 0 with the rest to `fraud_write_offs`, spend.
+Each lands with its test when its intent is built.

@@ -1,0 +1,21 @@
+# Plan: Adjustments (from spec.md 2026-11-24)
+Status: done. Accepted by: zhang, 2026-11-24.
+
+## Files that change
+`db/migrations/00007_adjustments.sql`, `00008_audit_log.sql`, `db/roles.sql`, `db/queries/{adjust,audit}.sql`, `sqlc.yaml`,
+`internal/ledger/{adjust.go,adjust_test.go}`, `internal/ledger/pgrepo/repo.go` (TxHandle),
+`internal/adjust/{adjust.go,adjust_test.go}`, `internal/adjust/pgrepo/{repo.go,repo_test.go}` (+ `adjustdb`),
+`internal/audit/{audit.go,audit_test.go}`, `internal/audit/pgrepo/repo.go` (+ `auditdb`), `internal/arch_test.go`,
+`evals/cases/0011-*`, `0012-*`, `docs/must-test.md`, `AGENTS.md`.
+
+## Order of work
+1. Ledger `InAdjustment` (memrepo tests). 2. Migrations, roles. 3. `adjust` service (in-memory tests).
+4. Adapters + integration tests as `points_admin`. 5. Arch rules, evals, docs.
+
+## Risks
+Departed from the plan: `ApplyAdjustment(a, within)` became `InAdjustment(fn(tx, apply))` so the
+caller can check the request before the entry is written; `Bind` lives in `adjust/pgrepo` (an
+adapter composing adapters), not in `cmd/`.
+
+## Proof
+`go test ./internal/ledger/ ./internal/adjust/... ./internal/audit/...`, `make check`.
