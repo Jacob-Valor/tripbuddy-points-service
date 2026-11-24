@@ -14,7 +14,7 @@
 ## Checklist
 - [ ] Title is `type(scope): summary`
 - [ ] No secrets, `.env` files or keys in the diff
-- [ ] bun only in `web/` — no `package-lock.json`, `yarn.lock` or `pnpm-lock.yaml`
+- [ ] pnpm or bun, one lockfile — no `package-lock.json`, `yarn.lock` or `bun.lockb`
 - [ ] Tests added or updated for new logic
 - [ ] Under ~400 changed lines, or the reason is in "Risk"
 - [ ] One purpose: no file moves, restyles, dependency bumps or rule edits (`AGENTS.md`, `CLAUDE.md`) riding along
