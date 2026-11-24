@@ -121,3 +121,15 @@ func toRequest(r adjustdb.AdjustmentRequest) adjust.Request {
 func text(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+
+func (s store) Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (int, int, error) {
+	for _, key := range []string{"adjust:user:" + userID, "adjust:requester:" + requester} {
+		if err := s.q.LockAdjustKey(ctx, key); err != nil {
+			return 0, 0, err
+		}
+	}
+	row, err := s.q.AdjustTotals(ctx, adjustdb.AdjustTotalsParams{
+		UserID: userID, UserSince: ts(userSince), Requester: requester, RequesterSince: ts(requesterSince),
+	})
+	return int(row.UserTotal), int(row.RequesterTotal), err
+}

@@ -77,6 +77,22 @@ func (w *world) Audit(_ context.Context, e audit.Entry) error {
 	return nil
 }
 
+func (w *world) Totals(_ context.Context, userID, requester string, userSince, requesterSince time.Time) (int, int, error) {
+	var user, mine int
+	for _, r := range w.requests {
+		if r.Status == adjust.StatusRejected {
+			continue
+		}
+		if r.UserID == userID && !r.RequestedAt.Before(userSince) {
+			user += max(r.Amount, -r.Amount)
+		}
+		if r.RequestedBy == requester && !r.RequestedAt.Before(requesterSince) {
+			mine += max(r.Amount, -r.Amount)
+		}
+	}
+	return user, mine, nil
+}
+
 func (w *world) Get(_ context.Context, id string) (adjust.Request, bool, error) {
 	r, ok := w.requests[id]
 	return r, ok, nil
@@ -127,17 +143,18 @@ func TestRequestRejectsBadAmount(t *testing.T) {
 	}
 }
 
+// Spec §6: one admin is enough up to [1,000] points; only a request that goes above it waits.
 func TestSmallAdjustmentAppliesAtOnce(t *testing.T) {
 	w := newWorld()
-	r, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 999, Reason: "event prize", RequestedBy: "a"})
+	r, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 1000, Reason: "event prize", RequestedBy: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Status != adjust.StatusApproved || r.NeedsApproval || r.DecidedBy != "a" || r.EntryID == nil {
 		t.Errorf("request = %+v", r)
 	}
-	if w.balance["u1"] != 999 || len(w.entries) != 1 || w.entries[0].ApprovedBy != "a" {
-		t.Errorf("ledger = %v %v", w.balance, w.entries)
+	if w.balance["u1"] != 1000 || len(w.entries) != 1 || w.entries[0].ApprovedBy != "a" || w.entries[0].ApprovalID != "" {
+		t.Errorf("ledger = %v %+v", w.balance, w.entries)
 	}
 	if got := actions(w.audits); got != "adjustment.requested,adjustment.approved" {
 		t.Errorf("audit = %s", got)
@@ -145,8 +162,8 @@ func TestSmallAdjustmentAppliesAtOnce(t *testing.T) {
 }
 
 func TestLargeAdjustmentWaitsForApprover(t *testing.T) {
-	w := newWorld()
-	for _, amount := range []int{1000, -1000} {
+	for _, amount := range []int{1001, -1001} {
+		w := newWorld()
 		w.balance["u1"] = 5000
 		r, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: amount, Reason: "event prize", RequestedBy: "a"})
 		if err != nil {
@@ -155,9 +172,51 @@ func TestLargeAdjustmentWaitsForApprover(t *testing.T) {
 		if r.Status != adjust.StatusPending || !r.NeedsApproval || r.EntryID != nil {
 			t.Errorf("amount %d: request = %+v", amount, r)
 		}
+		if len(w.entries) != 0 || w.balance["u1"] != 5000 {
+			t.Errorf("ledger moved: %v", w.entries)
+		}
 	}
-	if len(w.entries) != 0 || w.balance["u1"] != 5000 {
-		t.Errorf("ledger moved: %v", w.entries)
+}
+
+// The threshold also applies to the sum per user over a rolling 24 h, by any admins.
+func TestUserSumOver24hNeedsApprover(t *testing.T) {
+	w := newWorld()
+	first, _ := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 600, Reason: "event prize", RequestedBy: "a"})
+	second, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: -500, Reason: "duplicate post", RequestedBy: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Status != adjust.StatusApproved || second.Status != adjust.StatusPending {
+		t.Errorf("first %s, second %s", first.Status, second.Status)
+	}
+}
+
+// ...and to the sum per requesting admin per Lao day, across users.
+func TestRequesterDailySumNeedsApprover(t *testing.T) {
+	w := newWorld()
+	_, _ = newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 600, Reason: "event prize", RequestedBy: "a"})
+	second, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u2", Amount: 600, Reason: "event prize", RequestedBy: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Status != adjust.StatusPending {
+		t.Errorf("second = %s", second.Status)
+	}
+	other, _ := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u3", Amount: 600, Reason: "event prize", RequestedBy: "c"})
+	if other.Status != adjust.StatusApproved {
+		t.Errorf("another admin's request = %s", other.Status)
+	}
+}
+
+func TestRejectedRequestsDoNotCount(t *testing.T) {
+	w := newWorld()
+	big, _ := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 1500, Reason: "event prize", RequestedBy: "a"})
+	if _, err := newSvc(w).Reject(context.Background(), big.ID, "b", "not eligible"); err != nil {
+		t.Fatal(err)
+	}
+	small, _ := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 500, Reason: "event prize", RequestedBy: "c"})
+	if small.Status != adjust.StatusApproved {
+		t.Errorf("small after rejected = %s", small.Status)
 	}
 }
 
@@ -180,7 +239,7 @@ func TestApproveBySecondPerson(t *testing.T) {
 	if got.Status != adjust.StatusApproved || got.DecidedBy != "staff-b" || got.DecidedAt == nil || !got.DecidedAt.Equal(at) || got.EntryID == nil {
 		t.Errorf("request = %+v", got)
 	}
-	if w.balance["u1"] != 2000 || w.entries[0].ApprovedBy != "staff-b" || w.entries[0].Reason != "event prize" {
+	if w.balance["u1"] != 2000 || w.entries[0].ApprovedBy != "staff-b" || w.entries[0].Reason != "event prize" || w.entries[0].ApprovalID != r.ID {
 		t.Errorf("ledger = %v %+v", w.balance, w.entries)
 	}
 	last := w.audits[len(w.audits)-1]
@@ -283,4 +342,18 @@ func actions(es []audit.Entry) string {
 		s = append(s, e.Action)
 	}
 	return strings.Join(s, ",")
+}
+
+// The requester's day is the Lao day: a request at 23:30 and one at 00:30 Vientiane time are on
+// different days (the per-user 24 h sum is checked separately, so different users here).
+func TestRequesterDayIsLaoDay(t *testing.T) {
+	w := newWorld()
+	clock := time.Date(2026, 11, 24, 16, 30, 0, 0, time.UTC) // 23:30 in Vientiane
+	svc := adjust.NewService(w, w, func(ledger.Tx) adjust.TxStore { return w }, adjust.Default, func() time.Time { return clock })
+	_, _ = svc.Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 600, Reason: "event prize", RequestedBy: "a"})
+	clock = clock.Add(time.Hour) // 00:30 the next Lao day
+	r, err := svc.Request(context.Background(), adjust.NewRequest{UserID: "u2", Amount: 600, Reason: "event prize", RequestedBy: "a"})
+	if err != nil || r.Status != adjust.StatusApproved {
+		t.Fatalf("next Lao day: %+v %v", r, err)
+	}
 }

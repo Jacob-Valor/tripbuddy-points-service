@@ -73,6 +73,7 @@ type NewEntry struct {
 	Reason         string
 	SourceType     string
 	SourceID       string
+	ApprovalID     string    // set when a second person approved (Spec §6 P1 rule); "" otherwise
 	CreatedAt      time.Time // the transaction's write instant (Spec B.1 created_at)
 }
 

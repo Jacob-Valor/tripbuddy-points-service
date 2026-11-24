@@ -11,6 +11,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adjustTotals = `-- name: AdjustTotals :one
+SELECT COALESCE(sum(abs(amount)) FILTER (WHERE user_id = $1 AND requested_at >= $2::timestamptz), 0)::bigint AS user_total,
+       COALESCE(sum(abs(amount)) FILTER (WHERE requested_by = $3 AND requested_at >= $4::timestamptz), 0)::bigint AS requester_total
+FROM adjustment_requests
+WHERE status <> 'rejected'
+  AND (user_id = $1 OR requested_by = $3)
+  AND requested_at >= LEAST($2::timestamptz, $4::timestamptz)
+`
+
+type AdjustTotalsParams struct {
+	UserID         string
+	UserSince      pgtype.Timestamptz
+	Requester      string
+	RequesterSince pgtype.Timestamptz
+}
+
+type AdjustTotalsRow struct {
+	UserTotal      int64
+	RequesterTotal int64
+}
+
+func (q *Queries) AdjustTotals(ctx context.Context, arg AdjustTotalsParams) (AdjustTotalsRow, error) {
+	row := q.db.QueryRow(ctx, adjustTotals,
+		arg.UserID,
+		arg.UserSince,
+		arg.Requester,
+		arg.RequesterSince,
+	)
+	var i AdjustTotalsRow
+	err := row.Scan(&i.UserTotal, &i.RequesterTotal)
+	return i, err
+}
+
 const decideAdjustment = `-- name: DecideAdjustment :execrows
 UPDATE adjustment_requests
 SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, entry_id = $6
@@ -152,6 +185,16 @@ func (q *Queries) ListAdjustments(ctx context.Context, arg ListAdjustmentsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAdjustKey = `-- name: LockAdjustKey :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// Serialises threshold checks: one lock per user and one per requester, user first (no lock cycles).
+func (q *Queries) LockAdjustKey(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockAdjustKey, key)
+	return err
 }
 
 const lockAdjustment = `-- name: LockAdjustment :one

@@ -204,3 +204,52 @@ func TestDatabaseGuards(t *testing.T) {
 		t.Errorf("points_admin reads events: err = %v, want insufficient_privilege", err)
 	}
 }
+
+// Two 600-point requests for one user at the same moment: the advisory lock makes the second see
+// the first, so exactly one applies at once and the other waits for a second person (Spec §6 sums).
+func TestConcurrentSmallRequestsRespectUserSum(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	u := user()
+	svc := services(pgrepo.Bind)
+	var wg sync.WaitGroup
+	results := make(chan adjust.Request, 2)
+	for i := range 2 {
+		wg.Go(func() {
+			// Requesters unique to this run: their daily sums persist in the shared test database.
+			r, err := svc.Request(ctx, adjust.NewRequest{UserID: u, Amount: 600, Reason: "event prize", RequestedBy: fmt.Sprintf("%s-staff-%d", u, i)})
+			if err != nil {
+				t.Error(err)
+			}
+			results <- r
+		})
+	}
+	wg.Wait()
+	close(results)
+	statuses := map[string]int{}
+	for r := range results {
+		statuses[r.Status]++
+	}
+	if statuses[adjust.StatusApproved] != 1 || statuses[adjust.StatusPending] != 1 {
+		t.Errorf("statuses = %v, want one approved and one pending", statuses)
+	}
+	if n := count(t, `SELECT count(*) FROM point_entries WHERE user_id = $1 AND approval_id IS NULL`, u); n != 1 {
+		t.Errorf("self-applied entries = %d", n)
+	}
+}
+
+func TestApprovedEntryCarriesApprovalID(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	svc := services(pgrepo.Bind)
+	r, err := svc.Request(ctx, adjust.NewRequest{UserID: user(), Amount: 1500, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, `SELECT count(*) FROM point_entries WHERE rule_key = $1 AND approval_id = $2`, "adjustment:"+r.ID, r.ID); n != 1 {
+		t.Errorf("entry with approval_id = %d", n)
+	}
+}

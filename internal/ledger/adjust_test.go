@@ -29,7 +29,7 @@ func applyOne(t *testing.T, svc *ledger.Service, a ledger.Adjustment) (ledger.En
 
 func TestAdjustmentCreditWritesAdminEntry(t *testing.T) {
 	repo := newMemRepo()
-	e, err := applyOne(t, adjustSvc(repo), ledger.Adjustment{ID: "adj-1", UserID: "u1", Amount: 2000, Reason: "event prize", ApprovedBy: "staff-b"})
+	e, err := applyOne(t, adjustSvc(repo), ledger.Adjustment{ID: "adj-1", UserID: "u1", Amount: 2000, Reason: "event prize", ApprovedBy: "staff-b", ApprovalID: "adj-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestAdjustmentCreditWritesAdminEntry(t *testing.T) {
 	got := repo.entries[0]
 	want := ledger.NewEntry{UserID: "u1", Type: "admin", Category: "admin", Amount: 2000, RuleKey: "adjustment:adj-1",
 		ActionDay: earn.LaoDay(adjustedAt), FundedBy: "tripbuddy", Reason: "event prize", SourceType: "adjustment",
-		SourceID: "adj-1", CreatedAt: adjustedAt}
+		SourceID: "adj-1", ApprovalID: "adj-1", CreatedAt: adjustedAt}
 	if got != want {
 		t.Errorf("entry\n got %+v\nwant %+v", got, want)
 	}

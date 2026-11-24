@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
@@ -20,12 +21,14 @@ const (
 	subjectType = "adjustment"
 )
 
-// Settings: requests with |amount| >= ApprovalThreshold need a second person.
+// Settings: one admin is enough up to ApprovalThreshold points. A request needs a second person
+// when it, or the sum it makes per user over a rolling 24 h or per requester per Lao day, goes
+// above the threshold (Spec §6; amounts counted in both directions, rejected requests excluded).
 type Settings struct {
 	ApprovalThreshold int
 }
 
-// Default is the [1,000]-point threshold from the Reward Mechanism draft.
+// Default is the [1,000]-point threshold (Spec §6).
 var Default = Settings{ApprovalThreshold: 1000}
 
 type Request struct {
@@ -81,6 +84,10 @@ type TxStore interface {
 	Lock(ctx context.Context, id string) (Request, bool, error)
 	Decide(ctx context.Context, r Request) error
 	Audit(ctx context.Context, e audit.Entry) error
+	// Totals sums |amount| of non-rejected requests for userID since userSince and by requester
+	// since requesterSince. It serialises requests for that user and requester until the
+	// transaction ends, so two requests cannot both pass the threshold check.
+	Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (user, requested int, err error)
 }
 
 // Reader reads requests outside any transaction.
@@ -111,7 +118,7 @@ func validReason(r string) bool { return len([]rune(strings.TrimSpace(r))) >= au
 
 var errReason = &Error{Code: "REASON_REQUIRED", Message: "a reason of at least 5 characters is required"}
 
-// Request records a correction. Below the threshold it is applied at once by the requester.
+// Request records a correction. Up to the threshold it is applied at once by the requester.
 func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 	switch {
 	case !validReason(n.Reason):
@@ -122,10 +129,17 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 		return Request{}, &Error{Code: "VALIDATION_ERROR", Message: "amount must not be 0"}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	needs := abs(n.Amount) >= s.settings.ApprovalThreshold
 	var out Request
 	err := s.ledger.InAdjustment(ctx, func(tx ledger.Tx, apply func(ledger.Adjustment) (ledger.Entry, error)) error {
 		st := s.bind(tx)
+		y, m, d := now.In(earn.Lao).Date()
+		dayStart := time.Date(y, m, d, 0, 0, 0, 0, earn.Lao) // the Lao day's first instant, not LaoDay's UTC date
+		userSum, mine, err := st.Totals(ctx, n.UserID, n.RequestedBy, now.Add(-24*time.Hour), dayStart)
+		if err != nil {
+			return err
+		}
+		size, limit := abs(n.Amount), s.settings.ApprovalThreshold
+		needs := size > limit || userSum+size > limit || mine+size > limit
 		r, err := st.Insert(ctx, Request{
 			UserID: n.UserID, Amount: n.Amount, Reason: strings.TrimSpace(n.Reason), RequestedBy: n.RequestedBy,
 			RequestedAt: now, NeedsApproval: needs, Status: StatusPending,
@@ -235,7 +249,11 @@ func lockPending(ctx context.Context, st TxStore, id string) (Request, error) {
 
 func (s *Service) approve(ctx context.Context, st TxStore, apply func(ledger.Adjustment) (ledger.Entry, error),
 	r Request, approver string, now time.Time) (Request, error) {
-	e, err := apply(ledger.Adjustment{ID: r.ID, UserID: r.UserID, Amount: r.Amount, Reason: r.Reason, ApprovedBy: approver})
+	a := ledger.Adjustment{ID: r.ID, UserID: r.UserID, Amount: r.Amount, Reason: r.Reason, ApprovedBy: approver}
+	if r.NeedsApproval {
+		a.ApprovalID = r.ID
+	}
+	e, err := apply(a)
 	if err != nil {
 		return Request{}, err
 	}

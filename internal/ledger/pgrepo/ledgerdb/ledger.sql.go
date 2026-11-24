@@ -162,8 +162,8 @@ func (q *Queries) GetWallet(ctx context.Context, userID string) (Wallet, error) 
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
-    spendable_after, reason, source_type, source_id, created_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    spendable_after, reason, source_type, source_id, created_at, approval_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (rule_key) DO NOTHING
 RETURNING id, created_at
 `
@@ -181,6 +181,7 @@ type InsertEntryParams struct {
 	SourceType     string
 	SourceID       string
 	CreatedAt      pgtype.Timestamptz
+	ApprovalID     pgtype.Text
 }
 
 type InsertEntryRow struct {
@@ -203,6 +204,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (Inser
 		arg.SourceType,
 		arg.SourceID,
 		arg.CreatedAt,
+		arg.ApprovalID,
 	)
 	var i InsertEntryRow
 	err := row.Scan(&i.ID, &i.CreatedAt)

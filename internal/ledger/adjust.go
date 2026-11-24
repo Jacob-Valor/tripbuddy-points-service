@@ -25,6 +25,7 @@ type Adjustment struct {
 	Amount     int // signed; never 0
 	Reason     string
 	ApprovedBy string
+	ApprovalID string // the approved request's id when a second person was needed, else ""
 }
 
 // InAdjustment runs fn in one ledger transaction. fn writes its own rows (request status, audit)
@@ -55,7 +56,7 @@ func (s *Service) applyAdjustment(ctx context.Context, tx Tx, a Adjustment) (Ent
 	entry, inserted, err := tx.InsertEntry(ctx, NewEntry{
 		UserID: a.UserID, Type: TypeAdmin, Category: CategoryAdmin, Amount: a.Amount,
 		RuleKey: "adjustment:" + a.ID, ActionDay: earn.LaoDay(now), FundedBy: FundedTripbuddy,
-		Reason: a.Reason, SourceType: SourceAdjustment, SourceID: a.ID, CreatedAt: now,
+		Reason: a.Reason, SourceType: SourceAdjustment, SourceID: a.ID, ApprovalID: a.ApprovalID, CreatedAt: now,
 	})
 	if err != nil {
 		return Entry{}, err

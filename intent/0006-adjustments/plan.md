@@ -16,6 +16,10 @@ Status: done. Accepted by: zhang, 2026-11-24.
 Departed from the plan: `ApplyAdjustment(a, within)` became `InAdjustment(fn(tx, apply))` so the
 caller can check the request before the entry is written; `Bind` lives in `adjust/pgrepo` (an
 adapter composing adapters), not in `cmd/`.
+Fixed after the first commit (re-reading Spec §6): the threshold is "above" [1,000] and also
+applies to the 24 h sum per user and the Lao-day sum per requester (`TxStore.Totals`, advisory
+locks); approved entries carry `approval_id` (needed by the P1 monitor rule). Requester ids are
+per-run in the concurrency test because daily sums persist in the shared test database.
 
 ## Proof
 `go test ./internal/ledger/ ./internal/adjust/... ./internal/audit/...`, `make check`.
