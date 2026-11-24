@@ -12,7 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as StaffRouteImport } from './routes/_staff'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as StaffIndexRouteImport } from './routes/_staff/index'
+import { Route as StaffAlertsRouteImport } from './routes/_staff/alerts'
 import { Route as StaffKillSwitchesRouteImport } from './routes/_staff/kill-switches'
+import { Route as StaffReportsRouteImport } from './routes/_staff/reports'
+import { Route as StaffAdjustmentsIndexRouteImport } from './routes/_staff/adjustments/index'
+import { Route as StaffAdjustmentsAdjustmentIdRouteImport } from './routes/_staff/adjustments/$adjustmentId'
+import { Route as StaffWalletsIndexRouteImport } from './routes/_staff/wallets/index'
+import { Route as StaffWalletsUserIdRouteImport } from './routes/_staff/wallets/$userId'
 
 const StaffRoute = StaffRouteImport.update({
   id: '/_staff',
@@ -28,35 +34,113 @@ const StaffIndexRoute = StaffIndexRouteImport.update({
   path: '/',
   getParentRoute: () => StaffRoute,
 } as any)
+const StaffAlertsRoute = StaffAlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
+  getParentRoute: () => StaffRoute,
+} as any)
 const StaffKillSwitchesRoute = StaffKillSwitchesRouteImport.update({
   id: '/kill-switches',
   path: '/kill-switches',
+  getParentRoute: () => StaffRoute,
+} as any)
+const StaffReportsRoute = StaffReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => StaffRoute,
+} as any)
+const StaffAdjustmentsIndexRoute = StaffAdjustmentsIndexRouteImport.update({
+  id: '/adjustments/',
+  path: '/adjustments/',
+  getParentRoute: () => StaffRoute,
+} as any)
+const StaffAdjustmentsAdjustmentIdRoute =
+  StaffAdjustmentsAdjustmentIdRouteImport.update({
+    id: '/adjustments/$adjustmentId',
+    path: '/adjustments/$adjustmentId',
+    getParentRoute: () => StaffRoute,
+  } as any)
+const StaffWalletsIndexRoute = StaffWalletsIndexRouteImport.update({
+  id: '/wallets/',
+  path: '/wallets/',
+  getParentRoute: () => StaffRoute,
+} as any)
+const StaffWalletsUserIdRoute = StaffWalletsUserIdRouteImport.update({
+  id: '/wallets/$userId',
+  path: '/wallets/$userId',
   getParentRoute: () => StaffRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof StaffIndexRoute
   '/login': typeof LoginRoute
+  '/alerts': typeof StaffAlertsRoute
   '/kill-switches': typeof StaffKillSwitchesRoute
+  '/reports': typeof StaffReportsRoute
+  '/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
+  '/wallets/$userId': typeof StaffWalletsUserIdRoute
+  '/adjustments/': typeof StaffAdjustmentsIndexRoute
+  '/wallets/': typeof StaffWalletsIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
+  '/alerts': typeof StaffAlertsRoute
   '/kill-switches': typeof StaffKillSwitchesRoute
+  '/reports': typeof StaffReportsRoute
   '/': typeof StaffIndexRoute
+  '/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
+  '/wallets/$userId': typeof StaffWalletsUserIdRoute
+  '/adjustments': typeof StaffAdjustmentsIndexRoute
+  '/wallets': typeof StaffWalletsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_staff': typeof StaffRouteWithChildren
   '/login': typeof LoginRoute
+  '/_staff/alerts': typeof StaffAlertsRoute
   '/_staff/kill-switches': typeof StaffKillSwitchesRoute
+  '/_staff/reports': typeof StaffReportsRoute
   '/_staff/': typeof StaffIndexRoute
+  '/_staff/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
+  '/_staff/wallets/$userId': typeof StaffWalletsUserIdRoute
+  '/_staff/adjustments/': typeof StaffAdjustmentsIndexRoute
+  '/_staff/wallets/': typeof StaffWalletsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/kill-switches'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/alerts'
+    | '/kill-switches'
+    | '/reports'
+    | '/adjustments/$adjustmentId'
+    | '/wallets/$userId'
+    | '/adjustments/'
+    | '/wallets/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/login' | '/kill-switches' | '/'
-  id: '__root__' | '/_staff' | '/login' | '/_staff/kill-switches' | '/_staff/'
+  to:
+    | '/login'
+    | '/alerts'
+    | '/kill-switches'
+    | '/reports'
+    | '/'
+    | '/adjustments/$adjustmentId'
+    | '/wallets/$userId'
+    | '/adjustments'
+    | '/wallets'
+  id:
+    | '__root__'
+    | '/_staff'
+    | '/login'
+    | '/_staff/alerts'
+    | '/_staff/kill-switches'
+    | '/_staff/reports'
+    | '/_staff/'
+    | '/_staff/adjustments/$adjustmentId'
+    | '/_staff/wallets/$userId'
+    | '/_staff/adjustments/'
+    | '/_staff/wallets/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -87,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffIndexRouteImport
       parentRoute: typeof StaffRoute
     }
+    '/_staff/alerts': {
+      id: '/_staff/alerts'
+      path: '/alerts'
+      fullPath: '/alerts'
+      preLoaderRoute: typeof StaffAlertsRouteImport
+      parentRoute: typeof StaffRoute
+    }
     '/_staff/kill-switches': {
       id: '/_staff/kill-switches'
       path: '/kill-switches'
@@ -94,17 +185,64 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffKillSwitchesRouteImport
       parentRoute: typeof StaffRoute
     }
+    '/_staff/reports': {
+      id: '/_staff/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof StaffReportsRouteImport
+      parentRoute: typeof StaffRoute
+    }
+    '/_staff/adjustments/': {
+      id: '/_staff/adjustments/'
+      path: '/adjustments'
+      fullPath: '/adjustments/'
+      preLoaderRoute: typeof StaffAdjustmentsIndexRouteImport
+      parentRoute: typeof StaffRoute
+    }
+    '/_staff/adjustments/$adjustmentId': {
+      id: '/_staff/adjustments/$adjustmentId'
+      path: '/adjustments/$adjustmentId'
+      fullPath: '/adjustments/$adjustmentId'
+      preLoaderRoute: typeof StaffAdjustmentsAdjustmentIdRouteImport
+      parentRoute: typeof StaffRoute
+    }
+    '/_staff/wallets/': {
+      id: '/_staff/wallets/'
+      path: '/wallets'
+      fullPath: '/wallets/'
+      preLoaderRoute: typeof StaffWalletsIndexRouteImport
+      parentRoute: typeof StaffRoute
+    }
+    '/_staff/wallets/$userId': {
+      id: '/_staff/wallets/$userId'
+      path: '/wallets/$userId'
+      fullPath: '/wallets/$userId'
+      preLoaderRoute: typeof StaffWalletsUserIdRouteImport
+      parentRoute: typeof StaffRoute
+    }
   }
 }
 
 interface StaffRouteChildren {
+  StaffAlertsRoute: typeof StaffAlertsRoute
   StaffKillSwitchesRoute: typeof StaffKillSwitchesRoute
+  StaffReportsRoute: typeof StaffReportsRoute
   StaffIndexRoute: typeof StaffIndexRoute
+  StaffAdjustmentsAdjustmentIdRoute: typeof StaffAdjustmentsAdjustmentIdRoute
+  StaffWalletsUserIdRoute: typeof StaffWalletsUserIdRoute
+  StaffAdjustmentsIndexRoute: typeof StaffAdjustmentsIndexRoute
+  StaffWalletsIndexRoute: typeof StaffWalletsIndexRoute
 }
 
 const StaffRouteChildren: StaffRouteChildren = {
+  StaffAlertsRoute: StaffAlertsRoute,
   StaffKillSwitchesRoute: StaffKillSwitchesRoute,
+  StaffReportsRoute: StaffReportsRoute,
   StaffIndexRoute: StaffIndexRoute,
+  StaffAdjustmentsAdjustmentIdRoute: StaffAdjustmentsAdjustmentIdRoute,
+  StaffWalletsUserIdRoute: StaffWalletsUserIdRoute,
+  StaffAdjustmentsIndexRoute: StaffAdjustmentsIndexRoute,
+  StaffWalletsIndexRoute: StaffWalletsIndexRoute,
 }
 
 const StaffRouteWithChildren = StaffRoute._addFileChildren(StaffRouteChildren)

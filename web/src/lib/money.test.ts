@@ -2,14 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { formatLAK, formatPoints, pointsToLAK } from "./money";
 
 describe("money", () => {
-  test("points use Lao grouping and keep the sign", () => {
-    expect(formatPoints(1234567)).toBe("1.234.567");
-    expect(formatPoints(-2000)).toBe("-2.000");
+  // Fixed "," grouping as LAK is written in Laos ("20,000 ກີບ"); not the browser's ICU, which
+  // differs between Chromium ("2,000") and Node/bun ("2.000") for lo-LA.
+  test("points use comma grouping on every runtime and keep the sign", () => {
+    expect(formatPoints(1234567)).toBe("1,234,567");
+    expect(formatPoints(-2000)).toBe("-2,000");
     expect(formatPoints(0)).toBe("0");
   });
   test("LAK is points × 10 and always labelled", () => {
     expect(pointsToLAK(1225)).toBe(12250);
-    expect(formatLAK(12250)).toBe("12.250 LAK");
+    expect(formatLAK(12250)).toBe("12,250 LAK");
   });
   test("refuses fractions: points are whole numbers", () => {
     expect(() => formatPoints(1.5)).toThrow();

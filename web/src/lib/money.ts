@@ -1,7 +1,8 @@
 // Points are whole numbers; LAK face value is points × POINT_VALUE_LAK (Appendix A [10]).
 export const POINT_VALUE_LAK = 10;
 
-const lo = new Intl.NumberFormat("lo-LA", { maximumFractionDigits: 0 });
+// "en-US" only for its fixed "," grouping: lo-LA's separator depends on the runtime's ICU data.
+const lo = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, useGrouping: true });
 
 function whole(n: number): number {
   if (!Number.isInteger(n)) throw new Error(`not a whole number: ${n}`);

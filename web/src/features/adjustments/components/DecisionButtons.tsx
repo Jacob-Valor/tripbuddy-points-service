@@ -1,0 +1,79 @@
+import { useState } from "react";
+import { toast } from "sonner";
+import { Points } from "../../../components/MoneyCell";
+import { ReasonDialog } from "../../../components/ReasonDialog";
+import { Button } from "../../../components/ui/button";
+import { Dialog } from "../../../components/ui/dialog";
+import { ApiError } from "../../../lib/api/errors";
+import { useI18n } from "../../../lib/i18n";
+import { useAuth } from "../../auth/SessionProvider";
+import { can } from "../../auth/session";
+import { type Adjustment, useApprove, useReject } from "../api";
+
+// Approve / reject a pending request. The requester never sees Approve on their own request; the
+// server refuses it anyway (SAME_APPROVER) and the database has a CHECK for it.
+export function DecisionButtons({ a }: { a: Adjustment }) {
+  const { t } = useI18n();
+  const { session } = useAuth();
+  const approve = useApprove();
+  const reject = useReject();
+  const [approving, setApproving] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (a.status !== "pending" || !can(session, "bp.approve")) return null;
+  const own = a.requested_by === session?.subject;
+  const summary = (
+    <span>
+      <code>{a.user_id}</code>: <Points value={a.amount} /> {t("common.points")} — {a.reason} ({a.requested_by})
+    </span>
+  );
+  return (
+    <div className="flex gap-2">
+      {!own && <Button onClick={() => setApproving(true)}>{t("adj.approve")}</Button>}
+      <Button variant="outline" onClick={() => setRejecting(true)}>
+        {own ? t("adj.withdraw") : t("adj.reject")}
+      </Button>
+      {own && <span className="self-center text-sm text-muted">{t("adj.waitingOther")}</span>}
+      <Dialog open={approving} onOpenChange={setApproving} title={t("adj.approveTitle")}>
+        <div className="rounded-md border border-line p-3 text-sm">{summary}</div>
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setApproving(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            disabled={approve.isPending}
+            onClick={async () => {
+              setError(null);
+              try {
+                await approve.mutateAsync(a.id);
+                toast.success(t("adj.approved"));
+                setApproving(false);
+              } catch (e) {
+                setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
+              }
+            }}
+          >
+            {t("adj.approve")}
+          </Button>
+        </div>
+      </Dialog>
+      <ReasonDialog
+        open={rejecting}
+        onOpenChange={setRejecting}
+        title={own ? t("adj.withdraw") : t("adj.reject")}
+        summary={summary}
+        confirmLabel={own ? t("adj.withdraw") : t("adj.reject")}
+        danger
+        onConfirm={async (reason) => {
+          await reject.mutateAsync({ id: a.id, reason });
+          toast.success(t("adj.rejected"));
+        }}
+      />
+    </div>
+  );
+}

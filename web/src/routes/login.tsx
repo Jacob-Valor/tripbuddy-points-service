@@ -1,9 +1,14 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
-import { z } from "zod";
 import { SignInForm } from "../features/auth/components/SignInForm";
 
+// Only a path on this site: "//host" would leave it (open redirect). Plain code keeps zod out of
+// the first screen.
+export function safeRedirect(v: unknown): string | undefined {
+  return typeof v === "string" && v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") ? v : undefined;
+}
+
 export const Route = createFileRoute("/login")({
-  validateSearch: z.object({ redirect: z.string().startsWith("/").optional() }),
+  validateSearch: (s: Record<string, unknown>): { redirect?: string } => ({ redirect: safeRedirect(s.redirect) }),
   beforeLoad: ({ context, search }) => {
     if (context.auth.session) throw redirect({ to: search.redirect ?? "/" });
   },
