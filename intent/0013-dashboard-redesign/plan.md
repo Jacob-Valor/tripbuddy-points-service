@@ -178,18 +178,24 @@ Drafts: `/tmp/bp-redesign/sidebar.html`, `/tmp/bp-redesign/wallet.html` (reviewe
 owner). Same API; one new query parameter use (`user_id` on `GET /adjustments`, already in the
 contract).
 
-1. Shared: `RUNBOOK_URL` in `lib/links.ts`; `ago(ms, now)` "20 s ago / 3 min ago" (tested);
+1. Shared: `RUNBOOK_URL` in `lib/links.ts`; `agoParts(ms)` "20 s ago / 3 min ago" (tested);
    recent wallets read and written through `features/wallets/recent.ts` with a change event so the
    sidebar updates when a wallet opens (tested).
 2. Sidebar: environment chip; Kill switches "N off" (red); Recent wallets (last 3); Runbooks link;
    status line ("N alerts open · checked X ago" / "All clear"); footer with subject, permission count
    and a collapse toggle remembered in localStorage (≥1100 px); `G` then `O/A/W/K/R` jumps
-   (`matchGoto`, tested; ignored while typing or with modifiers).
+   (`nextGoto`, tested; ignored while typing, with modifiers or over a dialog).
 3. Adjustments: `?user=` filters by member (`adjustmentsQuery(status, userId)`, tested).
 4. Wallet: header (id, copy, last activity, "Open in adjustments", New adjustment); balance hero
    with spendable/locked bar; "Last 30 days" from loaded entries (`summarize`, tested; says when
    it only covers the entries loaded); activity grouped by Vientiane day (`groupByDay`, tested)
    with All/Earned/Spent/Adjustments/Expired; rail: waiting requests and recent staff adjustments
    for this member (`user_id`), "How points work"; empty and loading states.
-5. Proof: unit tests above, e2e for the sidebar status/recent and the wallet page, design-qa sweep,
-   budget.
+5. Proof: unit tests above, e2e for the sidebar recent wallets, the wallet page and the member
+   filter, design-qa sweep, budget.
+
+As built: the sidebar, environment strip and top bar are pinned together (`--env-h`), so the
+sidebar footer is never cut off below the strip. The wallet page replaced `WalletSummary` and
+`EntriesTable` (`BalanceCard`, `Activity`, `MemberRail`). The keyboard theme e2e now waits for
+focus after each arrow key: Radix moves focus a tick later, and fast presses were dropped under
+full-suite load.

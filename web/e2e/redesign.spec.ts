@@ -10,10 +10,12 @@ test("theme can be changed from the account menu with the keyboard alone", async
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Account and settings" }).focus();
   await page.keyboard.press("Enter");
-  const dark = page.getByRole("menuitemradio", { name: /Dark/ });
-  await expect(dark).toBeVisible();
-  for (let i = 0; i < 8 && !(await dark.evaluate((el) => el === document.activeElement)); i++) {
+  await expect(page.getByRole("menuitem", { name: "Profile" })).toBeFocused();
+  // Radix moves focus a tick after each arrow key; a key pressed before that lands on the old item,
+  // so each step waits for the focus to arrive.
+  for (const name of ["System", "Light", "Dark"]) {
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitemradio", { name })).toBeFocused();
   }
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

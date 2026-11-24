@@ -1,18 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ChevronLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronLeft, Clock, Wallet as WalletIcon } from "lucide-react";
+import { useEffect } from "react";
 import { CopyButton } from "../../../components/CopyButton";
-import { PageHeader } from "../../../components/PageHeader";
 import { QueryState } from "../../../components/QueryState";
 import { RequirePermission } from "../../../components/RequirePermission";
-import { Button } from "../../../components/ui/button";
+import { Button, buttonClass } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { NewAdjustmentDialog } from "../../../features/adjustments/components/NewAdjustmentDialog";
+import { summarize } from "../../../features/wallets/activity";
 import { useWallet } from "../../../features/wallets/api";
-import { EntriesTable } from "../../../features/wallets/components/EntriesTable";
-import { WalletSummary } from "../../../features/wallets/components/WalletSummary";
-import { ENTRY_TYPES, filterEntries, pushRecent, RECENT_KEY } from "../../../features/wallets/filter";
+import { Activity } from "../../../features/wallets/components/Activity";
+import { BalanceCard } from "../../../features/wallets/components/BalanceCard";
+import { MemberRail } from "../../../features/wallets/components/MemberRail";
+import { RECENT_EVENT, rememberWallet } from "../../../features/wallets/recent";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
 
@@ -25,104 +26,109 @@ function Wallet() {
   return <WalletView key={userId} userId={userId} />;
 }
 
+// Spec §9 and the wallet v2 draft: who, one balance explained, activity by day, and what needs
+// attention for this member.
 function WalletView({ userId }: { userId: string }) {
   const { t } = useI18n();
   const q = useWallet(userId);
-  const [types, setTypes] = useState<string[]>([]);
   const loaded = q.isSuccess;
 
-  // Remember the wallets staff actually opened (lookup page shows the last five).
+  // Remember the wallets staff actually opened (lookup page and sidebar show them).
   useEffect(() => {
-    if (!loaded) return;
-    let recent: string[] = [];
-    try {
-      recent = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    } catch {}
-    localStorage.setItem(RECENT_KEY, JSON.stringify(pushRecent(Array.isArray(recent) ? recent : [], userId)));
+    if (loaded) rememberWallet(localStorage, userId, () => dispatchEvent(new Event(RECENT_EVENT)));
   }, [loaded, userId]);
 
+  const first = q.data?.pages[0];
   return (
     <>
       <Link to="/wallets" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink [&_svg]:size-4">
         <ChevronLeft aria-hidden />
         {t("nav.wallets")}
       </Link>
-      <PageHeader
-        title={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="mono text-2xl font-bold [overflow-wrap:anywhere]">{userId}</span>
+
+      <header className="flex flex-wrap items-center gap-4 max-[600px]:grid max-[600px]:grid-cols-[auto_minmax(0,1fr)]">
+        <span className="grid size-13 shrink-0 place-items-center rounded-card border border-line bg-raised text-ink-2 [&_svg]:size-6">
+          <WalletIcon aria-hidden />
+        </span>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <h1 className="m-0 flex min-w-0 items-center gap-2 font-mono text-2xl font-bold tracking-tight max-[600px]:text-lg">
+            <span className="[overflow-wrap:anywhere]">{userId}</span>
             <CopyButton value={userId} label={t("wallet.userId")} />
+          </h1>
+          <span className="flex items-center gap-1.5 text-sm text-muted [&_svg]:size-4">
+            <Clock aria-hidden />
+            {first ? (
+              `${t("wallet.lastActivity")}: ${first.last_activity_at ? formatVientiane(first.last_activity_at) : "—"}`
+            ) : (
+              <Skeleton className="h-3.5 w-44" />
+            )}
           </span>
-        }
-        subtitle={
-          q.data?.pages[0]
-            ? `${t("wallet.lastActivity")}: ${q.data.pages[0].last_activity_at ? formatVientiane(q.data.pages[0].last_activity_at) : "—"}`
-            : undefined
-        }
-        actions={
+        </div>
+        <div className="flex flex-wrap gap-2 max-[600px]:col-span-full">
+          <Link
+            to="/adjustments"
+            search={{ user: userId }}
+            className={buttonClass({ variant: "secondary", className: "max-[600px]:hidden" })}
+          >
+            {t("wallet.openInAdjustments")}
+          </Link>
           <RequirePermission perm="bp.adjust">
             <NewAdjustmentDialog userId={userId} />
           </RequirePermission>
-        }
-      />
-      <QueryState
-        query={q}
-        skeleton={
-          <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Skeleton className="h-32 rounded-card" />
-              <Skeleton className="h-32 rounded-card" />
-              <Skeleton className="h-32 rounded-card" />
-            </div>
-            <Skeleton className="h-72 rounded-card" />
-          </div>
-        }
-      >
+        </div>
+      </header>
+
+      <QueryState query={q} skeleton={<WalletSkeleton />}>
         {(data) => {
-          const first = data.pages[0];
+          const page = data.pages[0];
           const entries = data.pages.flatMap((p) => p?.entries ?? []);
-          const shown = filterEntries(entries, types);
           return (
-            <div className="grid gap-6">
-              <WalletSummary balance={first?.balance ?? 0} locked={first?.locked ?? 0} spendable={first?.spendable ?? 0} />
-              <section className="grid gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="m-0 text-lg font-semibold">{t("wallet.entries")}</h2>
-                  {entries.length > 0 && (
-                    <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0">
-                      <legend className="sr-only">{t("wallet.type")}</legend>
-                      {ENTRY_TYPES.map((ty) => (
-                        <button
-                          key={ty}
-                          type="button"
-                          aria-pressed={types.includes(ty)}
-                          onClick={() => setTypes((s) => (s.includes(ty) ? s.filter((x) => x !== ty) : [...s, ty]))}
-                          className="h-8 rounded-pill border border-line-strong bg-surface px-3 text-sm text-ink-2 hover:bg-hover aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-surface"
-                        >
-                          {ty}
-                        </button>
-                      ))}
-                    </fieldset>
-                  )}
-                </div>
+            <>
+              <BalanceCard
+                balance={page?.balance ?? 0}
+                spendable={page?.spendable ?? 0}
+                locked={page?.locked ?? 0}
+                summary={summarize(entries, new Date(), !q.hasNextPage)}
+              />
+              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
                 {entries.length === 0 ? (
-                  <Card className="grid justify-items-center gap-1 py-10 text-center">
-                    <b className="text-base">{t("wallet.emptyTitle")}</b>
+                  <Card className="grid justify-items-center gap-1.5 py-12 text-center">
+                    <img src="/buddy-happy.png" alt="" width={56} height={60} />
+                    <b className="text-lg">{t("wallet.emptyTitle")}</b>
                     <span className="max-w-sm text-sm text-muted">{t("wallet.emptyHelp")}</span>
                   </Card>
                 ) : (
-                  <EntriesTable rows={shown} />
+                  <Activity
+                    entries={entries}
+                    footer={
+                      q.hasNextPage && (
+                        <div className="flex justify-center p-3.5">
+                          <Button disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
+                            {t("wallet.more")}
+                          </Button>
+                        </div>
+                      )
+                    }
+                  />
                 )}
-                {q.hasNextPage && (
-                  <Button className="justify-self-center" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
-                    {t("wallet.more")}
-                  </Button>
-                )}
-              </section>
-            </div>
+                <MemberRail userId={userId} />
+              </div>
+            </>
           );
         }}
       </QueryState>
+    </>
+  );
+}
+
+function WalletSkeleton() {
+  return (
+    <>
+      <Skeleton className="h-64 w-full rounded-card" />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <Skeleton className="h-96 rounded-card" />
+        <Skeleton className="h-48 rounded-card" />
+      </div>
     </>
   );
 }

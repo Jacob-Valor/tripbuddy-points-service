@@ -39,8 +39,14 @@ test("two people: A requests 2,000 points, A cannot approve, B approves, the wal
   await b.getByRole("link", { name: user }).click();
   await expect(b.getByRole("heading", { name: user })).toBeVisible();
   await expect(b.getByText("2,000", { exact: true }).first()).toBeVisible();
-  const entry = b.getByRole("table", { name: "Ledger entries" }).getByRole("row", { name: /e2e event prize/ });
-  await expect(entry.getByText("admin", { exact: true })).toBeVisible();
+  const entry = b.getByRole("listitem").filter({ hasText: "e2e event prize" });
+  await expect(entry).toContainText("admin");
+  await expect(entry).toContainText("+2,000");
+  // The wallet is remembered in the sidebar, and its requests open filtered to this member.
+  await expect(b.locator("#sidebar").getByRole("link", { name: user })).toBeVisible();
+  await b.getByRole("link", { name: "Open in adjustments" }).click();
+  await expect(b.getByText(user, { exact: true }).first()).toBeVisible();
+  await expect(b.getByRole("row")).toHaveCount(2);
 });
 
 test("finance downloads a stored monthly report checked against its sha256", async ({ page }) => {
