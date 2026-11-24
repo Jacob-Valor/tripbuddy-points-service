@@ -76,7 +76,11 @@ export function BalanceCard({
                     </span>
                     <span>{t(`wallet.bucket.${key}`)}</span>
                     <b className={cn("num", n > 0 ? "text-green" : n < 0 ? "text-red" : "text-muted")}>{signed(n)}</b>
-                    <span aria-hidden className="col-span-full h-1 overflow-hidden rounded-pill bg-hover">
+                    {/* A zero bucket keeps the row height but draws no track: an empty track reads as a divider. */}
+                    <span
+                      aria-hidden
+                      className={cn("col-span-full h-1 overflow-hidden rounded-pill bg-hover", n === 0 && "invisible")}
+                    >
                       <span
                         className="block h-full rounded-pill bg-line-strong"
                         style={{ width: `${Math.round((Math.abs(n) / biggest) * 100)}%` }}
@@ -104,7 +108,7 @@ export function BalanceCard({
 
 function Part({ label, help, value, swatch }: { label: string; help: string; value: number; swatch: string }) {
   return (
-    <div className="grid gap-px">
+    <div className="grid content-start gap-px">
       <span className="flex items-center gap-2 text-sm font-semibold text-ink-2">
         <span aria-hidden className={cn("size-2.5 rounded-nested", swatch)} />
         {label}

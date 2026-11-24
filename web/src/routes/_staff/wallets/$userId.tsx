@@ -31,12 +31,12 @@ function Wallet() {
 function WalletView({ userId }: { userId: string }) {
   const { t } = useI18n();
   const q = useWallet(userId);
-  const loaded = q.isSuccess;
-
-  // Remember the wallets staff actually opened (lookup page and sidebar show them).
+  // Remember the wallets staff actually opened (lookup page and sidebar show them). An id with
+  // no entries is usually a typo: it would only crowd out real wallets.
+  const hasEntries = (q.data?.pages[0]?.entries?.length ?? 0) > 0;
   useEffect(() => {
-    if (loaded) rememberWallet(localStorage, userId, () => dispatchEvent(new Event(RECENT_EVENT)));
-  }, [loaded, userId]);
+    if (hasEntries) rememberWallet(localStorage, userId, () => dispatchEvent(new Event(RECENT_EVENT)));
+  }, [hasEntries, userId]);
 
   const first = q.data?.pages[0];
   return (
@@ -64,12 +64,8 @@ function WalletView({ userId }: { userId: string }) {
             )}
           </span>
         </div>
-        <div className="flex flex-wrap gap-2 max-[600px]:col-span-full">
-          <Link
-            to="/adjustments"
-            search={{ user: userId }}
-            className={buttonClass({ variant: "secondary", className: "max-[600px]:hidden" })}
-          >
+        <div className="flex flex-wrap gap-2 max-[600px]:col-span-full max-[600px]:grid max-[600px]:grid-cols-2">
+          <Link to="/adjustments" search={{ user: userId }} className={buttonClass({ variant: "secondary" })}>
             {t("wallet.openInAdjustments")}
           </Link>
           <RequirePermission perm="bp.adjust">
