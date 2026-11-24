@@ -45,11 +45,11 @@ func (s *Service) applyAdjustment(ctx context.Context, tx Tx, a Adjustment) (Ent
 	case strings.TrimSpace(a.Reason) == "":
 		return Entry{}, invalid("reason is required")
 	}
-	now := s.now().UTC().Truncate(time.Microsecond)
 	w, err := tx.LockWallet(ctx, a.UserID)
 	if err != nil {
 		return Entry{}, err
 	}
+	now := s.now().UTC().Truncate(time.Microsecond) // after the lock: see applyPost
 	if w.Balance+a.Amount < 0 {
 		return Entry{}, &Error{Code: "INSUFFICIENT_BALANCE", Message: "the balance cannot go below 0"}
 	}

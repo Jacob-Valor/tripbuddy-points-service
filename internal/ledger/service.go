@@ -176,7 +176,6 @@ func payloadHash(raw []byte) ([]byte, error) {
 // from it (Spec B.1/B.2), so a late delivery still stays locked for the full window.
 func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCreated, paused bool) (EventResult, error) {
 	occurred := ev.OccurredAt.UTC()
-	now := s.now().UTC().Truncate(time.Microsecond) // the entry's created_at; Postgres keeps microseconds
 	day := earn.LaoDay(occurred)
 	res := EventResult{EventID: ev.EventID, Type: ev.Type, ActionDay: day.Format(time.DateOnly), RuleKey: earn.PostRuleKey(p.PostID, p.UserID)}
 
@@ -184,6 +183,9 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 	if _, err := tx.LockWallet(ctx, p.UserID); err != nil {
 		return res, err
 	}
+	// The entry's created_at, taken once the lock is held: the feed hides rows newer than
+	// FeedHorizon, so the time from created_at to commit must not include a lock wait.
+	now := s.now().UTC().Truncate(time.Microsecond) // Postgres keeps microseconds
 
 	decided, err := tx.PostDecidedBefore(ctx, p.UserID, p.PostID)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
 func TestFeedReadsCommittedEntriesInIDOrder(t *testing.T) {
@@ -64,5 +65,22 @@ func TestUserEntriesOnPostgres(t *testing.T) {
 	rest, err := service(t0).UserEntries(ctx, u, page[1].ID, 10)
 	if err != nil || len(rest) != 1 || rest[0].SourceID != "p1" {
 		t.Fatalf("page 2 = %+v %v", rest, err)
+	}
+}
+
+// Between created_at and commit a transaction runs statements that Postgres may hold for up to
+// statement_timeout; the feed must hide rows at least that long, or a reader can pass a lower id
+// that is still committing.
+func TestFeedHorizonExceedsStatementTimeout(t *testing.T) {
+	cfg, err := pgutil.PoolConfig("postgres://u@localhost/db", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit, err := time.ParseDuration(cfg.ConnConfig.RuntimeParams["statement_timeout"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ledger.FeedHorizon <= limit {
+		t.Errorf("FeedHorizon %v must exceed statement_timeout %v", ledger.FeedHorizon, limit)
 	}
 }

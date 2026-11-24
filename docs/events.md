@@ -219,7 +219,8 @@ the empty body (`scripts/feed.sh`). The query is not signed: the feed is read-on
   `next_after` is the last item's id, or `after` when the page is empty.
 - `type`: `points.earned` (earn), `points.taken_back`, `points.spent`, `points.expired`,
   `points.refunded`, `points.adjusted` (staff adjustment).
-- Entries appear **2 seconds** after they are written: ids are taken before commit, so a lower id can
-  commit after a higher one; the delay keeps a reader's cursor from passing it.
+- Entries appear **15 seconds** after they are written: ids are taken before commit, so a lower id
+  can commit after a higher one; the delay (longer than the service's 10 s statement timeout, with
+  `created_at` taken after the wallet lock) keeps a reader's cursor from passing it.
 - The reader stores `next_after` in the same transaction as what it does with the items, and treats
   `id` as the dedupe key (a crash between the two re-reads the page).

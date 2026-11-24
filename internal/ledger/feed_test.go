@@ -100,3 +100,33 @@ func TestUserEntriesNewestFirstWithCursor(t *testing.T) {
 		t.Error("empty user accepted")
 	}
 }
+
+// A writer that waits on a hot wallet row must not get a created_at from before the wait: the feed
+// hides rows by created_at, so the time between created_at and commit must stay short.
+func TestCreatedAtIsTakenAfterTheWalletLock(t *testing.T) {
+	start := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
+	clock := start
+	now := func() time.Time { return clock }
+	afterWait := start.Add(4 * time.Second)
+
+	repo := newMemRepo()
+	repo.onLock = func() { clock = afterWait }
+	ev, raw := postEvent("e1", "p1", 20)
+	if _, err := ledger.NewService(repo, offSwitches{}, earn.Default, now).HandleEvent(context.Background(), ev, raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := repo.entries[0].CreatedAt; !got.Equal(afterWait) {
+		t.Errorf("earn created_at = %v, want the instant after the lock %v", got, afterWait)
+	}
+
+	clock = start
+	repo2 := newMemRepo()
+	repo2.onLock = func() { clock = afterWait }
+	if _, err := applyOne(t, ledger.NewService(repo2, offSwitches{}, earn.Default, now),
+		ledger.Adjustment{ID: "a1", UserID: "u1", Amount: 5, Reason: "event prize", ApprovedBy: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := repo2.entries[0].CreatedAt; !got.Equal(afterWait) {
+		t.Errorf("adjustment created_at = %v, want %v", got, afterWait)
+	}
+}

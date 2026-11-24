@@ -12,8 +12,8 @@ import (
 )
 
 const adjustTotals = `-- name: AdjustTotals :one
-SELECT COALESCE(sum(abs(amount)) FILTER (WHERE user_id = $1 AND requested_at >= $2::timestamptz), 0)::bigint AS user_total,
-       COALESCE(sum(abs(amount)) FILTER (WHERE requested_by = $3 AND requested_at >= $4::timestamptz), 0)::bigint AS requester_total
+SELECT COALESCE(sum(abs(amount::bigint)) FILTER (WHERE user_id = $1 AND requested_at >= $2::timestamptz), 0)::bigint AS user_total,
+       COALESCE(sum(abs(amount::bigint)) FILTER (WHERE requested_by = $3 AND requested_at >= $4::timestamptz), 0)::bigint AS requester_total
 FROM adjustment_requests
 WHERE status <> 'rejected'
   AND (user_id = $1 OR requested_by = $3)

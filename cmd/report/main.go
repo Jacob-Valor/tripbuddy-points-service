@@ -38,8 +38,19 @@ func main() {
 	}
 }
 
+// poolConfig keeps the API's lock limits but lets one statement run for minutes: Spec D.9 scans the
+// whole ledger, which the API's 10 s statement_timeout would cancel once the ledger is real.
+func poolConfig(dsn string) (*pgxpool.Config, error) {
+	cfg, err := pgutil.PoolConfig(dsn, 2)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "300s" // Postgres units: "5m" would be refused
+	return cfg, nil
+}
+
 func run(ctx context.Context, cfg config.Report, log *slog.Logger, now time.Time) error {
-	poolCfg, err := pgutil.PoolConfig(cfg.DatabaseURL, 2)
+	poolCfg, err := poolConfig(cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("database url: %w", err)
 	}

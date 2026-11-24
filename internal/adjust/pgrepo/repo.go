@@ -56,7 +56,7 @@ func Bind(tx ledger.Tx) adjust.TxStore {
 
 func (s store) Insert(ctx context.Context, r adjust.Request) (adjust.Request, error) {
 	row, err := s.q.InsertAdjustment(ctx, adjustdb.InsertAdjustmentParams{
-		UserID: r.UserID, Amount: int32(r.Amount), Reason: r.Reason, RequestedBy: r.RequestedBy, //nolint:gosec // amounts fit int32 (column type)
+		UserID: r.UserID, Amount: int32(r.Amount), Reason: r.Reason, RequestedBy: r.RequestedBy, //nolint:gosec // adjust.Service caps |amount| at MaxAmount (1,000,000)
 		RequestedAt: ts(r.RequestedAt), NeedsApproval: r.NeedsApproval,
 	})
 	return toRequest(row), err

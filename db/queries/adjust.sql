@@ -26,8 +26,8 @@ LIMIT sqlc.arg(row_limit)::int;
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(key)::text, 0));
 
 -- name: AdjustTotals :one
-SELECT COALESCE(sum(abs(amount)) FILTER (WHERE user_id = sqlc.arg(user_id) AND requested_at >= sqlc.arg(user_since)::timestamptz), 0)::bigint AS user_total,
-       COALESCE(sum(abs(amount)) FILTER (WHERE requested_by = sqlc.arg(requester) AND requested_at >= sqlc.arg(requester_since)::timestamptz), 0)::bigint AS requester_total
+SELECT COALESCE(sum(abs(amount::bigint)) FILTER (WHERE user_id = sqlc.arg(user_id) AND requested_at >= sqlc.arg(user_since)::timestamptz), 0)::bigint AS user_total,
+       COALESCE(sum(abs(amount::bigint)) FILTER (WHERE requested_by = sqlc.arg(requester) AND requested_at >= sqlc.arg(requester_since)::timestamptz), 0)::bigint AS requester_total
 FROM adjustment_requests
 WHERE status <> 'rejected'
   AND (user_id = sqlc.arg(user_id) OR requested_by = sqlc.arg(requester))

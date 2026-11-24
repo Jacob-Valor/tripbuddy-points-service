@@ -94,3 +94,19 @@ func TestRunFailsOnMovementDifference(t *testing.T) {
 		t.Fatalf("err = %v, want the movement difference", err)
 	}
 }
+
+// D.9 scans the whole ledger: the API's 10 s statement_timeout would kill the job on a real ledger.
+func TestReportPoolAllowsLongQueries(t *testing.T) {
+	cfg, err := poolConfig("postgres://points_report@localhost/points")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := cfg.ConnConfig.RuntimeParams
+	limit, err := time.ParseDuration(rp["statement_timeout"])
+	if err != nil || limit < 5*time.Minute {
+		t.Errorf("statement_timeout = %q, want at least 5m", rp["statement_timeout"])
+	}
+	if rp["lock_timeout"] == "" {
+		t.Errorf("runtime params = %v", rp)
+	}
+}

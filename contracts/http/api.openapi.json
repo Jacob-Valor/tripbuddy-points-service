@@ -388,7 +388,7 @@
             "Signed": []
           }
         ],
-        "description": "docs/events.md §8. Entries older than 2 s, id order.",
+        "description": "docs/events.md §8. Entries older than 15 s, id order.",
         "parameters": [
           {
             "name": "after",

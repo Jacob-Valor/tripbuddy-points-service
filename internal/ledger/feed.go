@@ -9,8 +9,10 @@ const (
 	DefaultFeedLimit = 100
 	MaxFeedLimit     = 500
 	// FeedHorizon hides rows written in the last moments: ids are taken before commit, so a row with
-	// a lower id can commit after a higher one, and a reader's cursor must not pass it first.
-	FeedHorizon = 2 * time.Second
+	// a lower id can commit after a higher one, and a reader's cursor must not pass it first. It
+	// exceeds the API's statement_timeout (10 s), the longest a statement after created_at can run;
+	// created_at is taken after the wallet lock, so lock waits do not count.
+	FeedHorizon = 15 * time.Second
 )
 
 // FeedEntry is a ledger row as the repo reads it (feed, staff wallet view).

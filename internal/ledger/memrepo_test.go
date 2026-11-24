@@ -19,6 +19,7 @@ type memRepo struct {
 	wallets    map[string]ledger.Wallet
 	mismatches []ledger.WalletMismatch
 	failOn     string
+	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 }
 
 var errFail = errors.New("injected repo failure")
@@ -123,6 +124,9 @@ func (m *memRepo) CompleteInboundEvent(_ context.Context, c ledger.InboundComple
 func (m *memRepo) LockWallet(_ context.Context, userID string) (ledger.Wallet, error) {
 	if err := m.fail("LockWallet"); err != nil {
 		return ledger.Wallet{}, err
+	}
+	if m.onLock != nil {
+		m.onLock()
 	}
 	w, ok := m.wallets[userID]
 	if !ok {

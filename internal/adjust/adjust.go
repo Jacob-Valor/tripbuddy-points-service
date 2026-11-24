@@ -31,6 +31,10 @@ type Settings struct {
 // Default is the [1,000]-point threshold (Spec §6).
 var Default = Settings{ApprovalThreshold: 1000}
 
+// MaxAmount caps one adjustment in either direction: far above any real correction, and small
+// enough that the int4 column and the threshold sums can never overflow.
+const MaxAmount = 1_000_000
+
 type Request struct {
 	ID             string     `json:"id"`
 	UserID         string     `json:"user_id"`
@@ -127,6 +131,8 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 		return Request{}, &Error{Code: "VALIDATION_ERROR", Message: "user and requester are required"}
 	case n.Amount == 0:
 		return Request{}, &Error{Code: "VALIDATION_ERROR", Message: "amount must not be 0"}
+	case n.Amount > MaxAmount || n.Amount < -MaxAmount:
+		return Request{}, &Error{Code: "VALIDATION_ERROR", Message: "amount must be within ±1,000,000 points"}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
 	var out Request

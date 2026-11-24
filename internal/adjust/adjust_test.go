@@ -357,3 +357,21 @@ func TestRequesterDayIsLaoDay(t *testing.T) {
 		t.Fatalf("next Lao day: %+v %v", r, err)
 	}
 }
+
+// JSON gives 64-bit amounts; the column is int4. An amount past the cap is refused, never wrapped
+// (2^32+5000 would otherwise be stored as 5000, and -2^31 would break abs() in the threshold sums).
+func TestRequestRejectsOutOfRangeAmount(t *testing.T) {
+	w := newWorld()
+	for _, amount := range []int{adjust.MaxAmount + 1, -adjust.MaxAmount - 1, 4294972296, -2147483648} {
+		_, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: amount, Reason: "event prize", RequestedBy: "a"})
+		if code(err) != "VALIDATION_ERROR" {
+			t.Errorf("amount %d: err = %v", amount, err)
+		}
+	}
+	if len(w.requests) != 0 {
+		t.Errorf("rows written: %v", w.requests)
+	}
+	if _, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: -adjust.MaxAmount, Reason: "fraud found", RequestedBy: "a"}); code(err) == "VALIDATION_ERROR" {
+		t.Errorf("the cap itself refused: %v", err)
+	}
+}
