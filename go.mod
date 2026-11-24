@@ -2,6 +2,9 @@ module github.com/paperplanehq/tripbuddy-points-service
 
 go 1.27
 
+// web/node_modules holds npm packages; some ship .go files that `go ./...` must not see.
+ignore ./web/node_modules
+
 require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/go-chi/chi/v5 v5.5.0

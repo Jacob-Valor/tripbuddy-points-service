@@ -121,6 +121,28 @@ var forbidden = []struct {
 	{"internal/api", "internal/report", "reports are staff-only (cmd/admin)"},
 	{"internal/platform", "internal/report", "platform code knows no domain"},
 	{"internal/config", "internal/report", "config only reads the environment"},
+	{"internal/dashboard", "internal/ledger", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/adjust", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/killswitch", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/report", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/platform/pgutil", "the dashboard server has no database"},
+	{"internal/dashboard", "internal/adminapi", "the staff API is its own process"},
+	{"internal/platform", "internal/dashboard", "platform code knows no domain"},
+}
+
+// TestOnlyDashboardEmbedsWeb: the built app (package web) goes into cmd/dashboard only, so the
+// money binaries never carry the front end, and cmd/dashboard never reaches pgx.
+func TestOnlyDashboardEmbedsWeb(t *testing.T) {
+	for name, p := range listPackages(t) {
+		for _, dep := range p.Deps {
+			if dep == module+"/web" && name != module+"/cmd/dashboard" {
+				t.Errorf("%s depends on web", name)
+			}
+			if name == module+"/cmd/dashboard" && isPgx(dep) {
+				t.Errorf("cmd/dashboard depends on %s", dep)
+			}
+		}
+	}
 }
 
 func TestForbiddenEdges(t *testing.T) {

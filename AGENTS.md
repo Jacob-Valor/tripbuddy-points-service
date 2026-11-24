@@ -132,9 +132,13 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
 One package per area; each area owns its rules, its port and its Postgres adapter.
 - `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/report` monthly report job, `cmd/migrate`
   migrations (`up|down|status|roles`), `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger
-  check. Wiring only: config, pools, adapters.
+  check, `cmd/dashboard` points dashboard static server (`internal/dashboard`; the app is `web/`,
+  embedded from `web/dist` by `web/embed.go`; only `cmd/dashboard` may import `web`). Wiring only:
+  config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
 - `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `report.go` (`LoadReport`),
-  `migrate.go` (`LoadMigrate`, `LoadReconcile`), `monitor.go` (`LoadMonitor` and its validation).
+  `dashboard.go` (`LoadDashboard`: `BACKEND_URL`, `ADMIN_API_BASE`, `ENVIRONMENT`, `PORT` 8082; all
+  public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`),
+  `monitor.go` (`LoadMonitor` and its validation).
 - `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
   `feed.go`). `internal/adminapi`: staff router (`router.go`: auth, permissions, error mapping) and
   `handlers.go`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC), httpx (envelope, request
