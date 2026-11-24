@@ -8,6 +8,11 @@ serves the app's wallet screen. Product spec: current draft named in
 Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (intent 0001). Kill
 switches for earning (admin API, [ops/kill-switches.md](ops/kill-switches.md)) and the transaction
 monitor `cmd/monitor` with Telegram/SMS alerts ([ops/monitor.md](ops/monitor.md)) (intent 0002).
+Built on `feature/points-v4` (intents 0004–0012): the backend pull feed (`docs/events.md` §8),
+EdDSA/JWKS tokens, staff adjustments with a second approver and an audit log, the staff API
+(`cmd/admin`), the monthly report job (`cmd/report`, [ops/report.md](ops/report.md)), phone/device
+ids on entries, [contracts/](contracts/), and the staff dashboard (`web/` served by `cmd/dashboard`,
+[ops/dashboard.md](ops/dashboard.md)). Deployment files: [k8s/](k8s/README.md).
 
 Rules for contributors and AI agents: [AGENTS.md](AGENTS.md). Event contract:
 [docs/events.md](docs/events.md). Changes start in [intent/](intent/).
@@ -183,27 +188,35 @@ its environment (`MONITOR_SINK`, `MONITOR_INTERVAL`, `ACK_TIMEOUT`, `TELEGRAM_BO
 ## Repo map
 
 ```
-cmd/api, cmd/migrate,     binaries (wiring only)
-cmd/monitor, cmd/reconcile
+cmd/api, cmd/admin,       binaries (wiring only): public + internal API, staff API, monthly report,
+cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcile
+cmd/migrate, cmd/monitor, cmd/reconcile
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
-db/roles.sql              points_app runtime role and grants (run after every migrate)
-internal/api              router; one file per feature (events, wallet, admin_switches)
-internal/config           env loading: api, migrate + reconcile, monitor
+db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
+internal/api              router; one file per feature (events, wallet, feed, admin_switches)
+internal/adminapi         staff API: auth (aud points-dashboard, bp.*), adjustments, switches, wallets, alerts, reports
+internal/adjust, audit    adjustments with a second approver; append-only audit log (pgrepo + adjustdb/auditdb)
+internal/report           Spec D.9 monthly report (pgstore + reportdb)
+internal/dashboard        static server for web/dist: SPA fallback, cache, CSP, /config.json
+internal/config           env loading: api, admin, report, dashboard, migrate + reconcile, monitor
 internal/earn             earn rules (pure)
-internal/ledger           money rules, wallet, reconcile; pgrepo (+ ledgerdb, sqlc) = Postgres adapter
+internal/ledger           money rules, wallet, feed, adjustments, reconcile; pgrepo (+ ledgerdb, sqlc)
 internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
 internal/monitor          alert rules and lifecycle (pure); pgstore (+ monitordb, sqlc) reads v_* views
-internal/platform         authn (JWT, HMAC), httpx (envelope), pgutil, telegram and telbiz clients
+internal/platform         authn (HS256, JWKS EdDSA, HMAC), httpx (envelope, middleware), pgutil, contract, telegram, telbiz
 internal/testpg           testcontainers Postgres for integration tests
 internal/arch_test.go     forbidden import edges between packages
 …/*db                     sqlc output (generated, never edit)
-docs/                     events contract, product spec source, must-test list, lessons, managed settings template
+contracts/                OpenAPI for both processes, event schemas, pinned upstream (backend) copy
+web/                      points dashboard (React, Vite, TanStack); embedded into cmd/dashboard
+k8s/                      uat and prod manifests (kustomize), README with the deploy prerequisites
+docs/                     events contract, generated openapi.json, spec source, must-test list, lessons
 intent/                   intent → spec → plan per change
-ops/                      control bands, runbooks (reconcile, kill switches, monitor)
+ops/                      control bands, runbooks (reconcile, kill switches, monitor, report, dashboard)
 evals/                    regression cases for the agent configuration; harness self-test and fixtures
-docker/                   local compose stack (Postgres + migrate + roles + API + monitor)
-scripts/                  smoke test, event signer, dev JWT, kill switch, plan-sync, coverage floors
+docker/                   local compose stack (Postgres, migrate, roles, API, staff API, dev JWKS, monitor)
+scripts/                  smoke test, event signer, feed, dev JWT and keys, kill switch, openapi, plan-sync
 .claude/                  Claude Code hooks, permissions, skills, subagents, commands
 .githooks/                pre-push guard for every tool (`make hooks`)
-.github/workflows/        CI, agent evals, AI review, spec-on-intent, band-breach, security scan
+.github/workflows/        CI, web, agent evals, AI review, spec-on-intent, band-breach, security scan
 ```

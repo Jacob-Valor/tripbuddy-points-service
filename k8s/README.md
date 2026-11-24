@@ -1,0 +1,43 @@
+# k8s/ — tripbuddy-points-service on the group cluster
+
+`k8s/uat` (namespace `tripbuddy-points-uat`) and `k8s/prod` (`tripbuddy-points-prod`), kustomize, same
+layout as tripbuddy-backend (`kustomization.yaml`, `manifests.yaml`, `sealed-secrets.yaml`). Topology:
+TechStack draft 13 §6 and §8.2.
+
+| Object | What | Notes |
+|---|---|---|
+| `points-api` | Deployment, prod 2 / uat 1, `/api` | `points_app`; HS256 (`JWT_SECRET`) until app tokens move to EdDSA (T4) |
+| `points-admin` | Deployment, 1, `/admin` | `points_admin`, `DB_MAX_CONNS=2`, `JWKS_URL` = backend in-cluster JWKS |
+| `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` |
+| `points-monitor` | Deployment, 1, `Recreate`, `/monitor` | Telegram + Telbiz secrets |
+| `points-reconcile` | CronJob 03:00 Asia/Vientiane daily | `ops/reconcile.md`; also run after each deploy |
+| `points-report` | CronJob 02:00 Asia/Vientiane on the 1st | `points_report`; `ops/report.md` |
+| `points-migrate` | Job per release: `/migrate up` (init) then `/migrate roles` | `points_owner`; removed 10 min after it finishes |
+| `points-public` | Ingress `points[-uat].tripbuddy.co`, only `/api/v1/buddy-points`, 20 rps/IP | cert-manager `letsencrypt-tripbuddy` |
+| `points-staff` | Ingress `points-admin[-uat].tripbuddy.co`: `/api/v1/admin` → admin, `/` → dashboard, 5 rps | **allow-list fails closed (`127.0.0.1/32`) until D2** sets office/VPN ranges or a zero-trust proxy |
+| NetworkPolicies | default deny; api from ingress-nginx and backend/worker pods; admin and dashboard from ingress-nginx | the backend's namespace is `tripbuddy-prod` / `tripbuddy-uat` |
+
+Every pod: non-root, read-only root filesystem, no capabilities, `RuntimeDefault` seccomp, no service
+account token (checked: the dashboard, `/report` and `/reconcile` run with `--read-only --cap-drop ALL`).
+
+## Before the first deploy (owner: CTO; repo and cluster settings are the CTO's)
+
+1. Decisions: **T3** (deploy path), **T13** (points Postgres: managed or in-cluster, PITR), **T14**
+   (registry: these files use DOCR `registry.digitalocean.com/paperplane/…` like the backend), **D2**
+   (staff network), **T4** (backend JWKS and `/auth/staff-token`).
+2. Create the namespaces, the `docr-pull` secret in each, the database and its four roles.
+3. Seal `points-secrets` (keys listed in `sealed-secrets.yaml`) with `kubeseal --controller-namespace
+   kube-system --namespace <ns>`; values from the points 1Password item. Shared values
+   (`EVENTS_SECRET`, `ADMIN_SECRET`, `JWT_SECRET`) are sealed in the backend namespace too.
+4. Add `.github/workflows/deploy.yml` calling `paperplane-engineering/unit-deploy.yml` with both image
+   targets (`docker build .` → `tripbuddy-points-service`, `docker build --target dashboard .` →
+   `tripbuddy-points-dashboard`), rollout `points-api points-admin points-dashboard points-monitor`,
+   and the migrate Job before the rollout. Not added yet: the reusable workflow builds one image.
+
+## Check locally
+
+```bash
+kubectl kustomize k8s/prod > /tmp/points-prod.yaml
+nix run nixpkgs#kubeconform -- -strict -summary -ignore-missing-schemas /tmp/points-prod.yaml
+kustomize build k8s/prod | kubectl diff -f -   # once the namespace exists (read-only)
+```

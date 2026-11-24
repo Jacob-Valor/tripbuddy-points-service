@@ -78,6 +78,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Start stack (build, migrate up, roles, API, staff API, dev JWKS, monitor)
         run: make up
+      - name: Build the dashboard image (web stage, embedded app)
+        run: docker build --target dashboard -t points-dashboard:ci .
       - name: Smoke test (healthz, event, wallet, feed, kill switch, staff approval, report, monitor, reconcile)
         run: make smoke
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3

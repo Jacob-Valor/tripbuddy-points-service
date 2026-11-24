@@ -12,3 +12,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # web/ (points dashboard): pnpm lockfile; one grouped PR a week keeps React/Vite/TanStack in step.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        patterns: ["*"]

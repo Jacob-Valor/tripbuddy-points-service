@@ -1,5 +1,5 @@
 # Tools (go, golangci-lint, sqlc) come from PATH: `nix develop` or your own install.
-.PHONY: build test test-short cover cover-check lint lint-ci vulncheck sqlc sqlc-diff openapi openapi-diff vet tidy-check check migrate run run-admin run-monitor docker up down smoke eval-harness plan-sync hooks
+.PHONY: build test test-short cover cover-check lint lint-ci k8s-check vulncheck sqlc sqlc-diff openapi openapi-diff vet tidy-check check migrate run run-admin run-monitor docker up down smoke eval-harness plan-sync hooks
 
 build:
 	go build -o bin/ ./cmd/...
@@ -24,11 +24,15 @@ cover-check:
 lint:
 	golangci-lint run
 
-# Workflows, Dockerfile and shell scripts.
-lint-ci: eval-harness
+# Workflows, Dockerfile, shell scripts and the Kubernetes manifests.
+lint-ci: eval-harness k8s-check
 	actionlint
 	hadolint Dockerfile
 	shellcheck scripts/*.sh evals/*.sh evals/fixtures/*.sh .claude/hooks/*.sh .githooks/pre-push
+
+# Renders k8s/{uat,prod} and checks them against the Kubernetes schemas (SealedSecret CRD skipped).
+k8s-check:
+	for env in uat prod; do kustomize build k8s/$$env | kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.31.0 - || exit 1; done
 
 # Stand-in agents check the eval runner itself (evals/harness_test.sh).
 eval-harness:

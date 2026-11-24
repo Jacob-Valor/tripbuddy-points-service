@@ -25,6 +25,9 @@ pkgs.mkShell {
     nodejs_26
     pnpm
     bun
+    # k8s/: render and schema-check the manifests (make k8s-check)
+    kustomize
+    kubeconform
   ];
 
   # Use the nix Go only. With "auto", a newer `go` line in go.mod silently downloads another
