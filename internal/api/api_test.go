@@ -57,6 +57,8 @@ func (f *fakeLedger) Wallet(_ context.Context, userID string) (ledger.WalletView
 
 func (f *fakeLedger) Ping(context.Context) error { return f.pingErr }
 
+func (f *fakeLedger) Feed(context.Context, int64, int) ([]ledger.FeedItem, error) { return nil, nil }
+
 func (f *fakeLedger) List(context.Context) ([]killswitch.Switch, error) {
 	return []killswitch.Switch{{Key: "earn.rule.post", Off: true, Reason: "abuse wave", ChangedBy: "admin-1", ChangedAt: now}}, f.switchErr
 }

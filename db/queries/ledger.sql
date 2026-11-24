@@ -74,3 +74,10 @@ WHERE e.user_id = $1 AND e.type IN ('earn', 'refund') AND e.spendable_after > sq
 SELECT user_id, wallet_balance, ledger_balance, wallet_last_activity_at, ledger_last_activity_at
 FROM v_wallet_ledger_mismatch
 ORDER BY user_id;
+
+-- name: EntriesAfter :many
+SELECT id, user_id, type, amount, rule_key, source_type, source_id, created_at
+FROM point_entries
+WHERE id > sqlc.arg(after)::bigint AND created_at < sqlc.arg(before)::timestamptz
+ORDER BY id
+LIMIT sqlc.arg(row_limit)::int;

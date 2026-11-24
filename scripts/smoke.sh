@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test against the running compose stack (`make up`): healthz, one signed post.created,
-# the wallet with a real JWT, the earn.rule.post kill switch (off → paused, on → awarded), the
+# the wallet with a real JWT, the pull feed, the earn.rule.post kill switch (off → paused, on → awarded), the
 # monitor container, then the read-only ledger reconcile (/reconcile, exit 1 on mismatch). Used locally (`make smoke`) and in CI.
 set -euo pipefail
 
@@ -32,6 +32,15 @@ token=$("$root/scripts/mint-jwt.sh" "$user")
 wallet=$(curl -fsS "$API_URL/api/v1/buddy-points/wallet" -H "Authorization: Bearer $token")
 echo "$wallet"
 jq -e '.success and .data.balance == 10 and .data.locked == 10 and .data.spendable == 0' <<<"$wallet" >/dev/null
+
+# Pull feed: the entry shows once it is older than the 2 s horizon (docs/events.md §8).
+sleep 3
+after=0
+while page=$("$root/scripts/feed.sh" "$after" 500) && jq -e '.data.items | length > 0' <<<"$page" >/dev/null; do
+  jq -e --arg u "$user" 'any(.data.items[]; .user_id == $u and .type == "points.earned")' <<<"$page" >/dev/null && { echo "feed has the entry"; break; }
+  after=$(jq '.data.next_after' <<<"$page")
+done
+jq -e --arg u "$user" 'any(.data.items[]; .user_id == $u)' <<<"$page" >/dev/null || { echo "feed is missing the entry" >&2; exit 1; }
 
 # Kill switch: off → the next post is paused (recorded, 0 points); back on → it earns again.
 "$root/scripts/kill-switch.sh" set earn.rule.post off "smoke test" smoke

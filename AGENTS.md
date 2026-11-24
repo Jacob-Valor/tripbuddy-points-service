@@ -88,8 +88,8 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   arguments, `DATABASE_URL`; schedule and runbook: `ops/reconcile.md`). Read-only; exit 1 = money
   bug, page.
 - Try it: `scripts/send-event.sh <post_id> <user_id>` (signed event), `scripts/mint-jwt.sh <user_id>`
-  (dev token), `scripts/kill-switch.sh` (list / turn a switch off or on, `ops/kill-switches.md`).
-  Dev secrets only.
+  (dev token), `scripts/kill-switch.sh` (list / turn a switch off or on, `ops/kill-switches.md`),
+  `scripts/feed.sh [after] [limit]` (one feed page). Dev secrets only.
 - Monitor: `make run-monitor` (`go run ./cmd/monitor`; `MONITOR_SINK=log` for dev, runbook
   `ops/monitor.md`).
 - Build: `make build`. Lint: `make lint`; workflows, Dockerfile and shell scripts: `make lint-ci`.
@@ -109,7 +109,8 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
 - `GET /healthz`; `POST /internal/v1/events` (HMAC, Python relay only, contract in
   `docs/events.md`); `GET /api/v1/buddy-points/wallet` (Bearer JWT, `type = access`, user = `sub`);
   `GET /internal/v1/kill-switches`, `PUT /internal/v1/kill-switches/{key}` (HMAC with
-  `ADMIN_SECRET`, tripbuddy-backend admin only).
+  `ADMIN_SECRET`, tripbuddy-backend admin only); `GET /internal/v1/feed` (HMAC with `EVENTS_SECRET`,
+  backend pull feed, `docs/events.md` §8).
 - Env: `DATABASE_URL` (runtime role `points_app`), `JWT_SECRET`, `EVENTS_SECRET`, `ADMIN_SECRET`
   (required; secrets ≥ 32 chars, distinct, no `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
   `cmd/migrate`), `DB_MAX_CONNS`, `PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` (optional). Monitor env

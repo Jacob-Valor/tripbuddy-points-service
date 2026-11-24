@@ -199,3 +199,23 @@ body = row.body.encode()  # stored bytes, signed as-is; never re-serialize betwe
 sig = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
 headers = {"X-Event-Id": row.event_id, "X-Timestamp": ts, "X-Signature": f"sha256={sig}"}
 ```
+
+## 8. Pull feed (points-service → tripbuddy-backend)
+
+The backend reads what happened to points (for notifications and its own views) by **pulling**;
+this service never calls the backend.
+
+`GET /internal/v1/feed?after=<id>&limit=<n>`, signed like the events call with `EVENTS_SECRET` over
+the empty body (`scripts/feed.sh`). The query is not signed: the feed is read-only.
+
+- `after`: last id the reader has stored; 0 to start. `limit`: 1–500, default 100. Other values → 422
+  `VALIDATION_ERROR`.
+- Response `data`: `{"items": [...], "next_after": <id>}`. Items are ledger entries in id order:
+  `id`, `type`, `user_id`, `amount` (signed), `rule_key`, `source_type`, `source_id`, `created_at`.
+  `next_after` is the last item's id, or `after` when the page is empty.
+- `type`: `points.earned` (earn), `points.taken_back`, `points.spent`, `points.expired`,
+  `points.refunded`, `points.adjusted` (staff adjustment).
+- Entries appear **2 seconds** after they are written: ids are taken before commit, so a lower id can
+  commit after a higher one; the delay keeps a reader's cursor from passing it.
+- The reader stores `next_after` in the same transaction as what it does with the items, and treats
+  `id` as the dedupe key (a crash between the two re-reads the page).

@@ -195,3 +195,16 @@ func (m *memRepo) ApplyToWallet(_ context.Context, userID string, amount int, ac
 func (m *memRepo) WalletMismatches(context.Context) ([]ledger.WalletMismatch, error) {
 	return m.mismatches, m.fail("WalletMismatches")
 }
+
+func (m *memRepo) EntriesAfter(_ context.Context, after int64, limit int, before time.Time) ([]ledger.FeedEntry, error) {
+	var out []ledger.FeedEntry
+	for i, e := range m.entries {
+		id := int64(i + 1)
+		if id <= after || !e.CreatedAt.Before(before) || len(out) == limit {
+			continue
+		}
+		out = append(out, ledger.FeedEntry{ID: id, UserID: e.UserID, Type: e.Type, Amount: e.Amount,
+			RuleKey: e.RuleKey, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: e.CreatedAt})
+	}
+	return out, m.fail("EntriesAfter")
+}

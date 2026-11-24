@@ -1,0 +1,75 @@
+package ledger
+
+import (
+	"context"
+	"time"
+)
+
+const (
+	DefaultFeedLimit = 100
+	MaxFeedLimit     = 500
+	// FeedHorizon hides rows written in the last moments: ids are taken before commit, so a row with
+	// a lower id can commit after a higher one, and a reader's cursor must not pass it first.
+	FeedHorizon = 2 * time.Second
+)
+
+// FeedEntry is a ledger row as the repo reads it for the feed.
+type FeedEntry struct {
+	ID         int64
+	UserID     string
+	Type       string
+	Amount     int
+	RuleKey    string
+	SourceType string
+	SourceID   string
+	CreatedAt  time.Time
+}
+
+// FeedItem is one feed row as the backend reads it: Type is the event name, not the entry type.
+type FeedItem struct {
+	ID         int64     `json:"id"`
+	Type       string    `json:"type"`
+	UserID     string    `json:"user_id"`
+	Amount     int       `json:"amount"`
+	RuleKey    string    `json:"rule_key"`
+	SourceType string    `json:"source_type"`
+	SourceID   string    `json:"source_id"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+var feedTypes = map[string]string{
+	"earn":      "points.earned",
+	"spend":     "points.spent",
+	"take_back": "points.taken_back",
+	"expiry":    "points.expired",
+	"refund":    "points.refunded",
+	"admin":     "points.adjusted",
+}
+
+// Feed returns ledger entries with id > after, oldest first; limit 0 means DefaultFeedLimit.
+func (s *Service) Feed(ctx context.Context, after int64, limit int) ([]FeedItem, error) {
+	if after < 0 {
+		return nil, invalid("after must be 0 or more")
+	}
+	if limit == 0 {
+		limit = DefaultFeedLimit
+	}
+	if limit < 0 || limit > MaxFeedLimit {
+		return nil, invalid("limit must be between 1 and 500")
+	}
+	var rows []FeedEntry
+	err := s.repo.InSnapshot(ctx, func(r Reader) error {
+		var err error
+		rows, err = r.EntriesAfter(ctx, after, limit, s.now().Add(-FeedHorizon))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]FeedItem, len(rows))
+	for i, e := range rows {
+		items[i] = FeedItem{ID: e.ID, Type: feedTypes[e.Type], UserID: e.UserID, Amount: e.Amount,
+			RuleKey: e.RuleKey, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: e.CreatedAt.UTC()}
+	}
+	return items, nil
+}

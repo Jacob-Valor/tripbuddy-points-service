@@ -1,0 +1,51 @@
+package pgrepo_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+)
+
+func TestFeedReadsCommittedEntriesInIDOrder(t *testing.T) {
+	requireDB(t)
+	ctx := context.Background()
+	u := user(t)
+	send(t, service(t0), u, post{eventID: "e1", postID: "p1", at: t0})
+	send(t, service(t0), u, post{eventID: "e2", postID: "p2", at: t0})
+
+	var before int64
+	if err := pool.QueryRow(ctx, `SELECT min(id) - 1 FROM point_entries WHERE user_id = $1`, u).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	later := service(t0.Add(time.Minute))
+	items, err := later.Feed(ctx, before, ledger.MaxFeedLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mine []ledger.FeedItem
+	for _, it := range items {
+		if it.UserID == u {
+			mine = append(mine, it)
+		}
+	}
+	if len(mine) == 0 || mine[0].Type != "points.earned" || mine[0].SourceID != "p1" {
+		t.Fatalf("feed = %+v", mine)
+	}
+	for i := 1; i < len(items); i++ {
+		if items[i].ID <= items[i-1].ID {
+			t.Fatalf("not ascending at %d: %+v", i, items)
+		}
+	}
+
+	hidden, err := service(t0).Feed(ctx, before, ledger.MaxFeedLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range hidden {
+		if it.UserID == u {
+			t.Fatalf("entry written at t0 shown at t0: %+v", it)
+		}
+	}
+}

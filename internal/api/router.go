@@ -25,6 +25,7 @@ type Ledger interface {
 	HandleEvent(ctx context.Context, ev ledger.Event, raw []byte) (ledger.EventResult, error)
 	Wallet(ctx context.Context, userID string) (ledger.WalletView, error)
 	Ping(ctx context.Context) error
+	Feed(ctx context.Context, after int64, limit int) ([]ledger.FeedItem, error)
 }
 
 // KillSwitches is what the admin handlers need from *killswitch.Service.
@@ -64,6 +65,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Get("/healthz", s.healthz)
 	r.Post("/internal/v1/events", s.postEvent)
 	r.Get("/internal/v1/kill-switches", s.listKillSwitches)
+	r.Get("/internal/v1/feed", s.getFeed)
 	r.Put("/internal/v1/kill-switches/{key}", s.putKillSwitch)
 	r.With(s.requireUser).Get("/api/v1/buddy-points/wallet", s.getWallet)
 	return r
