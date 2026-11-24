@@ -75,8 +75,6 @@ func TestKillSwitchRejects(t *testing.T) {
 		}, &fakeLedger{}, 401, "INVALID_SIGNATURE"},
 		{"missing off", put(`{"reason":"abuse wave","actor_id":"a"}`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
 		{"unknown field", put(`{"off":true,"reason":"abuse wave","actor_id":"a","extra":1}`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
-		{"killswitch validation", put(`{"off":true,"reason":"abc","actor_id":"a"}`),
-			&fakeLedger{switchErr: apperr.Validation("reason must be at least 5 characters")}, 422, "VALIDATION_ERROR"},
 		{"short reason is VALIDATION_ERROR on the signed route", put(`{"off":true,"reason":"abc","actor_id":"a"}`),
 			&fakeLedger{switchErr: audit.ValidReason("abc")}, 422, "VALIDATION_ERROR"},
 		{"killswitch busy", put(`{"off":true,"reason":"abuse wave","actor_id":"a"}`),

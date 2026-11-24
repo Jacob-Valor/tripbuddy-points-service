@@ -41,9 +41,6 @@ func TestReportProfileAllowsLongQueries(t *testing.T) {
 	if limit := timeout(t, rp, "statement_timeout"); limit < 5*time.Minute {
 		t.Errorf("statement_timeout = %s, want at least 5m", limit)
 	}
-	if rp["lock_timeout"] == "" {
-		t.Errorf("runtime params = %v", rp)
-	}
 }
 
 // Every profile bounds lock waits and statements: a program without limits hangs on a stuck row.

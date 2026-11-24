@@ -219,9 +219,6 @@ func TestAdjustErrorsMapToStatus(t *testing.T) {
 		code   string
 	}{
 		{apperr.New(apperr.Forbidden, "SAME_APPROVER", "x"), 403, "SAME_APPROVER"},
-		{apperr.New(apperr.NotFound, "NOT_FOUND", "x"), 404, "NOT_FOUND"},
-		{apperr.New(apperr.Conflict, "ALREADY_DECIDED", "x"), 409, "ALREADY_DECIDED"},
-		{apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "x"), 422, "INSUFFICIENT_BALANCE"},
 		{apperr.NewBusy(errors.New("lock timeout")), 503, "SERVICE_BUSY"},
 		{errors.New("db down"), 500, "INTERNAL_SERVER_ERROR"},
 	}

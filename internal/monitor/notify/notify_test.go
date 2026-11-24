@@ -320,14 +320,26 @@ func TestPollLoopRetriesUntilCancelled(t *testing.T) {
 	<-done
 }
 
-func TestWho(t *testing.T) {
-	for u, want := range map[telegram.User]string{
-		{ID: 1, Username: "noy"}:    "@noy",
-		{ID: 1, FirstName: " Noy "}: "Noy",
-		{ID: 42}:                    "user 42",
+// acked_by names the person who pressed: @username, else the first name, else the Telegram user id.
+func TestAckedByNamesThePresser(t *testing.T) {
+	for _, tc := range []struct {
+		from telegram.User
+		want string
+	}{
+		{telegram.User{ID: 1, Username: "noy"}, "@noy"},
+		{telegram.User{ID: 1, FirstName: " Noy "}, "Noy"},
+		{telegram.User{ID: 42}, "user 42"},
 	} {
-		if got := who(u); got != want {
-			t.Errorf("who(%+v) = %q, want %q", u, got, want)
+		r := newRig()
+		r.store.alerts[1] = &monitor.Alert{ID: 1, Severity: monitor.P1, OpenedAt: monday10}
+		u := press(1, "ack:1", oncall)
+		u.CallbackQuery.From = tc.from
+		r.bot.updates = [][]telegram.Update{{u}}
+		if err := r.tg.PollOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.store.alerts[1].AckedBy; got != tc.want {
+			t.Errorf("%+v acked as %q, want %q", tc.from, got, tc.want)
 		}
 	}
 }
