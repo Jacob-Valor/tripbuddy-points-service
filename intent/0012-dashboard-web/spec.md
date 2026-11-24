@@ -15,15 +15,15 @@ Status: accepted. Skills applied: frontend conventions from AdminDashboard draft
 Vite 8 + React 19.3 + React Compiler (Babel preset), TanStack Router (file routes, code split),
 Query, Table 9; Tailwind 4; Radix; react-hook-form + zod; Biome; bun test; Playwright e2e against
 the compose stack's real staff API (only the backend login is stood in, with tokens signed by the
-dev key the compose JWKS serves). Dockerfile stage `web` (Node 26, pnpm, digest-pinned).
+dev key the compose JWKS serves). Dockerfile stage `web` (Node 26, bun, digest-pinned).
 
 ## Money and security check
 No secret in the browser; staff token short-lived; CSP enforced by `cmd/dashboard` (checked in a
 browser against the production image: no violations).
 
 ## Areas of concern
-openapi-typescript needs the TypeScript 5 API: run pinned through `pnpm dlx` (typescript@5.9.3),
-the app itself type-checks with TypeScript 7.
+openapi-typescript needs the TypeScript 5 API: it is locked with typescript@5.9.3 in
+`web/tools/openapi-types` (`bun run types`); the app itself type-checks with TypeScript 7.
 
 ## Open questions carried from intent.md
 Staff-token endpoint.

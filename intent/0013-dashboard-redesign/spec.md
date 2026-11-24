@@ -61,7 +61,7 @@ read the CSS). Where this spec and the draft disagree, this spec wins.
 13. **Lao.** Every visible string is an i18n key with an `lo.json` entry; Lao text never clips
     (line-height 1.55, no fixed-height text boxes).
 14. **Quality gates.** design-qa `finish_lint.py` 0 HIGH; `rendered_audit.py` 0 BLOCKER on every
-    route in light and dark; no horizontal overflow at 320 px; `pnpm budget` ≤ 150 KB; all
+    route in light and dark; no horizontal overflow at 320 px; `bun run budget` ≤ 150 KB; all
     interactive elements reachable by keyboard with a visible focus ring.
 
 ## Design

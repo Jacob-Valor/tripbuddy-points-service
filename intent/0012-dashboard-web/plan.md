@@ -3,7 +3,7 @@ Status: done.
 
 ## Files that change
 `web/**` (config, src/, e2e/, scripts/budget.mjs), `Dockerfile` (stage web), `.dockerignore`, `nix/shell.nix`
-(nodejs_26, pnpm, bun), `.github/workflows/{web.yml,ci.yml}` (ci.yml also gets the staff/report DB passwords
+(nodejs_26, bun), `.github/workflows/{web.yml,ci.yml}` (ci.yml also gets the staff/report DB passwords
 the compose stack needs since intents 0007/0008).
 
 ## Order of work
@@ -20,6 +20,6 @@ uses plain code so zod stays out of the first screen (149.9 → 128 KB); sign-in
 same-site path (`//host` refused).
 
 ## Proof
-`bun test` (15), `pnpm run lint|typecheck|types-diff|budget` (128 KB), `pnpm exec playwright test`
+`bun test` (15), `bun run lint|typecheck|types-diff|budget` (128 KB), `bun run e2e`
 (4 passed against `make up`: kill switch round trip, reader view, two-person adjustment into the
 wallet, report download), `docker build --target dashboard .` + browser check (no console errors).

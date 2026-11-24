@@ -1,8 +1,8 @@
 # bun installs (bun.lock) and runs everything here.
 [install]
-# Strict node_modules (as pnpm had): code can only import what package.json declares.
+# Strict node_modules: code can only import what package.json declares.
 linker = "isolated"
-# Supply-chain delay: never install a version published less than a day ago (pnpm's default).
+# Supply-chain delay: never install a version published less than a day ago.
 minimumReleaseAge = 86400
 # No install-time network surprises: a missing import is an error, not an auto-install.
 auto = "disable"

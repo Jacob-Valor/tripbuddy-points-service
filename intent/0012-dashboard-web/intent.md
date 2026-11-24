@@ -12,7 +12,7 @@ A React app in `web/`, embedded in `cmd/dashboard`, using the staff API with per
 Staff (support, finance, tech), tripbuddy-backend (sign-in and the T4 staff-token exchange).
 
 ## Constraints
-AdminDashboard draft 1 §4.4–4.5 (stack, budget, look); pnpm only; Lao first; no optimistic money updates.
+AdminDashboard draft 1 §4.4–4.5 (stack, budget, look); bun only; Lao first; no optimistic money updates.
 
 ## Out of scope
 Backend endpoints (`/auth/staff-token` is backend T4 work), payouts, vouchers, venue QR (later phases).

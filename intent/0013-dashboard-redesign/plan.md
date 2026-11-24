@@ -15,12 +15,12 @@ Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jet
 **Spec:** `intent/0013-dashboard-redesign/spec.md`.
 
 ## Global constraints
-- `pnpm` only (`pnpm add`, `pnpm exec`); commit `pnpm-lock.yaml` with each dependency.
+- `bun` only (`bun add --exact`, `bun run`); commit `bun.lock` with each dependency.
 - Branch `feature/dashboard-redesign`; never push (the human pushes and opens the draft PR).
 - Every new visible string: key in `en.json` and `lo.json` (spec 13).
 - Token values exactly as spec 1; no raw hex / px font sizes in `.tsx`.
-- Never run `tsc -b` (it writes `.js` next to every source); use `pnpm typecheck`.
-- After each task: `pnpm typecheck && pnpm test && pnpm lint` green before the commit.
+- Never run `tsc -b` (it writes `.js` next to every source); use `bun run typecheck`.
+- After each task: `bun run typecheck && bun test && bun run lint` green before the commit.
 
 ## Review focus
 1. Lao strings in narrow places (pills, nav, tiles): long Lao labels must wrap, not clip. Check each
@@ -53,7 +53,7 @@ Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jet
 ## Order of work
 
 ### Task 1: Tokens and primitives
-- [ ] `pnpm add @fontsource-variable/noto-sans @fontsource-variable/jetbrains-mono`.
+- [ ] `bun add --exact @fontsource-variable/noto-sans @fontsource-variable/jetbrains-mono`.
 - [ ] Rewrite `index.css`: import both fonts; `@theme` maps spec 1 values (`--color-bg/surface/raised/
   line/line-strong/ink/ink-2/muted/accent/accent-hover/red/red-bg/green/green-bg/orange/orange-bg`,
   `--text-2xs…3xl`, `--radius-nested/control/card/pill`, `--font-sans/mono`); dark values under the
@@ -63,7 +63,7 @@ Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jet
   `ok|warn|bad|neutral` with a 6 px dot. `Card` (radius card, padding 20 / 16 ≤820). `Sheet`
   (Radix Dialog, right side, 480 px). `Segmented` (radiogroup buttons, `aria-pressed`).
   Replace `Badge` usages with `Pill`, delete `badge.tsx`.
-- [ ] Verify: `pnpm typecheck && pnpm test`; open `/` in light and dark; commit
+- [ ] Verify: `bun run typecheck && bun test`; open `/` in light and dark; commit
   `feat(web): warm-grey tokens and shared primitives`.
 
 ### Task 2: Shell (sidebar, top bar, account menu, env strip, drawer)
@@ -112,11 +112,11 @@ Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jet
 **Produces:** `nextBlink(state: { loops: number; reduce: boolean; visible: boolean }): boolean` in
 `blink.ts` (true on every second idle loop end, false if reduced motion or page hidden).
 - [ ] Test `blink.test.ts`: loops 1→true, 2→false, 3→true; `reduce` → false; hidden → false.
-- [ ] Copy the 12 buddy JSONs; `pnpm add lottie-web`; `Buddies.tsx` imports `lottie-web/build/player/lottie_light`
+- [ ] Copy the 12 buddy JSONs; `bun add --exact lottie-web`; `Buddies.tsx` imports `lottie-web/build/player/lottie_light`
   dynamically, two stacked layers per buddy, swap by `visibility` (draft logic), pause on
   `visibilitychange` and unmount. `LoginBackground.tsx`: dot grid + route SVG + CSS keyframes;
   `@media (prefers-reduced-motion)` off. Form renders before lottie resolves.
-- [ ] Verify: `pnpm build && pnpm budget` ≤ 150 KB; record 12 s of frames in the browser, 0 blank
+- [ ] Verify: `bun run build && bun run budget` ≤ 150 KB; record 12 s of frames in the browser, 0 blank
   buddy frames; light, dark, 320 px. Commit `feat(web): sign-in with the buddies and a route background`.
 
 ### Task 8: Alerts, Monthly report, Profile
@@ -127,7 +127,7 @@ Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jet
 ### Task 9: Lao, e2e and quality gates
 - [ ] Fill any missing `lo.json` keys (a test asserts `Object.keys(lo)` equals `Object.keys(en)`).
 - [ ] Update `e2e/*.spec.ts` selectors that changed (nav link names stay; toggles become switches);
-  run `pnpm e2e` against the compose stack.
+  run `bun run e2e` against the compose stack.
 - [ ] design-qa: `finish_lint.py web/src` 0 HIGH; `rendered_audit.py` 0 BLOCKER on every route,
   light and dark; 320 px overflow 0. Commit fixes as `fix(web): …`.
 
@@ -140,8 +140,8 @@ Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jet
   scope, other service); alert acknowledgement (no endpoint).
 
 ## Proof
-`pnpm typecheck`, `pnpm test` (new: nav, palette, status counts, entry filter, blink, locale keys),
-`pnpm lint`, `pnpm build && pnpm budget`, `pnpm e2e`, design-qa script outputs, and screenshots of
+`bun run typecheck`, `bun test` (new: nav, palette, status counts, entry filter, blink, locale keys),
+`bun run lint`, `bun run build && bun run budget`, `bun run e2e`, design-qa script outputs, and screenshots of
 every route in light/dark at 1365 and 320 px.
 
 ## As built (2026-11-24)
@@ -160,7 +160,7 @@ Departures from this plan:
 - Added: pre-existing fixes for the shared `["alerts"]` query key and for sign-out leaving staff on
   the page with cached data and recent wallet ids (`afterSessionChange`).
 
-Proof (last run, after the review fixes): unit 59/59, e2e 7/7 against the compose stack, `pnpm budget`
+Proof (last run, after the review fixes): unit 59/59, e2e 7/7 against the compose stack, `bun run budget`
 138.1 KB / 150, design-qa `finish_lint` 0 BLOCKER/0 HIGH, `rendered_audit` 40 snapshots (all routes incl.
 sign-in and the Pending tab, light/dark, 1365/320 px) 0 BLOCKER, 0 px horizontal overflow at 320 px.
 The 38 HIGH are sr-only legends/labels the tool counts as clipped.

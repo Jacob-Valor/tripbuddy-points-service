@@ -19,8 +19,8 @@ with the TripBuddy buddies.
 Staff (support, finance, tech). `web/` only: no endpoint, table or job changes.
 
 ## Constraints
-pnpm only; Lao first (every new string in `lo.json`); first-screen budget 150 KB gzip
-(`pnpm budget`); WCAG AA contrast in light and dark; Reduce Motion respected; no optimistic
+bun only; Lao first (every new string in `lo.json`); first-screen budget 150 KB gzip
+(`bun run budget`); WCAG AA contrast in light and dark; Reduce Motion respected; no optimistic
 money updates (unchanged from 0012).
 
 ## Out of scope
