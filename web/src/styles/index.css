@@ -13,8 +13,22 @@
   --font-sans: "Noto Sans Lao Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Dark: pinned with <html data-theme="dark">, or the OS setting unless light is pinned (theme.ts). */
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-surface: #111111;
+  --color-ink: #f5f5f5;
+  --color-line: #2a2a2a;
+  --color-muted: #9ca3af;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --color-surface: #111111;
     --color-ink: #f5f5f5;
     --color-line: #2a2a2a;
