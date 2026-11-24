@@ -1,0 +1,145 @@
+# Plan: Points dashboard redesign (from spec.md 2026-11-24)
+Status: draft. Accepted by: <name>, <date>.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development (recommended)
+> or superpowers:executing-plans. Steps use `- [ ]` for tracking.
+
+**Goal:** rebuild the 0012 dashboard's look and layout to `spec.md` without changing what it calls.
+**Architecture:** tokens in `index.css` (Tailwind v4 `@theme`), shared primitives in
+`src/components/ui`, the shell in `AppShell.tsx`, one task per screen group. Pure logic (nav
+visibility, palette matching, blink scheduling, entry filtering) lives in small `.ts` files with
+`bun test`; screens are checked in the browser and by the design-qa scripts.
+**Tech stack:** React 19, TanStack Router/Query/Table, Tailwind v4, Radix, lucide-react, bun test,
+Playwright; new deps `@fontsource-variable/noto-sans`, `@fontsource-variable/jetbrains-mono`,
+`lottie-web`.
+**Spec:** `intent/0013-dashboard-redesign/spec.md`.
+
+## Global constraints
+- `pnpm` only (`pnpm add`, `pnpm exec`); commit `pnpm-lock.yaml` with each dependency.
+- Branch `feature/dashboard-redesign`; never push (the human pushes and opens the draft PR).
+- Every new visible string: key in `en.json` and `lo.json` (spec 13).
+- Token values exactly as spec 1; no raw hex / px font sizes in `.tsx`.
+- Never run `tsc -b` (it writes `.js` next to every source); use `pnpm typecheck`.
+- After each task: `pnpm typecheck && pnpm test && pnpm lint` green before the commit.
+
+## Review focus
+1. Lao strings in narrow places (pills, nav, tiles): long Lao labels must wrap, not clip. Check each
+   screen in Lao at 320 px.
+2. A session missing a permission: nav items, palette entries, toggles and the New adjustment
+   button stay hidden (pin in Task 2 and Task 5 tests).
+3. The points API down or slow: every screen shows its skeleton, then the inline error with Retry;
+   cached data stays visible marked stale (Task 4 owns the shared `QueryState` component).
+4. Wallet ids with odd characters (`/`, `%`, spaces) typed into lookup or the palette: route param
+   encoded, never a path escape (Task 3 test).
+5. Reduce Motion and hidden tabs: no animation runs on sign-in (Task 7 test on the scheduler).
+
+---
+
+## Files that change
+| File | Task |
+|---|---|
+| `web/src/styles/index.css` | 1 |
+| `web/src/components/ui/{button,badge,input,dialog,skeleton}.tsx`, new `card.tsx`, `pill.tsx`, `sheet.tsx`, `segmented.tsx` | 1 |
+| `web/src/components/AppShell.tsx`, new `components/shell/{nav.ts,nav.test.ts,Sidebar.tsx,TopBar.tsx,AccountMenu.tsx,EnvStrip.tsx}` | 2 |
+| new `components/shell/{palette.ts,palette.test.ts,SearchPalette.tsx}` | 3 |
+| `features/overview/components/*`, new `components/QueryState.tsx`, `routes/_staff/index.tsx` | 4 |
+| `features/adjustments/**`, `routes/_staff/adjustments/*` | 5 |
+| `features/wallets/**` (new `filter.ts` + test), `routes/_staff/wallets/*`, `features/kill-switches/**`, `routes/_staff/kill-switches.tsx` | 6 |
+| `routes/login.tsx`, `features/auth/components/SignInForm.tsx`, new `features/auth/components/{LoginBackground.tsx,Buddies.tsx,blink.ts,blink.test.ts}`, `public/lottie/buddies/*.json` | 7 |
+| `features/alerts/**`, `features/reports/**`, new `routes/_staff/profile.tsx`, `features/profile/**` | 8 |
+| `src/locales/{en,lo}.json` | every task |
+| `e2e/*.spec.ts` | 9 |
+
+## Order of work
+
+### Task 1: Tokens and primitives
+- [ ] `pnpm add @fontsource-variable/noto-sans @fontsource-variable/jetbrains-mono`.
+- [ ] Rewrite `index.css`: import both fonts; `@theme` maps spec 1 values (`--color-bg/surface/raised/
+  line/line-strong/ink/ink-2/muted/accent/accent-hover/red/red-bg/green/green-bg/orange/orange-bg`,
+  `--text-2xs…3xl`, `--radius-nested/control/card/pill`, `--font-sans/mono`); dark values under the
+  existing `[data-theme="dark"]` and `prefers-color-scheme` selectors (keep `theme.ts` contract).
+- [ ] Primitives: `Button` variants `primary` (accent), `secondary` (outline), `ghost`, `danger`;
+  sizes `sm` 32 / `md` 36 / `lg` 40; `active:scale-[.97]`, no colour transition. `Pill` tones
+  `ok|warn|bad|neutral` with a 6 px dot. `Card` (radius card, padding 20 / 16 ≤820). `Sheet`
+  (Radix Dialog, right side, 480 px). `Segmented` (radiogroup buttons, `aria-pressed`).
+  Replace `Badge` usages with `Pill`, delete `badge.tsx`.
+- [ ] Verify: `pnpm typecheck && pnpm test`; open `/` in light and dark; commit
+  `feat(web): warm-grey tokens and shared primitives`.
+
+### Task 2: Shell (sidebar, top bar, account menu, env strip, drawer)
+**Produces:** `visibleNav(session: Session | null): NavGroup[]` in `components/shell/nav.ts`
+(`NavGroup = { key: "monitor"|"points"|"controls"; items: { to: string; key: I18nKey; perm: Permission; count?: "alerts"|"pending" }[] }`).
+- [ ] Test `nav.test.ts`: reader with `["bp.read"]` gets no "Monthly report"; `["bp.read","bp.report"]`
+  gets it; a group with no visible item is dropped; `null` session → `[]`.
+- [ ] Implement `nav.ts`, then `Sidebar` (counts from `useOpenAlerts`/`usePendingAdjustments`),
+  `TopBar` (breadcrumb from the matched route's group), `AccountMenu` (Radix DropdownMenu: Profile,
+  `Segmented` theme via `applyThemePref`, language, Sign out), `EnvStrip` (from `config().environment`
+  ≠ prod), breakpoints per spec 3; drawer with Esc, scrim, focus to first link.
+- [ ] Verify at 1365 / 820 / 320 px; commit `feat(web): grouped sidebar, top bar and account menu`.
+
+### Task 3: Search palette
+**Produces:** `matchPalette(q: string, pages: PaletteItem[]): PaletteItem[]` where
+`PaletteItem = { kind: "page"|"wallet"; label: string; to: string; params?: { userId: string } }`.
+- [ ] Test `palette.test.ts`: `"adj"` → Adjustments first; `"u_e2e_179"` → a `wallet` item with
+  `params.userId === "u_e2e_179"`; `"a b"` → no wallet item; `"../x%2F"` → wallet item whose
+  `params.userId` is the raw string (router encodes it); empty query → all pages.
+- [ ] Implement; `SearchPalette` (Radix Dialog, combobox/listbox roles, ↑↓ Enter Esc, ⌘K / Ctrl+K /
+  "/" outside inputs). Commit `feat(web): search palette for pages and wallets`.
+
+### Task 4: Overview and shared loading/error state
+**Produces:** `<QueryState query={q} skeleton={node}>{(data, stale) => …}</QueryState>`.
+- [ ] Implement per spec 7 (status card, tiles, latest five adjustments, all-clear buddy as a static
+  PNG `public/mascot.png`, no lottie here). Runbook URL constant
+  `https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md`.
+- [ ] Verify with the dev backend: alert present, all clear (no alerts), backend stopped (error +
+  Retry). Commit `feat(web): overview leads with what needs attention`.
+
+### Task 5: Adjustments
+- [ ] Test (extend `schema.test.ts` or new `status.test.ts`): `countByStatus(list)` returns
+  `{ all, pending, approved, rejected }`; filter text matches user id or reason, case-insensitive.
+- [ ] Tabs, filter, pills, `Sheet` for New adjustment (existing `NewAdjustmentDialog` form moved in),
+  detail page layout per spec 8; New button hidden without `bp.adjust`.
+  Commit `feat(web): adjustments with status tabs and a side sheet`.
+
+### Task 6: Wallets and kill switches
+- [ ] Test `filter.ts`: `filterEntries(entries, types)` keeps only the selected `type`s; empty
+  selection keeps all.
+- [ ] Wallet lookup (recent ids, max 5, localStorage `bp-recent-wallets`), wallet page per spec 9;
+  kill-switch toggles + confirm dialog per spec 10. Commit
+  `feat(web): wallet figures and kill-switch toggles`.
+
+### Task 7: Sign-in page
+**Produces:** `nextBlink(state: { loops: number; reduce: boolean; visible: boolean }): boolean` in
+`blink.ts` (true on every second idle loop end, false if reduced motion or page hidden).
+- [ ] Test `blink.test.ts`: loops 1→true, 2→false, 3→true; `reduce` → false; hidden → false.
+- [ ] Copy the 12 buddy JSONs; `pnpm add lottie-web`; `Buddies.tsx` imports `lottie-web/build/player/lottie_light`
+  dynamically, two stacked layers per buddy, swap by `visibility` (draft logic), pause on
+  `visibilitychange` and unmount. `LoginBackground.tsx`: dot grid + route SVG + CSS keyframes;
+  `@media (prefers-reduced-motion)` off. Form renders before lottie resolves.
+- [ ] Verify: `pnpm build && pnpm budget` ≤ 150 KB; record 12 s of frames in the browser, 0 blank
+  buddy frames; light, dark, 320 px. Commit `feat(web): sign-in with the buddies and a route background`.
+
+### Task 8: Alerts, Monthly report, Profile
+- [ ] Restyle alerts and reports to `Card` + table + `Pill`. New `/profile` route: subject,
+  permissions from `/admin/me` grouped by prefix, expiry countdown, theme/language.
+  Commit `feat(web): profile page; alerts and report restyled`.
+
+### Task 9: Lao, e2e and quality gates
+- [ ] Fill any missing `lo.json` keys (a test asserts `Object.keys(lo)` equals `Object.keys(en)`).
+- [ ] Update `e2e/*.spec.ts` selectors that changed (nav link names stay; toggles become switches);
+  run `pnpm e2e` against the compose stack.
+- [ ] design-qa: `finish_lint.py web/src` 0 HIGH; `rendered_audit.py` 0 BLOCKER on every route,
+  light and dark; 320 px overflow 0. Commit fixes as `fix(web): …`.
+
+## Risks
+- Riskiest: Task 7 bundle. `lottie-web` light is ~60 KB gzip; it must stay in a lazy chunk or the
+  first-screen budget fails. Fallback: static PNG buddies (no motion), decided at Task 7 verify.
+- e2e selectors (Task 9) break where controls change type (button → switch). Kept to Task 9 so each
+  earlier commit still passes unit tests; e2e is red between Task 6 and Task 9.
+- Not taken: shadcn re-generation (keeps the 0012 primitives, restyled); payments screens (out of
+  scope, other service); alert acknowledgement (no endpoint).
+
+## Proof
+`pnpm typecheck`, `pnpm test` (new: nav, palette, status counts, entry filter, blink, locale keys),
+`pnpm lint`, `pnpm build && pnpm budget`, `pnpm e2e`, design-qa script outputs, and screenshots of
+every route in light/dark at 1365 and 320 px.
