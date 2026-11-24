@@ -99,7 +99,6 @@ var forbidden = []struct {
 	{"internal/platform", "internal/config", "platform code knows no domain"},
 	{"internal/config", "internal/ledger", "config only reads the environment"},
 	{"internal/config", "internal/killswitch", "config only reads the environment"},
-	{"internal/config", "internal/monitor", "config only reads the environment"},
 	{"internal/api", "internal/adjust", "the public API does no staff work (cmd/admin does)"},
 	{"internal/ledger", "internal/adjust", "adjustments sit above the ledger"},
 	{"internal/killswitch", "internal/adjust", "kill switches are their own area"},

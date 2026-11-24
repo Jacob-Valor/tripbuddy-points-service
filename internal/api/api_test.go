@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,7 +20,10 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
 const (
@@ -73,8 +75,12 @@ func (f *fakeLedger) Set(_ context.Context, c killswitch.Change) (killswitch.Swi
 
 func newServer(l api.Ledger) http.Handler {
 	ks, _ := l.(api.KillSwitches)
+	ping := func(context.Context) error { return nil }
+	if p, ok := l.(interface{ Ping(context.Context) error }); ok {
+		ping = p.Ping
+	}
 	return api.NewRouter(api.Deps{
-		Ledger: l, KillSwitches: ks, Log: slog.New(slog.DiscardHandler),
+		Ledger: l, KillSwitches: ks, Ping: ping, Log: slog.New(slog.DiscardHandler),
 		Tokens: authn.HS256(jwtSecret), EventsSecret: eventsSecret, AdminSecret: adminSecret,
 		Now: func() time.Time { return now },
 	})
@@ -87,7 +93,7 @@ func eventRequest(body string, ts time.Time, secret string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/internal/v1/events", strings.NewReader(body))
 	r.Header.Set(api.HeaderEventID, "ev-1")
 	r.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts.Unix(), 10))
-	r.Header.Set(api.HeaderSignature, authn.SignRequest(secret, ts.Unix(), []byte(body)))
+	r.Header.Set(api.HeaderSignature, authntest.Sign(secret, ts.Unix(), []byte(body)))
 	return r
 }
 
@@ -289,14 +295,14 @@ func TestNotFoundIsEnveloped(t *testing.T) {
 }
 
 func TestLedgerErrorMapping(t *testing.T) {
-	busy := fmt.Errorf("%w: lock timeout", ledger.ErrBusy)
+	busy := apperr.NewBusy(errors.New("lock timeout"))
 	tests := []struct {
 		name   string
 		err    error
 		status int
 		code   string
 	}{
-		{"business error", &ledger.Error{Code: "VALIDATION_ERROR", Message: "bad"}, 422, "VALIDATION_ERROR"},
+		{"business error", apperr.Validation("bad"), 422, "VALIDATION_ERROR"},
 		{"busy", busy, 503, "SERVICE_BUSY"},
 		{"unknown", errors.New("connection reset by peer"), 500, "INTERNAL_SERVER_ERROR"},
 	}
@@ -315,9 +321,9 @@ func TestClientGoneIsNot503(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	w := httptest.NewRecorder()
-	busy := fmt.Errorf("%w: canceling statement", ledger.ErrBusy)
+	busy := apperr.NewBusy(errors.New("canceling statement"))
 	newServer(&fakeLedger{eventErr: busy}).ServeHTTP(w, eventRequest(validEvent, now, eventsSecret).WithContext(ctx))
-	if w.Code != api.StatusClientClosedRequest || w.Body.Len() != 0 {
+	if w.Code != httpx.StatusClientClosedRequest || w.Body.Len() != 0 {
 		t.Errorf("got %d %q, want 499 with no body", w.Code, w.Body)
 	}
 }

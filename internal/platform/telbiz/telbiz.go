@@ -17,9 +17,6 @@ import (
 	"time"
 )
 
-// DefaultURL is the Telbiz API.
-const DefaultURL = "https://api.telbiz.la"
-
 const (
 	tokenPath = "/api/v1/connect/token" //nolint:gosec // G101: URL path, not a credential
 	smsPath   = "/api/v1/smsservice/newtransaction"
@@ -39,7 +36,7 @@ type Client struct {
 	token string
 }
 
-// New returns a client for baseURL (DefaultURL in production). hc nil uses a client with a 15 s
+// New returns a client for baseURL (config's TELBIZ_API_URL). hc nil uses a client with a 15 s
 // timeout; TLS is verified either way.
 func New(baseURL, clientID, secret string, hc *http.Client) *Client {
 	if hc == nil {

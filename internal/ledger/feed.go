@@ -2,7 +2,10 @@ package ledger
 
 import (
 	"context"
+	"fmt"
 	"time"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 const (
@@ -32,7 +35,7 @@ type FeedEntry struct {
 // UserEntries lists a user's entries newest first, with id < before when before > 0 (staff view).
 func (s *Service) UserEntries(ctx context.Context, userID string, before int64, limit int) ([]FeedEntry, error) {
 	if userID == "" {
-		return nil, invalid("user_id is required")
+		return nil, apperr.Validation("user_id is required")
 	}
 	if limit <= 0 || limit > MaxFeedLimit {
 		limit = 50
@@ -58,25 +61,26 @@ type FeedItem struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// feedTypes names each entry type's event in the pull feed (contracts/events/points.feed-item.v1).
 var feedTypes = map[string]string{
-	"earn":      "points.earned",
-	"spend":     "points.spent",
-	"take_back": "points.taken_back",
-	"expiry":    "points.expired",
-	"refund":    "points.refunded",
-	"admin":     "points.adjusted",
+	TypeEarn:     "points.earned",
+	TypeSpend:    "points.spent",
+	TypeTakeBack: "points.taken_back",
+	TypeExpiry:   "points.expired",
+	TypeRefund:   "points.refunded",
+	TypeAdmin:    "points.adjusted",
 }
 
 // Feed returns ledger entries with id > after, oldest first; limit 0 means DefaultFeedLimit.
 func (s *Service) Feed(ctx context.Context, after int64, limit int) ([]FeedItem, error) {
 	if after < 0 {
-		return nil, invalid("after must be 0 or more")
+		return nil, apperr.Validation("after must be 0 or more")
 	}
 	if limit == 0 {
 		limit = DefaultFeedLimit
 	}
 	if limit < 0 || limit > MaxFeedLimit {
-		return nil, invalid("limit must be between 1 and 500")
+		return nil, apperr.Validation("limit must be between 1 and 500")
 	}
 	var rows []FeedEntry
 	err := s.repo.InSnapshot(ctx, func(r Reader) error {
@@ -89,7 +93,11 @@ func (s *Service) Feed(ctx context.Context, after int64, limit int) ([]FeedItem,
 	}
 	items := make([]FeedItem, len(rows))
 	for i, e := range rows {
-		items[i] = FeedItem{ID: e.ID, Type: feedTypes[e.Type], UserID: e.UserID, Amount: e.Amount,
+		name, ok := feedTypes[e.Type]
+		if !ok {
+			return nil, fmt.Errorf("feed: entry %d has type %q with no feed event", e.ID, e.Type)
+		}
+		items[i] = FeedItem{ID: e.ID, Type: name, UserID: e.UserID, Amount: e.Amount,
 			RuleKey: e.RuleKey, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: e.CreatedAt.UTC()}
 	}
 	return items, nil

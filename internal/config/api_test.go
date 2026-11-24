@@ -125,3 +125,18 @@ func TestJWKSURLMustBeAbsolute(t *testing.T) {
 		}
 	}
 }
+
+// UsesJWKS is the one rule that picks the verifier: with JWKS_URL set, JWT_SECRET is neither
+// used nor checked; without it, the secret is required.
+func TestUsesJWKSDecidesWhatIsChecked(t *testing.T) {
+	setValid(t)
+	c, err := config.Load()
+	if err != nil || c.UsesJWKS() {
+		t.Fatalf("HS256 config: %v %v", c.UsesJWKS(), err)
+	}
+	t.Setenv("JWKS_URL", "https://api.tripbuddy.la/.well-known/jwks.json")
+	t.Setenv("JWT_SECRET", "short")
+	if c, err = config.Load(); err != nil || !c.UsesJWKS() {
+		t.Errorf("JWKS config with an unused short JWT_SECRET: %v %v", c.UsesJWKS(), err)
+	}
+}

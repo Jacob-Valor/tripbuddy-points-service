@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 // memRepo is an in-memory killswitch.Repo; failOn makes the named method fail without writing.
@@ -34,7 +35,7 @@ func (m *memRepo) List(context.Context) ([]killswitch.Switch, error) {
 	return out, nil
 }
 
-func (m *memRepo) Off(_ context.Context, keys []string) ([]string, error) {
+func (m *memRepo) Off(_ context.Context, keys ...string) ([]string, error) {
 	if m.failOn == "Off" {
 		return nil, errFail
 	}
@@ -58,16 +59,22 @@ func (m *memRepo) Save(_ context.Context, s killswitch.Switch) (killswitch.Switc
 
 var written = time.Date(2026, 11, 23, 4, 0, 0, 0, time.UTC)
 
-func TestValidKey(t *testing.T) {
+// A key is valid when Set accepts it; the grammar is the kill_switches.key CHECK (db vocabulary test).
+func TestKeyGrammar(t *testing.T) {
+	svc := killswitch.NewService(newMemRepo(), nil)
+	set := func(k string) error {
+		_, err := svc.Set(context.Background(), killswitch.Change{Key: k, Reason: "valid reason", ActorID: "a"})
+		return err
+	}
 	for _, k := range []string{"earn.rule.post", "earn.rule.daily_login", "earn.category.daily", "earn.category.create",
 		"earn.category.visit", "earn.category.play", "redeem.all", "redeem.vendor.v-42", "payout.all", "game.wheel", "game.sponsor.S_1"} {
-		if !killswitch.ValidKey(k) {
-			t.Errorf("%q rejected", k)
+		if err := set(k); err != nil {
+			t.Errorf("%q rejected: %v", k, err)
 		}
 	}
 	for _, k := range []string{"", "earn", "earn.rule.", "earn.rule.Post", "earn.category.admin", "redeem.vendor.", "redeem.vendor.a/b",
 		"payout.all.x", "game.sponsor." + strings.Repeat("x", 65), "earn.rule.post ", "EARN.RULE.POST"} {
-		if killswitch.ValidKey(k) {
+		if err := set(k); err == nil {
 			t.Errorf("%q accepted", k)
 		}
 	}
@@ -86,22 +93,18 @@ func TestSet(t *testing.T) {
 	if got != want || len(repo.changes) != 1 || repo.changes[0] != want {
 		t.Fatalf("got %+v, changes %+v", got, repo.changes)
 	}
-	if off, err := svc.Off(ctx, "earn.rule.post", "earn.category.create"); err != nil || !slices.Equal(off, []string{"earn.rule.post"}) {
-		t.Errorf("Off = %v %v", off, err)
-	}
 
 	for name, c := range map[string]struct {
 		change killswitch.Change
 		msg    string
 	}{
 		"bad key":      {killswitch.Change{Key: "earn.rule.Post!", Reason: "valid reason", ActorID: "a"}, "unknown kill switch key"},
-		"short reason": {killswitch.Change{Key: "payout.all", Reason: " abcd ", ActorID: "a"}, "reason must be at least 5 characters"},
+		"short reason": {killswitch.Change{Key: "payout.all", Reason: " abcd ", ActorID: "a"}, "A reason of at least 5 characters is required"},
 		"no actor":     {killswitch.Change{Key: "payout.all", Reason: "valid reason", ActorID: "  "}, "actor_id is required"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := svc.Set(ctx, c.change)
-			var ke *killswitch.Error
-			if !errors.As(err, &ke) || ke.Code != "VALIDATION_ERROR" || ke.Message != c.msg {
+			if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.Invalid || ae.Code != "VALIDATION_ERROR" || ae.Message != c.msg {
 				t.Errorf("err = %v, want %q", err, c.msg)
 			}
 		})
@@ -116,10 +119,6 @@ func TestSet(t *testing.T) {
 	repo.failOn = "Save"
 	if _, err := svc.Set(ctx, killswitch.Change{Key: "redeem.all", Off: true, Reason: "valid reason", ActorID: "a"}); !errors.Is(err, errFail) {
 		t.Errorf("Save failure: %v", err)
-	}
-	repo.failOn = "Off"
-	if _, err := svc.Off(ctx, "earn.rule.post"); !errors.Is(err, errFail) {
-		t.Errorf("Off failure: %v", err)
 	}
 }
 

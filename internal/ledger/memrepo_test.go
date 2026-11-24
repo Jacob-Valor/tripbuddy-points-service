@@ -79,8 +79,6 @@ func (m *memRepo) InSnapshot(_ context.Context, fn func(ledger.Reader) error) er
 	return fn(m)
 }
 
-func (m *memRepo) Ping(context.Context) error { return m.fail("Ping") }
-
 func (m *memRepo) GetWallet(_ context.Context, userID string) (ledger.Wallet, bool, error) {
 	w, ok := m.wallets[userID]
 	return w, ok, m.fail("GetWallet")
@@ -179,7 +177,7 @@ func (m *memRepo) InsertEntry(_ context.Context, e ledger.NewEntry) (ledger.Entr
 		}
 	}
 	m.entries = append(m.entries, e)
-	return ledger.Entry{ID: int64(len(m.entries)), CreatedAt: e.CreatedAt}, true, nil
+	return ledger.Entry{ID: int64(len(m.entries))}, true, nil
 }
 
 func (m *memRepo) ApplyToWallet(_ context.Context, userID string, amount int, activityAt *time.Time) error {

@@ -3,14 +3,13 @@ package ledger
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 const (
-	TypeAdmin        = "admin"
 	CategoryAdmin    = "admin"
 	SourceAdjustment = "adjustment"
 )
@@ -18,7 +17,8 @@ const (
 // ErrAlreadyApplied: the adjustment's rule_key is already in the ledger (a retried approval).
 var ErrAlreadyApplied = errors.New("adjustment already applied")
 
-// Adjustment is an approved staff correction of a user's balance (Spec B.1 type=admin).
+// Adjustment is an approved staff correction of a user's balance (Spec B.1 type=admin). The caller
+// (internal/adjust) has validated it; the ledger only keeps its own money invariant.
 type Adjustment struct {
 	ID         string // adjustment request id; the entry's rule_key is "adjustment:<ID>"
 	UserID     string
@@ -28,30 +28,16 @@ type Adjustment struct {
 	ApprovalID string // the approved request's id when a second person was needed, else ""
 }
 
-// InAdjustment runs fn in one ledger transaction. fn writes its own rows (request status, audit)
-// through tx's adapter and calls apply to post the entry; any error rolls everything back.
-func (s *Service) InAdjustment(ctx context.Context, fn func(tx Tx, apply func(Adjustment) (Entry, error)) error) error {
-	return s.repo.InTx(ctx, func(tx Tx) error {
-		return fn(tx, func(a Adjustment) (Entry, error) { return s.applyAdjustment(ctx, tx, a) })
-	})
-}
-
-func (s *Service) applyAdjustment(ctx context.Context, tx Tx, a Adjustment) (Entry, error) {
-	switch {
-	case a.ID == "" || a.UserID == "" || a.ApprovedBy == "":
-		return Entry{}, invalid("adjustment needs id, user and approver")
-	case a.Amount == 0:
-		return Entry{}, invalid("amount must not be 0")
-	case strings.TrimSpace(a.Reason) == "":
-		return Entry{}, invalid("reason is required")
-	}
+// ApplyAdjustment posts the adjustment's entry inside tx, which the caller opened and will commit
+// or roll back together with its own rows (request status, audit). The balance must not go below 0.
+func (s *Service) ApplyAdjustment(ctx context.Context, tx Tx, a Adjustment) (Entry, error) {
 	w, err := tx.LockWallet(ctx, a.UserID)
 	if err != nil {
 		return Entry{}, err
 	}
 	now := s.now().UTC().Truncate(time.Microsecond) // after the lock: see applyPost
 	if w.Balance+a.Amount < 0 {
-		return Entry{}, &Error{Code: "INSUFFICIENT_BALANCE", Message: "the balance cannot go below 0"}
+		return Entry{}, apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "the balance cannot go below 0")
 	}
 	entry, inserted, err := tx.InsertEntry(ctx, NewEntry{
 		UserID: a.UserID, Type: TypeAdmin, Category: CategoryAdmin, Amount: a.Amount,
@@ -64,10 +50,5 @@ func (s *Service) applyAdjustment(ctx context.Context, tx Tx, a Adjustment) (Ent
 	if !inserted {
 		return Entry{}, ErrAlreadyApplied
 	}
-	// A credit counts as activity (v_wallet_ledger_mismatch); a debit does not.
-	var activity *time.Time
-	if a.Amount > 0 {
-		activity = &now
-	}
-	return entry, tx.ApplyToWallet(ctx, a.UserID, a.Amount, activity)
+	return entry, tx.ApplyToWallet(ctx, a.UserID, a.Amount, activityAt(TypeAdmin, a.Amount, now))
 }

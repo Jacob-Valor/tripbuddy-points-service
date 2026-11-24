@@ -378,15 +378,3 @@ func TestRunFailsFast(t *testing.T) {
 		t.Errorf("cancelled before the lock: %v", err)
 	}
 }
-
-func TestWho(t *testing.T) {
-	for u, want := range map[telegram.User]string{
-		{ID: 1, Username: "noy"}:    "@noy",
-		{ID: 1, FirstName: " Noy "}: "Noy",
-		{ID: 42}:                    "user 42",
-	} {
-		if got := who(u); got != want {
-			t.Errorf("who(%+v) = %q, want %q", u, got, want)
-		}
-	}
-}

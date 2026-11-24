@@ -128,17 +128,6 @@ func TestGrowthAlert(t *testing.T) {
 	}
 }
 
-func TestMonthBoundsAreLao(t *testing.T) {
-	t0, t1 := report.MonthBounds(nov)
-	if !t0.Equal(time.Date(2026, 10, 31, 17, 0, 0, 0, time.UTC)) || !t1.Equal(time.Date(2026, 11, 30, 17, 0, 0, 0, time.UTC)) {
-		t.Errorf("bounds = %v, %v", t0, t1)
-	}
-	// 1 Dec 02:00 in Vientiane is still 30 Nov in UTC: the previous Lao month is November.
-	if got := report.PreviousMonth(time.Date(2026, 11, 30, 19, 0, 0, 0, time.UTC)); !got.Equal(nov) {
-		t.Errorf("previous month = %v", got)
-	}
-}
-
 // memStore is a report.Store with an empty ledger that records saves.
 type memStore struct{ runs map[time.Time]report.Run }
 
@@ -149,9 +138,9 @@ func (m *memStore) Funders(context.Context, time.Time) ([]report.Funder, error) 
 func (m *memStore) CacheAndExpiry(context.Context, time.Time) (int64, int64, error) {
 	return 0, 0, nil
 }
-func (m *memStore) Save(_ context.Context, r report.Run) (report.Run, bool, error) {
+func (m *memStore) Save(_ context.Context, r report.Run) (report.Run, error) {
 	m.runs[r.Month] = r
-	return r, true, nil
+	return r, nil
 }
 func (m *memStore) Get(_ context.Context, month time.Time) (report.Run, bool, error) {
 	r, ok := m.runs[month]

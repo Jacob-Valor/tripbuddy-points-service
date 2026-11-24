@@ -11,9 +11,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
@@ -38,31 +37,16 @@ func main() {
 	}
 }
 
-// poolConfig keeps the API's lock limits but lets one statement run for minutes: Spec D.9 scans the
-// whole ledger, which the API's 10 s statement_timeout would cancel once the ledger is real.
-func poolConfig(dsn string) (*pgxpool.Config, error) {
-	cfg, err := pgutil.PoolConfig(dsn, 2)
-	if err != nil {
-		return nil, err
-	}
-	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "300s" // Postgres units: "5m" would be refused
-	return cfg, nil
-}
-
 func run(ctx context.Context, cfg config.Report, log *slog.Logger, now time.Time) error {
-	poolCfg, err := poolConfig(cfg.DatabaseURL)
+	pool, err := pgutil.Open(ctx, cfg.DatabaseURL, pgutil.Report)
 	if err != nil {
-		return fmt.Errorf("database url: %w", err)
-	}
-	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
-	if err != nil {
-		return fmt.Errorf("database: %w", err)
+		return err
 	}
 	defer pool.Close()
 
 	month := cfg.Month
 	if month.IsZero() {
-		month = report.PreviousMonth(now)
+		month = earn.PreviousLaoMonth(now)
 	}
 	r, err := report.NewService(pgstore.New(pool), report.Default, func() time.Time { return now }).Monthly(ctx, month, createdBy)
 	if err != nil {

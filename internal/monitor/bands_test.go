@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -20,8 +21,8 @@ func TestBandsMatchRules(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	type metric struct {
-		name, liveIn string
-		rules        []string
+		name, liveIn, threshold string
+		rules                   []string
 	}
 	var metrics []*metric
 	value := func(line, key string) (string, bool) {
@@ -46,6 +47,9 @@ func TestBandsMatchRules(t *testing.T) {
 		if v, ok := value(line, "live_in"); ok {
 			m.liveIn = v
 		}
+		if v, ok := value(line, "threshold"); ok {
+			m.threshold = v
+		}
 		if v, ok := value(line, "rule"); ok {
 			m.rules = append(m.rules, v)
 		}
@@ -66,6 +70,9 @@ func TestBandsMatchRules(t *testing.T) {
 			t.Errorf("metric %s names rule %v but is not live_in cmd/monitor", m.name, m.rules)
 		}
 		for _, r := range m.rules {
+			if want := bandThresholds(Default)[r]; m.threshold != want {
+				t.Errorf("metric %s: threshold %q in ops/bands.yaml, but monitor.Default says %q", m.name, m.threshold, want)
+			}
 			if !slices.Contains(Rules, r) {
 				t.Errorf("metric %s names rule %q, which the monitor does not have (monitor.Rules)", m.name, r)
 			}
@@ -97,5 +104,34 @@ func TestRulesListsEveryRule(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(raised, want) {
 		t.Errorf("Evaluate raised %v, Rules lists %v", raised, want)
+	}
+}
+
+// bandThresholds is how ops/bands.yaml words each live rule's threshold for settings s.
+func bandThresholds(s Settings) map[string]string {
+	return map[string]string{
+		RuleWalletLedgerMismatch: "0",
+		RulePointsSpike:          fmt.Sprintf("> %dx the same hour over the previous %d days and > %d", s.SpikeFactor, s.SpikeHistoryDays, s.SpikeMinPoints),
+		RulePointsDayHigh:        fmt.Sprintf("> %d%% of the previous %d Lao days' daily average and > %d", s.DayHighPercent, s.DayHighHistoryDays, s.DayHighMinPoints),
+		RuleCapStreak:            fmt.Sprintf("the %d/day counting cap on %d Lao days in a row", s.DailyCap, s.CapStreakDays),
+		RuleEventsStalled: fmt.Sprintf("none for %d h (%02d:00-%02d:00 Lao) after events in the last %d days",
+			int(s.StallAfter.Hours()), s.StallFromHour, s.StallToHour, s.StallActivityDays),
+	}
+}
+
+// TestBandsHeaderMatchesTiming: the prose at the top of ops/bands.yaml quotes the tick interval and
+// the escalation delay.
+func TestBandsHeaderMatchesTiming(t *testing.T) {
+	raw, err := os.ReadFile("../../ops/bands.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("every MONITOR_INTERVAL (%d min)", int(Default.Interval.Minutes())),
+		fmt.Sprintf("SMS after %d min unacknowledged", int(Default.AckTimeout.Minutes())),
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("ops/bands.yaml does not say %q", want)
+		}
 	}
 }

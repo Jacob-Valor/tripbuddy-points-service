@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -25,7 +24,10 @@ import (
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
 )
@@ -37,16 +39,15 @@ const (
 	e2eAdminSecret  = "e2e-admin-secret-0123456789abcdef012" //nolint:gosec // test fixture
 )
 
-// switches is the kill switch service the ledger reads, as cmd/api wires it.
-func switches(p *pgxpool.Pool) *killswitch.Service {
-	return killswitch.NewService(killswitchpg.New(p), nil)
-}
+// switches is the kill switch repo the ledger reads, as cmd/api wires it.
+func switches(p *pgxpool.Pool) *killswitchpg.Repo { return killswitchpg.New(p) }
 
 func router(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
 	return api.NewRouter(api.Deps{
 		Ledger:       ledger.NewService(pgrepo.New(p), ks, earn.Default, nil),
-		KillSwitches: ks,
+		KillSwitches: killswitch.NewService(ks, nil),
+		Ping:         p.Ping,
 		Log:          slog.New(slog.DiscardHandler),
 		Tokens:       authn.HS256(e2eJWTSecret),
 		EventsSecret: e2eEventsSecret,
@@ -89,7 +90,7 @@ func signedBody(eventID, body string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/internal/v1/events", bytes.NewBufferString(body))
 	r.Header.Set(api.HeaderEventID, eventID)
 	r.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	r.Header.Set(api.HeaderSignature, authn.SignRequest(e2eEventsSecret, ts, []byte(body)))
+	r.Header.Set(api.HeaderSignature, authntest.Sign(e2eEventsSecret, ts, []byte(body)))
 	return r
 }
 
@@ -143,7 +144,7 @@ func TestHTTPBusyWalletReturns503(t *testing.T) {
 	requireDB(t)
 	u := user(t)
 	ctx := context.Background()
-	cfg, err := pgutil.PoolConfig(adminDSN, 4)
+	cfg, err := pgutil.API(4).Config(adminDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +249,7 @@ func TestRuntimeRoleCannotRewriteLedger(t *testing.T) {
 	applyRoles(t)
 	applyRoles(t) // idempotent
 	appDSN := testpg.WithUser(adminDSN, "points_app", "points_app")
-	cfg, err := pgutil.PoolConfig(appDSN, 4)
+	cfg, err := pgutil.API(4).Config(appDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +343,7 @@ func TestHTTPClientGoneIsNotBusy(t *testing.T) {
 	defer cancel()
 	w := httptest.NewRecorder()
 	router(pool).ServeHTTP(w, signedPost(u, u+":e1", "p1", time.Now()).WithContext(reqCtx))
-	if w.Code != api.StatusClientClosedRequest || w.Body.Len() != 0 {
+	if w.Code != httpx.StatusClientClosedRequest || w.Body.Len() != 0 {
 		t.Fatalf("client gone: %d %q, want 499 with no body", w.Code, w.Body)
 	}
 	if err := holder.Rollback(ctx); err != nil {
@@ -355,7 +356,7 @@ func TestHTTPClientGoneIsNotBusy(t *testing.T) {
 	canceled, cancelNow := context.WithCancel(ctx)
 	cancelNow()
 	err = pgrepo.New(pool).InTx(canceled, func(ledger.Tx) error { return nil })
-	if err == nil || errors.Is(err, ledger.ErrBusy) {
+	if ae, ok := apperr.As(err); err == nil || (ok && ae.Kind == apperr.Busy) {
 		t.Errorf("InTx with a canceled context: err = %v, want a non-busy error", err)
 	}
 }

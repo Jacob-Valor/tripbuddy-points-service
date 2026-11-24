@@ -33,11 +33,6 @@ var (
 	ErrStaleTimestamp = errors.New("request timestamp outside the allowed window")
 )
 
-// SignRequest returns the X-Signature header value for body sent at unix second ts.
-func SignRequest(secret string, ts int64, body []byte) string {
-	return SignaturePrefix + hex.EncodeToString(requestMAC(secret, strconv.FormatInt(ts, 10), body))
-}
-
 // VerifyRequest checks the X-Timestamp and X-Signature headers of a signed internal call against body.
 func VerifyRequest(secret, timestamp, signature string, body []byte, now time.Time) error {
 	if secret == "" {

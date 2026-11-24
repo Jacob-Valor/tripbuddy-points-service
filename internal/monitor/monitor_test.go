@@ -136,74 +136,36 @@ func (s *memStore) SetState(_ context.Context, key, value string) error {
 	return nil
 }
 
-type sent struct {
-	chat, replyTo int64
-	text, ack     string
+const chat int64 = -1001 // where fakeSink says it sent an opening message
+
+// fakeSink records what the monitor asked it to deliver.
+type fakeSink struct {
+	opened, resolved, escalated []Alert
+	openErr, resolveErr         error
+	escalateErr                 error
 }
 
-// fakeBot records messages and serves queued updates.
-type fakeBot struct {
-	mu        sync.Mutex
-	sent      []sent
-	edits     []string
-	answers   []string
-	updates   [][]Update
-	offsets   []int64
-	sendErr   error
-	editErr   error
-	answerErr error
-	updErr    error
-}
-
-func (b *fakeBot) Send(_ context.Context, chat int64, text string, replyTo int64, ack string) (int64, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.sendErr != nil {
-		return 0, b.sendErr
+func (s *fakeSink) Opened(_ context.Context, a Alert) (MessageRef, error) {
+	if s.openErr != nil {
+		return MessageRef{}, s.openErr
 	}
-	b.sent = append(b.sent, sent{chat: chat, replyTo: replyTo, text: text, ack: ack})
-	return int64(100 + len(b.sent)), nil
+	s.opened = append(s.opened, a)
+	return MessageRef{ChatID: chat, MessageID: int64(100 + len(s.opened))}, nil
 }
 
-func (b *fakeBot) Edit(_ context.Context, _, _ int64, text string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.edits = append(b.edits, text)
-	return b.editErr
-}
-
-func (b *fakeBot) Answer(_ context.Context, _, text string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.answers = append(b.answers, text)
-	return b.answerErr
-}
-
-func (b *fakeBot) Updates(_ context.Context, offset int64) ([]Update, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.offsets = append(b.offsets, offset)
-	if b.updErr != nil {
-		return nil, b.updErr
+func (s *fakeSink) Resolved(_ context.Context, a Alert) error {
+	if s.resolveErr != nil {
+		return s.resolveErr
 	}
-	if len(b.updates) == 0 {
-		return nil, nil
-	}
-	u := b.updates[0]
-	b.updates = b.updates[1:]
-	return u, nil
+	s.resolved = append(s.resolved, a)
+	return nil
 }
 
-type fakeSMS struct {
-	phones []string
-	fail   map[string]bool
-}
-
-func (f *fakeSMS) SendSMS(_ context.Context, phone, _ string) error {
-	if f.fail[phone] {
-		return errors.New("telbiz down")
+func (s *fakeSink) Escalate(_ context.Context, a Alert) error {
+	if s.escalateErr != nil {
+		return s.escalateErr
 	}
-	f.phones = append(f.phones, phone)
+	s.escalated = append(s.escalated, a)
 	return nil
 }
 
@@ -212,28 +174,17 @@ type clock struct{ t time.Time }
 func (c *clock) now() time.Time          { return c.t }
 func (c *clock) advance(d time.Duration) { c.t = c.t.Add(d) }
 
-const (
-	oncall int64 = -1001
-	p2     int64 = -1002
-)
-
 type rig struct {
 	store *memStore
-	bot   *fakeBot
-	sms   *fakeSMS
+	sink  *fakeSink
 	clock *clock
-	tg    *Telegram
 	m     *Monitor
-	log   *bytes.Buffer
 }
 
 func newRig(start time.Time) *rig {
-	r := &rig{store: newMemStore(), bot: &fakeBot{}, sms: &fakeSMS{fail: map[string]bool{}}, clock: &clock{t: start}, log: &bytes.Buffer{}}
-	log := slog.New(slog.NewTextHandler(r.log, nil))
+	r := &rig{store: newMemStore(), sink: &fakeSink{}, clock: &clock{t: start}}
 	r.store.metrics = Metrics{LastEventAt: start}
-	r.tg = &Telegram{Bot: r.bot, SMS: r.sms, OncallChatID: oncall, P2ChatID: p2, Phones: []string{"2055550001", "2055550002"},
-		RunbookURL: "https://runbook", AckTimeout: Default.AckTimeout, Store: r.store, Now: r.clock.now, Log: log}
-	r.m = &Monitor{Settings: Default, Store: r.store, Sink: r.tg, Now: r.clock.now, Log: log}
+	r.m = &Monitor{Settings: Default, Store: r.store, Sink: r.sink, Now: r.clock.now, Log: slog.New(slog.DiscardHandler)}
 	return r
 }
 
@@ -248,10 +199,10 @@ func TestOpenRepeatResolve(t *testing.T) {
 	r := newRig(monday10)
 	r.store.metrics.MismatchedWallets = 2
 	r.tick(t)
-	if len(r.bot.sent) != 1 || r.bot.sent[0].chat != oncall || r.bot.sent[0].ack != "ack:1" || !strings.Contains(r.bot.sent[0].text, "2 wallets") {
-		t.Fatalf("opening message: %+v", r.bot.sent)
+	if len(r.sink.opened) != 1 || r.sink.opened[0].Severity != P1 || !strings.Contains(r.sink.opened[0].Summary, "2 wallets") {
+		t.Fatalf("opening message: %+v", r.sink.opened)
 	}
-	if a := r.store.alerts[0]; a.Message != (MessageRef{ChatID: oncall, MessageID: 101}) || a.NotifiedAt.IsZero() {
+	if a := r.store.alerts[0]; a.Message != (MessageRef{ChatID: chat, MessageID: 101}) || a.NotifiedAt.IsZero() {
 		t.Fatalf("alert after open: %+v", a)
 	}
 
@@ -259,20 +210,20 @@ func TestOpenRepeatResolve(t *testing.T) {
 	r.clock.advance(5 * time.Minute)
 	r.store.metrics.MismatchedWallets = 3
 	r.tick(t)
-	if len(r.bot.sent) != 1 || len(r.store.alerts) != 1 {
-		t.Fatalf("repeat sent a message or opened a second alert: %+v", r.bot.sent)
+	if len(r.sink.opened) != 1 || len(r.store.alerts) != 1 {
+		t.Fatalf("repeat sent a message or opened a second alert: %+v", r.sink.opened)
 	}
 	if a := r.store.alerts[0]; !a.LastSeenAt.Equal(r.clock.t) || !strings.Contains(a.Summary, "3 wallets") {
 		t.Errorf("touch: %+v", a)
 	}
 
-	// Cleared: resolved, "resolved" message as a reply, once.
+	// Cleared: resolved, "resolved" message for the opening message, once.
 	r.clock.advance(5 * time.Minute)
 	r.store.metrics.MismatchedWallets = 0
 	r.tick(t)
 	r.tick(t)
-	if len(r.bot.sent) != 2 || r.bot.sent[1].replyTo != 101 || r.bot.sent[1].chat != oncall || !strings.HasPrefix(r.bot.sent[1].text, "Resolved") {
-		t.Fatalf("resolved message: %+v", r.bot.sent)
+	if len(r.sink.resolved) != 1 || r.sink.resolved[0].Message != (MessageRef{ChatID: chat, MessageID: 101}) {
+		t.Fatalf("resolved message: %+v", r.sink.resolved)
 	}
 	if a := r.store.alerts[0]; !a.ResolvedAt.Equal(r.clock.t) || a.ResolveNotifiedAt.IsZero() || !a.EscalatedAt.IsZero() {
 		t.Errorf("alert after resolve: %+v", a)
@@ -281,100 +232,63 @@ func TestOpenRepeatResolve(t *testing.T) {
 	// Breached again: a new alert and a new message.
 	r.store.metrics.MismatchedWallets = 1
 	r.tick(t)
-	if len(r.store.alerts) != 2 || len(r.bot.sent) != 3 || r.bot.sent[2].ack != "ack:2" {
-		t.Fatalf("reopen: %+v", r.bot.sent)
+	if len(r.store.alerts) != 2 || len(r.sink.opened) != 2 || r.sink.opened[1].ID != 2 {
+		t.Fatalf("reopen: %+v", r.sink.opened)
 	}
 }
 
-func TestAckViaCallback(t *testing.T) {
-	r := newRig(monday10)
-	r.store.metrics.MismatchedWallets = 1
-	r.tick(t)
-	press := func(id int64, data string, chat int64) Update {
-		return Update{ID: id, Callback: &Callback{ID: "cb", Data: data, ChatID: chat, MessageID: 101, From: "@noy"}}
-	}
-	r.bot.updates = [][]Update{
-		{{ID: 40}, press(41, "ack:1", -999), press(42, "nonsense", oncall), press(43, "ack:9", oncall)},
-		{press(44, "ack:1", oncall)},
-		{press(45, "ack:1", oncall)},
-	}
-	ctx := context.Background()
-	for range 3 {
-		if err := r.tg.PollOnce(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if want := []int64{0, 44, 45}; len(r.bot.offsets) != 3 || r.bot.offsets[1] != want[1] || r.bot.offsets[2] != want[2] {
-		t.Errorf("offsets asked: %v, want %v", r.bot.offsets, want)
-	}
-	if r.store.state[OffsetKey] != "46" {
-		t.Errorf("stored offset %q", r.store.state[OffsetKey])
-	}
-	want := []string{"Unknown button.", "Unknown button.", "Unknown alert.", "Acknowledged.", "Already acknowledged by @noy."}
-	if strings.Join(r.bot.answers, "|") != strings.Join(want, "|") {
-		t.Errorf("answers %q, want %q", r.bot.answers, want)
-	}
-	if len(r.bot.edits) != 1 || !strings.Contains(r.bot.edits[0], "Acknowledged by @noy") {
-		t.Errorf("edits %q", r.bot.edits)
-	}
-	a := r.store.alerts[0]
-	if a.AckedBy != "@noy" || !a.AckedAt.Equal(monday10) {
-		t.Fatalf("ack: %+v", a)
-	}
-	// Acknowledged: no SMS after the timeout.
-	r.clock.advance(time.Hour)
-	r.tick(t)
-	if len(r.sms.phones) != 0 {
-		t.Errorf("SMS after ack: %v", r.sms.phones)
-	}
-}
-
-func TestEscalationOncePerPhone(t *testing.T) {
+func TestEscalationOnce(t *testing.T) {
 	r := newRig(monday10)
 	r.store.metrics.MismatchedWallets = 1
 	r.tick(t)
 	r.clock.advance(Default.AckTimeout - time.Second)
 	r.tick(t)
-	if len(r.sms.phones) != 0 {
-		t.Fatalf("SMS before the timeout: %v", r.sms.phones)
+	if len(r.sink.escalated) != 0 {
+		t.Fatalf("escalated before the timeout: %v", r.sink.escalated)
 	}
 	r.clock.advance(time.Second)
 	r.tick(t)
 	r.clock.advance(time.Hour)
 	r.tick(t)
-	if strings.Join(r.sms.phones, ",") != "2055550001,2055550002" {
-		t.Fatalf("SMS sent to %v, want each phone once", r.sms.phones)
+	if len(r.sink.escalated) != 1 {
+		t.Fatalf("escalated %d times, want once", len(r.sink.escalated))
 	}
 	if a := r.store.alerts[0]; !a.EscalatedAt.Equal(monday10.Add(Default.AckTimeout)) {
 		t.Errorf("escalated_at %v", a.EscalatedAt)
 	}
-	if strings.Contains(r.log.String(), "205555") {
-		t.Error("a phone number reached the log")
-	}
 }
 
-func TestEscalationPartialAndTotalFailure(t *testing.T) {
+func TestEscalationFailureIsRetried(t *testing.T) {
 	r := newRig(monday10)
 	r.store.metrics.MismatchedWallets = 1
 	r.tick(t)
 	r.clock.advance(Default.AckTimeout)
-	r.sms.fail = map[string]bool{"2055550001": true, "2055550002": true}
-	if err := r.m.Tick(context.Background()); err == nil || !strings.Contains(err.Error(), "no SMS sent") {
-		t.Fatalf("all SMS failed: err = %v", err)
+	boom := errors.New("no SMS sent")
+	r.sink.escalateErr = boom
+	if err := r.m.Tick(context.Background()); !errors.Is(err, boom) {
+		t.Fatalf("failed escalation: err = %v", err)
 	}
 	if !r.store.alerts[0].EscalatedAt.IsZero() {
-		t.Fatal("escalated with no SMS sent")
+		t.Fatal("escalated although the sink failed")
 	}
-	// One phone works: escalated, the failed one is not retried.
-	r.sms.fail = map[string]bool{"2055550001": true}
+	r.sink.escalateErr = nil
 	r.tick(t)
-	r.sms.fail = nil
-	r.tick(t)
-	if strings.Join(r.sms.phones, ",") != "2055550002" || r.store.alerts[0].EscalatedAt.IsZero() {
-		t.Fatalf("partial: sms %v alert %+v", r.sms.phones, r.store.alerts[0])
+	if len(r.sink.escalated) != 1 || r.store.alerts[0].EscalatedAt.IsZero() {
+		t.Fatalf("not retried: %d escalations, alert %+v", len(r.sink.escalated), r.store.alerts[0])
 	}
-	if strings.Contains(r.log.String(), "205555") {
-		t.Error("a phone number reached the log")
+}
+
+func TestAcknowledgedAlertIsNotEscalated(t *testing.T) {
+	r := newRig(monday10)
+	r.store.metrics.MismatchedWallets = 1
+	r.tick(t)
+	if _, acked, err := r.store.AckAlert(context.Background(), 1, "@noy", monday10); err != nil || !acked {
+		t.Fatalf("ack: %v %v", acked, err)
+	}
+	r.clock.advance(time.Hour)
+	r.tick(t)
+	if len(r.sink.escalated) != 0 {
+		t.Errorf("escalated after ack: %v", r.sink.escalated)
 	}
 }
 
@@ -383,18 +297,18 @@ func TestP2HeldOutsideWindow(t *testing.T) {
 	r := newRig(night)
 	r.store.metrics.EarnToday = 5000
 	r.tick(t)
-	if len(r.bot.sent) != 0 || len(r.store.alerts) != 1 {
-		t.Fatalf("P2 sent at night: %+v", r.bot.sent)
+	if len(r.sink.opened) != 0 || len(r.store.alerts) != 1 {
+		t.Fatalf("P2 sent at night: %+v", r.sink.opened)
 	}
-	// Still open at 08:00 Tuesday: sent to the P2 chat, without a button, and never escalated.
+	// Still open at 08:00 Tuesday: sent, and never escalated.
 	r.clock.t = lao(2026, 11, 24, 8, 0)
 	r.store.metrics.LastEventAt = r.clock.t
 	r.tick(t)
-	if len(r.bot.sent) != 1 || r.bot.sent[0].chat != p2 || r.bot.sent[0].ack != "" {
-		t.Fatalf("P2 at 08:00: %+v", r.bot.sent)
+	if len(r.sink.opened) != 1 || r.sink.opened[0].Severity != P2 {
+		t.Fatalf("P2 at 08:00: %+v", r.sink.opened)
 	}
-	if len(r.sms.phones) != 0 {
-		t.Errorf("P2 escalated: %v", r.sms.phones)
+	if len(r.sink.escalated) != 0 {
+		t.Errorf("P2 escalated: %v", r.sink.escalated)
 	}
 
 	// A P2 that clears before the window opens is never sent.
@@ -407,8 +321,8 @@ func TestP2HeldOutsideWindow(t *testing.T) {
 	r2.clock.t = lao(2026, 11, 24, 9, 0)
 	r2.store.metrics.LastEventAt = r2.clock.t
 	r2.tick(t)
-	if len(r2.bot.sent) != 0 {
-		t.Errorf("cleared P2 was sent: %+v", r2.bot.sent)
+	if len(r2.sink.opened) != 0 || len(r2.sink.resolved) != 0 {
+		t.Errorf("cleared P2 was sent: %+v %+v", r2.sink.opened, r2.sink.resolved)
 	}
 }
 
@@ -442,81 +356,23 @@ func TestTickErrors(t *testing.T) {
 	}
 	r := newRig(monday10)
 	r.store.metrics.MismatchedWallets = 1
-	r.bot.sendErr = boom
+	r.sink.openErr = boom
 	if err := r.m.Tick(context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("send failure: %v", err)
 	}
 	if !r.store.alerts[0].NotifiedAt.IsZero() {
 		t.Fatal("marked notified after a failed send")
 	}
-	r.bot.sendErr = nil
+	r.sink.openErr = nil
 	r.tick(t)
-	if len(r.bot.sent) != 1 {
-		t.Fatalf("not retried on the next tick: %+v", r.bot.sent)
+	if len(r.sink.opened) != 1 {
+		t.Fatalf("not retried on the next tick: %+v", r.sink.opened)
 	}
 	r.store.metrics.MismatchedWallets = 0
-	r.bot.sendErr = boom
+	r.sink.resolveErr = boom
 	if err := r.m.Tick(context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("resolved send failure: %v", err)
 	}
-}
-
-func TestPollErrors(t *testing.T) {
-	boom := errors.New("boom")
-	ctx := context.Background()
-	r := newRig(monday10)
-	r.store.fail["State"] = boom
-	if err := r.tg.PollOnce(ctx); !errors.Is(err, boom) {
-		t.Errorf("state: %v", err)
-	}
-	r.store.fail = map[string]error{}
-	r.store.state[OffsetKey] = "x"
-	if err := r.tg.PollOnce(ctx); err == nil {
-		t.Error("bad stored offset accepted")
-	}
-	r.store.state[OffsetKey] = "7"
-	r.bot.updErr = boom
-	if err := r.tg.PollOnce(ctx); !errors.Is(err, boom) {
-		t.Errorf("updates: %v", err)
-	}
-	r.bot.updErr = nil
-	r.bot.updates = [][]Update{{{ID: 7, Callback: &Callback{Data: "ack:1", ChatID: oncall}}}}
-	r.store.alerts = []Alert{{ID: 1, Severity: P1}}
-	r.store.fail["AckAlert"] = boom
-	if err := r.tg.PollOnce(ctx); !errors.Is(err, boom) || r.store.state[OffsetKey] != "7" {
-		t.Errorf("ack failure: %v, offset %s (must not advance)", err, r.store.state[OffsetKey])
-	}
-	r.store.fail = map[string]error{"SetState": boom}
-	r.bot.updates = [][]Update{{{ID: 7}}}
-	if err := r.tg.PollOnce(ctx); !errors.Is(err, boom) {
-		t.Errorf("set offset: %v", err)
-	}
-	// Edit and answer failures do not undo the ack.
-	r.store.fail = map[string]error{}
-	r.bot.editErr, r.bot.answerErr = boom, boom
-	r.bot.updates = [][]Update{{{ID: 8, Callback: &Callback{Data: "ack:1", ChatID: oncall, From: "@a"}}}}
-	if err := r.tg.PollOnce(ctx); err != nil || r.store.alerts[0].AckedBy != "@a" {
-		t.Errorf("edit/answer failure: %v %+v", err, r.store.alerts[0])
-	}
-}
-
-func TestPollLoopRetriesUntilCancelled(t *testing.T) {
-	r := newRig(monday10)
-	r.bot.updErr = errors.New("boom")
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { r.tg.Poll(ctx, time.Millisecond); close(done) }()
-	for {
-		r.bot.mu.Lock()
-		n := len(r.bot.offsets)
-		r.bot.mu.Unlock()
-		if n >= 3 {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	cancel()
-	<-done
 }
 
 func TestRun(t *testing.T) {
@@ -585,8 +441,8 @@ func TestDispatchOnOpenOnly(t *testing.T) {
 	r.m.Dispatch = d
 	r.store.metrics.MismatchedWallets = 2
 	r.tick(t)
-	if len(d.events) != 1 || len(r.bot.sent) != 1 {
-		t.Fatalf("open: %d dispatches, %d pages", len(d.events), len(r.bot.sent))
+	if len(d.events) != 1 || len(r.sink.opened) != 1 {
+		t.Fatalf("open: %d dispatches, %d pages", len(d.events), len(r.sink.opened))
 	}
 	want := BreachEvent{Rule: RuleWalletLedgerMismatch, Severity: P1, Fingerprint: RuleWalletLedgerMismatch,
 		Summary: "2 wallets disagree with the ledger (run `/reconcile`).", OpenedAt: monday10}

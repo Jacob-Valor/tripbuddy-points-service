@@ -1,14 +1,17 @@
 package authn_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -91,7 +94,9 @@ func staffClaims(sub string) jwt.MapClaims {
 }
 
 func newKeySet(s *jwksServer, clock *time.Time) *authn.KeySet {
-	return authn.NewKeySet(s.srv.URL, s.srv.Client(), func() time.Time { return *clock })
+	ks := authn.NewKeySet(s.srv.URL, slog.New(slog.DiscardHandler))
+	ks.Now = func() time.Time { return *clock }
+	return ks
 }
 
 func TestVerifyEdDSAToken(t *testing.T) {
@@ -208,5 +213,24 @@ func TestUnknownKidRefetchIsRateLimited(t *testing.T) {
 	}
 	if n := srv.fetches.Load(); n != 2 {
 		t.Errorf("fetches = %d, want 2", n)
+	}
+}
+
+// A failed JWKS fetch used to surface only as invalid tokens: it is logged, once per attempt.
+func TestFetchFailureIsLogged(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
+	defer down.Close()
+	var buf bytes.Buffer
+	clock := t0
+	ks := authn.NewKeySet(down.URL, slog.New(slog.NewTextHandler(&buf, nil)))
+	ks.Now = func() time.Time { return clock }
+	k := newKey(t, "k1")
+	for range 5 {
+		if _, err := ks.Verify(context.Background(), signEdDSA(t, k, staffClaims("s"))); !errors.Is(err, authn.ErrInvalid) {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	if got := strings.Count(buf.String(), "jwks refresh failed"); got != 1 || !strings.Contains(buf.String(), "status 500") {
+		t.Errorf("log has %d refresh failures, want 1 (refetch is rate limited):\n%s", got, buf.String())
 	}
 }

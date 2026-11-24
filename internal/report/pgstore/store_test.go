@@ -16,6 +16,9 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
@@ -158,5 +161,62 @@ func TestReportRoleCannotChangeTheLedger(t *testing.T) {
 	}
 	if _, err := owner.Exec(ctx, `UPDATE report_runs SET csv = 'y'`); err == nil {
 		t.Error("report run rewritten")
+	}
+}
+
+// The wallet view and the report each compute locked points in their own SQL (ledger.sql
+// LockedPoints, report.sql locked_user). They are two queries on purpose (one reads "now", the other
+// a month end), so this ties them: on the same ledger, at the same instant, they must agree.
+func TestLockedPointsAgreeWithTheWalletView(t *testing.T) {
+	scratch(t)
+	ctx := context.Background()
+	t1 := lao(2026, 12, 1, 0)
+	locked, unlocked := lao(2026, 12, 8, 0), lao(2026, 11, 20, 0)
+
+	insert := func(user, typ, category string, amount int, spendableAfter *time.Time, reverses *int64) int64 {
+		t.Helper()
+		seq++
+		var cat any
+		if category != "" {
+			cat = category
+		}
+		var id int64
+		err := owner.QueryRow(ctx, `
+			INSERT INTO point_entries (user_id, type, category, amount, rule_key, action_day, reason, source_type, source_id, created_at, spendable_after, reverses_entry_id)
+			VALUES ($1, $2, $3, $4, $5, '2026-11-10', 'test', 'test', $5, $6, $7, $8) RETURNING id`,
+			user, typ, cat, amount, fmt.Sprintf("lk%d", seq), lao(2026, 11, 10, 12), spendableAfter, reverses).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	earnID := insert("u1", "earn", "create", 100, &locked, nil)
+	insert("u1", "take_back", "", -30, nil, &earnID) // partly taken back: 70 stays locked
+	insert("u2", "refund", "", 50, &locked, nil)
+	insert("u2", "earn", "create", 20, &unlocked, nil)
+	insert("u2", "spend", "", -10, nil, nil)
+	insert("u3", "earn", "create", 40, &locked, nil)
+	insert("u3", "spend", "", -30, nil, nil) // balance 10 < 40 locked: clamped to the balance
+	for user, balance := range map[string]int{"u1": 70, "u2": 60, "u3": 10} {
+		if _, err := owner.Exec(ctx, `INSERT INTO wallets (user_id, balance) VALUES ($1, $2)`, user, balance); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	wallets := ledger.NewService(ledgerpg.New(owner), nil, earn.Default, func() time.Time { return t1 })
+	var walletLocked int
+	for _, user := range []string{"u1", "u2", "u3"} {
+		w, err := wallets.Wallet(ctx, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		walletLocked += w.Locked
+	}
+	m, err := pgstore.New(pool).Movement(ctx, lao(2026, 11, 1, 0), t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(walletLocked) != m.ClosingLocked || walletLocked != 70+50+10 {
+		t.Errorf("wallet view locked %d, report closing_locked %d, want 130 both", walletLocked, m.ClosingLocked)
 	}
 }

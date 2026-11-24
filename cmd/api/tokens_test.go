@@ -27,7 +27,7 @@ func TestRejectsHS256WhenJWKSConfigured(t *testing.T) {
 
 	cfg := testConfig("")
 	cfg.JWKSURL = jwks.URL
-	v := tokenVerifier(cfg)
+	v := tokenVerifier(cfg, quiet)
 
 	hs, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(cfg.JWTSecret))
 	if _, err := v.Verify(context.Background(), hs); !errors.Is(err, authn.ErrInvalid) {
@@ -41,7 +41,7 @@ func TestRejectsHS256WhenJWKSConfigured(t *testing.T) {
 	}
 
 	cfg.JWKSURL = ""
-	if c, err := tokenVerifier(cfg).Verify(context.Background(), hs); err != nil || c.Subject != "u1" {
+	if c, err := tokenVerifier(cfg, quiet).Verify(context.Background(), hs); err != nil || c.Subject != "u1" {
 		t.Errorf("HS256 without JWKS: %+v %v", c, err)
 	}
 }

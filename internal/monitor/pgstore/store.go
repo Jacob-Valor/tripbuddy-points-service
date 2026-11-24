@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore/monitordb"
 )
@@ -21,22 +22,6 @@ type Store struct{ q *monitordb.Queries }
 var _ monitor.Store = (*Store)(nil)
 
 func New(pool *pgxpool.Pool) *Store { return &Store{q: monitordb.New(pool)} }
-
-// PoolConfig parses dsn for the monitor: a few connections (the lock holds one for the process
-// life) and a statement timeout roomy enough for the full reconcile.
-func PoolConfig(dsn string) (*pgxpool.Config, error) {
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		return nil, err
-	}
-	cfg.MaxConns = 4
-	rp := cfg.ConnConfig.RuntimeParams
-	rp["application_name"] = "points-monitor"
-	rp["lock_timeout"] = "5s"
-	rp["statement_timeout"] = "60s"
-	rp["idle_in_transaction_session_timeout"] = "15s"
-	return cfg, nil
-}
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
@@ -76,8 +61,8 @@ func (s *Store) Metrics(ctx context.Context, set monitor.Settings, now time.Time
 	rows, err := s.q.MonitorCappedUserDays(ctx, monitordb.MonitorCappedUserDaysParams{
 		Categories: set.CountingCategories,
 		SinceDay:   pgtype.Date{Time: since, Valid: true},
-		// since is a Lao date; its first instant is 7 h earlier in UTC; an hour more covers clock skew.
-		CreatedSince: ts(since.Add(-8 * time.Hour)),
+		// since is a Lao date; an hour before its first instant covers clock skew.
+		CreatedSince: ts(earn.LaoMidnight(since).Add(-time.Hour)),
 		DailyCap:     int32(set.DailyCap), //nolint:gosec // a small configured constant
 	})
 	if err != nil {

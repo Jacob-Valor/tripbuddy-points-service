@@ -12,6 +12,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 var at = time.Date(2026, 11, 24, 2, 0, 0, 0, time.UTC)
@@ -29,25 +30,27 @@ func newWorld() *world {
 	return &world{requests: map[string]adjust.Request{}, balance: map[string]int{}}
 }
 
-func (w *world) InAdjustment(_ context.Context, fn func(ledger.Tx, func(ledger.Adjustment) (ledger.Entry, error)) error) error {
+func (w *world) InTx(_ context.Context, fn func(adjust.Tx) error) error {
 	reqs, entries, audits, bal := maps.Clone(w.requests), slices.Clone(w.entries), slices.Clone(w.audits), maps.Clone(w.balance)
-	err := fn(nil, func(a ledger.Adjustment) (ledger.Entry, error) {
-		for _, e := range w.entries {
-			if e.ID == a.ID {
-				return ledger.Entry{}, ledger.ErrAlreadyApplied
-			}
-		}
-		if w.balance[a.UserID]+a.Amount < 0 {
-			return ledger.Entry{}, &ledger.Error{Code: "INSUFFICIENT_BALANCE", Message: "below 0"}
-		}
-		w.entries = append(w.entries, a)
-		w.balance[a.UserID] += a.Amount
-		return ledger.Entry{ID: int64(len(w.entries)), CreatedAt: at}, nil
-	})
+	err := fn(w)
 	if err != nil {
 		w.requests, w.entries, w.audits, w.balance = reqs, entries, audits, bal
 	}
 	return err
+}
+
+func (w *world) Post(_ context.Context, a ledger.Adjustment) (ledger.Entry, error) {
+	for _, e := range w.entries {
+		if e.ID == a.ID {
+			return ledger.Entry{}, ledger.ErrAlreadyApplied
+		}
+	}
+	if w.balance[a.UserID]+a.Amount < 0 {
+		return ledger.Entry{}, apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "below 0")
+	}
+	w.entries = append(w.entries, a)
+	w.balance[a.UserID] += a.Amount
+	return ledger.Entry{ID: int64(len(w.entries))}, nil
 }
 
 func (w *world) Insert(_ context.Context, r adjust.Request) (adjust.Request, error) {
@@ -104,15 +107,11 @@ func (w *world) List(_ context.Context, f adjust.Filter) ([]adjust.Request, erro
 }
 
 func newSvc(w *world) *adjust.Service {
-	return adjust.NewService(w, w, func(ledger.Tx) adjust.TxStore { return w }, adjust.Settings{ApprovalThreshold: 1000},
-		func() time.Time { return at })
+	return adjust.NewService(w, adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return at })
 }
 
 func code(err error) string {
-	if e, ok := adjust.IsError(err); ok {
-		return e.Code
-	}
-	if e, ok := ledger.IsBusinessError(err); ok {
+	if e, ok := apperr.As(err); ok {
 		return e.Code
 	}
 	return fmt.Sprint(err)
@@ -332,7 +331,7 @@ func actions(es []audit.Entry) string {
 func TestRequesterDayIsLaoDay(t *testing.T) {
 	w := newWorld()
 	clock := time.Date(2026, 11, 24, 16, 30, 0, 0, time.UTC) // 23:30 in Vientiane
-	svc := adjust.NewService(w, w, func(ledger.Tx) adjust.TxStore { return w }, adjust.Default, func() time.Time { return clock })
+	svc := adjust.NewService(w, adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return clock })
 	_, _ = svc.Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 600, Reason: "event prize", RequestedBy: "a"})
 	clock = clock.Add(time.Hour) // 00:30 the next Lao day
 	r, err := svc.Request(context.Background(), adjust.NewRequest{UserID: "u2", Amount: 600, Reason: "event prize", RequestedBy: "a"})
@@ -356,5 +355,30 @@ func TestRequestRejectsOutOfRangeAmount(t *testing.T) {
 	}
 	if _, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: -1_000_000, Reason: "fraud found", RequestedBy: "a"}); code(err) == "VALIDATION_ERROR" {
 		t.Errorf("the cap itself refused: %v", err)
+	}
+}
+
+// The adjustment_second_person CHECK covers any decision: the requester of a request that needs a
+// second person may not reject it either, and that is a business error, not a database one.
+func TestRejectBySameStaffRefused(t *testing.T) {
+	w := newWorld()
+	r := pending(t, w)
+	_, err := newSvc(w).Reject(context.Background(), r.ID, "staff-a", "changed my mind")
+	if code(err) != "SAME_APPROVER" {
+		t.Fatalf("err = %v", err)
+	}
+	if w.requests[r.ID].Status != adjust.StatusPending {
+		t.Errorf("status = %s", w.requests[r.ID].Status)
+	}
+}
+
+func TestDecisionNeedsApprover(t *testing.T) {
+	w := newWorld()
+	r := pending(t, w)
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, ""); code(err) != "VALIDATION_ERROR" {
+		t.Errorf("approve: %v", err)
+	}
+	if _, err := newSvc(w).Reject(context.Background(), r.ID, "", "not eligible"); code(err) != "VALIDATION_ERROR" {
+		t.Errorf("reject: %v", err)
 	}
 }

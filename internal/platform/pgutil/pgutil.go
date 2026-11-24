@@ -1,28 +1,106 @@
-// Package pgutil holds what every Postgres adapter shares: the API's pool limits and which errors
-// are worth a retry. Only adapters (pgrepo, pgstore) and cmd/* import it.
+// Package pgutil holds what the Postgres adapters and programs share: the named pool profiles
+// (session limits per kind of program) and which errors are worth a retry. Only adapters (pgrepo,
+// pgstore) and cmd/* import it.
 package pgutil
 
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PoolConfig parses dsn and bounds how long the API waits on Postgres, so a stuck transaction or a
-// hot wallet row fails fast (a retryable error, answered 503) instead of exhausting the pool.
-func PoolConfig(dsn string, maxConns int32) (*pgxpool.Config, error) {
+// APIStatementTimeout is the statement_timeout of the API and admin sessions. ledger.FeedHorizon
+// must exceed it: a feed page cannot still be in flight once the horizon has passed.
+const APIStatementTimeout = 10 * time.Second
+
+// Every session bounds lock waits and idle transactions, so a stuck transaction or a hot wallet row
+// fails fast (a retryable error, answered 503) instead of exhausting the pool.
+const (
+	lockTimeout              = 5 * time.Second
+	idleInTransactionTimeout = 15 * time.Second
+)
+
+// reconcileStatementTimeout covers a full wallet-vs-ledger scan (the monitor and cmd/reconcile run it).
+const reconcileStatementTimeout = 60 * time.Second
+
+// Profile is the pool and session limits of one kind of program.
+type Profile struct {
+	// ApplicationName shows in pg_stat_activity; empty leaves the driver default.
+	ApplicationName  string
+	MaxConns         int32
+	StatementTimeout time.Duration
+}
+
+// API is the profile of cmd/api and cmd/admin; maxConns comes from DB_MAX_CONNS.
+func API(maxConns int32) Profile {
+	return Profile{MaxConns: maxConns, StatementTimeout: APIStatementTimeout}
+}
+
+var (
+	// Report lets one statement run for minutes: Spec D.9 scans the whole ledger, which the API's
+	// statement_timeout would cancel once the ledger is real.
+	Report = Profile{MaxConns: 2, StatementTimeout: 300 * time.Second}
+	// Monitor keeps a few connections (the single-instance lock holds one for the process life) and
+	// a statement timeout roomy enough for the full reconcile.
+	Monitor = Profile{ApplicationName: "points-monitor", MaxConns: 4, StatementTimeout: reconcileStatementTimeout}
+	// Reconcile is the one-shot wallet-vs-ledger check.
+	Reconcile = Profile{MaxConns: 2, StatementTimeout: reconcileStatementTimeout}
+)
+
+// Config parses dsn and applies the profile.
+func (p Profile) Config(dsn string) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
 	}
-	cfg.MaxConns = maxConns
+	cfg.MaxConns = p.MaxConns
 	rp := cfg.ConnConfig.RuntimeParams
-	rp["lock_timeout"] = "5s"
-	rp["statement_timeout"] = "10s"
-	rp["idle_in_transaction_session_timeout"] = "15s"
+	if p.ApplicationName != "" {
+		rp["application_name"] = p.ApplicationName
+	}
+	// Postgres units: "5m" would be refused, so every timeout is given in seconds.
+	rp["lock_timeout"] = seconds(lockTimeout)
+	rp["statement_timeout"] = seconds(p.StatementTimeout)
+	rp["idle_in_transaction_session_timeout"] = seconds(idleInTransactionTimeout)
 	return cfg, nil
+}
+
+func seconds(d time.Duration) string { return fmt.Sprintf("%ds", int(d/time.Second)) }
+
+// Open returns a pool for dsn with the profile's limits. Connections are made lazily: the first
+// query reports an unreachable database.
+func Open(ctx context.Context, dsn string, p Profile) (*pgxpool.Pool, error) {
+	cfg, err := p.Config(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("database url: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	return pool, nil
+}
+
+// pingTimeout bounds the start-up check of Connect.
+const pingTimeout = 5 * time.Second
+
+// Connect is Open followed by a ping, so a server that cannot reach its database refuses to start.
+func Connect(ctx context.Context, dsn string, p Profile) (*pgxpool.Pool, error) {
+	pool, err := Open(ctx, dsn, p)
+	if err != nil {
+		return nil, err
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("database ping: %w", err)
+	}
+	return pool, nil
 }
 
 // Postgres errors after which nothing was written and a retry may succeed.

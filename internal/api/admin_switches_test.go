@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,13 +11,14 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
 )
 
 func adminRequest(method, path, body, secret string, ts time.Time) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts.Unix(), 10))
-	r.Header.Set(api.HeaderSignature, authn.SignRequest(secret, ts.Unix(), []byte(body)))
+	r.Header.Set(api.HeaderSignature, authntest.Sign(secret, ts.Unix(), []byte(body)))
 	return r
 }
 
@@ -75,9 +75,9 @@ func TestKillSwitchRejects(t *testing.T) {
 		{"missing off", put(`{"reason":"abuse wave","actor_id":"a"}`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
 		{"unknown field", put(`{"off":true,"reason":"abuse wave","actor_id":"a","extra":1}`), &fakeLedger{}, 422, "VALIDATION_ERROR"},
 		{"killswitch validation", put(`{"off":true,"reason":"abc","actor_id":"a"}`),
-			&fakeLedger{switchErr: &killswitch.Error{Code: "VALIDATION_ERROR", Message: "reason must be at least 5 characters"}}, 422, "VALIDATION_ERROR"},
+			&fakeLedger{switchErr: apperr.Validation("reason must be at least 5 characters")}, 422, "VALIDATION_ERROR"},
 		{"killswitch busy", put(`{"off":true,"reason":"abuse wave","actor_id":"a"}`),
-			&fakeLedger{switchErr: fmt.Errorf("%w: lock timeout", killswitch.ErrBusy)}, 503, "SERVICE_BUSY"},
+			&fakeLedger{switchErr: apperr.NewBusy(errors.New("lock timeout"))}, 503, "SERVICE_BUSY"},
 		{"killswitch failure", put(`{"off":true,"reason":"abuse wave","actor_id":"a"}`), &fakeLedger{switchErr: errors.New("db down")}, 500, "INTERNAL_SERVER_ERROR"},
 		{"list failure", func() *http.Request {
 			return adminRequest(http.MethodGet, "/internal/v1/kill-switches", "", adminSecret, now)

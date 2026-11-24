@@ -8,6 +8,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telbiz"
 )
@@ -23,8 +24,8 @@ const (
 type Monitor struct {
 	DatabaseURL    string        `env:"DATABASE_URL,required,notEmpty"`
 	Sink           string        `env:"MONITOR_SINK" envDefault:"telegram"`
-	Interval       time.Duration `env:"MONITOR_INTERVAL" envDefault:"5m"`
-	AckTimeout     time.Duration `env:"ACK_TIMEOUT" envDefault:"15m"`
+	Interval       time.Duration `env:"MONITOR_INTERVAL"`
+	AckTimeout     time.Duration `env:"ACK_TIMEOUT"`
 	BotToken       string        `env:"TELEGRAM_BOT_TOKEN"`
 	OncallChatID   int64         `env:"TELEGRAM_ONCALL_CHAT_ID"`
 	P2ChatID       int64         `env:"TELEGRAM_P2_CHAT_ID"`
@@ -47,10 +48,19 @@ func (c Monitor) Dispatches() bool {
 	return c.GitHubDispatchToken != "" && c.GitHubRepository != ""
 }
 
-// LoadMonitor reads and validates Monitor from the environment.
+// Settings is monitor.Default with this configuration's timing applied.
+func (c Monitor) Settings() monitor.Settings {
+	s := monitor.Default
+	s.Interval, s.AckTimeout = c.Interval, c.AckTimeout
+	return s
+}
+
+// LoadMonitor reads and validates Monitor from the environment. MONITOR_INTERVAL and ACK_TIMEOUT
+// default to monitor.Default; the envDefault URLs on Monitor are the one definition of the
+// third-party base URLs.
 func LoadMonitor() (Monitor, error) {
-	c, err := env.ParseAs[Monitor]()
-	if err != nil {
+	c := Monitor{Interval: monitor.Default.Interval, AckTimeout: monitor.Default.AckTimeout}
+	if err := env.Parse(&c); err != nil {
 		return Monitor{}, fmt.Errorf("config: %w", err)
 	}
 	if err := c.validate(); err != nil {

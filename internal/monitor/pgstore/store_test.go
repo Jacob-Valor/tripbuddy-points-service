@@ -14,6 +14,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/db"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
 )
 
@@ -53,7 +54,7 @@ func setup(t *testing.T, name string) dbs {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.owner.Close)
-	cfg, err := pgstore.PoolConfig(d.appDSN)
+	cfg, err := pgutil.Monitor.Config(d.appDSN)
 	if err != nil {
 		t.Fatal(err)
 	}

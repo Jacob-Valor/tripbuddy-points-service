@@ -49,7 +49,7 @@ INSERT INTO point_entries (
     spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (rule_key) DO NOTHING
-RETURNING id, created_at;
+RETURNING id;
 
 -- name: ApplyToWallet :exec
 UPDATE wallets

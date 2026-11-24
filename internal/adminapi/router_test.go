@@ -16,6 +16,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 )
 
@@ -197,11 +198,11 @@ func TestAdjustErrorsMapToStatus(t *testing.T) {
 		status int
 		code   string
 	}{
-		{&adjust.Error{Code: "SAME_APPROVER", Message: "x"}, 403, "SAME_APPROVER"},
-		{&adjust.Error{Code: "NOT_FOUND", Message: "x"}, 404, "NOT_FOUND"},
-		{&adjust.Error{Code: "ALREADY_DECIDED", Message: "x"}, 409, "ALREADY_DECIDED"},
-		{&ledger.Error{Code: "INSUFFICIENT_BALANCE", Message: "x"}, 422, "INSUFFICIENT_BALANCE"},
-		{ledger.ErrBusy, 503, "SERVICE_BUSY"},
+		{apperr.New(apperr.Forbidden, "SAME_APPROVER", "x"), 403, "SAME_APPROVER"},
+		{apperr.New(apperr.NotFound, "NOT_FOUND", "x"), 404, "NOT_FOUND"},
+		{apperr.New(apperr.Conflict, "ALREADY_DECIDED", "x"), 409, "ALREADY_DECIDED"},
+		{apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "x"), 422, "INSUFFICIENT_BALANCE"},
+		{apperr.NewBusy(errors.New("lock timeout")), 503, "SERVICE_BUSY"},
 		{errors.New("db down"), 500, "INTERNAL_SERVER_ERROR"},
 	}
 	for _, c := range cases {
@@ -253,5 +254,27 @@ func TestHealthzIsPublic(t *testing.T) {
 	newRouter(&fake{}).ServeHTTP(res, req)
 	if res.Code != http.StatusOK {
 		t.Errorf("healthz = %d", res.Code)
+	}
+}
+
+func TestApproveAcceptsEmptyBody(t *testing.T) {
+	h := newRouter(&fake{})
+	for _, body := range []string{"", `{}`} {
+		if status, env := call(t, h, http.MethodPost, "/api/v1/admin/adjustments/adj-7/approve", "approver", body); status != http.StatusOK {
+			t.Errorf("body %q: %d %v", body, status, env)
+		}
+	}
+	if status, _ := call(t, h, http.MethodPost, "/api/v1/admin/adjustments/adj-7/approve", "approver", `{"x":1}`); status != http.StatusUnprocessableEntity {
+		t.Errorf("unknown field: %d", status)
+	}
+}
+
+func TestBadLimitIs422(t *testing.T) {
+	h := newRouter(&fake{})
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/adjustments?limit=abc", "reader", ""); status != http.StatusUnprocessableEntity || errCode(env) != "VALIDATION_ERROR" {
+		t.Errorf("limit=abc: %d %s", status, errCode(env))
+	}
+	if status, _ := call(t, h, http.MethodGet, "/api/v1/admin/adjustments?limit=20", "reader", ""); status != http.StatusOK {
+		t.Errorf("limit=20: %d", status)
 	}
 }

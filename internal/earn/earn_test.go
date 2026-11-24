@@ -8,8 +8,7 @@ import (
 )
 
 func TestDecidePost(t *testing.T) {
-	at := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC) // 10:00 in Vientiane
-	written := at.Add(49 * time.Hour)                   // delivered late: the lock runs from the write
+	written := time.Date(2026, 11, 25, 4, 0, 0, 0, time.UTC) // delivered late: the lock runs from the write
 	ok := earn.PostCreated{PostID: "p1", UserID: "u1", PlaceTagged: true, NewMediaCount: 1, CaptionLength: 10, PhoneVerified: true}
 	with := func(f func(*earn.PostCreated)) earn.PostCreated { p := ok; f(&p); return p }
 
@@ -37,21 +36,21 @@ func TestDecidePost(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			d := earn.Default.DecidePost(tc.post, at, written, tc.day)
+			d := earn.Default.DecidePost(tc.post, written, tc.day)
 			if d.Outcome != tc.outcome || d.Amount != tc.amount || d.Qualified != tc.qualified {
 				t.Fatalf("got outcome=%s amount=%d qualified=%v, want %s %d %v",
 					d.Outcome, d.Amount, d.Qualified, tc.outcome, tc.amount, tc.qualified)
-			}
-			if d.RuleKey != "post:p1:earn:u1:1" {
-				t.Errorf("rule_key = %q", d.RuleKey)
-			}
-			if d.ActionDay.Format(time.DateOnly) != "2026-11-23" {
-				t.Errorf("action_day = %s, want the occurred day", d.ActionDay)
 			}
 			if want := written.Add(7 * 24 * time.Hour); !d.SpendableAfter.Equal(want) {
 				t.Errorf("spendable_after = %s, want %s", d.SpendableAfter, want)
 			}
 		})
+	}
+}
+
+func TestPostRuleKey(t *testing.T) {
+	if got := earn.PostRuleKey("p1", "u1"); got != "post:p1:earn:u1:1" {
+		t.Errorf("rule_key = %q", got)
 	}
 }
 
@@ -72,9 +71,37 @@ func TestLaoDayBoundary(t *testing.T) {
 			if got := earn.LaoDay(at).Format(time.DateOnly); got != tc.want {
 				t.Errorf("LaoDay(%s) = %s, want %s", tc.at, got, tc.want)
 			}
-			if got := earn.Default.DecidePost(earn.PostCreated{}, at, at.Add(time.Hour), earn.DayState{}).ActionDay.Format(time.DateOnly); got != tc.want {
-				t.Errorf("DecidePost action_day = %s, want %s", got, tc.want)
+			// LaoMidnight is the same day's first instant, not a UTC date.
+			mid := earn.LaoMidnight(at)
+			if got := mid.In(earn.Lao).Format(time.DateTime); got != tc.want+" 00:00:00" {
+				t.Errorf("LaoMidnight(%s) = %s, want %s 00:00:00", tc.at, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestLaoMonthBounds(t *testing.T) {
+	nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	t0, t1 := earn.LaoMonthBounds(nov)
+	if !t0.Equal(time.Date(2026, 10, 31, 17, 0, 0, 0, time.UTC)) || !t1.Equal(time.Date(2026, 11, 30, 17, 0, 0, 0, time.UTC)) {
+		t.Errorf("bounds = %s .. %s", t0, t1)
+	}
+	// 1 Dec 02:00 in Vientiane is still 30 Nov in UTC: the previous Lao month is November.
+	if got := earn.PreviousLaoMonth(time.Date(2026, 11, 30, 19, 0, 0, 0, time.UTC)); !got.Equal(nov) {
+		t.Errorf("previous month = %v", got)
+	}
+	if got := earn.PreviousLaoMonth(time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)); !got.Equal(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("previous of January = %s", got)
+	}
+}
+
+// The keys the ledger pauses post earning with are derived here; the kill switch grammar and the
+// operators' runbooks spell them out.
+func TestPauseSwitchKeys(t *testing.T) {
+	if got := earn.RuleSwitchKey(earn.RulePost); got != "earn.rule.post" {
+		t.Errorf("post rule key = %q", got)
+	}
+	if got := earn.CategorySwitchKey(earn.CategoryCreate); got != "earn.category.create" {
+		t.Errorf("create category key = %q", got)
 	}
 }

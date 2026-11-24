@@ -2,13 +2,8 @@ package ledger
 
 import (
 	"context"
-	"errors"
 	"time"
 )
-
-// ErrBusy means the database gave up waiting (lock or statement timeout, deadlock, serialization
-// failure); nothing was written and the caller may retry.
-var ErrBusy = errors.New("ledger busy")
 
 // Repo is the storage port; internal/ledger/pgrepo implements it with sqlc.
 type Repo interface {
@@ -16,7 +11,6 @@ type Repo interface {
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 	// InSnapshot runs fn in one read-only REPEATABLE READ transaction, so every read sees the same snapshot.
 	InSnapshot(ctx context.Context, fn func(r Reader) error) error
-	Ping(ctx context.Context) error
 }
 
 // Reader is the set of reads allowed inside a snapshot.
@@ -79,9 +73,9 @@ type NewEntry struct {
 	CreatedAt      time.Time // the transaction's write instant (Spec B.1 created_at)
 }
 
+// Entry is a stored ledger row, as far as callers need it.
 type Entry struct {
-	ID        int64
-	CreatedAt time.Time
+	ID int64
 }
 
 type InboundCompletion struct {

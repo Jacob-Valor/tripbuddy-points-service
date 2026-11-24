@@ -15,14 +15,14 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
 )
 
 func adminCall(method, path, body, secret string) *http.Request {
 	ts := time.Now().Unix()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	r.Header.Set(api.HeaderSignature, authn.SignRequest(secret, ts, []byte(body)))
+	r.Header.Set(api.HeaderSignature, authntest.Sign(secret, ts, []byte(body)))
 	return r
 }
 
@@ -40,7 +40,7 @@ func putSwitch(t *testing.T, h http.Handler, key string, off bool) killswitch.Sw
 // switchOnAfter turns key back on when the test ends: switches are global to the shared database.
 func switchOnAfter(t *testing.T, key string) {
 	t.Cleanup(func() {
-		_, err := switches(pool).Set(context.Background(),
+		_, err := killswitch.NewService(switches(pool), nil).Set(context.Background(),
 			killswitch.Change{Key: key, Off: false, Reason: "test cleanup", ActorID: "test"})
 		if err != nil {
 			t.Errorf("cleanup %s: %v", key, err)
@@ -152,7 +152,7 @@ func TestHTTPKillSwitchAdmin(t *testing.T) {
 		"bad key": {adminCall(http.MethodPut, "/internal/v1/kill-switches/earn.everything",
 			`{"off":true,"reason":"abuse wave","actor_id":"a"}`, e2eAdminSecret), 422, "VALIDATION_ERROR", "unknown kill switch key"},
 		"short reason": {adminCall(http.MethodPut, "/internal/v1/kill-switches/"+key,
-			`{"off":true,"reason":"abcd","actor_id":"a"}`, e2eAdminSecret), 422, "VALIDATION_ERROR", "reason must be at least 5 characters"},
+			`{"off":true,"reason":"abcd","actor_id":"a"}`, e2eAdminSecret), 422, "VALIDATION_ERROR", "A reason of at least 5 characters is required"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, env := do(t, h, tc.req)

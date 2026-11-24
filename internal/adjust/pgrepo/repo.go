@@ -1,4 +1,4 @@
-// Package pgrepo implements adjust's ports with pgx and sqlc (adjustdb, from db/queries/adjust.sql).
+// Package pgrepo implements adjust.Repo with pgx and sqlc (adjustdb, from db/queries/adjust.sql).
 package pgrepo
 
 import (
@@ -15,25 +15,34 @@ import (
 	auditpg "github.com/paperplanehq/tripbuddy-points-service/internal/audit/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
-// Reader reads requests from the pool.
-type Reader struct{ q *adjustdb.Queries }
-
-var _ adjust.Reader = Reader{}
-
-func New(pool *pgxpool.Pool) Reader { return Reader{q: adjustdb.New(pool)} }
-
-func (r Reader) Get(ctx context.Context, id string) (adjust.Request, bool, error) {
-	return get(ctx, id, r.q.GetAdjustment)
+// Repo reads requests from the pool and runs the one write transaction: request rows, audit rows
+// and the ledger entry (posted by led through ledgerpg.WithTx) share it.
+type Repo struct {
+	pool *pgxpool.Pool
+	q    *adjustdb.Queries
+	led  *ledger.Service
 }
 
-func (r Reader) List(ctx context.Context, f adjust.Filter) ([]adjust.Request, error) {
+var _ adjust.Repo = (*Repo)(nil)
+
+func New(pool *pgxpool.Pool, led *ledger.Service) *Repo {
+	return &Repo{pool: pool, q: adjustdb.New(pool), led: led}
+}
+
+func (r *Repo) Get(ctx context.Context, id string) (adjust.Request, bool, error) {
+	req, ok, err := get(ctx, id, r.q.GetAdjustment)
+	return req, ok, pgutil.Busy(ctx, err)
+}
+
+func (r *Repo) List(ctx context.Context, f adjust.Filter) ([]adjust.Request, error) {
 	rows, err := r.q.ListAdjustments(ctx, adjustdb.ListAdjustmentsParams{
-		Status: text(f.Status), UserID: text(f.UserID), RowLimit: int32(min(f.Limit, 1000)), //nolint:gosec // bounded above
+		Status: text(f.Status), UserID: text(f.UserID), RowLimit: int32(f.Limit), //nolint:gosec // adjust.Service caps it at 200
 	})
 	if err != nil {
-		return nil, err
+		return nil, pgutil.Busy(ctx, err)
 	}
 	out := make([]adjust.Request, 0, len(rows))
 	for _, row := range rows {
@@ -42,31 +51,37 @@ func (r Reader) List(ctx context.Context, f adjust.Filter) ([]adjust.Request, er
 	return out, nil
 }
 
-// store writes requests and audit rows in the ledger's transaction.
-type store struct {
+func (r *Repo) InTx(ctx context.Context, fn func(adjust.Tx) error) error {
+	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
+		return fn(tx{q: adjustdb.New(t), Writer: auditpg.NewWriter(t), led: r.led, ledgerTx: ledgerpg.WithTx(t)})
+	}))
+}
+
+// tx writes requests and audit rows, and posts the ledger entry, in one database transaction.
+type tx struct {
 	q *adjustdb.Queries
 	auditpg.Writer
+	led      *ledger.Service
+	ledgerTx ledger.Tx
 }
 
-// Bind is adjust.Bind for a ledger.Tx from ledger/pgrepo: same database transaction.
-func Bind(tx ledger.Tx) adjust.TxStore {
-	t := ledgerpg.TxHandle(tx)
-	return store{q: adjustdb.New(t), Writer: auditpg.NewWriter(t)}
+func (t tx) Post(ctx context.Context, a ledger.Adjustment) (ledger.Entry, error) {
+	return t.led.ApplyAdjustment(ctx, t.ledgerTx, a)
 }
 
-func (s store) Insert(ctx context.Context, r adjust.Request) (adjust.Request, error) {
-	row, err := s.q.InsertAdjustment(ctx, adjustdb.InsertAdjustmentParams{
+func (t tx) Insert(ctx context.Context, r adjust.Request) (adjust.Request, error) {
+	row, err := t.q.InsertAdjustment(ctx, adjustdb.InsertAdjustmentParams{
 		UserID: r.UserID, Amount: int32(r.Amount), Reason: r.Reason, RequestedBy: r.RequestedBy, //nolint:gosec // adjust.Service caps |amount| at MaxAmount (1,000,000)
 		RequestedAt: ts(r.RequestedAt), NeedsApproval: r.NeedsApproval,
 	})
 	return toRequest(row), err
 }
 
-func (s store) Lock(ctx context.Context, id string) (adjust.Request, bool, error) {
-	return get(ctx, id, s.q.LockAdjustment)
+func (t tx) Lock(ctx context.Context, id string) (adjust.Request, bool, error) {
+	return get(ctx, id, t.q.LockAdjustment)
 }
 
-func (s store) Decide(ctx context.Context, r adjust.Request) error {
+func (t tx) Decide(ctx context.Context, r adjust.Request) error {
 	var id pgtype.UUID
 	if err := id.Scan(r.ID); err != nil {
 		return err
@@ -78,11 +93,23 @@ func (s store) Decide(ctx context.Context, r adjust.Request) error {
 	if r.EntryID != nil {
 		p.EntryID = pgtype.Int8{Int64: *r.EntryID, Valid: true}
 	}
-	n, err := s.q.DecideAdjustment(ctx, p)
+	n, err := t.q.DecideAdjustment(ctx, p)
 	if err == nil && n != 1 {
 		err = errors.New("adjustment was not pending")
 	}
 	return err
+}
+
+func (t tx) Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (int, int, error) {
+	for _, key := range []string{"adjust:user:" + userID, "adjust:requester:" + requester} {
+		if err := t.q.LockAdjustKey(ctx, key); err != nil {
+			return 0, 0, err
+		}
+	}
+	row, err := t.q.AdjustTotals(ctx, adjustdb.AdjustTotalsParams{
+		UserID: userID, UserSince: ts(userSince), Requester: requester, RequesterSince: ts(requesterSince),
+	})
+	return int(row.UserTotal), int(row.RequesterTotal), err
 }
 
 // get reads one request; an id that is not a UUID is simply not found.
@@ -121,15 +148,3 @@ func toRequest(r adjustdb.AdjustmentRequest) adjust.Request {
 func text(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
-
-func (s store) Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (int, int, error) {
-	for _, key := range []string{"adjust:user:" + userID, "adjust:requester:" + requester} {
-		if err := s.q.LockAdjustKey(ctx, key); err != nil {
-			return 0, 0, err
-		}
-	}
-	row, err := s.q.AdjustTotals(ctx, adjustdb.AdjustTotalsParams{
-		UserID: userID, UserSince: ts(userSince), Requester: requester, RequesterSince: ts(requesterSince),
-	})
-	return int(row.UserTotal), int(row.RequesterTotal), err
-}

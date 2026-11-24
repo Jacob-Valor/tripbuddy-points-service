@@ -20,7 +20,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/db"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
 )
 
@@ -174,7 +174,7 @@ func TestShutdownDrainsInFlightRequest(t *testing.T) {
 	}
 	req.Header.Set(api.HeaderEventID, "e1")
 	req.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	req.Header.Set(api.HeaderSignature, authn.SignRequest(cfg.EventsSecret, ts, []byte(body)))
+	req.Header.Set(api.HeaderSignature, authntest.Sign(cfg.EventsSecret, ts, []byte(body)))
 	type result struct {
 		status int
 		err    error

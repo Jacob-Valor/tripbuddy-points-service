@@ -17,6 +17,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/db"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
 )
@@ -83,13 +84,13 @@ func TestSaveListOff(t *testing.T) {
 	if err != nil || saved.Key != key || !saved.Off || saved.ChangedBy != "admin-1" || !saved.ChangedAt.Equal(at) {
 		t.Fatalf("save = %+v %v", saved, err)
 	}
-	if off, err := repo.Off(ctx, []string{key, "payout.all"}); err != nil || !slices.Equal(off, []string{key}) {
+	if off, err := repo.Off(ctx, key, "payout.all"); err != nil || !slices.Equal(off, []string{key}) {
 		t.Errorf("off = %v %v", off, err)
 	}
 	if _, err := repo.Save(ctx, killswitch.Switch{Key: key, Off: false, Reason: "wave over", ChangedBy: "admin-2", ChangedAt: at.Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	if off, err := repo.Off(ctx, []string{key}); err != nil || len(off) != 0 {
+	if off, err := repo.Off(ctx, key); err != nil || len(off) != 0 {
 		t.Errorf("off after on = %v %v", off, err)
 	}
 	list, err := repo.List(ctx)
@@ -120,7 +121,7 @@ func TestBusySave(t *testing.T) {
 	if _, err := repo.Save(ctx, killswitch.Switch{Key: key, Off: true, Reason: "busy test", ChangedBy: "a", ChangedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := pgutil.PoolConfig(ownerDSN, 2)
+	cfg, err := pgutil.API(2).Config(ownerDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +140,8 @@ func TestBusySave(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = pgrepo.New(fast).Save(ctx, killswitch.Switch{Key: key, Off: false, Reason: "busy test", ChangedBy: "a", ChangedAt: time.Now()})
-	if !errors.Is(err, killswitch.ErrBusy) {
-		t.Fatalf("err = %v, want killswitch.ErrBusy", err)
+	if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.Busy {
+		t.Fatalf("err = %v, want apperr.Busy", err)
 	}
 }
 

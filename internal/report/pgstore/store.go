@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore/reportdb"
 )
@@ -27,7 +28,7 @@ func date(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 func (s *Store) Movement(ctx context.Context, t0, t1 time.Time) (report.Movement, error) {
 	r, err := s.q.ReportMovement(ctx, reportdb.ReportMovementParams{T0: ts(t0), T1: ts(t1)})
 	if err != nil {
-		return report.Movement{}, err
+		return report.Movement{}, pgutil.Busy(ctx, err)
 	}
 	return report.Movement{
 		Opening: r.Opening, EarnedDaily: r.EarnedDaily, EarnedCreate: r.EarnedCreate, EarnedVisit: r.EarnedVisit,
@@ -40,7 +41,7 @@ func (s *Store) Movement(ctx context.Context, t0, t1 time.Time) (report.Movement
 func (s *Store) Funders(ctx context.Context, t1 time.Time) ([]report.Funder, error) {
 	rows, err := s.q.ReportFunders(ctx, ts(t1))
 	if err != nil {
-		return nil, err
+		return nil, pgutil.Busy(ctx, err)
 	}
 	out := make([]report.Funder, 0, len(rows))
 	for _, r := range rows {
@@ -51,19 +52,19 @@ func (s *Store) Funders(ctx context.Context, t1 time.Time) ([]report.Funder, err
 
 func (s *Store) CacheAndExpiry(ctx context.Context, now time.Time) (int64, int64, error) {
 	r, err := s.q.ReportCacheAndExpiry(ctx, ts(now))
-	return r.CacheDifference, r.ExpiringWithin3Months, err
+	return r.CacheDifference, r.ExpiringWithin3Months, pgutil.Busy(ctx, err)
 }
 
-func (s *Store) Save(ctx context.Context, r report.Run) (report.Run, bool, error) {
+func (s *Store) Save(ctx context.Context, r report.Run) (report.Run, error) {
 	_, err := s.q.InsertReportRun(ctx, reportdb.InsertReportRunParams{
 		Month: date(r.Month), Csv: r.CSV, Sha256: r.SHA256, Rows: int32(r.Rows), //nolint:gosec // a few dozen rows
 		Closing: r.Closing, Difference: r.Difference, Alert: r.Alert, CreatedAt: ts(r.CreatedAt), CreatedBy: r.CreatedBy,
 	})
 	if errors.Is(err, pgx.ErrNoRows) { // ON CONFLICT DO NOTHING: another run stored this month first
 		stored, _, err := s.Get(ctx, r.Month)
-		return stored, false, err
+		return stored, err
 	}
-	return r, err == nil, err
+	return r, pgutil.Busy(ctx, err)
 }
 
 func (s *Store) Get(ctx context.Context, month time.Time) (report.Run, bool, error) {
@@ -72,7 +73,7 @@ func (s *Store) Get(ctx context.Context, month time.Time) (report.Run, bool, err
 		return report.Run{}, false, nil
 	}
 	if err != nil {
-		return report.Run{}, false, err
+		return report.Run{}, false, pgutil.Busy(ctx, err)
 	}
 	return report.Run{Month: r.Month.Time, CSV: r.Csv, SHA256: r.Sha256, Rows: int(r.Rows), Closing: r.Closing,
 		Difference: r.Difference, Alert: r.Alert, CreatedAt: r.CreatedAt.Time.UTC(), CreatedBy: r.CreatedBy}, true, nil
@@ -82,7 +83,7 @@ func (s *Store) Get(ctx context.Context, month time.Time) (report.Run, bool, err
 func (s *Store) List(ctx context.Context) ([]report.Run, error) {
 	rows, err := s.q.ListReportRuns(ctx)
 	if err != nil {
-		return nil, err
+		return nil, pgutil.Busy(ctx, err)
 	}
 	out := make([]report.Run, 0, len(rows))
 	for _, r := range rows {

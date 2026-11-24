@@ -12,6 +12,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 // The pinned producer vectors (contracts/upstream/core) must be accepted or refused exactly as
@@ -38,7 +39,7 @@ func TestUpstreamPostCreatedVectors(t *testing.T) {
 			}
 			svc := ledger.NewService(newMemRepo(), offSwitches{}, earn.Default, func() time.Time { return clock })
 			_, err := svc.HandleEvent(context.Background(), ev, v.Event)
-			switch be, _ := ledger.IsBusinessError(err); {
+			switch be, _ := apperr.As(err); {
 			case v.Expect == "accepted" && err != nil:
 				t.Errorf("refused: %v", err)
 			case v.Expect != "accepted" && (be == nil || be.Code != v.Expect):

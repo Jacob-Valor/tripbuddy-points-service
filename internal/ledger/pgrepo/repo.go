@@ -25,31 +25,21 @@ var _ ledger.Repo = (*Repo)(nil)
 
 func New(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool, q: ledgerdb.New(pool)} }
 
-func (r *Repo) Ping(ctx context.Context) error { return r.pool.Ping(ctx) }
-
 func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
-	return busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(txRepo{q: r.q.WithTx(t), tx: t})
+	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
+		return fn(WithTx(t))
 	}))
 }
 
-// TxHandle returns the database transaction behind a ledger.Tx from this repo, so other adapters
-// (adjustments, audit) can write in the same transaction. It panics on any other ledger.Tx.
-func TxHandle(tx ledger.Tx) pgx.Tx { return tx.(txRepo).tx }
+// WithTx is the ledger's write operations inside a transaction the caller owns, so another
+// adapter (adjustments) can post an entry in the same transaction as its own rows.
+func WithTx(t pgx.Tx) ledger.Tx { return txRepo{q: ledgerdb.New(t)} }
 
 func (r *Repo) InSnapshot(ctx context.Context, fn func(ledger.Reader) error) error {
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
-	return busy(ctx, pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
+	return pgutil.Busy(ctx, pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
 		return fn(reader{q: r.q.WithTx(t)})
 	}))
-}
-
-// busy marks retryable database errors with ledger.ErrBusy.
-func busy(ctx context.Context, err error) error {
-	if pgutil.Retryable(ctx, err) {
-		return fmt.Errorf("%w: %w", ledger.ErrBusy, err)
-	}
-	return err
 }
 
 type reader struct{ q *ledgerdb.Queries }
@@ -88,10 +78,7 @@ func (r reader) WalletMismatches(ctx context.Context) ([]ledger.WalletMismatch, 
 	return out, nil
 }
 
-type txRepo struct {
-	q  *ledgerdb.Queries
-	tx pgx.Tx
-}
+type txRepo struct{ q *ledgerdb.Queries }
 
 func (t txRepo) InsertInboundEvent(ctx context.Context, e ledger.InboundEvent) (bool, error) {
 	n, err := t.q.InsertInboundEvent(ctx, ledgerdb.InsertInboundEventParams{
@@ -162,14 +149,14 @@ func (t txRepo) InsertEntry(ctx context.Context, e ledger.NewEntry) (ledger.Entr
 	if e.SpendableAfter != nil {
 		p.SpendableAfter = ts(*e.SpendableAfter)
 	}
-	row, err := t.q.InsertEntry(ctx, p)
+	id, err := t.q.InsertEntry(ctx, p)
 	if errors.Is(err, pgx.ErrNoRows) { // ON CONFLICT (rule_key) DO NOTHING: already applied
 		return ledger.Entry{}, false, nil
 	}
 	if err != nil {
 		return ledger.Entry{}, false, err
 	}
-	return ledger.Entry{ID: row.ID, CreatedAt: row.CreatedAt.Time}, true, nil
+	return ledger.Entry{ID: id}, true, nil
 }
 
 func (t txRepo) ApplyToWallet(ctx context.Context, userID string, amount int, activityAt *time.Time) error {

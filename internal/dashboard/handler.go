@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -79,13 +80,20 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// healthz is 503 when the image was built without the app (no index.html).
-func (h *handler) healthz(w http.ResponseWriter) {
+// built reports whether the image holds the app (index.html); when it does not, it answers 503.
+func (h *handler) built(w http.ResponseWriter) bool {
 	if _, err := fs.Stat(h.files, "index.html"); err != nil {
-		http.Error(w, "no index.html in the image", http.StatusServiceUnavailable)
-		return
+		http.Error(w, "dashboard not built: no index.html in the image", http.StatusServiceUnavailable)
+		return false
 	}
-	_, _ = w.Write([]byte("ok"))
+	return true
+}
+
+// healthz is 503 when the image was built without the app.
+func (h *handler) healthz(w http.ResponseWriter) {
+	if h.built(w) {
+		_, _ = w.Write([]byte("ok"))
+	}
 }
 
 func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, name string) {
@@ -111,8 +119,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, name string)
 }
 
 func (h *handler) serveIndex(w http.ResponseWriter, r *http.Request) {
-	if _, err := fs.Stat(h.files, "index.html"); err != nil {
-		http.Error(w, "dashboard not built", http.StatusServiceUnavailable)
+	if !h.built(w) {
 		return
 	}
 	w.Header().Set("Cache-Control", cacheNo)
@@ -156,8 +163,9 @@ func accepts(header, token string) bool {
 		if !strings.EqualFold(strings.TrimSpace(name), token) {
 			continue
 		}
-		q := strings.ReplaceAll(strings.TrimSpace(params), " ", "")
-		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+		q, hasQ := strings.CutPrefix(strings.ReplaceAll(strings.TrimSpace(params), " ", ""), "q=")
+		weight, err := strconv.ParseFloat(q, 64)
+		return !hasQ || err != nil || weight > 0
 	}
 	return false
 }

@@ -25,7 +25,7 @@ type reportView struct {
 func (s *server) listReports(w http.ResponseWriter, r *http.Request) {
 	runs, err := s.Reports.List(r.Context())
 	if err != nil {
-		s.writeError(w, r, err)
+		httpx.Fail(w, r, s.Log, err)
 		return
 	}
 	out := make([]reportView, 0, len(runs))
@@ -47,7 +47,7 @@ func (s *server) downloadReport(w http.ResponseWriter, r *http.Request) {
 	}
 	run, ok, err := s.Reports.Get(r.Context(), month)
 	if err != nil {
-		s.writeError(w, r, err)
+		httpx.Fail(w, r, s.Log, err)
 		return
 	}
 	if !ok {

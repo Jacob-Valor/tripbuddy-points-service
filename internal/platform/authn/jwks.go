@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
@@ -23,6 +24,8 @@ const (
 	// a key the backend retires stops working within this time.
 	KeySetMaxAge = 10 * time.Minute
 	maxJWKSBody  = 64 << 10
+	// fetchTimeout bounds one JWKS request.
+	fetchTimeout = 5 * time.Second
 )
 
 // Claims are the parts of a verified access token this service uses.
@@ -80,9 +83,11 @@ func (secret HS256) Verify(_ context.Context, raw string) (Claims, error) {
 
 // KeySet verifies EdDSA tokens against the backend's JWKS (Ed25519 keys picked by kid).
 type KeySet struct {
-	url    string
-	client *http.Client
-	now    func() time.Time
+	// Now is the clock for key ages and token expiry; tests set it before the first Verify.
+	Now func() time.Time
+
+	url string
+	log *slog.Logger
 
 	mu          sync.Mutex
 	keys        map[string]ed25519.PublicKey
@@ -90,8 +95,10 @@ type KeySet struct {
 	attemptedAt time.Time
 }
 
-func NewKeySet(url string, client *http.Client, now func() time.Time) *KeySet {
-	return &KeySet{url: url, client: client, now: now}
+// NewKeySet returns a verifier for the JWKS at url. A failed fetch is logged to log and the keys
+// already held are kept until KeySetMaxAge.
+func NewKeySet(url string, log *slog.Logger) *KeySet {
+	return &KeySet{Now: time.Now, url: url, log: log}
 }
 
 // Verify checks signature (EdDSA only), expiry and type=access, and returns the claims.
@@ -100,7 +107,7 @@ func (k *KeySet) Verify(ctx context.Context, raw string) (Claims, error) {
 	_, err := jwt.ParseWithClaims(raw, &tc, func(t *jwt.Token) (any, error) {
 		kid, _ := t.Header["kid"].(string)
 		return k.key(ctx, kid)
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(k.now))
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(k.Now))
 	if err != nil {
 		return Claims{}, parseErr(err)
 	}
@@ -113,12 +120,15 @@ func (k *KeySet) key(ctx context.Context, kid string) (ed25519.PublicKey, error)
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	now := k.now()
+	now := k.Now()
 	_, known := k.keys[kid]
 	stale := now.Sub(k.fetchedAt) >= KeySetMaxAge
 	if (stale || !known) && (k.attemptedAt.IsZero() || now.Sub(k.attemptedAt) >= KeySetMinRefetch) {
 		k.attemptedAt = now
-		if keys, err := k.fetch(ctx); err == nil {
+		keys, err := k.fetch(ctx)
+		if err != nil {
+			k.log.Error("jwks refresh failed", slog.String("url", k.url), slog.Any("error", err))
+		} else {
 			k.keys, k.fetchedAt = keys, now
 		}
 	}
@@ -133,13 +143,13 @@ func (k *KeySet) key(ctx context.Context, kid string) (ed25519.PublicKey, error)
 }
 
 func (k *KeySet) fetch(ctx context.Context) (map[string]ed25519.PublicKey, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.url, nil)
 	if err != nil {
 		return nil, err
 	}
-	res, err := k.client.Do(req)
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("jwks fetch: %w", err)
 	}

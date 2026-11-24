@@ -72,15 +72,7 @@ func TestUserEntriesOnPostgres(t *testing.T) {
 // statement_timeout; the feed must hide rows at least that long, or a reader can pass a lower id
 // that is still committing.
 func TestFeedHorizonExceedsStatementTimeout(t *testing.T) {
-	cfg, err := pgutil.PoolConfig("postgres://u@localhost/db", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	limit, err := time.ParseDuration(cfg.ConnConfig.RuntimeParams["statement_timeout"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ledger.FeedHorizon <= limit {
-		t.Errorf("FeedHorizon %v must exceed statement_timeout %v", ledger.FeedHorizon, limit)
+	if ledger.FeedHorizon <= pgutil.APIStatementTimeout {
+		t.Errorf("FeedHorizon %v must exceed the API statement_timeout %v", ledger.FeedHorizon, pgutil.APIStatementTimeout)
 	}
 }

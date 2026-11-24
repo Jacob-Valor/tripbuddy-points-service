@@ -1,10 +1,9 @@
 // Package pgrepo implements killswitch.Repo with pgx and sqlc (killswitchdb, from
-// db/queries/kill_switches.sql).
+// db/queries/kill_switches.sql). It is also the ledger's Switches port.
 package pgrepo
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,18 +24,10 @@ var _ killswitch.Repo = (*Repo)(nil)
 
 func New(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool, q: killswitchdb.New(pool)} }
 
-// busy marks retryable database errors with killswitch.ErrBusy.
-func busy(ctx context.Context, err error) error {
-	if pgutil.Retryable(ctx, err) {
-		return fmt.Errorf("%w: %w", killswitch.ErrBusy, err)
-	}
-	return err
-}
-
 func (r *Repo) List(ctx context.Context) ([]killswitch.Switch, error) {
 	rows, err := r.q.ListKillSwitches(ctx)
 	if err != nil {
-		return nil, busy(ctx, err)
+		return nil, pgutil.Busy(ctx, err)
 	}
 	out := make([]killswitch.Switch, 0, len(rows))
 	for _, k := range rows {
@@ -45,9 +36,9 @@ func (r *Repo) List(ctx context.Context) ([]killswitch.Switch, error) {
 	return out, nil
 }
 
-func (r *Repo) Off(ctx context.Context, keys []string) ([]string, error) {
+func (r *Repo) Off(ctx context.Context, keys ...string) ([]string, error) {
 	off, err := r.q.OffKillSwitches(ctx, keys)
-	return off, busy(ctx, err)
+	return off, pgutil.Busy(ctx, err)
 }
 
 func (r *Repo) Save(ctx context.Context, s killswitch.Switch) (killswitch.Switch, error) {
@@ -65,7 +56,7 @@ func (r *Repo) Save(ctx context.Context, s killswitch.Switch) (killswitch.Switch
 			Key: s.Key, Off: s.Off, Reason: s.Reason, ActorID: s.ChangedBy, ChangedAt: ts(s.ChangedAt),
 		})
 	})
-	return saved, busy(ctx, err)
+	return saved, pgutil.Busy(ctx, err)
 }
 
 func toSwitch(k killswitchdb.KillSwitch) killswitch.Switch {

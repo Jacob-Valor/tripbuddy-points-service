@@ -11,6 +11,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
 )
 
 const secret = "jwt-secret-0123456789abcdef0123456789"
@@ -75,7 +76,7 @@ func TestEventSignature(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	body := []byte(`{"event_id":"e1"}`)
 	ts := strconv.FormatInt(now.Unix(), 10)
-	sig := authn.SignRequest(evSecret, now.Unix(), body)
+	sig := authntest.Sign(evSecret, now.Unix(), body)
 	if !strings.HasPrefix(sig, "sha256=") || len(sig) != len("sha256=")+64 {
 		t.Fatalf("signature format: %q", sig)
 	}

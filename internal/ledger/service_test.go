@@ -9,6 +9,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 // Rejected events never reach storage, so the service runs here without a repo.
@@ -32,7 +33,7 @@ func TestHandleEventRejects(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := svc.HandleEvent(context.Background(), tc.ev, nil)
-			be, ok := ledger.IsBusinessError(err)
+			be, ok := apperr.As(err)
 			if !ok || be.Code != tc.code {
 				t.Fatalf("err = %v, want %s", err, tc.code)
 			}
@@ -108,7 +109,7 @@ func TestHandleEventDuplicates(t *testing.T) {
 	}
 	// Same event_id, different payload.
 	_, err := handle(t, svc, "e1", "p1", 21)
-	if be, ok := ledger.IsBusinessError(err); !ok || be.Message != "event_id reused with a different payload" {
+	if be, ok := apperr.As(err); !ok || be.Message != "event_id reused with a different payload" {
 		t.Errorf("changed payload err = %v", err)
 	}
 	// Same post, new event_id.
@@ -181,7 +182,7 @@ func TestHandleEventRollsBackOnRepoError(t *testing.T) {
 func TestHandleEventInvalidBody(t *testing.T) {
 	ev, _ := postEvent("e1", "p1", 20)
 	_, err := ledger.NewService(newMemRepo(), offSwitches{}, earn.Default, nil).HandleEvent(context.Background(), ev, []byte("{not json"))
-	if be, ok := ledger.IsBusinessError(err); !ok || be.Code != "VALIDATION_ERROR" {
+	if be, ok := apperr.As(err); !ok || be.Code != "VALIDATION_ERROR" {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -210,10 +211,6 @@ func TestWallet(t *testing.T) {
 		if _, err := svc.Wallet(ctx, "u1"); !errors.Is(err, errFail) {
 			t.Errorf("%s failure: err = %v", method, err)
 		}
-	}
-	repo.failOn = "Ping"
-	if err := svc.Ping(ctx); !errors.Is(err, errFail) {
-		t.Errorf("ping err = %v", err)
 	}
 }
 
@@ -244,7 +241,7 @@ func TestHandleEventOccurredAtWindow(t *testing.T) {
 				}
 				return
 			}
-			be, ok := ledger.IsBusinessError(err)
+			be, ok := apperr.As(err)
 			if !ok || be.Code != "VALIDATION_ERROR" || be.Message != tc.msg {
 				t.Fatalf("err = %v, want VALIDATION_ERROR %q", err, tc.msg)
 			}

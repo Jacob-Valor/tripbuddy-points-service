@@ -21,7 +21,7 @@ func (s *server) listKillSwitches(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.KillSwitches.List(r.Context())
 	if err != nil {
-		s.writeDomainError(w, r, err)
+		httpx.Fail(w, r, s.Log, err)
 		return
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, list, "Kill switches retrieved successfully")
@@ -53,7 +53,7 @@ func (s *server) putKillSwitch(w http.ResponseWriter, r *http.Request) {
 		Key: chi.URLParam(r, "key"), Off: *body.Off, Reason: body.Reason, ActorID: body.ActorID,
 	})
 	if err != nil {
-		s.writeDomainError(w, r, err)
+		httpx.Fail(w, r, s.Log, err)
 		return
 	}
 	s.Log.InfoContext(r.Context(), "kill switch changed",

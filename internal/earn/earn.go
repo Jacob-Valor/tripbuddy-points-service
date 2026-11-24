@@ -14,6 +14,25 @@ func LaoDay(t time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
+// LaoMidnight returns the first instant of t's Lao day.
+func LaoMidnight(t time.Time) time.Time {
+	y, m, d := t.In(Lao).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, Lao)
+}
+
+// LaoMonthBounds returns the first instant of the Lao month named by month's year and month, and
+// the first instant of the next one.
+func LaoMonthBounds(month time.Time) (start, end time.Time) {
+	first := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, Lao)
+	return first.UTC(), first.AddDate(0, 1, 0).UTC()
+}
+
+// PreviousLaoMonth is the Lao month before the one now falls in, as a UTC date.
+func PreviousLaoMonth(now time.Time) time.Time {
+	y, m, _ := now.In(Lao).Date()
+	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
+}
+
 // PostCreated is the data of a post.created event.
 type PostCreated struct {
 	PostID        string `json:"post_id"`
@@ -52,9 +71,7 @@ type PostDecision struct {
 	Qualified      bool // counts as a qualified post of the day (even when it earns 0)
 	Amount         int
 	Outcome        string
-	ActionDay      time.Time // Lao day of occurred_at: the user's day
 	SpendableAfter time.Time // write time + PostLock (Spec B.1: created_at + 7d)
-	RuleKey        string
 }
 
 // PostRuleKey is the B.1 rule_key of a post's earn entry.
@@ -62,14 +79,10 @@ func PostRuleKey(postID, userID string) string {
 	return fmt.Sprintf("post:%s:earn:%s:1", postID, userID)
 }
 
-// DecidePost applies Business §3 Create/Post and Spec §1.2 to a post that occurred at occurredAt
-// and is being written to the ledger at writtenAt.
-func (s Settings) DecidePost(p PostCreated, occurredAt, writtenAt time.Time, day DayState) PostDecision {
-	d := PostDecision{
-		ActionDay:      LaoDay(occurredAt),
-		SpendableAfter: writtenAt.Add(s.PostLock),
-		RuleKey:        PostRuleKey(p.PostID, p.UserID),
-	}
+// DecidePost applies Business §3 Create/Post and Spec §1.2 to a post that is being written to the
+// ledger at writtenAt, given what the user's Lao day already holds.
+func (s Settings) DecidePost(p PostCreated, writtenAt time.Time, day DayState) PostDecision {
+	d := PostDecision{SpendableAfter: writtenAt.Add(s.PostLock)}
 	switch {
 	case !p.PhoneVerified:
 		d.Outcome = OutcomePhoneUnverified

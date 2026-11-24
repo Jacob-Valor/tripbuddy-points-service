@@ -7,17 +7,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 const (
 	EventPostCreated = "post.created"
 
-	TypeEarn        = "earn"
 	FundedTripbuddy = "tripbuddy"
 	SourcePost      = "post"
 	ReasonPost      = "Post"
@@ -25,18 +24,6 @@ const (
 	// MaxIDLen bounds phone_id and device_id (the column CHECK says the same).
 	MaxIDLen = 128
 )
-
-// Error is a rejected event with a stable code; the HTTP layer answers every *Error with 422.
-type Error struct {
-	Code    string
-	Message string
-}
-
-func (e *Error) Error() string { return e.Code + ": " + e.Message }
-
-func invalid(msg string) error {
-	return &Error{Code: "VALIDATION_ERROR", Message: msg}
-}
 
 // Event is one delivery from the Python outbox.
 type Event struct {
@@ -80,42 +67,41 @@ func NewService(repo Repo, switches Switches, s earn.Settings, now func() time.T
 	return &Service{repo: repo, switches: switches, settings: s, now: now}
 }
 
-// EarnPauseKeys are the kill switches that pause post earning (intent 0002, spec req. 2).
-var EarnPauseKeys = []string{"earn.rule.post", "earn.category.create"}
-
-func (s *Service) Ping(ctx context.Context) error { return s.repo.Ping(ctx) }
+// earnPauseKeys are the kill switches that pause post earning (intent 0002, spec req. 2): the post
+// rule and the category it pays.
+var earnPauseKeys = []string{earn.RuleSwitchKey(earn.RulePost), earn.CategorySwitchKey(earn.CategoryCreate)}
 
 // HandleEvent applies one inbound event in a single transaction. raw is stored for audit.
 func (s *Service) HandleEvent(ctx context.Context, ev Event, raw []byte) (EventResult, error) {
 	if ev.EventID == "" {
-		return EventResult{}, invalid("event_id is required")
+		return EventResult{}, apperr.Validation("event_id is required")
 	}
 	if ev.Type != EventPostCreated {
-		return EventResult{}, &Error{Code: "UNKNOWN_EVENT_TYPE", Message: fmt.Sprintf("Unknown event type %q", ev.Type)}
+		return EventResult{}, apperr.New(apperr.Invalid, "UNKNOWN_EVENT_TYPE", fmt.Sprintf("Unknown event type %q", ev.Type))
 	}
 	if ev.OccurredAt.IsZero() {
-		return EventResult{}, invalid("occurred_at is required")
+		return EventResult{}, apperr.Validation("occurred_at is required")
 	}
 	// Checked before any write, so a corrected re-send with the same event_id is still accepted.
 	now := s.now()
 	if ev.OccurredAt.After(now.Add(s.settings.MaxFutureSkew)) {
-		return EventResult{}, invalid("occurred_at is in the future")
+		return EventResult{}, apperr.Validation("occurred_at is in the future")
 	}
 	if ev.OccurredAt.Before(now.Add(-s.settings.MaxEventAge)) {
-		return EventResult{}, invalid("occurred_at is too old")
+		return EventResult{}, apperr.Validation("occurred_at is too old")
 	}
 	var p earn.PostCreated
 	if err := json.Unmarshal(ev.Data, &p); err != nil {
-		return EventResult{}, invalid("data is not a valid post.created payload")
+		return EventResult{}, apperr.Validation("data is not a valid post.created payload")
 	}
 	if p.PostID == "" || p.UserID == "" {
-		return EventResult{}, invalid("data.post_id and data.user_id are required")
+		return EventResult{}, apperr.Validation("data.post_id and data.user_id are required")
 	}
 	if p.NewMediaCount < 0 || p.CaptionLength < 0 {
-		return EventResult{}, invalid("data.new_media_count and data.caption_length must be >= 0")
+		return EventResult{}, apperr.Validation("data.new_media_count and data.caption_length must be >= 0")
 	}
 	if len(p.PhoneID) > MaxIDLen || len(p.DeviceID) > MaxIDLen {
-		return EventResult{}, invalid("data.phone_id and data.device_id must be at most 128 bytes")
+		return EventResult{}, apperr.Validation(fmt.Sprintf("data.phone_id and data.device_id must be at most %d bytes", MaxIDLen))
 	}
 
 	hash, err := payloadHash(raw)
@@ -123,7 +109,7 @@ func (s *Service) HandleEvent(ctx context.Context, ev Event, raw []byte) (EventR
 		return EventResult{}, err
 	}
 	// Read before the transaction: a switch applies to events received after its change commits.
-	off, err := s.switches.Off(ctx, EarnPauseKeys...)
+	off, err := s.switches.Off(ctx, earnPauseKeys...)
 	if err != nil {
 		return EventResult{}, err
 	}
@@ -140,7 +126,7 @@ func (s *Service) HandleEvent(ctx context.Context, ev Event, raw []byte) (EventR
 				return err
 			}
 			if stored.PayloadSHA256 != nil && !bytes.Equal(stored.PayloadSHA256, hash) {
-				return invalid("event_id reused with a different payload")
+				return apperr.Validation("event_id reused with a different payload")
 			}
 			if err := json.Unmarshal(stored.Result, &res); err != nil {
 				return fmt.Errorf("decode stored result: %w", err)
@@ -161,7 +147,7 @@ func payloadHash(raw []byte) ([]byte, error) {
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
-		return nil, invalid("body is not valid JSON")
+		return nil, apperr.Validation("body is not valid JSON")
 	}
 	canonical, err := json.Marshal(v)
 	if err != nil {
@@ -218,14 +204,14 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 	if err != nil {
 		return res, err
 	}
-	dec := s.settings.DecidePost(p, occurred, now, earn.DayState{QualifiedPostsBefore: posts, EarnedCounting: earned})
+	dec := s.settings.DecidePost(p, now, earn.DayState{QualifiedPostsBefore: posts, EarnedCounting: earned})
 	res.Outcome = dec.Outcome
 
 	if dec.Amount > 0 {
 		spendable := dec.SpendableAfter
 		entry, inserted, err := tx.InsertEntry(ctx, NewEntry{
 			UserID: p.UserID, Type: TypeEarn, Category: earn.CategoryCreate, Amount: dec.Amount,
-			RuleKey: dec.RuleKey, ActionDay: day, FundedBy: FundedTripbuddy, SpendableAfter: &spendable,
+			RuleKey: res.RuleKey, ActionDay: day, FundedBy: FundedTripbuddy, SpendableAfter: &spendable,
 			Reason: ReasonPost, SourceType: SourcePost, SourceID: p.PostID, CreatedAt: now,
 			PhoneID: p.PhoneID, DeviceID: p.DeviceID,
 		})
@@ -233,7 +219,7 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 			return res, err
 		}
 		if inserted {
-			if err := tx.ApplyToWallet(ctx, p.UserID, dec.Amount, &now); err != nil {
+			if err := tx.ApplyToWallet(ctx, p.UserID, dec.Amount, activityAt(TypeEarn, dec.Amount, now)); err != nil {
 				return res, err
 			}
 			res.Amount = dec.Amount
@@ -287,11 +273,4 @@ func (s *Service) Wallet(ctx context.Context, userID string) (WalletView, error)
 		Spendable:      max(0, w.Balance-locked),
 		LastActivityAt: w.LastActivityAt,
 	}, nil
-}
-
-// IsBusinessError reports whether err is a *Error.
-func IsBusinessError(err error) (*Error, bool) {
-	var e *Error
-	ok := errors.As(err, &e)
-	return e, ok
 }

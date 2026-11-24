@@ -41,16 +41,20 @@ type Facts struct {
 
 // Settings are the Business §7.4 values; bracketed values in the spec.
 type Settings struct {
-	PointValueLAK     int64 // [10]
-	SpendSharePct     int64 // [60]
-	VoucherMixPct     int64 // [80]
-	TripbuddySharePct int64 // [50]; 100 while Phase 1a runs (Tripbuddy pays all vouchers)
-	GrowthAlertPct    int64 // [20]
-	AlertFloorLAK     int64 // [10 M]
+	PointValueLAK int64 // [10]
+	SpendSharePct int64 // [60]
+	VoucherMixPct int64 // [80]
 }
 
-// Default uses Tripbuddy share 100%: Phase 1a is the first phase with reports.
-var Default = Settings{PointValueLAK: 10, SpendSharePct: 60, VoucherMixPct: 80, TripbuddySharePct: 100, GrowthAlertPct: 20, AlertFloorLAK: 10_000_000}
+// Default is the Business §7.4 values.
+var Default = Settings{PointValueLAK: 10, SpendSharePct: 60, VoucherMixPct: 80}
+
+const (
+	// tripbuddySharePct [50] is 100 while Phase 1a runs: Tripbuddy pays all vouchers.
+	tripbuddySharePct = 100
+	growthAlertPct    = 20         // [20]
+	alertFloorLAK     = 10_000_000 // [10 M]
+)
 
 // Run is one stored report.
 type Run struct {
@@ -63,18 +67,6 @@ type Run struct {
 	Alert      bool  // growth alert for finance
 	CreatedAt  time.Time
 	CreatedBy  string
-}
-
-// MonthBounds returns the Lao month's first instant and the next month's first instant.
-func MonthBounds(month time.Time) (time.Time, time.Time) {
-	start := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, earn.Lao)
-	return start.UTC(), start.AddDate(0, 1, 0).UTC()
-}
-
-// PreviousMonth is the Lao month before the one now falls in, as a UTC date.
-func PreviousMonth(now time.Time) time.Time {
-	y, m, _ := now.In(earn.Lao).Date()
-	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
 }
 
 // Build lays out the CSV: section, line, points, LAK at face value.
@@ -124,7 +116,7 @@ func Build(f Facts, s Settings, at time.Time, by string) Run {
 
 	closingLAK := face(m.Closing)
 	add("value", "face_value", m.Closing, closingLAK)
-	add("value", "expected_cash_cost", m.Closing, closingLAK*s.SpendSharePct*s.VoucherMixPct*s.TripbuddySharePct/1_000_000)
+	add("value", "expected_cash_cost", m.Closing, closingLAK*s.SpendSharePct*s.VoucherMixPct*tripbuddySharePct/1_000_000)
 	point("expiry", "expiring_within_3_months", f.ExpiringSoon)
 	point("expiry", "expired_this_month", -m.Expired)
 
@@ -139,7 +131,7 @@ func Build(f Facts, s Settings, at time.Time, by string) Run {
 	if n := len(f.PrevClosings); n > 0 {
 		prev = f.PrevClosings[n-1]
 	}
-	alert := closingLAK > s.AlertFloorLAK && (prev <= 0 || (m.Closing-prev)*100 > prev*s.GrowthAlertPct)
+	alert := closingLAK > alertFloorLAK && (prev <= 0 || (m.Closing-prev)*100 > prev*growthAlertPct)
 
 	data := b.Bytes()
 	h := sha256.Sum256(data)
@@ -152,8 +144,8 @@ type Store interface {
 	Movement(ctx context.Context, t0, t1 time.Time) (Movement, error)
 	Funders(ctx context.Context, t1 time.Time) ([]Funder, error)
 	CacheAndExpiry(ctx context.Context, now time.Time) (cacheDifference, expiringSoon int64, err error)
-	// Save stores r unless the month already has a run; it returns the stored run and whether it saved.
-	Save(ctx context.Context, r Run) (Run, bool, error)
+	// Save stores r unless the month already has a run; it returns the stored run.
+	Save(ctx context.Context, r Run) (Run, error)
 	Get(ctx context.Context, month time.Time) (Run, bool, error)
 	List(ctx context.Context) ([]Run, error)
 }
@@ -177,7 +169,7 @@ func (s *Service) Monthly(ctx context.Context, month time.Time, by string) (Run,
 	if r, ok, err := s.store.Get(ctx, month); err != nil || ok {
 		return r, err
 	}
-	t0, t1 := MonthBounds(month)
+	t0, t1 := earn.LaoMonthBounds(month)
 	if s.now().Before(t1) {
 		return Run{}, fmt.Errorf("report: %s has not ended in Lao time; a stored run is final", month.Format("2006-01"))
 	}
@@ -194,15 +186,14 @@ func (s *Service) Monthly(ctx context.Context, month time.Time, by string) (Run,
 		return Run{}, err
 	}
 	for back := 2; back >= 1; back-- {
-		p0, p1 := MonthBounds(month.AddDate(0, -back, 0))
+		p0, p1 := earn.LaoMonthBounds(month.AddDate(0, -back, 0))
 		pm, err := s.store.Movement(ctx, p0, p1)
 		if err != nil {
 			return Run{}, err
 		}
 		f.PrevClosings = append(f.PrevClosings, pm.Closing)
 	}
-	r, _, err := s.store.Save(ctx, Build(f, s.settings, now, by))
-	return r, err
+	return s.store.Save(ctx, Build(f, s.settings, now, by))
 }
 
 func (s *Service) Get(ctx context.Context, month time.Time) (Run, bool, error) {

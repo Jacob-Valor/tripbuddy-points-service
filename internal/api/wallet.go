@@ -11,15 +11,14 @@ import (
 )
 
 var (
-	errUnauthenticated = httpx.NewError(http.StatusUnauthorized, "AUTHENTICATION_ERROR", "Could not validate credentials")
-	errTokenExpired    = httpx.NewError(http.StatusUnauthorized, "AUTHENTICATION_ERROR", "Token has expired")
-	errWrongTokenType  = httpx.NewError(http.StatusUnauthorized, "AUTH_INVALID_TOKEN_TYPE", "Authentication token is not valid for this operation.")
+	errTokenExpired   = httpx.NewError(http.StatusUnauthorized, "AUTHENTICATION_ERROR", "Token has expired")
+	errWrongTokenType = httpx.NewError(http.StatusUnauthorized, "AUTH_INVALID_TOKEN_TYPE", "Authentication token is not valid for this operation.")
 )
 
 func (s *server) getWallet(w http.ResponseWriter, r *http.Request) {
 	v, err := s.Ledger.Wallet(r.Context(), userID(r.Context()))
 	if err != nil {
-		s.writeDomainError(w, r, err)
+		httpx.Fail(w, r, s.Log, err)
 		return
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, v, "Wallet retrieved successfully")
@@ -37,7 +36,7 @@ func (s *server) requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || raw == "" {
-			httpx.WriteError(w, r, errUnauthenticated)
+			httpx.WriteError(w, r, httpx.ErrUnauthenticated)
 			return
 		}
 		claims, err := s.Tokens.Verify(r.Context(), raw)
@@ -49,7 +48,7 @@ func (s *server) requireUser(next http.Handler) http.Handler {
 			httpx.WriteError(w, r, errTokenExpired)
 			return
 		case err != nil:
-			httpx.WriteError(w, r, errUnauthenticated)
+			httpx.WriteError(w, r, httpx.ErrUnauthenticated)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userIDKey{}, claims.Subject)))

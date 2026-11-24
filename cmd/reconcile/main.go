@@ -11,11 +11,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
 func main() {
@@ -40,7 +39,7 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pool, err := pgutil.Open(ctx, cfg.DatabaseURL, pgutil.Reconcile)
 	if err != nil {
 		return err
 	}

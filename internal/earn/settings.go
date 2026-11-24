@@ -43,3 +43,21 @@ const (
 	CategoryVisit  = "visit"
 	CategoryPlay   = "play"
 )
+
+// Categories lists every earn category (the point_entries.category CHECK also allows "admin").
+var Categories = []string{CategoryDaily, CategoryCreate, CategoryVisit, CategoryPlay}
+
+// RulePost is the earn rule of post.created; its kill switch is RuleSwitchKey(RulePost).
+const RulePost = "post"
+
+// Kill switch keys that pause earning (intent 0002): earn.rule.<rule> and earn.category.<category>.
+const (
+	RuleSwitchPrefix     = "earn.rule."
+	CategorySwitchPrefix = "earn.category."
+)
+
+// RuleSwitchKey is the kill switch key of an earn rule.
+func RuleSwitchKey(rule string) string { return RuleSwitchPrefix + rule }
+
+// CategorySwitchKey is the kill switch key of an earn category.
+func CategorySwitchKey(category string) string { return CategorySwitchPrefix + category }

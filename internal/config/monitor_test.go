@@ -4,11 +4,9 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telegram"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 )
 
 const botToken = "999:BOT-SECRET-TOKEN" //nolint:gosec // G101: fake token
@@ -35,9 +33,9 @@ func TestLoadMonitor(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://x")
 	t.Setenv("MONITOR_SINK", "log")
 	cfg, err := config.LoadMonitor()
-	if err != nil || cfg.Sink != config.SinkLog || cfg.Interval != 5*time.Minute || cfg.AckTimeout != 15*time.Minute ||
-		cfg.TelegramAPIURL != telegram.DefaultURL || cfg.TelbizAPIURL != "https://api.telbiz.la" ||
-		cfg.Dispatches() || cfg.GitHubAPIURL != github.DefaultURL {
+	if err != nil || cfg.Sink != config.SinkLog || cfg.Interval != monitor.Default.Interval || cfg.AckTimeout != monitor.Default.AckTimeout ||
+		cfg.TelegramAPIURL != "https://api.telegram.org" || cfg.TelbizAPIURL != "https://api.telbiz.la" ||
+		cfg.Dispatches() || cfg.GitHubAPIURL != "https://api.github.com" {
 		t.Fatalf("log sink without credentials: %+v %v", cfg, err)
 	}
 

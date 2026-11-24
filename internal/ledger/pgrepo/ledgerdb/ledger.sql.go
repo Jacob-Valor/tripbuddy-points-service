@@ -165,7 +165,7 @@ INSERT INTO point_entries (
     spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (rule_key) DO NOTHING
-RETURNING id, created_at
+RETURNING id
 `
 
 type InsertEntryParams struct {
@@ -186,13 +186,8 @@ type InsertEntryParams struct {
 	DeviceID       pgtype.Text
 }
 
-type InsertEntryRow struct {
-	ID        int64
-	CreatedAt pgtype.Timestamptz
-}
-
 // created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
-func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (InsertEntryRow, error) {
+func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (int64, error) {
 	row := q.db.QueryRow(ctx, insertEntry,
 		arg.UserID,
 		arg.Type,
@@ -210,9 +205,9 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (Inser
 		arg.PhoneID,
 		arg.DeviceID,
 	)
-	var i InsertEntryRow
-	err := row.Scan(&i.ID, &i.CreatedAt)
-	return i, err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertInboundEvent = `-- name: InsertInboundEvent :execrows

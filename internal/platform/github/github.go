@@ -16,9 +16,6 @@ import (
 	"time"
 )
 
-// DefaultURL is the public GitHub REST API.
-const DefaultURL = "https://api.github.com"
-
 // repoPattern is owner/name as GitHub allows them.
 var repoPattern = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
@@ -31,7 +28,7 @@ type Client struct {
 	hc      *http.Client
 }
 
-// New returns a client for baseURL (DefaultURL in production). hc nil uses a client with a 10 s
+// New returns a client for baseURL (config's GITHUB_API_URL). hc nil uses a client with a 10 s
 // timeout; TLS is verified either way.
 func New(baseURL, token string, hc *http.Client) *Client {
 	if hc == nil {

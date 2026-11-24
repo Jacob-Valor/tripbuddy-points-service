@@ -1,7 +1,7 @@
 // Package monitor watches the ledger and raises alerts (Spec §6, docs/spec-source.md; intent 0002).
 // Pure rules and lifecycle decisions: no net/http, no SQL. Storage goes through Store
-// (internal/monitor/pgstore, reading the ledger's v_* views only); delivery through Sink (log, or
-// Telegram + Telbiz SMS).
+// (internal/monitor/pgstore, reading the ledger's v_* views only); delivery through Sink (LogSink,
+// or internal/monitor/notify: Telegram + Telbiz SMS).
 package monitor
 
 import (
@@ -98,7 +98,7 @@ func (s Settings) SpikeWindows(now time.Time) (current Window, history []Window)
 
 // DayWindows returns today so far (Lao day) and the previous DayHighHistoryDays full Lao days.
 func (s Settings) DayWindows(now time.Time) (today, history Window) {
-	start := laoMidnight(now)
+	start := earn.LaoMidnight(now)
 	return Window{From: start, To: now}, Window{From: start.AddDate(0, 0, -s.DayHighHistoryDays), To: start}
 }
 
@@ -120,11 +120,6 @@ func (s Settings) InP2Window(now time.Time) bool {
 		return false
 	}
 	return t.Hour() >= s.P2FromHour && t.Hour() < s.P2ToHour
-}
-
-func laoMidnight(now time.Time) time.Time {
-	y, m, d := now.In(earn.Lao).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, earn.Lao)
 }
 
 // Metrics is what the rules read from the database at one instant.

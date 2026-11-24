@@ -22,6 +22,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
 )
 
@@ -63,9 +64,12 @@ var seq atomic.Int64
 
 func user() string { return fmt.Sprintf("u-adj-%d-%d", time.Now().UnixNano(), seq.Add(1)) }
 
-func services(bind adjust.Bind) *adjust.Service {
-	led := ledger.NewService(ledgerpg.New(pool), nil, earn.Default, func() time.Time { return at })
-	return adjust.NewService(pgrepo.New(pool), led, bind, adjust.Default, func() time.Time { return at })
+func newRepo() *pgrepo.Repo {
+	return pgrepo.New(pool, ledger.NewService(ledgerpg.New(pool), nil, earn.Default, func() time.Time { return at }))
+}
+
+func services() *adjust.Service {
+	return adjust.NewService(newRepo(), adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return at })
 }
 
 func count(t *testing.T, q string, args ...any) int {
@@ -89,7 +93,7 @@ func TestApproveFlowOnPostgres(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
 	u := user()
-	svc := services(pgrepo.Bind)
+	svc := services()
 
 	r, err := svc.Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
 	if err != nil {
@@ -127,20 +131,26 @@ func TestApproveFlowOnPostgres(t *testing.T) {
 	}
 }
 
-// failingAudit writes requests normally but fails every audit write.
-type failingAudit struct{ adjust.TxStore }
+// failingAudit is a repo whose transactions write requests normally but fail every audit write.
+type failingAudit struct{ adjust.Repo }
 
-func (failingAudit) Audit(context.Context, audit.Entry) error { return errors.New("audit down") }
+func (f failingAudit) InTx(ctx context.Context, fn func(adjust.Tx) error) error {
+	return f.Repo.InTx(ctx, func(tx adjust.Tx) error { return fn(auditDown{tx}) })
+}
+
+type auditDown struct{ adjust.Tx }
+
+func (auditDown) Audit(context.Context, audit.Entry) error { return errors.New("audit down") }
 
 func TestAuditFailureRollsBackOnPostgres(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
 	u := user()
-	r, err := services(pgrepo.Bind).Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	r, err := services().Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	broken := services(func(tx ledger.Tx) adjust.TxStore { return failingAudit{pgrepo.Bind(tx)} })
+	broken := adjust.NewService(failingAudit{newRepo()}, adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return at })
 	if _, err := broken.Approve(ctx, r.ID, "staff-b"); err == nil {
 		t.Fatal("approve without audit succeeded")
 	}
@@ -156,7 +166,7 @@ func TestConcurrentApprovalsPostOneEntry(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
 	u := user()
-	svc := services(pgrepo.Bind)
+	svc := services()
 	r, err := svc.Request(ctx, adjust.NewRequest{UserID: u, Amount: 5000, Reason: "event prize", RequestedBy: "staff-a"})
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +194,7 @@ func TestConcurrentApprovalsPostOneEntry(t *testing.T) {
 func TestDatabaseGuards(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
-	r, err := services(pgrepo.Bind).Request(ctx, adjust.NewRequest{UserID: user(), Amount: 3000, Reason: "event prize", RequestedBy: "staff-a"})
+	r, err := services().Request(ctx, adjust.NewRequest{UserID: user(), Amount: 3000, Reason: "event prize", RequestedBy: "staff-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +221,7 @@ func TestConcurrentSmallRequestsRespectUserSum(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
 	u := user()
-	svc := services(pgrepo.Bind)
+	svc := services()
 	var wg sync.WaitGroup
 	results := make(chan adjust.Request, 2)
 	for i := range 2 {
@@ -241,7 +251,7 @@ func TestConcurrentSmallRequestsRespectUserSum(t *testing.T) {
 func TestApprovedEntryCarriesApprovalID(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
-	svc := services(pgrepo.Bind)
+	svc := services()
 	r, err := svc.Request(ctx, adjust.NewRequest{UserID: user(), Amount: 1500, Reason: "event prize", RequestedBy: "staff-a"})
 	if err != nil {
 		t.Fatal(err)
@@ -251,5 +261,36 @@ func TestApprovedEntryCarriesApprovalID(t *testing.T) {
 	}
 	if n := count(t, `SELECT count(*) FROM point_entries WHERE rule_key = $1 AND approval_id = $2`, "adjustment:"+r.ID, r.ID); n != 1 {
 		t.Errorf("entry with approval_id = %d", n)
+	}
+}
+
+// A lock timeout is the database giving up, not a fault: the staff API answers 503, never a raw 500.
+func TestLockTimeoutIsBusy(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	r, err := services().Request(ctx, adjust.NewRequest{UserID: user(), Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := pool.Config().Copy()
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "200ms"
+	fast, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fast.Close()
+	holder, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM adjustment_requests WHERE id = $1 FOR UPDATE`, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	svc := adjust.NewService(pgrepo.New(fast, ledger.NewService(ledgerpg.New(fast), nil, earn.Default, nil)),
+		adjust.Settings{ApprovalThreshold: 1000}, nil)
+	_, err = svc.Approve(ctx, r.ID, "staff-b")
+	if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.Busy {
+		t.Fatalf("err = %v, want apperr.Busy", err)
 	}
 }

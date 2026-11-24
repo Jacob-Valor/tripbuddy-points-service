@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 // feedLedger records the feed call and returns fixed items.
@@ -76,7 +77,7 @@ func TestFeedRejects(t *testing.T) {
 }
 
 func TestFeedBusinessErrorIs422(t *testing.T) {
-	f := &feedLedger{feedErr: &ledger.Error{Code: "VALIDATION_ERROR", Message: "limit must be between 1 and 500"}}
+	f := &feedLedger{feedErr: apperr.Validation("limit must be between 1 and 500")}
 	res, body := serve(newServer(f), adminRequest(http.MethodGet, "/internal/v1/feed?limit=600", "", eventsSecret, now))
 	assertError(t, res, body, 422, "VALIDATION_ERROR")
 }

@@ -6,23 +6,20 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/notify"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telbiz"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telegram"
 )
@@ -60,33 +57,28 @@ func run(ctx context.Context, cfg config.Monitor, log *slog.Logger, d deps) erro
 	if d.pollRetry == 0 {
 		d.pollRetry = 5 * time.Second
 	}
-	poolCfg, err := pgstore.PoolConfig(cfg.DatabaseURL)
+	pool, err := pgutil.Open(ctx, cfg.DatabaseURL, pgutil.Monitor)
 	if err != nil {
-		return errors.New("DATABASE_URL is not a valid Postgres URL")
-	}
-	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
-	if err != nil {
-		return fmt.Errorf("database: %w", err)
+		return err
 	}
 	defer pool.Close()
 
 	st := pgstore.New(pool)
-	settings := monitor.Default
-	settings.Interval, settings.AckTimeout = cfg.Interval, cfg.AckTimeout
+	settings := cfg.Settings()
 	m := &monitor.Monitor{Settings: settings, Store: st, Sink: monitor.LogSink{Log: log}, Now: d.now, Log: log}
 	if cfg.Dispatches() {
-		m.Dispatch = dispatcher{c: github.New(cfg.GitHubAPIURL, cfg.GitHubDispatchToken, nil), repo: cfg.GitHubRepository}
+		m.Dispatch = notify.Dispatcher{Client: github.New(cfg.GitHubAPIURL, cfg.GitHubDispatchToken, nil), Repo: cfg.GitHubRepository}
 	}
-	var tg *monitor.Telegram
+	var tg *notify.Telegram
 	if cfg.Sink == config.SinkTelegram {
-		tg = &monitor.Telegram{
-			Bot:          bot{telegram.New(cfg.TelegramAPIURL, cfg.BotToken, nil)},
+		tg = &notify.Telegram{
+			Bot:          telegram.New(cfg.TelegramAPIURL, cfg.BotToken, nil),
 			SMS:          telbiz.New(cfg.TelbizAPIURL, cfg.TelbizClientID, cfg.TelbizSecret, nil),
 			OncallChatID: cfg.OncallChatID,
 			P2ChatID:     cfg.P2ChatID,
 			Phones:       cfg.OncallPhones,
 			RunbookURL:   cfg.RunbookURL,
-			AckTimeout:   cfg.AckTimeout,
+			AckTimeout:   settings.AckTimeout,
 			Store:        st,
 			Now:          d.now,
 			Log:          log,
@@ -117,71 +109,4 @@ func run(ctx context.Context, cfg config.Monitor, log *slog.Logger, d deps) erro
 	wg.Wait()
 	log.Info("monitor stopped")
 	return err
-}
-
-// breachEventType is the repository_dispatch type band-breach.yml listens for.
-const breachEventType = "band-breach"
-
-// dispatcher sends newly opened alerts to GitHub (band-breach.yml).
-type dispatcher struct {
-	c    *github.Client
-	repo string
-}
-
-func (d dispatcher) Dispatch(ctx context.Context, e monitor.BreachEvent) error {
-	return d.c.Dispatch(ctx, d.repo, breachEventType, e)
-}
-
-// bot adapts the Telegram client to monitor.Bot.
-type bot struct{ c *telegram.Client }
-
-// longPoll is how long one getUpdates call waits for a button press.
-const longPoll = 30 * time.Second
-
-func (b bot) Send(ctx context.Context, chatID int64, text string, replyTo int64, ackData string) (int64, error) {
-	req := telegram.SendMessage{ChatID: chatID, Text: text}
-	if replyTo != 0 {
-		req.ReplyParameters = &telegram.ReplyParameters{MessageID: replyTo, AllowSendingWithoutReply: true}
-	}
-	if ackData != "" {
-		req.ReplyMarkup = &telegram.InlineKeyboard{InlineKeyboard: [][]telegram.InlineButton{{{Text: "Acknowledge", CallbackData: ackData}}}}
-	}
-	msg, err := b.c.SendMessage(ctx, req)
-	return msg.MessageID, err
-}
-
-func (b bot) Edit(ctx context.Context, chatID, messageID int64, text string) error {
-	return b.c.EditMessageText(ctx, chatID, messageID, text)
-}
-
-func (b bot) Answer(ctx context.Context, callbackID, text string) error {
-	return b.c.AnswerCallbackQuery(ctx, callbackID, text)
-}
-
-func (b bot) Updates(ctx context.Context, offset int64) ([]monitor.Update, error) {
-	ups, err := b.c.GetUpdates(ctx, offset, longPoll)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]monitor.Update, len(ups))
-	for i, u := range ups {
-		out[i].ID = u.UpdateID
-		q := u.CallbackQuery
-		if q == nil || q.Message == nil {
-			continue
-		}
-		out[i].Callback = &monitor.Callback{ID: q.ID, Data: q.Data, ChatID: q.Message.Chat.ID, MessageID: q.Message.MessageID, From: who(q.From)}
-	}
-	return out, nil
-}
-
-// who names the Telegram user for acked_by: @username, else the first name, else the user id.
-func who(u telegram.User) string {
-	switch {
-	case u.Username != "":
-		return "@" + u.Username
-	case strings.TrimSpace(u.FirstName) != "":
-		return strings.TrimSpace(u.FirstName)
-	}
-	return "user " + strconv.FormatInt(u.ID, 10)
 }

@@ -16,9 +16,6 @@ import (
 	"time"
 )
 
-// DefaultURL is the public Bot API.
-const DefaultURL = "https://api.telegram.org"
-
 // callTimeout bounds every call but getUpdates, which waits its long-poll timeout on top.
 const callTimeout = 15 * time.Second
 
@@ -28,7 +25,7 @@ type Client struct {
 	hc      *http.Client
 }
 
-// New returns a client for baseURL (DefaultURL in production). hc nil uses a default client; TLS
+// New returns a client for baseURL (config's TELEGRAM_API_URL). hc nil uses a default client; TLS
 // is verified either way.
 func New(baseURL, token string, hc *http.Client) *Client {
 	if hc == nil {

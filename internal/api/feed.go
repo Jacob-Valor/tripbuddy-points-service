@@ -31,7 +31,7 @@ func (s *server) getFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := s.Ledger.Feed(r.Context(), after, int(limit))
 	if err != nil {
-		s.writeDomainError(w, r, err)
+		httpx.Fail(w, r, s.Log, err)
 		return
 	}
 	page := feedPage{Items: items, NextAfter: after}

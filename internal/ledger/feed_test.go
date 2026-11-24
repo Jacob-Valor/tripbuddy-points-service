@@ -8,6 +8,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 func seedEntries(repo *memRepo, at time.Time, types ...string) {
@@ -52,7 +53,7 @@ func TestFeedLimitBounds(t *testing.T) {
 	}
 	for _, bad := range []int{-1, ledger.MaxFeedLimit + 1} {
 		_, err := svc.Feed(context.Background(), 0, bad)
-		if be, ok := ledger.IsBusinessError(err); !ok || be.Code != "VALIDATION_ERROR" {
+		if be, ok := apperr.As(err); !ok || be.Code != "VALIDATION_ERROR" {
 			t.Errorf("limit %d: err = %v", bad, err)
 		}
 	}
@@ -93,7 +94,7 @@ func TestUserEntriesPageSize(t *testing.T) {
 		}
 	}
 	_, err := svc.UserEntries(ctx, "", 0, 10)
-	if be, ok := ledger.IsBusinessError(err); !ok || be.Code != "VALIDATION_ERROR" {
+	if be, ok := apperr.As(err); !ok || be.Code != "VALIDATION_ERROR" {
 		t.Errorf("empty user: err = %v", err)
 	}
 }
@@ -119,11 +120,35 @@ func TestCreatedAtIsTakenAfterTheWalletLock(t *testing.T) {
 	clock = start
 	repo2 := newMemRepo()
 	repo2.onLock = func() { clock = afterWait }
-	if _, err := applyOne(t, ledger.NewService(repo2, offSwitches{}, earn.Default, now),
+	if _, err := applyWith(t, repo2, ledger.NewService(repo2, offSwitches{}, earn.Default, now),
 		ledger.Adjustment{ID: "a1", UserID: "u1", Amount: 5, Reason: "event prize", ApprovedBy: "b"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := repo2.entries[0].CreatedAt; !got.Equal(afterWait) {
 		t.Errorf("adjustment created_at = %v, want %v", got, afterWait)
+	}
+}
+
+// Every entry type has a feed event; a type that does not is an error, not an item with no type.
+func TestFeedNamesEveryEntryType(t *testing.T) {
+	repo := newMemRepo()
+	written := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
+	seedEntries(repo, written, ledger.EntryTypes...)
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written.Add(time.Minute) })
+	items, err := svc.Feed(context.Background(), 0, 0)
+	if err != nil || len(items) != len(ledger.EntryTypes) {
+		t.Fatalf("%d items, err %v", len(items), err)
+	}
+	for _, it := range items {
+		if it.Type == "" {
+			t.Errorf("item %d has no type", it.ID)
+		}
+	}
+
+	repo = newMemRepo()
+	seedEntries(repo, written, "bonus")
+	svc = ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written.Add(time.Minute) })
+	if _, err := svc.Feed(context.Background(), 0, 0); err == nil {
+		t.Error("an entry type with no feed event was served")
 	}
 }

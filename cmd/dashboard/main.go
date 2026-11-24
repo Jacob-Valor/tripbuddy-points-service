@@ -4,21 +4,15 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
-	"os/signal"
-	"strconv"
-	"syscall"
-	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/dashboard"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 	"github.com/paperplanehq/tripbuddy-points-service/web"
 )
 
@@ -29,7 +23,7 @@ func main() {
 		os.Exit(1)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := serve.Context()
 	err = run(ctx, cfg, log)
 	stop()
 	if err != nil {
@@ -45,14 +39,7 @@ func newServer(cfg config.Dashboard, files fs.FS) (*http.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &http.Server{
-		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.Port)),
-		Handler:           httpx.RecoverPanics(slog.Default())(h),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}, nil
+	return serve.Server(cfg.Port, httpx.RecoverPanics(slog.Default())(h)), nil
 }
 
 func run(ctx context.Context, cfg config.Dashboard, log *slog.Logger) error {
@@ -64,27 +51,5 @@ func run(ctx context.Context, cfg config.Dashboard, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", srv.Addr)
-	if err != nil {
-		return err
-	}
-	errc := make(chan error, 1)
-	go func() {
-		log.Info("listening", slog.String("addr", ln.Addr().String()), slog.String("environment", cfg.Environment))
-		errc <- srv.Serve(ln)
-	}()
-	select {
-	case err := <-errc:
-		return err
-	case <-ctx.Done():
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
-	}
-	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
+	return serve.Run(ctx, log.With(slog.String("environment", cfg.Environment)), srv, cfg.ShutdownTimeout)
 }

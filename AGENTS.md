@@ -140,28 +140,31 @@ One package per area; each area owns its rules, its port and its Postgres adapte
   public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`),
   `monitor.go` (`LoadMonitor` and its validation).
 - `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
-  `feed.go`). `internal/adminapi`: staff router (`router.go`: auth, permissions, error mapping) and
-  `handlers.go`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC), httpx (envelope, request
-  log, panic recovery), pgutil (pool limits, retryable
-  errors; adapters and `cmd/*` only), telegram and telbiz (HTTP clients, configurable base URL).
+  `feed.go`; `signed.go` is the signed-call plumbing they share). `internal/adminapi`: staff router
+  (`router.go`: auth, permissions) and `handlers.go`. Business errors are one type,
+  `platform/apperr` (a Kind: Invalid 422, NotFound 404, Forbidden 403, Conflict 409, Busy 503), and one
+  `httpx.Fail` answers them for both APIs; adapters turn a retryable database error into Busy with
+  `pgutil.Busy`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC; `authntest` signs for tests), httpx (envelope, request
+  log, panic recovery, `Fail`, `Healthz`), pgutil (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`, retryable
+  errors; adapters and `cmd/*` only), serve (HTTP server timeouts, listen and graceful shutdown for `cmd/api`, `cmd/admin`, `cmd/dashboard`), telegram, telbiz and github (HTTP clients; base URLs are config's env defaults).
 - Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
-  wallet, `Reconcile`, `Feed`, `InAdjustment`); `internal/killswitch` (keys, validation, List/Set);
-  `internal/monitor` (rules, alert lifecycle); `internal/adjust` (staff adjustments, second
+  wallet, `Reconcile`, `Feed`, `ApplyAdjustment`); `internal/killswitch` (keys, validation, List/Set);
+  `internal/monitor` (rules, alert lifecycle, message texts; `internal/monitor/notify` delivers: Telegram, SMS, GitHub dispatch); `internal/adjust` (staff adjustments, second
   approver); `internal/audit` (audit entry and its checks); `internal/report` (Spec D.9 report).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
   `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
   `internal/report/pgstore`. Each has its own sqlc package (`ledgerdb`, `killswitchdb`,
   `monitordb`, `adjustdb`, `auditdb`, `reportdb`) generated from
   `db/queries/{ledger,kill_switches,monitor,adjust,audit,report}.sql`. Only `cmd/*` and other adapters
-  import an adapter: `adjust/pgrepo.Bind` writes requests and audit rows in the ledger's
-  transaction through `ledger/pgrepo.TxHandle`.
+  import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
+  the ledger entry in it (`ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment`).
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
   `v_wallet_ledger_mismatch` (migration 00006) plus its own `monitor_*` tables; a test fails if
   `db/queries/monitor.sql` names anything else.
 - `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): api ↛
   adapters, pgutil, monitor or adjust; earn ↛ ledger, killswitch, monitor; ledger ↛ killswitch,
   monitor, adjust; killswitch ↛ ledger, monitor, adjust; monitor ↛ ledger, killswitch, adjust;
-  audit ↛ ledger, adjust; report ↛ ledger, adjust; api ↛ report, adminapi; platform ↛ any area, api or config; config ↛ any area. Also: areas stay
+  audit ↛ ledger, adjust; report ↛ ledger, adjust; api ↛ report, adminapi; platform ↛ any area, api or config; config ↛ any area except `monitor` (`monitor.Default` is the one source of the monitor timing defaults). Also: areas stay
   pure, only `cmd/*` and adapters wire adapters, `testpg` never reaches a binary. Add an edge to
   the table, not a comment.
 - Kill switches: the ledger asks a narrow `Switches` port **before** the event transaction; an
