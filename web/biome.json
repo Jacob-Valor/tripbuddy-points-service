@@ -5,6 +5,7 @@
       "**",
       "!**/*.md",
       "!dist",
+      "!public/lottie",
       "!src/routeTree.gen.ts",
       "!src/lib/api/generated",
       "!test-results",

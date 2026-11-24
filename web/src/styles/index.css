@@ -65,6 +65,20 @@
   --shadow-card: var(--shadow);
   --shadow-pop: var(--shadow-pop);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* Sign-in backdrop only (spec §6). */
+  --animate-route-drift: route-drift 1.6s linear infinite;
+  --animate-pin-bob: pin-bob 3.2s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  @keyframes route-drift {
+    to {
+      stroke-dashoffset: -12;
+    }
+  }
+  @keyframes pin-bob {
+    to {
+      transform: translateY(-3px);
+    }
+  }
 }
 
 :root {

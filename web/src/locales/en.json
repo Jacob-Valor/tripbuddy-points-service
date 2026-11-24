@@ -139,5 +139,7 @@
   "ks.help": "Turning a switch off stops new points for that rule or sponsor at once. Points already given stay.",
   "ks.anotherKey": "Switch off another key",
   "ks.keyRequired": "Type the switch key first.",
-  "ks.toggle": "{key}: {state}"
+  "ks.toggle": "{key}: {state}",
+  "auth.heading": "Buddy Point staff",
+  "auth.staffOnly": "Staff only · access is granted by your team lead"
 }
