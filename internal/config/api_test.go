@@ -20,7 +20,8 @@ func setValid(t *testing.T) {
 	t.Setenv("JWT_SECRET", jwtSecret)
 	t.Setenv("EVENTS_SECRET", eventsSecret)
 	t.Setenv("ADMIN_SECRET", adminSecret)
-	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL"} {
+	t.Setenv("JWT_ISSUER", "https://identity.tripbuddy.la")
+	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL", "JWKS_STALE_IF_ERROR"} {
 		t.Setenv(k, "")
 	}
 }
@@ -111,8 +112,29 @@ func TestJWKSURLReplacesJWTSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.JWKSURL != "https://api.tripbuddy.la/.well-known/jwks.json" {
-		t.Errorf("JWKSURL = %q", c.JWKSURL)
+	if c.JWKSURL != "https://api.tripbuddy.la/.well-known/jwks.json" || c.JWKS.Issuer != "https://identity.tripbuddy.la" ||
+		c.JWKS.StaleIfError != 24*time.Hour {
+		t.Errorf("JWKS = %q %+v", c.JWKSURL, c.JWKS)
+	}
+}
+
+// With JWKS_URL set the issuer is required (ID7) and the stale-if-error window (ID6) is at least
+// the normal refresh age; without JWKS_URL neither is read (HS256 fallback unchanged).
+func TestJWKSNeedsIssuerAndStaleWindow(t *testing.T) {
+	for _, tc := range []struct{ key, value, want string }{
+		{"JWT_ISSUER", "", "JWT_ISSUER"},
+		{"JWT_ISSUER", "identity", "JWT_ISSUER"},
+		{"JWKS_STALE_IF_ERROR", "5m", "JWKS_STALE_IF_ERROR"},
+	} {
+		setValid(t)
+		t.Setenv(tc.key, tc.value)
+		if _, err := config.Load(); err != nil {
+			t.Errorf("%s=%q without JWKS_URL: %v", tc.key, tc.value, err)
+		}
+		t.Setenv("JWKS_URL", "https://api.tripbuddy.la/.well-known/jwks.json")
+		if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s=%q: err = %v", tc.key, tc.value, err)
+		}
 	}
 }
 

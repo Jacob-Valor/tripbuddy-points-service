@@ -135,6 +135,8 @@ type switchBody struct {
 }
 
 // putKillSwitch records the change in kill_switch_changes (the switch audit) with the token's subject.
+// Turning a feature back on needs a fresh sign-in (step-up, ID13); stopping one never does, so an
+// abuse wave can always be cut off.
 func (s *server) putKillSwitch(w http.ResponseWriter, r *http.Request) {
 	var b switchBody
 	if !s.decode(w, r, &b) {
@@ -143,6 +145,12 @@ func (s *server) putKillSwitch(w http.ResponseWriter, r *http.Request) {
 	if b.Off == nil {
 		httpx.Fail(w, r, s.Log, apperr.Validation("off is required"))
 		return
+	}
+	if !*b.Off {
+		if err := s.freshAuth(r); err != nil {
+			httpx.Fail(w, r, s.Log, err)
+			return
+		}
 	}
 	sw, err := s.KillSwitches.Set(r.Context(), killswitch.Change{Key: chi.URLParam(r, "key"), Off: *b.Off, Reason: b.Reason, ActorID: claims(r).Subject})
 	if err != nil {

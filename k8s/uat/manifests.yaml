@@ -159,6 +159,10 @@ spec:
         # Staff tokens: EdDSA via the backend's JWKS (T4). Only cmd/admin gets JWKS_URL: cmd/api keeps
         # HS256 (JWT_SECRET) until the app's tokens move to EdDSA, and would refuse HS256 once it is set.
         - {name: JWKS_URL, value: "http://backend.tripbuddy-uat.svc:8000/.well-known/jwks.json"}
+        # The one iss accepted (ID7). JWKS_STALE_IF_ERROR (24h, ID6) and STEP_UP_MAX_AGE (5m, ID13) keep their defaults.
+        - {name: JWT_ISSUER, value: "https://identity-uat.tripbuddy.co"}
+        # Staff MFA (T36, ID13): off through 0a, on before 1a (ops/dashboard.md "Sign-in strength").
+        - {name: STAFF_REQUIRE_TOTP, value: "false"}
         ports:
           - containerPort: 8081
         readinessProbe:

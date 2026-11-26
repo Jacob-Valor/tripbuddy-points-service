@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/caarlos0/env/v11"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 )
 
 // minSecretLen is the shortest JWT_SECRET / EVENTS_SECRET accepted (256-bit HMAC keys).
@@ -21,8 +23,9 @@ type Config struct {
 	DBMaxConns  int32  `env:"DB_MAX_CONNS" envDefault:"10"`
 	// JWTSecret verifies the backend's HS256 tokens until JWKS_URL is set (TechStack T4); then it is
 	// neither used nor checked (UsesJWKS).
-	JWTSecret       string        `env:"JWT_SECRET"`
-	JWKSURL         string        `env:"JWKS_URL"`
+	JWTSecret       string `env:"JWT_SECRET"`
+	JWKSURL         string `env:"JWKS_URL"`
+	JWKS            JWKS
 	EventsSecret    string        `env:"EVENTS_SECRET,required,notEmpty"`
 	AdminSecret     string        `env:"ADMIN_SECRET,required,notEmpty"`
 	Port            int           `env:"PORT" envDefault:"8080"`
@@ -55,7 +58,7 @@ func (c Config) validate() error {
 		checkSecret("EVENTS_SECRET", c.EventsSecret),
 		checkSecret("ADMIN_SECRET", c.AdminSecret))
 	if c.UsesJWKS() {
-		errs = append(errs, checkURL("JWKS_URL", c.JWKSURL))
+		errs = append(errs, c.JWKS.check(c.JWKSURL))
 	} else {
 		errs = append(errs, checkSecret("JWT_SECRET", c.JWTSecret))
 		if c.JWTSecret == c.EventsSecret {
@@ -84,4 +87,26 @@ func checkSecret(name, v string) error {
 		return fmt.Errorf("%s is still the change-me placeholder", name)
 	}
 	return nil
+}
+
+// JWKS is how EdDSA tokens are trusted once JWKS_URL is set (TechStack §5.1, identity draft 3 §6.2).
+type JWKS struct {
+	// Issuer is the one iss accepted (ID7), identity's https://identity.<domain>.
+	Issuer string `env:"JWT_ISSUER"`
+	// StaleIfError is how long the last good keys stay trusted while JWKS fetches fail (ID6).
+	StaleIfError time.Duration `env:"JWKS_STALE_IF_ERROR" envDefault:"24h"`
+}
+
+func (j JWKS) check(jwksURL string) error {
+	errs := []error{checkURL("JWKS_URL", jwksURL)}
+	if j.Issuer == "" {
+		errs = append(errs, errors.New("JWT_ISSUER is required with JWKS_URL"))
+	} else {
+		errs = append(errs, checkURL("JWT_ISSUER", j.Issuer))
+	}
+	// Shorter than the refresh age would refuse good keys before a refresh is even tried.
+	if j.StaleIfError < authn.KeySetMaxAge {
+		errs = append(errs, fmt.Errorf("JWKS_STALE_IF_ERROR must be at least %s", authn.KeySetMaxAge))
+	}
+	return errors.Join(errs...)
 }

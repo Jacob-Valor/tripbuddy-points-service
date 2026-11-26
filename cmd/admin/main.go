@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -58,7 +59,9 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 	settings := adjust.Settings{ApprovalThreshold: cfg.ApprovalThreshold}
 	adj := adjust.NewService(adjustpg.New(pool, led), settings, nil)
 	handler := adminapi.NewRouter(adminapi.Deps{
-		Tokens:       authn.NewKeySet(cfg.JWKSURL, log),
+		Tokens:       authn.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log),
+		Staff:        adminapi.StaffAuth{RequireTOTP: cfg.StaffRequireTOTP, StepUpMaxAge: cfg.StepUpMaxAge},
+		Now:          time.Now,
 		Adjustments:  adj,
 		Policy:       adminapi.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
 		Wallets:      led,

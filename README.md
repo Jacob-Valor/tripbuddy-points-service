@@ -90,7 +90,9 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 | `MIGRATE_DATABASE_URL` | for `make migrate` | falls back to `DATABASE_URL` (with a warning) | Postgres URL as the schema owner |
 | `DB_MAX_CONNS` | no | `10` | pgx pool size (≥ 1) |
 | `JWT_SECRET` | until `JWKS_URL` is set | — | HS256 secret shared with tripbuddy-backend (user tokens); ≥ 32 chars |
-| `JWKS_URL` | no | — | Backend JWKS (Ed25519). When set, only EdDSA tokens are accepted (TechStack T4) |
+| `JWKS_URL` | no | — | Identity JWKS (Ed25519). When set, only EdDSA tokens are accepted (TechStack T4); `kid` must be `YYYY-MM-<n>`, 30 s clock leeway (ID7) |
+| `JWT_ISSUER` | with `JWKS_URL` | — | The one `iss` accepted, identity's `https://identity.<domain>` (ID7) |
+| `JWKS_STALE_IF_ERROR` | no | `24h` | While JWKS fetches fail, keep the last good keys this long (≥ 10m; ID6) |
 | `EVENTS_SECRET` | yes | — | HMAC secret shared with the Python relay; ≥ 32 chars, ≠ `JWT_SECRET` |
 | `ADMIN_SECRET` | yes | — | HMAC secret for the admin kill-switch routes (tripbuddy-backend admin); ≥ 32 chars, ≠ the other two |
 | `PORT` | no | `8080` | HTTP port |
@@ -99,6 +101,15 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 
 The API refuses to start if a secret is shorter than 32 characters, still contains `change-me`, or
 if both secrets are equal. Generate one with `openssl rand -hex 32`.
+
+The staff API (`cmd/admin`) reads `ADMIN_DATABASE_URL` (role `points_admin`), `JWKS_URL`,
+`JWT_ISSUER` (both required), `JWKS_STALE_IF_ERROR`, `ADJUST_APPROVAL_THRESHOLD` (`1000`), `PORT`
+(`8081`), `DB_MAX_CONNS` (`5`), `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, and:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `STAFF_REQUIRE_TOTP` | `false` | When `true`, refuse staff tokens whose `amr` lacks `totp` (403 `MFA_REQUIRED`); off through 0a, on before 1a (T36, ID13) |
+| `STEP_UP_MAX_AGE` | `5m` | Oldest `auth_time` accepted for approve, reject and turning a kill switch back on (403 `STEP_UP_REQUIRED`; ID13) |
 
 ## Make targets
 

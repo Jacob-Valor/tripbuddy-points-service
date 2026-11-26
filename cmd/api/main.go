@@ -59,11 +59,11 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	return serve.Server(cfg.Port, handler), pool, nil
 }
 
-// tokenVerifier follows config.Config.UsesJWKS: EdDSA via the backend's JWKS, else the HS256 secret
-// (TechStack T4 transition: once JWKS_URL is set, HS256 tokens are refused).
+// tokenVerifier follows config.Config.UsesJWKS: EdDSA via the JWKS for one issuer, else the HS256
+// secret (TechStack T4 transition: once JWKS_URL is set, HS256 tokens are refused).
 func tokenVerifier(cfg config.Config, log *slog.Logger) api.TokenVerifier {
 	if cfg.UsesJWKS() {
-		return authn.NewKeySet(cfg.JWKSURL, log)
+		return authn.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log)
 	}
 	return authn.HS256(cfg.JWTSecret)
 }
