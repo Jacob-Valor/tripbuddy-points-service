@@ -370,6 +370,49 @@ func (q *Queries) SumCountingEarnOnDay(ctx context.Context, arg SumCountingEarnO
 	return earned, err
 }
 
+const upsertUserStatus = `-- name: UpsertUserStatus :execrows
+INSERT INTO user_status (user_id, banned, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, now())
+ON CONFLICT (user_id) DO UPDATE
+SET banned = EXCLUDED.banned, version = EXCLUDED.version, event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE user_status.version < EXCLUDED.version
+`
+
+type UpsertUserStatusParams struct {
+	UserID  string
+	Banned  bool
+	Version int64
+	EventID string
+}
+
+// Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when the stored
+// version is equal or higher (stale event, nothing changes).
+func (q *Queries) UpsertUserStatus(ctx context.Context, arg UpsertUserStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertUserStatus,
+		arg.UserID,
+		arg.Banned,
+		arg.Version,
+		arg.EventID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const userBanned = `-- name: UserBanned :one
+SELECT EXISTS (
+    SELECT 1 FROM user_status WHERE user_id = $1 AND banned
+) AS banned
+`
+
+func (q *Queries) UserBanned(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRow(ctx, userBanned, userID)
+	var banned bool
+	err := row.Scan(&banned)
+	return banned, err
+}
+
 const userEntries = `-- name: UserEntries :many
 SELECT id, user_id, type, COALESCE(category, '')::text AS category, amount, rule_key, reason, source_type, source_id, created_at, spendable_after
 FROM point_entries

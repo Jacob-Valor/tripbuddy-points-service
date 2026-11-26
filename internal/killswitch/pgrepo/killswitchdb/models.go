@@ -144,6 +144,14 @@ type RequestNonce struct {
 	ExpiresAt pgtype.Timestamptz
 }
 
+type UserStatus struct {
+	UserID    string
+	Banned    bool
+	Version   int64
+	EventID   string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type VEarnEntry struct {
 	UserID    string
 	Category  pgtype.Text

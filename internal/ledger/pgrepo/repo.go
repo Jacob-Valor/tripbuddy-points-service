@@ -121,6 +121,17 @@ func (t txRepo) LockWallet(ctx context.Context, userID string) (ledger.Wallet, e
 	return toWallet(w), err
 }
 
+func (t txRepo) UserBanned(ctx context.Context, userID string) (bool, error) {
+	return t.q.UserBanned(ctx, userID)
+}
+
+func (t txRepo) ApplyUserStatus(ctx context.Context, s ledger.UserStatus) (bool, error) {
+	n, err := t.q.UpsertUserStatus(ctx, ledgerdb.UpsertUserStatusParams{
+		UserID: s.UserID, Banned: s.Banned, Version: s.Version, EventID: s.EventID,
+	})
+	return n == 1, err
+}
+
 func (t txRepo) PostDecidedBefore(ctx context.Context, userID, postID string) (bool, error) {
 	return t.q.PostDecidedBefore(ctx, ledgerdb.PostDecidedBeforeParams{UserID: userID, PostID: postID})
 }

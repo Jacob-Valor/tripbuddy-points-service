@@ -1564,7 +1564,7 @@
     },
     "/internal/v1/events": {
       "post": {
-        "description": "Contract: docs/events.md; payload schemas in contracts/upstream/core/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, user.banned and user.unbanned in contracts/events/",
         "operationId": "postEvent",
         "parameters": [
           {
@@ -1598,7 +1598,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "../contracts/upstream/core/events/post.created.v1.schema.json"
+                "oneOf": [
+                  {
+                    "$ref": "../contracts/upstream/core/events/post.created.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/user.banned.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/user.unbanned.v1.schema.json"
+                  }
+                ]
               }
             }
           },

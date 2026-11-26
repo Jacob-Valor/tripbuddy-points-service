@@ -15,7 +15,14 @@ import (
 )
 
 const (
-	EventPostCreated = "post.created"
+	EventPostCreated  = "post.created"
+	EventUserBanned   = "user.banned"
+	EventUserUnbanned = "user.unbanned"
+
+	// Outcomes of user.banned / user.unbanned: applied, or ignored because the stored version is
+	// equal or newer (T37).
+	OutcomeApplied      = "applied"
+	OutcomeStaleVersion = "stale_version"
 
 	FundedTripbuddy = "tripbuddy"
 	SourcePost      = "post"
@@ -24,6 +31,12 @@ const (
 	// MaxIDLen bounds phone_id and device_id (the column CHECK says the same).
 	MaxIDLen = 128
 )
+
+// UserEvent is the data of user.banned and user.unbanned. Version only goes up per user (T37).
+type UserEvent struct {
+	UserID  string `json:"user_id"`
+	Version int64  `json:"version"`
+}
 
 // Event is one delivery from the Python outbox.
 type Event struct {
@@ -71,12 +84,24 @@ func NewService(repo Repo, switches Switches, s earn.Settings, now func() time.T
 // rule and the category it pays.
 var earnPauseKeys = []string{earn.RuleSwitchKey(earn.RulePost), earn.CategorySwitchKey(earn.CategoryCreate)}
 
+// applyFn writes one validated event inside the event transaction.
+type applyFn func(ctx context.Context, tx Tx) (EventResult, error)
+
+// eventTypes validates each handled type's data and returns how to apply it. Any other type is
+// UNKNOWN_EVENT_TYPE.
+var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (applyFn, error){
+	EventPostCreated:  (*Service).preparePost,
+	EventUserBanned:   (*Service).prepareUserStatus,
+	EventUserUnbanned: (*Service).prepareUserStatus,
+}
+
 // HandleEvent applies one inbound event in a single transaction. raw is stored for audit.
 func (s *Service) HandleEvent(ctx context.Context, ev Event, raw []byte) (EventResult, error) {
 	if ev.EventID == "" {
 		return EventResult{}, apperr.Validation("event_id is required")
 	}
-	if ev.Type != EventPostCreated {
+	prepare, ok := eventTypes[ev.Type]
+	if !ok {
 		return EventResult{}, apperr.New(apperr.Invalid, "UNKNOWN_EVENT_TYPE", fmt.Sprintf("Unknown event type %q", ev.Type))
 	}
 	if ev.OccurredAt.IsZero() {
@@ -90,30 +115,14 @@ func (s *Service) HandleEvent(ctx context.Context, ev Event, raw []byte) (EventR
 	if ev.OccurredAt.Before(now.Add(-s.settings.MaxEventAge)) {
 		return EventResult{}, apperr.Validation("occurred_at is too old")
 	}
-	var p earn.PostCreated
-	if err := json.Unmarshal(ev.Data, &p); err != nil {
-		return EventResult{}, apperr.Validation("data is not a valid post.created payload")
+	apply, err := prepare(s, ctx, ev)
+	if err != nil {
+		return EventResult{}, err
 	}
-	if p.PostID == "" || p.UserID == "" {
-		return EventResult{}, apperr.Validation("data.post_id and data.user_id are required")
-	}
-	if p.NewMediaCount < 0 || p.CaptionLength < 0 {
-		return EventResult{}, apperr.Validation("data.new_media_count and data.caption_length must be >= 0")
-	}
-	if len(p.PhoneID) > MaxIDLen || len(p.DeviceID) > MaxIDLen {
-		return EventResult{}, apperr.Validation(fmt.Sprintf("data.phone_id and data.device_id must be at most %d bytes", MaxIDLen))
-	}
-
 	hash, err := payloadHash(raw)
 	if err != nil {
 		return EventResult{}, err
 	}
-	// Read before the transaction: a switch applies to events received after its change commits.
-	off, err := s.switches.Off(ctx, earnPauseKeys...)
-	if err != nil {
-		return EventResult{}, err
-	}
-	paused := len(off) > 0
 	var res EventResult
 	err = s.repo.InTx(ctx, func(tx Tx) error {
 		fresh, err := tx.InsertInboundEvent(ctx, InboundEvent{EventID: ev.EventID, Type: ev.Type, Payload: raw, PayloadSHA256: hash})
@@ -134,10 +143,64 @@ func (s *Service) HandleEvent(ctx context.Context, ev Event, raw []byte) (EventR
 			res.Duplicate = true
 			return nil
 		}
-		res, err = s.applyPost(ctx, tx, ev, p, paused)
+		res, err = apply(ctx, tx)
 		return err
 	})
 	return res, err
+}
+
+func (s *Service) preparePost(ctx context.Context, ev Event) (applyFn, error) {
+	var p earn.PostCreated
+	if err := json.Unmarshal(ev.Data, &p); err != nil {
+		return nil, apperr.Validation("data is not a valid post.created payload")
+	}
+	if p.PostID == "" || p.UserID == "" {
+		return nil, apperr.Validation("data.post_id and data.user_id are required")
+	}
+	if p.NewMediaCount < 0 || p.CaptionLength < 0 {
+		return nil, apperr.Validation("data.new_media_count and data.caption_length must be >= 0")
+	}
+	if len(p.PhoneID) > MaxIDLen || len(p.DeviceID) > MaxIDLen {
+		return nil, apperr.Validation(fmt.Sprintf("data.phone_id and data.device_id must be at most %d bytes", MaxIDLen))
+	}
+	// Read before the transaction: a switch applies to events received after its change commits.
+	off, err := s.switches.Off(ctx, earnPauseKeys...)
+	if err != nil {
+		return nil, err
+	}
+	paused := len(off) > 0
+	return func(ctx context.Context, tx Tx) (EventResult, error) { return s.applyPost(ctx, tx, ev, p, paused) }, nil
+}
+
+func (s *Service) prepareUserStatus(_ context.Context, ev Event) (applyFn, error) {
+	var u UserEvent
+	if err := json.Unmarshal(ev.Data, &u); err != nil {
+		return nil, apperr.Validation(fmt.Sprintf("data is not a valid %s payload", ev.Type))
+	}
+	if u.UserID == "" {
+		return nil, apperr.Validation("data.user_id is required")
+	}
+	if u.Version <= 0 {
+		return nil, apperr.Validation("data.version must be > 0")
+	}
+	return func(ctx context.Context, tx Tx) (EventResult, error) { return s.applyUserStatus(ctx, tx, ev, u) }, nil
+}
+
+// applyUserStatus stores the ban state when its version is newer than the stored one (T37); an
+// equal or older version changes nothing and answers stale_version. No entry is written, so the
+// pull feed shows nothing.
+func (s *Service) applyUserStatus(ctx context.Context, tx Tx, ev Event, u UserEvent) (EventResult, error) {
+	res := EventResult{EventID: ev.EventID, Type: ev.Type, Outcome: OutcomeApplied}
+	applied, err := tx.ApplyUserStatus(ctx, UserStatus{
+		UserID: u.UserID, Banned: ev.Type == EventUserBanned, Version: u.Version, EventID: ev.EventID,
+	})
+	if err != nil {
+		return res, err
+	}
+	if !applied {
+		res.Outcome = OutcomeStaleVersion
+	}
+	return res, s.complete(ctx, tx, res)
 }
 
 // payloadHash is the SHA-256 of the body's canonical JSON (keys sorted, no insignificant whitespace,
@@ -183,10 +246,15 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 		return res, s.complete(ctx, tx, res)
 	}
 
-	// A kill switch pauses earning: the post is decided now (not qualified), so it is never paid
-	// later and does not use a daily bracket slot.
-	if paused {
-		res.Outcome = earn.OutcomePaused
+	// A kill switch or a ban refuses the post: it is decided now (not qualified), so it is never
+	// paid later, even after the switch is on again or the user unbanned, and it does not use a
+	// daily bracket slot.
+	refused, err := refusal(ctx, tx, p.UserID, paused)
+	if err != nil {
+		return res, err
+	}
+	if refused != "" {
+		res.Outcome = refused
 		err := tx.RecordPostDecision(ctx, PostDecision{
 			UserID: p.UserID, PostID: p.PostID, ActionDay: day, Qualified: false, Outcome: res.Outcome, EventID: ev.EventID,
 		})
@@ -236,6 +304,19 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 		return res, err
 	}
 	return res, s.complete(ctx, tx, res)
+}
+
+// refusal is the outcome that stops a post before the earn rule, or "" when nothing does: a kill
+// switch first, then a ban of the author (user.banned, T4).
+func refusal(ctx context.Context, tx Tx, userID string, paused bool) (string, error) {
+	if paused {
+		return earn.OutcomePaused, nil
+	}
+	banned, err := tx.UserBanned(ctx, userID)
+	if err != nil || !banned {
+		return "", err
+	}
+	return earn.OutcomeUserBanned, nil
 }
 
 // complete stores the result replayed for duplicate deliveries of the event.

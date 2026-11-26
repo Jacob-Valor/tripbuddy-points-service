@@ -30,6 +30,9 @@ GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch TO po
 -- Request nonces (00012): the API records each signed call's nonce; cmd/retention deletes expired
 -- ones (DELETE … WHERE expires_at needs SELECT). No UPDATE: a used nonce never changes.
 GRANT SELECT, INSERT, DELETE ON request_nonces TO points_app;
+-- User status (00013): user.banned / user.unbanned upsert a row (version guard); the post earn
+-- rule reads it. No DELETE: a ban state is replaced by a newer version, never removed.
+GRANT SELECT, INSERT, UPDATE ON user_status TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts

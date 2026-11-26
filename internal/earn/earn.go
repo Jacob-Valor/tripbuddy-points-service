@@ -64,6 +64,9 @@ const (
 	OutcomeAlreadyProcessed = "already_processed"
 	// OutcomePaused: a kill switch (earn.rule.post or earn.category.create) was off; set by the ledger.
 	OutcomePaused = "paused"
+	// OutcomeUserBanned: the author is banned (user.banned, T4); set by the ledger after the
+	// kill-switch check.
+	OutcomeUserBanned = "user_banned"
 )
 
 // PostDecision is the earn decision for one post.

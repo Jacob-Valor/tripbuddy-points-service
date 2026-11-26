@@ -47,6 +47,11 @@ type Tx interface {
 	// StoredInboundEvent returns the result and payload hash of an already received event.
 	StoredInboundEvent(ctx context.Context, eventID string) (StoredEvent, error)
 	CompleteInboundEvent(ctx context.Context, c InboundCompletion) error
+	// UserBanned reports whether the user's latest status is banned; no row is not banned.
+	UserBanned(ctx context.Context, userID string) (bool, error)
+	// ApplyUserStatus stores s when its version is higher than the stored one (or none is stored);
+	// false means the stored version is equal or higher and nothing changed (T37).
+	ApplyUserStatus(ctx context.Context, s UserStatus) (bool, error)
 	PostDecidedBefore(ctx context.Context, userID, postID string) (bool, error)
 	CountQualifiedPostsOnDay(ctx context.Context, userID string, day time.Time) (int, error)
 	RecordPostDecision(ctx context.Context, d PostDecision) error
@@ -106,4 +111,12 @@ type PostDecision struct {
 	Qualified bool
 	Outcome   string
 	EventID   string
+}
+
+// UserStatus is one user.banned / user.unbanned to store under the version guard.
+type UserStatus struct {
+	UserID  string
+	Banned  bool
+	Version int64
+	EventID string
 }

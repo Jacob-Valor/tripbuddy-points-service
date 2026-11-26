@@ -286,7 +286,7 @@
             "Signed": []
           }
         ],
-        "description": "Contract: docs/events.md; payload schemas in contracts/upstream/core/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, user.banned and user.unbanned in contracts/events/",
         "parameters": [
           {
             "name": "X-Event-Id",
@@ -320,7 +320,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "../upstream/core/events/post.created.v1.schema.json"
+                "oneOf": [
+                  {
+                    "$ref": "../upstream/core/events/post.created.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../events/user.banned.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../events/user.unbanned.v1.schema.json"
+                  }
+                ]
               }
             }
           }
