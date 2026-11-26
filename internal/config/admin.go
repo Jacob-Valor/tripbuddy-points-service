@@ -19,6 +19,12 @@ type Admin struct {
 	Port              int           `env:"PORT" envDefault:"8081"`
 	LogLevel          slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
 	ShutdownTimeout   time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`
+
+	// Per staff user, per pod (adminapi.Limits): writes refill at the rate with a burst, reads
+	// may all come at once.
+	StaffWritesPerMinute int `env:"STAFF_WRITES_PER_MINUTE" envDefault:"10"`
+	StaffWriteBurst      int `env:"STAFF_WRITE_BURST" envDefault:"5"`
+	StaffReadsPerMinute  int `env:"STAFF_READS_PER_MINUTE" envDefault:"120"`
 }
 
 func LoadAdmin() (Admin, error) {
