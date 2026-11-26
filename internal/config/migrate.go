@@ -44,8 +44,9 @@ func LoadReconcile() (Reconcile, error) {
 	return c, nil
 }
 
-// Retention is the cmd/retention configuration: the runtime role (points_app) already has UPDATE on
-// inbound_events, so no extra grant. Payloads received more than PayloadRetention ago are nulled.
+// Retention is the cmd/retention configuration, run as the runtime role (points_app): it has UPDATE
+// on inbound_events and DELETE on request_nonces. Payloads received more than PayloadRetention ago are
+// nulled; expired nonces are deleted.
 type Retention struct {
 	DatabaseURL      string        `env:"DATABASE_URL,required,notEmpty"`
 	PayloadRetention time.Duration `env:"INBOUND_PAYLOAD_RETENTION" envDefault:"2160h"`

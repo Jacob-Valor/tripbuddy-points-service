@@ -138,6 +138,12 @@ type ReportRun struct {
 	CreatedBy  string
 }
 
+type RequestNonce struct {
+	Caller    string
+	Nonce     string
+	ExpiresAt pgtype.Timestamptz
+}
+
 type VEarnEntry struct {
 	UserID    string
 	Category  pgtype.Text

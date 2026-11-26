@@ -38,8 +38,9 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
-// TestRetention runs as points_app (UPDATE on inbound_events is its only write here): payloads
-// older than the retention are nulled, newer ones kept, and a second run changes nothing.
+// TestRetention runs as points_app (UPDATE on inbound_events, DELETE on request_nonces): payloads
+// older than the retention are nulled, newer ones kept, expired nonces deleted, live ones kept, and
+// a second run changes nothing.
 func TestRetention(t *testing.T) {
 	ownerURL := testpg.ScratchDB(t, "retention_cmd")
 	ctx := context.Background()
@@ -68,6 +69,8 @@ func TestRetention(t *testing.T) {
 	exec(`INSERT INTO inbound_events (event_id, type, payload, payload_sha256, result, received_at) VALUES
 	      ('old', 'post.created', '{}', '\x01', '{}', '2026-08-01T00:00:00Z'),
 	      ('new', 'post.created', '{}', '\x02', '{}', '2026-11-01T00:00:00Z')`)
+	exec(`INSERT INTO request_nonces (caller, nonce, expires_at) VALUES
+	      ('events', 'expired', '2026-11-25T23:59:59Z'), ('admin', 'live', '2026-11-26T00:10:00Z')`)
 	t.Setenv("DATABASE_URL", testpg.WithUser(ownerURL, "points_app", "points_app"))
 	t.Setenv("INBOUND_PAYLOAD_RETENTION", "")
 	now := func() time.Time { return time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC) } // cutoff 2026-08-28
@@ -95,6 +98,13 @@ func TestRetention(t *testing.T) {
 		}
 		if got := pruned(); len(got) != 1 || got[0] != "old" {
 			t.Fatalf("pruned = %v, want [old]", got)
+		}
+		var left string
+		if err := conn.QueryRowContext(ctx, `SELECT string_agg(caller || ':' || nonce, ',') FROM request_nonces`).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if left != "admin:live" {
+			t.Fatalf("nonces left = %q, want admin:live", left)
 		}
 	}
 }

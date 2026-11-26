@@ -17,6 +17,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/pgnonces"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 )
@@ -53,6 +54,7 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	handler := api.NewRouter(api.Deps{
 		Ledger: svc, KillSwitches: switches, Ping: pool.Ping, Log: log,
 		Tokens: tokenVerifier(cfg, log), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
+		Nonces: pgnonces.New(pool),
 	})
 	return serve.Server(cfg.Port, handler), pool, nil
 }

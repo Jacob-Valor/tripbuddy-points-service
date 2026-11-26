@@ -86,11 +86,12 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   From source: `make migrate`, `go run ./cmd/migrate roles`, then `make run` (README quick start).
   Wallet vs ledger check: `go run ./cmd/reconcile` from source, `/reconcile` in the image (no
   arguments, `DATABASE_URL`; schedule and runbook: `ops/reconcile.md`). Read-only; exit 1 = money
-  bug, page. Inbound payload retention: `go run ./cmd/retention`, `/retention` in the image (no
-  arguments; runbook `ops/retention.md`).
+  bug, page. Inbound payload retention and expired request nonces: `go run ./cmd/retention`,
+  `/retention` in the image (no arguments; runbook `ops/retention.md`).
 - Try it: `scripts/send-event.sh <post_id> <user_id>` (signed event), `scripts/mint-jwt.sh <user_id>`
   (dev token), `scripts/kill-switch.sh` (list / turn a switch off or on, `ops/kill-switches.md`),
-  `scripts/feed.sh [after] [limit]` (one feed page). Dev secrets only.
+  `scripts/feed.sh [after] [limit]` (one feed page), `scripts/sign.sh <METHOD> <path?query> [body]`
+  (any signed internal call, `SIGN_SECRET`). Dev secrets only.
 - Monitor: `make run-monitor` (`go run ./cmd/monitor`; `MONITOR_SINK=log` for dev, runbook
   `ops/monitor.md`).
 - Build: `make build`. Lint: `make lint`; workflows, Dockerfile and shell scripts: `make lint-ci`.
@@ -113,6 +114,9 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `GET /internal/v1/kill-switches`, `PUT /internal/v1/kill-switches/{key}` (HMAC with
   `ADMIN_SECRET`, tripbuddy-backend admin only); `GET /internal/v1/feed` (HMAC with `EVENTS_SECRET`,
   backend pull feed, `docs/events.md` §8).
+- Internal-call HMAC (intent 0015; same recipe as payments and identity): `X-Timestamp` (±300 s),
+  `X-Nonce` (single use per secret, `request_nonces`), `X-Signature: sha256=` hex HMAC-SHA256 of
+  `METHOD\nPATH?QUERY\nTS\nNONCE\nhex(SHA256(body))` (`docs/events.md` §3, test vector there).
 - Env: `DATABASE_URL` (runtime role `points_app`), `EVENTS_SECRET`, `ADMIN_SECRET`, and `JWT_SECRET`
   until `JWKS_URL` is set (then EdDSA only, HS256 refused; T4) (secrets ≥ 32 chars, distinct, no
   `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
@@ -128,8 +132,9 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   JWKS from `docker/.test-keys/` (`scripts/test-keys.sh`, run by `make up`).
 - Monthly report (`cmd/report`, intent 0008, runbook `ops/report.md`): `REPORT_DATABASE_URL` (role
   `points_report`), `REPORT_MONTH=YYYY-MM` (default: previous Lao month; unfinished months refused).
-- Inbound payload retention (`cmd/retention`, intent 0014, runbook `ops/retention.md`): `DATABASE_URL`
-  (role `points_app`), `INBOUND_PAYLOAD_RETENTION` (Go duration, default `2160h` = 90 days, > 0).
+- Inbound payload retention (`cmd/retention`, intents 0014 and 0015, runbook `ops/retention.md`):
+  `DATABASE_URL` (role `points_app`), `INBOUND_PAYLOAD_RETENTION` (Go duration, default `2160h` =
+  90 days, > 0); also deletes expired `request_nonces`.
 
 ### Architecture
 One package per area; each area owns its rules, its port and its Postgres adapter.
@@ -144,11 +149,15 @@ One package per area; each area owns its rules, its port and its Postgres adapte
   public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`, `LoadRetention`),
   `monitor.go` (`LoadMonitor` and its validation).
 - `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
-  `feed.go`; `signed.go` is the signed-call plumbing they share). `internal/adminapi`: staff router
+  `feed.go`); `signed.go` is the one guard (`requireSigned`) every `/internal` route is mounted
+  behind: it verifies with the route's secret, caps the body, records the nonce and hands the
+  verified body to the handler (`signedBody`). Add an internal route to the `signed` table in
+  `router.go`, never with `r.Get`/`r.Post` (`TestInternalRoutesRequireSignature` walks the router).
+  `internal/adminapi`: staff router
   (`router.go`: auth, permissions) and `handlers.go`. Business errors are one type,
   `platform/apperr` (a Kind: Invalid 422, NotFound 404, Forbidden 403, Conflict 409, Busy 503), and one
   `httpx.Fail` answers them for both APIs; adapters turn a retryable database error into Busy with
-  `pgutil.Busy`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC; `authntest` signs for tests), httpx (envelope, request
+  `pgutil.Busy`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC with nonces; `authntest` signs for tests; `authn/pgnonces` is its nonce store), httpx (envelope, request
   log, panic recovery, `Fail`, `Healthz`), pgutil (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`, retryable
   errors; adapters and `cmd/*` only), serve (HTTP server timeouts, listen and graceful shutdown for `cmd/api`, `cmd/admin`, `cmd/dashboard`), telegram, telbiz and github (HTTP clients; base URLs are config's env defaults).
 - Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
@@ -157,9 +166,9 @@ One package per area; each area owns its rules, its port and its Postgres adapte
   approver); `internal/audit` (audit entry and its checks); `internal/report` (Spec D.9 report).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
   `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
-  `internal/report/pgstore`. Each has its own sqlc package (`ledgerdb`, `killswitchdb`,
-  `monitordb`, `adjustdb`, `auditdb`, `reportdb`) generated from
-  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report}.sql`. Only `cmd/*` and other adapters
+  `internal/report/pgstore`, `internal/platform/authn/pgnonces`. Each has its own sqlc package
+  (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `noncedb`) generated from
+  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,nonces}.sql`. Only `cmd/*` and other adapters
   import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
   the ledger entry in it (`ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment`).
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,

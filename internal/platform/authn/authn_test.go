@@ -71,47 +71,149 @@ func TestHS256Verify(t *testing.T) {
 	}
 }
 
-func TestEventSignature(t *testing.T) {
-	const evSecret = "events-secret-0123456789abcdef012345"
-	now := time.Unix(1_800_000_000, 0)
-	body := []byte(`{"event_id":"e1"}`)
-	ts := strconv.FormatInt(now.Unix(), 10)
-	sig := authntest.Sign(evSecret, now.Unix(), body)
-	if !strings.HasPrefix(sig, "sha256=") || len(sig) != len("sha256=")+64 {
-		t.Fatalf("signature format: %q", sig)
+const (
+	vectorSecret = "points-vector-secret-0123456789abcdef" //nolint:gosec // test fixture
+	vectorTS     = 1_800_000_000
+)
+
+var vectorNow = time.Unix(vectorTS, 0)
+
+// nonces is an in-memory authn.Nonces: the real one is pgnonces on request_nonces.
+type nonces map[[2]string]time.Time
+
+func (n nonces) Use(_ context.Context, caller, nonce string, expires time.Time) (bool, error) {
+	if _, seen := n[[2]string{caller, nonce}]; seen {
+		return false, nil
 	}
-	if err := authn.VerifyRequest(evSecret, ts, sig, body, now); err != nil {
-		t.Fatalf("valid signature: %v", err)
+	n[[2]string{caller, nonce}] = expires
+	return true, nil
+}
+
+func verifier(caller, secret string, n authn.Nonces, now time.Time) *authn.Verifier {
+	return authn.NewVerifier(caller, secret, n, func() time.Time { return now })
+}
+
+func signed(method, target, nonce, body string, ts int64) authn.Signed {
+	return authn.Signed{Method: method, Path: target, Timestamp: strconv.FormatInt(ts, 10), Nonce: nonce, Body: []byte(body),
+		Signature: authntest.Sign(vectorSecret, method, target, ts, nonce, []byte(body))}
+}
+
+// TestSignatureVectors pins the recipe shared with payments, identity and the backend signer. The
+// expected values were computed with openssl (docs/events.md §7):
+//
+//	printf '<METHOD>\n<target>\n<ts>\n<nonce>\n%s' "$(printf '%s' "$body" | openssl dgst -sha256 -hex | sed 's/^.* //')" |
+//	  openssl dgst -sha256 -hmac "$secret" -hex
+func TestSignatureVectors(t *testing.T) {
+	tests := []struct {
+		method, target, nonce, body, want string
+	}{
+		{"PUT", "/internal/v1/kill-switches/earn.rule.post", "nonce-0001", `{"off":true,"reason":"abuse wave","actor_id":"admin-1"}`,
+			"sha256=4f41745d3829e65d24c4706f0f8386a0f64ff6b07c7bd1152f78a16e75ac275b"},
+		{"GET", "/internal/v1/feed?after=10&limit=50", "nonce-0002", "",
+			"sha256=9b5ed011969fd5ed5e18095b7396b4ed9efaea889e56ab9ced811f206857b2e7"},
 	}
+	for _, tc := range tests {
+		s := signed(tc.method, tc.target, tc.nonce, tc.body, vectorTS)
+		if s.Signature != tc.want {
+			t.Errorf("%s %s: signature %s, want %s", tc.method, tc.target, s.Signature, tc.want)
+		}
+		s.Signature = tc.want
+		if err := verifier("admin", vectorSecret, nonces{}, vectorNow).Verify(context.Background(), s); err != nil {
+			t.Errorf("%s %s: verify vector: %v", tc.method, tc.target, err)
+		}
+	}
+}
+
+// TestSignatureBindsRequest: every signed part changed after signing is refused, so a captured call
+// cannot be moved to another method, route or query.
+func TestSignatureBindsRequest(t *testing.T) {
+	s := signed("GET", "/internal/v1/feed?after=10", "n1", "", vectorTS)
+	for name, mutate := range map[string]func(*authn.Signed){
+		"method":    func(s *authn.Signed) { s.Method = "PUT" },
+		"path":      func(s *authn.Signed) { s.Path = "/internal/v1/kill-switches?after=10" },
+		"query":     func(s *authn.Signed) { s.Path = "/internal/v1/feed?after=0" },
+		"body":      func(s *authn.Signed) { s.Body = []byte("x") },
+		"nonce":     func(s *authn.Signed) { s.Nonce = "n2" },
+		"timestamp": func(s *authn.Signed) { s.Timestamp = strconv.FormatInt(vectorTS+1, 10) },
+	} {
+		c := s
+		mutate(&c)
+		if err := verifier("events", vectorSecret, nonces{}, vectorNow).Verify(context.Background(), c); !errors.Is(err, authn.ErrBadSignature) {
+			t.Errorf("%s changed: err = %v", name, err)
+		}
+	}
+	if err := verifier("events", vectorSecret, nonces{}, vectorNow).Verify(context.Background(), s); err != nil {
+		t.Errorf("unchanged: %v", err)
+	}
+}
+
+func TestSignatureRejects(t *testing.T) {
+	ok := signed("POST", "/internal/v1/events", "n1", `{"event_id":"e1"}`, vectorTS)
 	// Edges of the window are accepted.
 	for _, skew := range []time.Duration{authn.MaxClockSkew, -authn.MaxClockSkew} {
-		if err := authn.VerifyRequest(evSecret, ts, sig, body, now.Add(skew)); err != nil {
+		if err := verifier("events", vectorSecret, nonces{}, vectorNow.Add(skew)).Verify(context.Background(), ok); err != nil {
 			t.Errorf("skew %s: %v", skew, err)
 		}
 	}
-
+	with := func(mutate func(*authn.Signed)) authn.Signed {
+		c := ok
+		mutate(&c)
+		return c
+	}
 	tests := []struct {
-		name            string
-		secret, ts, sig string
-		body            []byte
-		at              time.Time
-		want            error
+		name   string
+		secret string
+		s      authn.Signed
+		at     time.Time
+		want   error
 	}{
-		{"empty secret", "", ts, sig, body, now, authn.ErrBadSignature},
-		{"other secret", "other", ts, sig, body, now, authn.ErrBadSignature},
-		{"body changed", evSecret, ts, sig, []byte(`{"event_id":"e2"}`), now, authn.ErrBadSignature},
-		{"timestamp changed", evSecret, strconv.FormatInt(now.Unix()+1, 10), sig, body, now, authn.ErrBadSignature},
-		{"no prefix", evSecret, ts, strings.TrimPrefix(sig, "sha256="), body, now, authn.ErrBadSignature},
-		{"not hex", evSecret, ts, "sha256=zz", body, now, authn.ErrBadSignature},
-		{"too old", evSecret, ts, sig, body, now.Add(authn.MaxClockSkew + time.Second), authn.ErrStaleTimestamp},
-		{"too far ahead", evSecret, ts, sig, body, now.Add(-authn.MaxClockSkew - time.Second), authn.ErrStaleTimestamp},
-		{"missing timestamp", evSecret, "", sig, body, now, authn.ErrStaleTimestamp},
+		{"empty secret", "", ok, vectorNow, authn.ErrBadSignature},
+		{"other secret", "other-secret-0123456789abcdef0123456", ok, vectorNow, authn.ErrBadSignature},
+		{"no prefix", vectorSecret, with(func(s *authn.Signed) { s.Signature = strings.TrimPrefix(s.Signature, "sha256=") }), vectorNow, authn.ErrBadSignature},
+		{"not hex", vectorSecret, with(func(s *authn.Signed) { s.Signature = "sha256=zz" }), vectorNow, authn.ErrBadSignature},
+		{"no nonce", vectorSecret, signed("POST", "/internal/v1/events", "", "{}", vectorTS), vectorNow, authn.ErrBadSignature},
+		{"nonce over 128", vectorSecret, signed("POST", "/internal/v1/events", strings.Repeat("n", 129), "{}", vectorTS), vectorNow, authn.ErrBadSignature},
+		{"too old", vectorSecret, ok, vectorNow.Add(authn.MaxClockSkew + time.Second), authn.ErrStaleTimestamp},
+		{"too far ahead", vectorSecret, ok, vectorNow.Add(-authn.MaxClockSkew - time.Second), authn.ErrStaleTimestamp},
+		{"missing timestamp", vectorSecret, with(func(s *authn.Signed) { s.Timestamp = "" }), vectorNow, authn.ErrStaleTimestamp},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := authn.VerifyRequest(tc.secret, tc.ts, tc.sig, tc.body, tc.at); !errors.Is(err, tc.want) {
+			if err := verifier("events", tc.secret, nonces{}, tc.at).Verify(context.Background(), tc.s); !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
 		})
 	}
 }
+
+// TestNonceSingleUsePerCaller: a replay is refused; the same nonce under another caller is a
+// different nonce; a refused request does not burn its nonce; a store failure is not a 401.
+func TestNonceSingleUsePerCaller(t *testing.T) {
+	store := nonces{}
+	s := signed("POST", "/internal/v1/events", "n-once", `{}`, vectorTS)
+	forged := s
+	forged.Body = []byte(`{"x":1}`)
+	if err := verifier("events", vectorSecret, store, vectorNow).Verify(context.Background(), forged); !errors.Is(err, authn.ErrBadSignature) {
+		t.Fatalf("forged: %v", err)
+	}
+	if err := verifier("events", vectorSecret, store, vectorNow).Verify(context.Background(), s); err != nil {
+		t.Fatalf("first use after a refused one: %v", err)
+	}
+	if exp := store[[2]string{"events", "n-once"}]; !exp.Equal(vectorNow.Add(authn.NonceTTL)) {
+		t.Errorf("expires = %s, want now + %s", exp, authn.NonceTTL)
+	}
+	if err := verifier("events", vectorSecret, store, vectorNow).Verify(context.Background(), s); !errors.Is(err, authn.ErrReplayed) {
+		t.Errorf("replay: err = %v", err)
+	}
+	if err := verifier("admin", vectorSecret, store, vectorNow).Verify(context.Background(), s); err != nil {
+		t.Errorf("same nonce, other caller: %v", err)
+	}
+	down := errors.New("db down")
+	if err := verifier("events", vectorSecret, failing{down}, vectorNow).Verify(context.Background(), s); !errors.Is(err, down) {
+		t.Errorf("store failure: err = %v", err)
+	}
+}
+
+type failing struct{ err error }
+
+func (f failing) Use(context.Context, string, string, time.Time) (bool, error) { return false, f.err }

@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -63,6 +64,12 @@ func TestFeedRejects(t *testing.T) {
 		status int
 		code   string
 	}{
+		{"query changed after signing", func() *http.Request {
+			r := adminRequest(http.MethodGet, "/internal/v1/feed?after=6", "", eventsSecret, now)
+			tampered := httptest.NewRequest(http.MethodGet, "/internal/v1/feed?after=0", nil)
+			tampered.Header = r.Header.Clone()
+			return tampered
+		}(), 401, "INVALID_SIGNATURE"},
 		{"admin secret", adminRequest(http.MethodGet, "/internal/v1/feed", "", adminSecret, now), 401, "INVALID_SIGNATURE"},
 		{"bad after", adminRequest(http.MethodGet, "/internal/v1/feed?after=x", "", eventsSecret, now), 422, "VALIDATION_ERROR"},
 		{"bad limit", adminRequest(http.MethodGet, "/internal/v1/feed?limit=1.5", "", eventsSecret, now), 422, "VALIDATION_ERROR"},

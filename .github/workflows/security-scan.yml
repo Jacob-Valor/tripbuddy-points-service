@@ -58,7 +58,8 @@ jobs:
           non-generated file under internal/ and db/ (skip the sqlc packages listed in REVIEW.md "Do not
           report") using only REVIEW.md's Money and Security passes: balances below 0, double payment,
           ledger rows updated or deleted, missing unique rule_key, writes spanning transactions, missing
-          approval above the threshold, JWT and event HMAC checks (<timestamp>.<body>, 300 s window),
+          approval above the threshold, JWT and internal-call HMAC checks (method, path?query, timestamp,
+          single-use nonce and body hash; 300 s window; every /internal route behind requireSigned),
           secrets, tokens, signatures, raw bodies or phone numbers in logs or errors, SQL built from strings,
           admin routes without the right permission. Report only findings you can point to in the code.
           Answer in Markdown: one section per finding with severity (Important or Nit, as REVIEW.md defines

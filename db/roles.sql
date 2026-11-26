@@ -27,6 +27,9 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_app;
 GRANT SELECT, INSERT, UPDATE ON monitor_alerts, monitor_state TO points_app;
 -- Reporting views (00006), read by cmd/monitor and cmd/reconcile.
 GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch TO points_app;
+-- Request nonces (00012): the API records each signed call's nonce; cmd/retention deletes expired
+-- ones (DELETE … WHERE expires_at needs SELECT). No UPDATE: a used nonce never changes.
+GRANT SELECT, INSERT, DELETE ON request_nonces TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts

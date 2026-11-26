@@ -11,10 +11,7 @@ import (
 )
 
 func (s *server) postEvent(w http.ResponseWriter, r *http.Request) {
-	raw, ok := s.readSigned(w, r, s.EventsSecret)
-	if !ok {
-		return
-	}
+	raw := signedBody(r.Context())
 
 	var ev ledger.Event
 	if err := json.Unmarshal(raw, &ev); err != nil {

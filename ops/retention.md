@@ -8,9 +8,11 @@ refused (the hash comparison does not need the body). Nothing in the ledger, wal
 `post_decisions` reads the payload.
 
 It works in batches of 5,000 rows, each its own short transaction (`FOR UPDATE SKIP LOCKED`), and
-loops until a batch comes back short. Running it again the same day changes nothing. It takes no
-arguments and exits 0 on success; it logs one `retention` line with the cutoff and
-`payloads_pruned`.
+loops until a batch comes back short. Then it deletes `request_nonces` rows whose `expires_at` has
+passed (signed-call nonces, intent 0015; each lives 10 minutes, so this is at most a day of calls).
+Running it again the same day changes nothing. It takes no arguments and exits 0 on success; it
+logs one `retention` line with the cutoff and `payloads_pruned`, then one `nonce cleanup` line with
+`nonces_deleted`.
 
 ## Command (deployed image)
 
@@ -28,7 +30,7 @@ Locally: `docker compose -f docker/compose.yaml run --rm retention`, or `go run 
 | What | Value |
 |---|---|
 | When | daily 04:00 Lao time (21:00 UTC), one hour after reconcile; CronJob `points-retention` in `k8s/uat` and `k8s/prod` |
-| Runs as | `points_app` (`DATABASE_URL`); it already has UPDATE on `inbound_events`, no new grant |
+| Runs as | `points_app` (`DATABASE_URL`): UPDATE on `inbound_events`, DELETE on `request_nonces` (`db/roles.sql`) |
 | Setting | `INBOUND_PAYLOAD_RETENTION`, a Go duration > 0 (`2160h`); there is no `d` unit |
 | On failure | not a money bug: the CronJob retries twice; if it still fails, look at the error line next working day |
 | Owner | backend on-call |

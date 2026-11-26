@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
@@ -72,7 +75,32 @@ func (f *fakeLedger) Set(_ context.Context, c killswitch.Change) (killswitch.Swi
 	return killswitch.Switch{Key: c.Key, Off: c.Off, Reason: c.Reason, ChangedBy: c.ActorID, ChangedAt: now}, nil
 }
 
-func newServer(l api.Ledger) http.Handler {
+// nonces is an in-memory authn.Nonces (the real one is pgnonces); err makes every Use fail.
+type nonces struct {
+	mu   sync.Mutex
+	used map[[2]string]bool
+	err  error
+}
+
+func (n *nonces) Use(_ context.Context, caller, nonce string, _ time.Time) (bool, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.err != nil {
+		return false, n.err
+	}
+	if n.used == nil {
+		n.used = map[[2]string]bool{}
+	}
+	if n.used[[2]string{caller, nonce}] {
+		return false, nil
+	}
+	n.used[[2]string{caller, nonce}] = true
+	return true, nil
+}
+
+func newServer(l api.Ledger) http.Handler { return newServerWith(l, &nonces{}) }
+
+func newServerWith(l api.Ledger, n authn.Nonces) http.Handler {
 	ks, _ := l.(api.KillSwitches)
 	ping := func(context.Context) error { return nil }
 	if p, ok := l.(interface{ Ping(context.Context) error }); ok {
@@ -81,7 +109,7 @@ func newServer(l api.Ledger) http.Handler {
 	return api.NewRouter(api.Deps{
 		Ledger: l, KillSwitches: ks, Ping: ping, Log: slog.New(slog.DiscardHandler),
 		Tokens: authn.HS256(jwtSecret), EventsSecret: eventsSecret, AdminSecret: adminSecret,
-		Now: func() time.Time { return now },
+		Nonces: n, Now: func() time.Time { return now },
 	})
 }
 
@@ -91,8 +119,7 @@ const validEvent = `{"event_id":"ev-1","type":"post.created","occurred_at":"2026
 func eventRequest(body string, ts time.Time, secret string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/internal/v1/events", strings.NewReader(body))
 	r.Header.Set(api.HeaderEventID, "ev-1")
-	r.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts.Unix(), 10))
-	r.Header.Set(api.HeaderSignature, authntest.Sign(secret, ts.Unix(), []byte(body)))
+	authntest.SignRequest(r, secret, ts.Unix(), []byte(body))
 	return r
 }
 
@@ -192,6 +219,20 @@ func TestPostEventRejects(t *testing.T) {
 			return r
 		}, 401, "INVALID_SIGNATURE"},
 		{"stale timestamp", func() *http.Request { return eventRequest(validEvent, now.Add(-301*time.Second), eventsSecret) }, 401, "INVALID_SIGNATURE"},
+		{"no nonce", func() *http.Request {
+			r := eventRequest(validEvent, now, eventsSecret)
+			r.Header.Del(api.HeaderNonce)
+			return r
+		}, 401, "INVALID_SIGNATURE"},
+		{"signature made for another route", func() *http.Request {
+			r := eventRequest(validEvent, now, eventsSecret)
+			other := httptest.NewRequest(http.MethodPut, "/internal/v1/kill-switches/earn.rule.post", strings.NewReader(validEvent))
+			authntest.SignRequest(other, eventsSecret, now.Unix(), []byte(validEvent))
+			for _, h := range []string{api.HeaderTimestamp, api.HeaderNonce, api.HeaderSignature} {
+				r.Header.Set(h, other.Header.Get(h))
+			}
+			return r
+		}, 401, "INVALID_SIGNATURE"},
 		{"body over 64 KiB", func() *http.Request { return eventRequest(big, now, eventsSecret) }, 413, "PAYLOAD_TOO_LARGE"},
 		{"X-Event-Id mismatch", func() *http.Request {
 			r := eventRequest(validEvent, now, eventsSecret)
@@ -209,6 +250,70 @@ func TestPostEventRejects(t *testing.T) {
 				t.Errorf("ledger was called for a rejected request")
 			}
 		})
+	}
+}
+
+// TestSignedCallReplayRefused: the same signed request sent twice (a captured call) is refused the
+// second time, before the ledger sees it.
+func TestSignedCallReplayRefused(t *testing.T) {
+	f := &fakeLedger{}
+	h := newServer(f)
+	first := eventRequest(validEvent, now, eventsSecret)
+	if res, body := serve(h, first); res.Code != http.StatusOK {
+		t.Fatalf("first: %d %v", res.Code, body)
+	}
+	f.gotEvent = ledger.Event{}
+	replay := httptest.NewRequest(http.MethodPost, "/internal/v1/events", strings.NewReader(validEvent))
+	replay.Header = first.Header.Clone()
+	res, body := serve(h, replay)
+	assertError(t, res, body, http.StatusUnauthorized, "INVALID_SIGNATURE")
+	if msg := body["error"].(map[string]any)["message"]; msg != "Request nonce was already used" {
+		t.Errorf("message = %v", msg)
+	}
+	if f.gotEvent.EventID != "" {
+		t.Error("ledger was called for a replay")
+	}
+}
+
+// TestNonceStoreBusyIs503: a nonce store lock timeout is retryable, not a bad signature.
+func TestNonceStoreBusyIs503(t *testing.T) {
+	f := &fakeLedger{}
+	h := newServerWith(f, &nonces{err: apperr.NewBusy(errors.New("lock timeout"))})
+	res, body := serve(h, eventRequest(validEvent, now, eventsSecret))
+	assertError(t, res, body, http.StatusServiceUnavailable, "SERVICE_BUSY")
+	if f.gotEvent.EventID != "" {
+		t.Error("ledger was called without a recorded nonce")
+	}
+}
+
+// TestInternalRoutesRequireSignature walks every route NewRouter serves: each one under /internal/
+// answers an unsigned request with 401 INVALID_SIGNATURE, so a route registered outside the
+// requireSigned group fails here.
+func TestInternalRoutesRequireSignature(t *testing.T) {
+	h := newServer(&fakeLedger{})
+	routes, ok := h.(chi.Routes)
+	if !ok {
+		t.Fatalf("NewRouter returned %T, not chi.Routes", h)
+	}
+	param := regexp.MustCompile(`\{[^}]*\}`)
+	internal := 0
+	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if !strings.HasPrefix(route, "/internal/") {
+			return nil
+		}
+		internal++
+		res, body := serve(h, httptest.NewRequest(method, param.ReplaceAllString(route, "x"), strings.NewReader(`{}`)))
+		e, _ := body["error"].(map[string]any)
+		if res.Code != http.StatusUnauthorized || e["code"] != "INVALID_SIGNATURE" {
+			t.Errorf("unsigned %s %s = %d %v, want 401 INVALID_SIGNATURE", method, route, res.Code, body)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if internal < 4 {
+		t.Errorf("walked %d internal routes, want at least 4", internal)
 	}
 }
 

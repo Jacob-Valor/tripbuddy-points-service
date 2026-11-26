@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/pgnonces"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
@@ -52,6 +52,7 @@ func router(p *pgxpool.Pool) http.Handler {
 		Tokens:       authn.HS256(e2eJWTSecret),
 		EventsSecret: e2eEventsSecret,
 		AdminSecret:  e2eAdminSecret,
+		Nonces:       pgnonces.New(p),
 	})
 }
 
@@ -89,8 +90,7 @@ func signedBody(eventID, body string) *http.Request {
 	ts := time.Now().Unix()
 	r := httptest.NewRequest(http.MethodPost, "/internal/v1/events", bytes.NewBufferString(body))
 	r.Header.Set(api.HeaderEventID, eventID)
-	r.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	r.Header.Set(api.HeaderSignature, authntest.Sign(e2eEventsSecret, ts, []byte(body)))
+	authntest.SignRequest(r, e2eEventsSecret, ts, []byte(body))
 	return r
 }
 

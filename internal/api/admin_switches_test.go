@@ -4,12 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
@@ -18,8 +16,7 @@ import (
 
 func adminRequest(method, path, body, secret string, ts time.Time) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts.Unix(), 10))
-	r.Header.Set(api.HeaderSignature, authntest.Sign(secret, ts.Unix(), []byte(body)))
+	authntest.SignRequest(r, secret, ts.Unix(), []byte(body))
 	return r
 }
 

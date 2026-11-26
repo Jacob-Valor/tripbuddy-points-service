@@ -1,6 +1,6 @@
 // Package api wires the HTTP routes (chi) onto the domain services. One file per feature:
-// events.go, wallet.go, feed.go, admin_switches.go; signed.go holds the signed-call plumbing they
-// share, and this file the router and the validation helper. Errors are answered by httpx.Fail.
+// events.go, wallet.go, feed.go, admin_switches.go; signed.go holds the guard every /internal route
+// sits behind, and this file the router and the validation helper. Errors are answered by httpx.Fail.
 package api
 
 import (
@@ -41,6 +41,7 @@ type Deps struct {
 	Tokens       TokenVerifier
 	EventsSecret string
 	AdminSecret  string
+	Nonces       authn.Nonces     // used X-Nonce values, shared by every replica (pgnonces)
 	Now          func() time.Time // nil = time.Now
 }
 
@@ -57,11 +58,29 @@ func NewRouter(d Deps) http.Handler {
 	r.MethodNotAllowed(httpx.MethodNotAllowed)
 
 	r.Get("/healthz", httpx.Healthz(s.Log, s.Ping))
-	r.Post("/internal/v1/events", s.postEvent)
-	r.Get("/internal/v1/kill-switches", s.listKillSwitches)
-	r.Get("/internal/v1/feed", s.getFeed)
-	r.Put("/internal/v1/kill-switches/{key}", s.putKillSwitch)
 	r.With(s.requireUser).Get("/api/v1/buddy-points/wallet", s.getWallet)
+
+	events := authn.NewVerifier(callerEvents, s.EventsSecret, s.Nonces, s.Now)
+	admin := authn.NewVerifier(callerAdmin, s.AdminSecret, s.Nonces, s.Now)
+	signed := []struct {
+		method, pattern string
+		verifier        *authn.Verifier
+		handler         http.HandlerFunc
+	}{
+		{http.MethodPost, "/internal/v1/events", events, s.postEvent},
+		{http.MethodGet, "/internal/v1/feed", events, s.getFeed},
+		{http.MethodGet, "/internal/v1/kill-switches", admin, s.listKillSwitches},
+		{http.MethodPut, "/internal/v1/kill-switches/{key}", admin, s.putKillSwitch},
+	}
+	verifiers := map[string]*authn.Verifier{}
+	// Every /internal route is registered here, behind requireSigned (TestInternalRoutesRequireSignature).
+	r.Group(func(r chi.Router) {
+		r.Use(s.requireSigned(verifiers))
+		for _, rt := range signed {
+			verifiers[rt.method+" "+rt.pattern] = rt.verifier
+			r.Method(rt.method, rt.pattern, rt.handler)
+		}
+	})
 	return r
 }
 

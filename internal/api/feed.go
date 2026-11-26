@@ -14,11 +14,8 @@ type feedPage struct {
 }
 
 // getFeed serves the backend's pull feed: ledger entries after a cursor, signed with EVENTS_SECRET
-// (the same trust as the event relay; the query is not signed, and the feed is read-only).
+// (the same caller as the event relay; the signature covers the query too).
 func (s *server) getFeed(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.readSigned(w, r, s.EventsSecret); !ok {
-		return
-	}
 	after, err := queryInt(r, "after", 64)
 	if err != nil {
 		httpx.WriteError(w, r, fieldError("after", "after must be a whole number"))

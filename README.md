@@ -137,8 +137,9 @@ is enough; compares every wallet with its ledger and exits 1 on any mismatch. Fr
 
 `cmd/retention` (`/retention` in the image; `DATABASE_URL` as `points_app`, `INBOUND_PAYLOAD_RETENTION`
 default `2160h`, no arguments): nulls the raw payload of inbound events older than the retention, in
-batches of 5,000; dedupe keeps working from `result` and `payload_sha256`. From source:
-`go run ./cmd/retention`. Schedule and runbook: [ops/retention.md](ops/retention.md).
+batches of 5,000; dedupe keeps working from `result` and `payload_sha256`. Then deletes expired
+`request_nonces` (signed-call nonces). From source: `go run ./cmd/retention`. Schedule and runbook:
+[ops/retention.md](ops/retention.md).
 
 CI (`.github/workflows/ci.yml`) runs the same compose stack and `scripts/smoke.sh`: build, migrate,
 roles, `/healthz`, a signed `post.created`, the wallet read with a JWT, the `earn.rule.post` kill
@@ -155,12 +156,17 @@ govulncheck). How agents are gated (hooks, permissions, pre-push, managed settin
 
 ## Endpoints
 
+Every `/internal/*` route sits behind one signature guard (`internal/api/signed.go`): HMAC over
+method, path and query, `X-Timestamp` (±300 s), single-use `X-Nonce` and the body hash, the same
+recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/sign.sh`).
+
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC (`X-Signature`, `X-Timestamp`, `X-Event-Id`) | Python relay only |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only |
+| `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
-| `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (`X-Signature`, `X-Timestamp`; signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
+| `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
 | `PUT /internal/v1/kill-switches/{key}` | HMAC with `ADMIN_SECRET` | body `{off, reason (≥ 5 chars), actor_id}`; upserts the switch + audit row; returns the row |
 
 Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
@@ -169,7 +175,7 @@ Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
 |---|---|---|
 | `VALIDATION_ERROR` | 422 | bad body, header/body `event_id` mismatch, `event_id` reused with a different body, `occurred_at` > 5 min in the future or > 7 days old |
 | `UNKNOWN_EVENT_TYPE` | 422 | event type not handled yet |
-| `INVALID_SIGNATURE` | 401 | missing/bad HMAC, timestamp outside 300 s |
+| `INVALID_SIGNATURE` | 401 | missing/bad HMAC, timestamp outside 300 s, nonce already used |
 | `PAYLOAD_TOO_LARGE` | 413 | event body over 64 KiB |
 | `AUTHENTICATION_ERROR` | 401 | missing, invalid or expired JWT |
 | `AUTH_INVALID_TOKEN_TYPE` | 401 | JWT `type` is not `access` |
@@ -198,7 +204,7 @@ cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcil
 cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
-internal/api              router; one file per feature (events, wallet, feed, admin_switches)
+internal/api              router; one file per feature (events, wallet, feed, admin_switches); signed.go guards /internal
 internal/adminapi         staff API: auth (aud points-dashboard, bp.*), adjustments, switches, wallets, alerts, reports
 internal/adjust, audit    adjustments with a second approver; append-only audit log (pgrepo + adjustdb/auditdb)
 internal/report           Spec D.9 monthly report (pgstore + reportdb)
@@ -208,7 +214,7 @@ internal/earn             earn rules (pure)
 internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention; pgrepo (+ ledgerdb, sqlc)
 internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
 internal/monitor          alert rules and lifecycle (pure); pgstore (+ monitordb, sqlc) reads v_* views
-internal/platform         authn (HS256, JWKS EdDSA, HMAC), httpx (envelope, middleware), pgutil, contract, telegram, telbiz
+internal/platform         authn (HS256, JWKS EdDSA, HMAC + nonces; pgnonces + noncedb), httpx (envelope, middleware), pgutil, contract, telegram, telbiz
 internal/testpg           testcontainers Postgres for integration tests
 internal/arch_test.go     forbidden import edges between packages
 …/*db                     sqlc output (generated, never edit)

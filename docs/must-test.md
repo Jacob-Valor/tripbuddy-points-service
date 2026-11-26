@@ -39,7 +39,7 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Every table and reporting view has the runtime grants `points_app` needs | `TestEveryTableHasRuntimeGrants` |
 | Wallet vs ledger (`v_wallet_ledger_mismatch`): clean database passes, corrupted wallet cache is reported | `TestReconcileWallets` |
 | `/reconcile` as `points_app`: clean → exit 0, corrupted wallet → exit 1; arguments, missing or unreachable `DATABASE_URL` → error | `TestReconcile`, `TestUsageErrors` (`cmd/reconcile`) |
-| `/retention` as `points_app`: old payload nulled, new kept, rerun no-op; arguments, retention ≤ 0, missing or unreachable `DATABASE_URL` → error | `TestRetention`, `TestUsageErrors` (`cmd/retention`) |
+| `/retention` as `points_app`: old payload nulled, new kept, expired nonces deleted, live kept, rerun no-op; arguments, retention ≤ 0, missing or unreachable `DATABASE_URL` → error | `TestRetention`, `TestUsageErrors` (`cmd/retention`) |
 | `ledger.Reconcile`: summary of balance and last-activity mismatches, reader errors returned | `TestReconcile` (`internal/ledger`, unit) |
 | `occurred_at` > 5 min ahead or > 7 days old → 422, nothing stored, corrected re-send with the same `event_id` books | `TestHTTPOccurredAtOutOfWindow` |
 | Shutdown drains an in-flight request (blocked on a wallet lock) and refuses new connections | `TestShutdownDrainsInFlightRequest` (`cmd/api`) |
@@ -84,10 +84,12 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Earn rule: phone, place tag, media, caption, brackets, cap | `TestDecidePost` (`internal/earn`) |
 | Event validation in the service (ids, type, data fields) | `TestHandleEventRejects`, `TestHandleEventInvalidBody` (`internal/ledger`) |
 | Service write path on a fake repo: books the post, day brackets, duplicates, `rule_key` already booked → already applied, rollback on repo error; wallet view | `TestHandleEventBooksPost`, `TestHandleEventDayBrackets`, `TestHandleEventDuplicates`, `TestHandleEventEntryAlreadyBooked`, `TestHandleEventRollsBackOnRepoError`, `TestWallet` (`internal/ledger`) |
-| HMAC over `<timestamp>.<body>`, 300 s window | `TestEventSignature` (`internal/platform/authn`) |
+| Signed internal calls: fixed openssl vectors (shared recipe with payments and identity); method, path, query, body, nonce and timestamp bound; 300 s window; nonce single-use per caller, a refused call burns none, store error is not a 401 | `TestSignatureVectors`, `TestSignatureBindsRequest`, `TestSignatureRejects`, `TestNonceSingleUsePerCaller` (`internal/platform/authn`) |
+| Nonces on Postgres as `points_app`: single-use per caller, expired deleted, no UPDATE | `TestNoncesAsRuntimeRole` (`internal/platform/authn/pgnonces`) |
+| Every `/internal/*` route answers an unsigned call with 401 `INVALID_SIGNATURE` (one guard; a route outside it fails); replay refused; nonce store busy → 503 | `TestInternalRoutesRequireSignature`, `TestSignedCallReplayRefused`, `TestNonceStoreBusyIs503` (`internal/api`) |
 | JWT: HS256 only (no JWKS), `type = access`, `sub`, expiry | `TestHS256Verify` (`internal/platform/authn`) |
 | JWKS: EdDSA only, kid lookup, rotation, unknown-kid refetch at most once a minute, HS256 refused once `JWKS_URL` is set | `TestVerifyEdDSAToken`, `TestEdDSARejects`, `TestRotationTwoKeys`, `TestUnknownKidRefetchIsRateLimited` (`internal/platform/authn`), `TestRejectsHS256WhenJWKSConfigured` (`cmd/api`) |
-| Event endpoint: bad/missing signature, tampered body or timestamp, ±301 s, 64 KiB limit, `X-Event-Id` mismatch, bad JSON | `TestPostEventRejects`, `TestPostEventAtSizeLimitIsRead` |
+| Event endpoint: bad/missing signature, missing nonce, signature made for another route, tampered body or timestamp, ±301 s, 64 KiB limit, `X-Event-Id` mismatch, bad JSON | `TestPostEventRejects`, `TestPostEventAtSizeLimitIsRead` |
 | Unknown event type → 422 `UNKNOWN_EVENT_TYPE` | `TestPostEventUnknownType` |
 | Wallet JWT: none/garbage/wrong secret/expired/no exp/refresh/no type/no sub/`none` alg | `TestWalletAuth` |
 | Envelope on success, errors and 404 | `TestPostEventSuccessEnvelope`, `TestWalletOK`, `TestNotFoundIsEnveloped` |

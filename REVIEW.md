@@ -11,7 +11,8 @@ Run four passes and tag each finding with its pass:
   updated or deleted, an entry lacks a unique `rule_key`, a write spans more than one transaction,
   or a manual change above the second-approver threshold skips approval (Spec §6,
   `docs/spec-source.md`).
-- **Security:** missing JWT or event-signature check (HMAC over `<timestamp>.<body>`, 300 s window),
+- **Security:** missing JWT or signed-call check (an `/internal` route outside the `requireSigned`
+  group; HMAC over method, path?query, timestamp, nonce and body hash; 300 s window; single-use nonce),
   secrets, tokens, signatures, raw bodies or phone numbers in logs or errors, SQL built from
   strings, admin routes without the right permission. A change to the event contract updates
   `docs/events.md` and links the matching tripbuddy-backend PR.

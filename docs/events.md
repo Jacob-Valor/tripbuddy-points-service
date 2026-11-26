@@ -52,14 +52,33 @@ POST /internal/v1/events
 Content-Type: application/json
 X-Event-Id: <event_id, must equal body.event_id>
 X-Timestamp: <unix seconds when the request was signed>
-X-Signature: sha256=<lowercase hex HMAC-SHA256(EVENTS_SECRET, "<X-Timestamp>.<raw body>")>
+X-Nonce: <fresh random string, 1-128 chars, never reused (e.g. 32 hex chars)>
+X-Signature: sha256=<lowercase hex HMAC-SHA256(EVENTS_SECRET, canonical string)>
 X-Request-Id: <optional, echoed in the response>
 ```
 
+The canonical string is five lines joined by `\n` (no trailing newline), the same recipe as
+tripbuddy-payments-service and the identity service, so the backend uses one signer for all three:
+
+```
+METHOD                    upper case, e.g. POST
+PATH?QUERY                the request target exactly as sent, e.g. /internal/v1/feed?after=10&limit=50
+X-Timestamp
+X-Nonce
+hex(SHA256(raw body))     lowercase; the empty body hashes to e3b0c442…b855
+```
+
 - The HMAC covers the exact bytes sent: sign the body after serializing it, never re-serialize.
-- The timestamp must be within **300 s** of the service clock (replay window). Re-sign on each
-  retry.
+- Method, path and query are signed, so a captured call cannot be sent to another route.
+- The timestamp must be within **300 s** of the service clock. Each nonce is accepted **once** per
+  secret: it is remembered for 10 minutes (twice the window; `cmd/retention` deletes expired ones
+  daily), so a replayed call is refused. Re-sign each retry with a new timestamp and a new nonce.
 - Body at most **64 KiB**.
+- Test vector (`TestSignatureVectors`, `internal/platform/authn`): secret
+  `points-vector-secret-0123456789abcdef`, `PUT`, `/internal/v1/kill-switches/earn.rule.post`,
+  timestamp `1800000000`, nonce `nonce-0001`, body
+  `{"off":true,"reason":"abuse wave","actor_id":"admin-1"}` →
+  `sha256=4f41745d3829e65d24c4706f0f8386a0f64ff6b07c7bd1152f78a16e75ac275b`.
 
 Body:
 
@@ -79,7 +98,7 @@ Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
 | Status | `error.code` | Meaning | Relay |
 |---|---|---|---|
 | 200 | — | Applied (`message: "Event processed"`), or a duplicate (`data.duplicate: true`, `message: "Event already processed"`) | delivered |
-| 401 | `INVALID_SIGNATURE` | Missing/bad signature or timestamp outside 300 s | dead-letter (check secret, clocks) |
+| 401 | `INVALID_SIGNATURE` | Missing/bad signature, timestamp outside 300 s, or nonce already used | dead-letter (check secret, clocks, and that every attempt gets a new nonce) |
 | 413 | `PAYLOAD_TOO_LARGE` | Body over 64 KiB | dead-letter |
 | 422 | `VALIDATION_ERROR` | Bad JSON, missing field, header/body `event_id` mismatch, an `event_id` already received with a different body, or `occurred_at` outside the window (more than [5 min] ahead of the service clock: "occurred_at is in the future"; more than [7 days] old: "occurred_at is too old") | dead-letter; nothing is stored, so after fixing the clock or body the same `event_id` can be re-sent |
 | 422 | `UNKNOWN_EVENT_TYPE` | Type not handled by this version | dead-letter |
@@ -179,29 +198,41 @@ Do not enqueue a planned type until this service handles it; it would dead-lette
 
 ## 7. Worked example (bash + openssl)
 
+`scripts/sign.sh` does the same for any internal call.
+
 ```bash
 SECRET="$EVENTS_SECRET"
 BODY='{"event_id":"7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10","type":"post.created","occurred_at":"2026-11-23T03:15:00Z","data":{"post_id":"p_123","user_id":"u_42","place_tagged":true,"new_media_count":2,"caption_length":48,"phone_verified":true}}'
 TS=$(date +%s)
-SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
+NONCE=$(openssl rand -hex 16)
+BODY_HASH=$(printf '%s' "$BODY" | openssl dgst -sha256 -hex | sed 's/^.* //')
+SIG=$(printf 'POST\n/internal/v1/events\n%s\n%s\n%s' "$TS" "$NONCE" "$BODY_HASH" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
 
 curl -sS http://localhost:8080/internal/v1/events \
   -H 'Content-Type: application/json' \
   -H "X-Event-Id: 7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10" \
   -H "X-Timestamp: $TS" \
+  -H "X-Nonce: $NONCE" \
   -H "X-Signature: sha256=$SIG" \
   --data-binary "$BODY"
 ```
 
-Send the same command again: the response has `"duplicate": true` and the wallet does not change.
+Run the whole block again (new timestamp and nonce): the response has `"duplicate": true` and the
+wallet does not change. Re-running only the `curl` line is a replay: 401 `INVALID_SIGNATURE`.
 
 Python side (relay), for reference:
 
 ```python
-ts = str(int(time.time()))
+def sign(secret: str, method: str, target: str, body: bytes) -> dict[str, str]:
+    """target is the path and query exactly as sent, e.g. "/internal/v1/events"."""
+    ts = str(int(time.time()))
+    nonce = secrets.token_hex(16)
+    canonical = "\n".join([method.upper(), target, ts, nonce, hashlib.sha256(body).hexdigest()])
+    sig = hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+    return {"X-Timestamp": ts, "X-Nonce": nonce, "X-Signature": f"sha256={sig}"}
+
 body = row.body.encode()  # stored bytes, signed as-is; never re-serialize between signing and sending
-sig = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
-headers = {"X-Event-Id": row.event_id, "X-Timestamp": ts, "X-Signature": f"sha256={sig}"}
+headers = {"X-Event-Id": row.event_id, **sign(secret, "POST", "/internal/v1/events", body)}
 ```
 
 ## 8. Pull feed (points-service → tripbuddy-backend)
@@ -210,7 +241,8 @@ The backend reads what happened to points (for notifications and its own views) 
 this service never calls the backend.
 
 `GET /internal/v1/feed?after=<id>&limit=<n>`, signed like the events call with `EVENTS_SECRET` over
-the empty body (`scripts/feed.sh`). The query is not signed: the feed is read-only.
+the empty body (`scripts/feed.sh`). The query is part of the signed target: sign
+`/internal/v1/feed?after=<id>&limit=<n>` exactly as sent.
 
 - `after`: last id the reader has stored; 0 to start. `limit`: 1–500, default 100. Other values → 422
   `VALIDATION_ERROR`.

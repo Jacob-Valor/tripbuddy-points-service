@@ -14,13 +14,10 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
-// Admin calls come from tripbuddy-backend, which checks the admin role; they are signed like events
-// but with ADMIN_SECRET (GET signs the empty body).
+// Admin calls come from tripbuddy-backend, which checks the admin role; requireSigned verifies them
+// with ADMIN_SECRET (GET signs the empty body).
 
 func (s *server) listKillSwitches(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.readSigned(w, r, s.AdminSecret); !ok {
-		return
-	}
 	list, err := s.KillSwitches.List(r.Context())
 	if err != nil {
 		httpx.Fail(w, r, s.Log, err)
@@ -36,12 +33,8 @@ type setKillSwitchBody struct {
 }
 
 func (s *server) putKillSwitch(w http.ResponseWriter, r *http.Request) {
-	raw, ok := s.readSigned(w, r, s.AdminSecret)
-	if !ok {
-		return
-	}
 	var body setKillSwitchBody
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec := json.NewDecoder(bytes.NewReader(signedBody(r.Context())))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
 		httpx.Fail(w, r, s.Log, apperr.Validation("Body must be {off, reason, actor_id}"))

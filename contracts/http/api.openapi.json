@@ -17,7 +17,7 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-Signature",
-        "description": "sha256=<hex HMAC-SHA256(secret, X-Timestamp + '.' + body)>; X-Timestamp within 300 s. Events and feed: EVENTS_SECRET; kill switches: ADMIN_SECRET"
+        "description": "sha256=<hex HMAC-SHA256(secret, METHOD + '\\n' + PATH?QUERY as sent + '\\n' + X-Timestamp + '\\n' + X-Nonce + '\\n' + hex(SHA256(body)))>, as payments and identity; X-Timestamp within 300 s; X-Nonce (1-128 chars) single-use per secret. Every /internal route. Events and feed: EVENTS_SECRET; kill switches: ADMIN_SECRET. docs/events.md §3"
       }
     },
     "schemas": {
@@ -303,6 +303,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
           }
         ],
         "requestBody": {
@@ -414,6 +424,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "X-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
             }
           }
         ],

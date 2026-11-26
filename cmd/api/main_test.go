@@ -172,8 +172,7 @@ func TestShutdownDrainsInFlightRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set(api.HeaderEventID, "e1")
-	req.Header.Set(api.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	req.Header.Set(api.HeaderSignature, authntest.Sign(cfg.EventsSecret, ts, []byte(body)))
+	authntest.SignRequest(req, cfg.EventsSecret, ts, []byte(body))
 	type result struct {
 		status int
 		err    error

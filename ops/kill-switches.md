@@ -57,8 +57,9 @@ scripts/kill-switch.sh set earn.rule.post on  "abuse blocked in backend" <your-a
 **Raw API** (what both of the above call): `GET /internal/v1/kill-switches` and
 `PUT /internal/v1/kill-switches/{key}` with body `{"off": true, "reason": "…", "actor_id": "…"}`.
 `reason` is at least 5 characters. Signed like events (`docs/events.md` §3/§7) with
-`ADMIN_SECRET`: `X-Timestamp` and `X-Signature: sha256=<hex HMAC of "<ts>.<body>">`; a GET signs
-the empty body. Bad signature → 401 `INVALID_SIGNATURE`.
+`ADMIN_SECRET`: `X-Timestamp`, a fresh `X-Nonce` and `X-Signature` over method, path, timestamp,
+nonce and body hash (`scripts/sign.sh`); a GET signs the empty body. Bad, stale or replayed
+signature → 401 `INVALID_SIGNATURE`.
 
 ## Turning back on
 

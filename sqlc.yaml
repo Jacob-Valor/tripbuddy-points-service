@@ -49,3 +49,11 @@ sql:
         package: reportdb
         out: internal/report/pgstore/reportdb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/nonces.sql
+    gen:
+      go:
+        package: noncedb
+        out: internal/platform/authn/pgnonces/noncedb
+        sql_package: pgx/v5
