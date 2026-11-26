@@ -19,7 +19,7 @@ answer 403 `STEP_UP_REQUIRED` (T36), the `user.banned` consumer before 1a (T4), 
 | **Spec** | `tripbuddy-point/draft_16/BuddyPoint_Spec_draft_16.md` | product and engineering spec: journeys (§1; posts §1.2), money (§5), operations, alerts, kill switches, on-call (§6), settings (Appendix A), ledger (Appendix B), queries (Appendix D) |
 | **Summary** | `tripbuddy-point/draft_16/BuddyPoint_Summary_draft_16.md` | 2-page version for Finance, BD and vendors |
 | **Tech stack** | `tripbuddy-point/draft_16/BuddyPoint_TechStack_draft_16.md` | systems, components and versions, how the services talk, security, middleware (§3.8), roles and flows (§3.9), earn rule order (§3.10), threat model (§5.5), backups (§7), observability (§9), environments and delivery, decisions T1–T39 (§17) |
-| **Identity** | `tripbuddy-point/architecture/TripBuddy_IdentityService_draft_2.md` | identity token service design (EdDSA, JWKS, staff tokens, staff MFA, tables, SLOs), stages 0–5, ID0–ID18 |
+| **Identity** | `tripbuddy-point/architecture/TripBuddy_IdentityService_draft_3.md` | identity design (EdDSA, JWKS, staff tokens, staff MFA, tables, SLOs; token service now, full identity staged after, T40), ID0–ID24 |
 | **Playbooks** | `tripbuddy-point/draft_16/BuddyPoint_Playbooks_draft_16.md` | on-call: what to do per alert, P1–P4 escalation |
 
 Each document's "What changed" section lists the changes from the previous draft. Older drafts
