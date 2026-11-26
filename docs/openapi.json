@@ -605,6 +605,25 @@
               }
             },
             "description": "FORBIDDEN (permission)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -699,6 +718,25 @@
             },
             "description": "REASON_REQUIRED, VALIDATION_ERROR, INSUFFICIENT_BALANCE"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -782,6 +820,25 @@
               }
             },
             "description": "NOT_FOUND"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -887,6 +944,25 @@
               }
             },
             "description": "INSUFFICIENT_BALANCE"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1001,6 +1077,25 @@
               }
             },
             "description": "REASON_REQUIRED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1058,6 +1153,25 @@
               }
             },
             "description": "FORBIDDEN (permission)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1115,6 +1229,25 @@
               }
             },
             "description": "FORBIDDEN (permission)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1213,6 +1346,25 @@
               }
             },
             "description": "REASON_REQUIRED, VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1267,6 +1419,25 @@
               }
             },
             "description": "FORBIDDEN (permission)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1324,6 +1495,25 @@
               }
             },
             "description": "FORBIDDEN (permission)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1405,6 +1595,25 @@
               }
             },
             "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1487,6 +1696,25 @@
               }
             },
             "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [

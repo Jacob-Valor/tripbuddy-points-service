@@ -126,10 +126,13 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts,
   reports, reports/{YYYY-MM}.csv}`.
   EdDSA staff token only (`aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
-  `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Env: `ADMIN_DATABASE_URL` (role
-  `points_admin`), `JWKS_URL` (both required), `ADJUST_APPROVAL_THRESHOLD` (1000), `PORT`,
-  `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`. Locally: `make run-admin`; compose serves a dev
-  JWKS from `docker/.test-keys/` (`scripts/test-keys.sh`, run by `make up`).
+  `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Per staff user (`sub`, per pod,
+  intent 0018): writes `STAFF_WRITES_PER_MINUTE` [10] with burst `STAFF_WRITE_BURST` [5], reads
+  `STAFF_READS_PER_MINUTE` [120]; over it → 429 `RATE_LIMIT_EXCEEDED` + `Retry-After`. Env:
+  `ADMIN_DATABASE_URL` (role `points_admin`), `JWKS_URL` (both required), `ADJUST_APPROVAL_THRESHOLD`
+  (1000), the three `STAFF_*` limits, `PORT`, `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`.
+  Locally: `make run-admin`; compose serves a dev JWKS from `docker/.test-keys/`
+  (`scripts/test-keys.sh`, run by `make up`).
 - Monthly report (`cmd/report`, intent 0008, runbook `ops/report.md`): `REPORT_DATABASE_URL` (role
   `points_report`), `REPORT_MONTH=YYYY-MM` (default: previous Lao month; unfinished months refused).
 - Inbound payload retention (`cmd/retention`, intents 0014 and 0015, runbook `ops/retention.md`):
@@ -158,7 +161,7 @@ One package per area; each area owns its rules, its port and its Postgres adapte
   `platform/apperr` (a Kind: Invalid 422, NotFound 404, Forbidden 403, Conflict 409, Busy 503), and one
   `httpx.Fail` answers them for both APIs; adapters turn a retryable database error into Busy with
   `pgutil.Busy`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC with nonces; `authntest` signs for tests; `authn/pgnonces` is its nonce store), httpx (envelope, request
-  log, panic recovery, `Fail`, `Healthz`), pgutil (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`, retryable
+  log, panic recovery, `Fail`, `TooManyRequests`, `Healthz`), ratelimit (in-memory token bucket per key, idle keys dropped), pgutil (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`, retryable
   errors; adapters and `cmd/*` only), serve (HTTP server timeouts, listen and graceful shutdown for `cmd/api`, `cmd/admin`, `cmd/dashboard`), telegram, telbiz and github (HTTP clients; base URLs are config's env defaults).
 - Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
   wallet, `Reconcile`, `Feed`, `ApplyAdjustment`); `internal/killswitch` (keys, validation, List/Set);

@@ -28,6 +28,7 @@ Removing a permission in the backend takes effect within 15 minutes (the next to
 | Blank page | browser console; `curl https://points-admin.<domain>/healthz` (503 = image built without the app) | rebuild the dashboard image (`docker build --target dashboard .`) |
 | Approve answers `SAME_APPROVER` | the approver requested it | another person with `bp.approve` approves |
 | Approve answers `INSUFFICIENT_BALANCE` | the user spent points since the request | reject and request the smaller amount |
+| A screen answers `RATE_LIMIT_EXCEEDED` (429) | `points-admin` logs: `staff rate limited` with `staff` (the token's `sub`), `budget` (`write` or `read`) and `retry_after` | wait the `Retry-After` seconds. Per staff user and pod: writes [10]/min with a burst of [5], reads [120]/min. A script or a stuck screen repeating a call is the usual cause; raise `STAFF_WRITES_PER_MINUTE`, `STAFF_WRITE_BURST` or `STAFF_READS_PER_MINUTE` only after finding why |
 
 ## Release
 

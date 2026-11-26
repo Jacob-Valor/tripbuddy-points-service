@@ -21,6 +21,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
@@ -111,12 +112,19 @@ func (f *fake) ActiveAlerts(context.Context) ([]monitor.Alert, error) {
 	return []monitor.Alert{{ID: 1, Rule: "earn_spike", Summary: "earn spike", OpenedAt: now}}, nil
 }
 
-func newRouter(f *fake) http.Handler {
+func newRouter(f *fake) http.Handler { return newRouterAt(f, time.Now) }
+
+// newRouterAt runs config's default staff limits (STAFF_*) on the given clock.
+func newRouterAt(f *fake, clock func() time.Time) http.Handler {
 	return adminapi.NewRouter(adminapi.Deps{
 		Tokens: staffTokens, Adjustments: f, Policy: adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
-		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{},
+		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{}, Limits: defaultLimits(clock),
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
+}
+
+func defaultLimits(clock func() time.Time) adminapi.Limits {
+	return adminapi.Limits{Writes: ratelimit.Rule{PerMinute: 10, Burst: 5}, Reads: ratelimit.Rule{PerMinute: 120, Burst: 120}, Now: clock}
 }
 
 func call(t *testing.T, h http.Handler, method, path, token, body string) (int, map[string]any) {
@@ -321,7 +329,7 @@ func TestMeReportsThePolicyItWasGiven(t *testing.T) {
 	rs.PointValueLAK = 25
 	h := adminapi.NewRouter(adminapi.Deps{
 		Tokens: staffTokens, Adjustments: &fake{}, Policy: adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 777}, Earn: es, Report: rs},
-		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Limits: defaultLimits(time.Now), Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 	status, env := call(t, h, http.MethodGet, "/api/v1/admin/me", "full", "")
 	if status != http.StatusOK {

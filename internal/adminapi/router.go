@@ -1,6 +1,7 @@
 // Package adminapi is the staff API behind the points dashboard (cmd/admin): adjustments, kill
 // switches, wallet lookup and alerts. Every route needs a backend staff token (EdDSA, aud
-// points-dashboard) with the route's bp.* permission; the actor is always the token's subject.
+// points-dashboard) with the route's bp.* permission; the actor is always the token's subject, and
+// each subject has its own read and write budget (Limits).
 package adminapi
 
 import (
@@ -21,6 +22,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
@@ -75,6 +77,16 @@ type Policy struct {
 	Report report.Settings
 }
 
+// Limits are the per-staff-user budgets, keyed by the verified token's sub: one for writes
+// (anything but GET and HEAD), one for reads. The buckets live in this process, so with 2 replicas
+// a user gets up to twice each budget; accepted, as the staff ingress also caps 5 rps.
+// Unauthenticated calls never reach them (the ingress limits those).
+type Limits struct {
+	Writes ratelimit.Rule
+	Reads  ratelimit.Rule
+	Now    func() time.Time
+}
+
 type Deps struct {
 	Tokens       Tokens
 	Adjustments  Adjustments
@@ -83,17 +95,21 @@ type Deps struct {
 	KillSwitches KillSwitches
 	Alerts       Alerts
 	Reports      Reports
+	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
 }
 
-type server struct{ Deps }
+type server struct {
+	Deps
+	writes, reads *ratelimit.Limiter
+}
 
 // MaxBody caps staff request bodies; every body here is a few fields.
 const MaxBody = 16 << 10
 
 func NewRouter(d Deps) http.Handler {
-	s := &server{d}
+	s := &server{Deps: d, writes: ratelimit.New(d.Limits.Writes, d.Limits.Now), reads: ratelimit.New(d.Limits.Reads, d.Limits.Now)}
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
 	r.NotFound(httpx.NotFound)
@@ -101,7 +117,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Get("/healthz", httpx.Healthz(s.Log, s.Ping))
 
 	r.Route("/api/v1/admin", func(r chi.Router) {
-		r.Use(s.requireStaff)
+		r.Use(s.requireStaff, s.limit)
 		r.With(s.need(PermRead)).Get("/me", s.me)
 		r.With(s.need(PermRead)).Get("/adjustments", s.listAdjustments)
 		r.With(s.need(PermRead)).Get("/adjustments/{id}", s.getAdjustment)
@@ -142,6 +158,25 @@ func (s *server) requireStaff(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), claimsKey{}, c)))
+	})
+}
+
+// limit spends one token of the caller's read or write budget; it runs after requireStaff, so the
+// key is a verified subject. A request refused for permission still spends its token.
+func (s *server) limit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l, budget := s.writes, "write"
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			l, budget = s.reads, "read"
+		}
+		sub := claims(r).Subject
+		if ok, wait := l.Allow(sub); !ok {
+			s.Log.WarnContext(r.Context(), "staff rate limited", slog.String("staff", sub), slog.String("budget", budget),
+				slog.Duration("retry_after", wait), slog.String("request_id", httpx.RequestID(r.Context())))
+			httpx.TooManyRequests(w, r, wait)
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

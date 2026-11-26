@@ -33,6 +33,14 @@ func LoadAdmin() (Admin, error) {
 	if c.ApprovalThreshold < 1 {
 		errs = append(errs, errors.New("ADJUST_APPROVAL_THRESHOLD must be at least 1"))
 	}
+	for _, n := range []struct {
+		name string
+		v    int
+	}{{"STAFF_WRITES_PER_MINUTE", c.StaffWritesPerMinute}, {"STAFF_WRITE_BURST", c.StaffWriteBurst}, {"STAFF_READS_PER_MINUTE", c.StaffReadsPerMinute}} {
+		if n.v < 1 {
+			errs = append(errs, fmt.Errorf("%s must be at least 1", n.name))
+		}
+	}
 	errs = append(errs, checkURL("JWKS_URL", c.JWKSURL))
 	if err := errors.Join(errs...); err != nil {
 		return Admin{}, fmt.Errorf("config: %w", err)

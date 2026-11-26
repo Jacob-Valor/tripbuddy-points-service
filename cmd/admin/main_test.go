@@ -97,7 +97,8 @@ func do(t *testing.T, base, method, path, token, body string) (int, map[string]a
 
 func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	key := newStaffKey(t)
-	cfg := config.Admin{DatabaseURL: adminDB(t), DBMaxConns: 2, JWKSURL: key.jwks.URL, ApprovalThreshold: 1000, ShutdownTimeout: 2 * time.Second}
+	cfg := config.Admin{DatabaseURL: adminDB(t), DBMaxConns: 2, JWKSURL: key.jwks.URL, ApprovalThreshold: 1000, ShutdownTimeout: 2 * time.Second,
+		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120}
 	srv, pool, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +136,17 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	}
 	if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", b, `{"off":true,"reason":"abuse wave"}`); status != http.StatusForbidden {
 		t.Fatalf("switch without permission: %d %v", status, env)
+	}
+
+	// The configured write burst reaches the router: a sixth write at once is 429, even if refused.
+	x := key.token(t, "staff-x", "bp.read")
+	for i := range 5 {
+		if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", x, `{"off":true,"reason":"abuse wave"}`); status != http.StatusForbidden {
+			t.Fatalf("write %d: %d %v", i+1, status, env)
+		}
+	}
+	if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", x, `{"off":true,"reason":"abuse wave"}`); status != http.StatusTooManyRequests {
+		t.Fatalf("sixth write: %d %v", status, env)
 	}
 }
 

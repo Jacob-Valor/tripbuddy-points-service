@@ -100,6 +100,23 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 The API refuses to start if a secret is shorter than 32 characters, still contains `change-me`, or
 if both secrets are equal. Generate one with `openssl rand -hex 32`.
 
+Staff API (`cmd/admin`, `make run-admin`) reads its own set (`internal/config/admin.go`):
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `ADMIN_DATABASE_URL` | yes | — | Postgres URL as the `points_admin` role |
+| `JWKS_URL` | yes | — | Backend JWKS; EdDSA staff tokens with `aud` `points-dashboard` only |
+| `ADJUST_APPROVAL_THRESHOLD` | no | `1000` | adjustments above it need a second person |
+| `STAFF_WRITES_PER_MINUTE` | no | `10` [proposal] | writes (POST/PUT/DELETE) per staff user per minute, sustained (≥ 1) |
+| `STAFF_WRITE_BURST` | no | `5` [proposal] | writes a staff user may send at once (≥ 1) |
+| `STAFF_READS_PER_MINUTE` | no | `120` [proposal] | reads per staff user per minute, all at once if need be (≥ 1) |
+| `PORT`, `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` | no | `8081`, `5`, `info`, `10s` | as above |
+
+The staff limits are keyed by the token's `sub` and kept in each pod's memory: with 2 replicas a
+user gets up to twice each budget (accepted; the staff ingress also caps 5 rps). Over a limit the API
+answers 429 `RATE_LIMIT_EXCEEDED` with `Retry-After`. Calls without a valid token are left to the
+ingress.
+
 ## Make targets
 
 | Target | Does |
