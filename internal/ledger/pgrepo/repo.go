@@ -25,6 +25,17 @@ var _ ledger.Repo = (*Repo)(nil)
 
 func New(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool, q: ledgerdb.New(pool)} }
 
+var _ ledger.PayloadPruner = (*Repo)(nil)
+
+// PruneInboundPayloads runs one batch as its own statement (autocommit), so locks last one batch.
+func (r *Repo) PruneInboundPayloads(ctx context.Context, before time.Time, limit int) (int64, error) {
+	n, err := int4(limit)
+	if err != nil {
+		return 0, err
+	}
+	return r.q.PruneInboundPayloads(ctx, ledgerdb.PruneInboundPayloadsParams{Before: ts(before), RowLimit: n})
+}
+
 func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
 		return fn(WithTx(t))

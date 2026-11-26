@@ -11,6 +11,7 @@ TechStack draft 13 §6 and §8.2.
 | `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` |
 | `points-monitor` | Deployment, 1, `Recreate`, `/monitor` | Telegram + Telbiz secrets |
 | `points-reconcile` | CronJob 03:00 Asia/Vientiane daily | `ops/reconcile.md`; also run after each deploy |
+| `points-retention` | CronJob 04:00 Asia/Vientiane daily | `points_app`; nulls inbound payloads older than `INBOUND_PAYLOAD_RETENTION` (2160h); `ops/retention.md` |
 | `points-report` | CronJob 02:00 Asia/Vientiane on the 1st | `points_report`; `ops/report.md` |
 | `points-migrate` | Job per release: `/migrate up` (init) then `/migrate roles` | `points_owner`; removed 10 min after it finishes |
 | `points-public` | Ingress `points[-uat].tripbuddy.co`, only `/api/v1/buddy-points`, 20 rps/IP | cert-manager `letsencrypt-tripbuddy` |

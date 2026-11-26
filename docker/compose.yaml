@@ -137,6 +137,19 @@ services:
       app-password:
         condition: service_completed_successfully
 
+  # One-shot inbound payload retention as points_app (profile tools):
+  # `docker compose -f docker/compose.yaml run --rm retention`.
+  retention:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    profiles: [tools]
+    entrypoint: ["/retention"]
+    environment:
+      DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
   # One-shot monthly report as points_report (profile tools); REPORT_MONTH=YYYY-MM picks the month:
   # `docker compose -f docker/compose.yaml run --rm -e REPORT_MONTH=2026-11 report`.
   report:

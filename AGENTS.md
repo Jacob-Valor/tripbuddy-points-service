@@ -86,7 +86,8 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   From source: `make migrate`, `go run ./cmd/migrate roles`, then `make run` (README quick start).
   Wallet vs ledger check: `go run ./cmd/reconcile` from source, `/reconcile` in the image (no
   arguments, `DATABASE_URL`; schedule and runbook: `ops/reconcile.md`). Read-only; exit 1 = money
-  bug, page.
+  bug, page. Inbound payload retention: `go run ./cmd/retention`, `/retention` in the image (no
+  arguments; runbook `ops/retention.md`).
 - Try it: `scripts/send-event.sh <post_id> <user_id>` (signed event), `scripts/mint-jwt.sh <user_id>`
   (dev token), `scripts/kill-switch.sh` (list / turn a switch off or on, `ops/kill-switches.md`),
   `scripts/feed.sh [after] [limit]` (one feed page). Dev secrets only.
@@ -127,17 +128,20 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   JWKS from `docker/.test-keys/` (`scripts/test-keys.sh`, run by `make up`).
 - Monthly report (`cmd/report`, intent 0008, runbook `ops/report.md`): `REPORT_DATABASE_URL` (role
   `points_report`), `REPORT_MONTH=YYYY-MM` (default: previous Lao month; unfinished months refused).
+- Inbound payload retention (`cmd/retention`, intent 0014, runbook `ops/retention.md`): `DATABASE_URL`
+  (role `points_app`), `INBOUND_PAYLOAD_RETENTION` (Go duration, default `2160h` = 90 days, > 0).
 
 ### Architecture
 One package per area; each area owns its rules, its port and its Postgres adapter.
 - `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/report` monthly report job, `cmd/migrate`
   migrations (`up|down|status|roles`), `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger
-  check, `cmd/dashboard` points dashboard static server (`internal/dashboard`; the app is `web/`,
-  embedded from `web/dist` by `web/embed.go`; only `cmd/dashboard` may import `web`). Wiring only:
+  check, `cmd/retention` inbound payload retention, `cmd/dashboard` points dashboard static server
+  (`internal/dashboard`; the app is `web/`, embedded from `web/dist` by `web/embed.go`; only
+  `cmd/dashboard` may import `web`). Wiring only:
   config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
 - `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `report.go` (`LoadReport`),
   `dashboard.go` (`LoadDashboard`: `BACKEND_URL`, `ENVIRONMENT`, `PORT` 8082; all
-  public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`),
+  public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`, `LoadRetention`),
   `monitor.go` (`LoadMonitor` and its validation).
 - `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
   `feed.go`; `signed.go` is the signed-call plumbing they share). `internal/adminapi`: staff router

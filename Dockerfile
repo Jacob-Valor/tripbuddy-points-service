@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Targets: `dashboard` (points dashboard static server) and `api` (default, last): api, admin,
-# migrate, monitor, reconcile and report binaries. Money binaries never carry the front end.
+# migrate, monitor, reconcile, retention and report binaries. Money binaries never carry the front end.
 FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-base
 WORKDIR /src
 ENV CGO_ENABLED=0
@@ -14,6 +14,7 @@ RUN go build -trimpath -ldflags='-s -w' -o /out/api ./cmd/api \
  && go build -trimpath -ldflags='-s -w' -o /out/migrate ./cmd/migrate \
  && go build -trimpath -ldflags='-s -w' -o /out/monitor ./cmd/monitor \
  && go build -trimpath -ldflags='-s -w' -o /out/reconcile ./cmd/reconcile \
+ && go build -trimpath -ldflags='-s -w' -o /out/retention ./cmd/retention \
  && go build -trimpath -ldflags='-s -w' -o /out/report ./cmd/report
 
 # The dashboard app: bun installs from the lockfile and runs the scripts; Node runs Vite.
@@ -45,6 +46,7 @@ COPY --from=build-core /out/admin /admin
 COPY --from=build-core /out/migrate /migrate
 COPY --from=build-core /out/monitor /monitor
 COPY --from=build-core /out/reconcile /reconcile
+COPY --from=build-core /out/retention /retention
 COPY --from=build-core /out/report /report
 USER nonroot:nonroot
 EXPOSE 8080

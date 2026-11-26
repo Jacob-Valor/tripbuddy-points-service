@@ -4,7 +4,7 @@ Each path below must keep a test that fails if the rule breaks. Removing or weak
 tests needs the tech lead's approval in the PR. A new write path adds its row here in the same PR.
 
 Integration tests (`internal/ledger/pgrepo`, `internal/killswitch/pgrepo`, `internal/monitor/pgstore`,
-`cmd/api`, `cmd/monitor`, `cmd/reconcile`) run on
+`cmd/api`, `cmd/monitor`, `cmd/reconcile`, `cmd/retention`) run on
 testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `make test` runs them.
 
 ## Ledger and earn (integration, `internal/ledger/pgrepo`)
@@ -23,6 +23,9 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Daily limits use the Lao day (UTC+7) of `occurred_at`, incl. late delivery | `TestLaoDayBoundary` (pgrepo and earn) |
 | Lock window and activity run from write time, not `occurred_at` | `TestLateDeliveryLocksFromWriteTime` |
 | Per-day post count does not depend on `inbound_events` retention | `TestPostCountSurvivesInboundEventCleanup` |
+| Payload retention nulls only payloads older than the cutoff, in batches, idempotent; event row, hash and result kept | `TestPruneInboundPayloadsOnlyOldInBatches`, `TestPruneInboundPayloadsLoopsUntilShortBatch` (`internal/ledger`, unit) |
+| A duplicate delivery after its payload was pruned replays the stored result; a different body is still refused | `TestDuplicateAfterPruneReplaysStoredResult` |
+| Migration 00011 down refuses while pruned (NULL) payloads exist | `TestRetentionMigrationDownRefusesPrunedPayloads` |
 | `point_entries` is append-only (UPDATE/DELETE rejected by trigger) | `TestPointEntriesAppendOnly` |
 | Runtime role `points_app` cannot rewrite the ledger or drop the trigger | `TestRuntimeRoleCannotRewriteLedger` |
 | Amount sign matches entry type (B.1) | `TestEntrySignByType` |
@@ -36,6 +39,7 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Every table and reporting view has the runtime grants `points_app` needs | `TestEveryTableHasRuntimeGrants` |
 | Wallet vs ledger (`v_wallet_ledger_mismatch`): clean database passes, corrupted wallet cache is reported | `TestReconcileWallets` |
 | `/reconcile` as `points_app`: clean → exit 0, corrupted wallet → exit 1; arguments, missing or unreachable `DATABASE_URL` → error | `TestReconcile`, `TestUsageErrors` (`cmd/reconcile`) |
+| `/retention` as `points_app`: old payload nulled, new kept, rerun no-op; arguments, retention ≤ 0, missing or unreachable `DATABASE_URL` → error | `TestRetention`, `TestUsageErrors` (`cmd/retention`) |
 | `ledger.Reconcile`: summary of balance and last-activity mismatches, reader errors returned | `TestReconcile` (`internal/ledger`, unit) |
 | `occurred_at` > 5 min ahead or > 7 days old → 422, nothing stored, corrected re-send with the same `event_id` books | `TestHTTPOccurredAtOutOfWindow` |
 | Shutdown drains an in-flight request (blocked on a wallet lock) and refuses new connections | `TestShutdownDrainsInFlightRequest` (`cmd/api`) |
@@ -67,7 +71,7 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Telbiz client: Lao phone normalisation, OAuth + `newtransaction` SMS, expired token retried once, errors | `TestNormalisePhone`, `TestSendSMS`, `TestExpiredTokenRetriedOnce`, `TestErrors` (`internal/platform/telbiz`) |
 | Monitor queries as `points_app` on Postgres: rule metrics (Lao day, spike hour, cap streak, mismatched wallets, last event), alert rows (one open per fingerprint, ack, escalate, resolve), Telegram offset in `monitor_state`, advisory lock held by one session | `TestMetrics`, `TestAlertRows`, `TestState`, `TestLock` (`internal/monitor/pgstore`, integration) |
 | `db/queries/monitor.sql` reads only `v_*` views and writes only `monitor_*` tables | `TestQueriesUseViewsOnly`, `TestRelationPattern` (`internal/monitor/pgstore`) |
-| Monitor env: defaults (from `monitor.Default`), required settings per sink, Lao phone check; reconcile env | `TestLoadMonitor`, `TestLoadReconcile` (`internal/config`) |
+| Monitor env: defaults (from `monitor.Default`), required settings per sink, Lao phone check; reconcile env; retention env (default 2160h, > 0) | `TestLoadMonitor`, `TestLoadReconcile`, `TestLoadRetention` (`internal/config`) |
 | `cmd/monitor`: log sink without credentials, end to end with fake Telegram/Telbiz incl. second instance waiting on the advisory lock, fails fast on a bad database | `TestLogSinkRunsWithoutCredentials`, `TestTelegramLifecycleAndSingleInstance`, `TestRunFailsFast` |
 | Band-breach dispatch: only when an alert opens (not on repeat or resolve); a failed dispatch is a warning and the page still goes out; per-user subject withheld (hashed fingerprint, public summary); the event type is the one `band-breach.yml` listens for | `TestDispatchOnOpenOnly`, `TestBreachEventWithholdsSubject` (`internal/monitor`); `TestBreachEventTypeMatchesWorkflow` (`internal/monitor/notify`); `TestBreachDispatchOnOpenOnly`, `TestBreachDispatchFailureStillPages` (`cmd/monitor`, fake GitHub) |
 | GitHub dispatch client: request shape and auth, error statuses, `owner/name` repository check | `TestDispatch`, `TestDispatchErrors`, `TestValidRepository` (`internal/platform/github`) |

@@ -376,6 +376,63 @@ spec:
               capabilities:
                 drop: [ALL]
 ---
+# Inbound payload retention (ops/retention.md): 04:00 Lao time, after the 03:00 reconcile.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-retention
+  labels: {app: points-retention, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: {app: points-retention, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-retention
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/retention"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            - name: INBOUND_PAYLOAD_RETENTION
+              value: "2160h"
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:

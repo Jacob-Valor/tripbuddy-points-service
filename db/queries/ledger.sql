@@ -9,6 +9,18 @@ SELECT result, payload_sha256 FROM inbound_events WHERE event_id = $1;
 -- name: CompleteInboundEvent :exec
 UPDATE inbound_events SET result = $2 WHERE event_id = $1;
 
+-- name: PruneInboundPayloads :execrows
+-- One batch of cmd/retention: drop raw bodies received before the cutoff; keeps event_id, type,
+-- payload_sha256, result and received_at, which dedupe replay needs.
+UPDATE inbound_events SET payload = NULL
+WHERE event_id IN (
+    SELECT k.event_id FROM inbound_events k
+    WHERE k.payload IS NOT NULL AND k.received_at < sqlc.arg(before)::timestamptz
+    ORDER BY k.received_at
+    LIMIT sqlc.arg(row_limit)::int
+    FOR UPDATE SKIP LOCKED
+);
+
 -- name: EnsureWallet :exec
 INSERT INTO wallets (user_id) VALUES ($1)
 ON CONFLICT (user_id) DO NOTHING;

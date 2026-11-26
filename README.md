@@ -135,6 +135,11 @@ grants — run after every `up`).
 is enough; compares every wallet with its ledger and exits 1 on any mismatch. From source:
 `go run ./cmd/reconcile`. Schedule and failure runbook: [ops/reconcile.md](ops/reconcile.md).
 
+`cmd/retention` (`/retention` in the image; `DATABASE_URL` as `points_app`, `INBOUND_PAYLOAD_RETENTION`
+default `2160h`, no arguments): nulls the raw payload of inbound events older than the retention, in
+batches of 5,000; dedupe keeps working from `result` and `payload_sha256`. From source:
+`go run ./cmd/retention`. Schedule and runbook: [ops/retention.md](ops/retention.md).
+
 CI (`.github/workflows/ci.yml`) runs the same compose stack and `scripts/smoke.sh`: build, migrate,
 roles, `/healthz`, a signed `post.created`, the wallet read with a JWT, the `earn.rule.post` kill
 switch (off → `paused`, on → `awarded`), the monitor container, then `/reconcile`. On pull requests
@@ -190,7 +195,7 @@ its environment (`MONITOR_SINK`, `MONITOR_INTERVAL`, `ACK_TIMEOUT`, `TELEGRAM_BO
 ```
 cmd/api, cmd/admin,       binaries (wiring only): public + internal API, staff API, monthly report,
 cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcile
-cmd/migrate, cmd/monitor, cmd/reconcile
+cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
 internal/api              router; one file per feature (events, wallet, feed, admin_switches)
@@ -198,9 +203,9 @@ internal/adminapi         staff API: auth (aud points-dashboard, bp.*), adjustme
 internal/adjust, audit    adjustments with a second approver; append-only audit log (pgrepo + adjustdb/auditdb)
 internal/report           Spec D.9 monthly report (pgstore + reportdb)
 internal/dashboard        static server for web/dist: SPA fallback, cache, CSP, /config.json
-internal/config           env loading: api, admin, report, dashboard, migrate + reconcile, monitor
+internal/config           env loading: api, admin, report, dashboard, migrate + reconcile + retention, monitor
 internal/earn             earn rules (pure)
-internal/ledger           money rules, wallet, feed, adjustments, reconcile; pgrepo (+ ledgerdb, sqlc)
+internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention; pgrepo (+ ledgerdb, sqlc)
 internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
 internal/monitor          alert rules and lifecycle (pure); pgstore (+ monitordb, sqlc) reads v_* views
 internal/platform         authn (HS256, JWKS EdDSA, HMAC), httpx (envelope, middleware), pgutil, contract, telegram, telbiz
@@ -212,7 +217,7 @@ web/                      points dashboard (React, Vite, TanStack); embedded int
 k8s/                      uat and prod manifests (kustomize), README with the deploy prerequisites
 docs/                     events contract, generated openapi.json, spec source, must-test list, lessons
 intent/                   intent → spec → plan per change
-ops/                      control bands, runbooks (reconcile, kill switches, monitor, report, dashboard)
+ops/                      control bands, runbooks (reconcile, retention, kill switches, monitor, report, dashboard)
 evals/                    regression cases for the agent configuration; harness self-test and fixtures
 docker/                   local compose stack (Postgres, migrate, roles, API, staff API, dev JWKS, monitor)
 scripts/                  smoke test, event signer, feed, dev JWT and keys, kill switch, openapi, plan-sync

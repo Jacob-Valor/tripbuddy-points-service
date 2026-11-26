@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -39,6 +40,24 @@ func LoadReconcile() (Reconcile, error) {
 	c, err := env.ParseAs[Reconcile]()
 	if err != nil {
 		return Reconcile{}, fmt.Errorf("config: %w", err)
+	}
+	return c, nil
+}
+
+// Retention is the cmd/retention configuration: the runtime role (points_app) already has UPDATE on
+// inbound_events, so no extra grant. Payloads received more than PayloadRetention ago are nulled.
+type Retention struct {
+	DatabaseURL      string        `env:"DATABASE_URL,required,notEmpty"`
+	PayloadRetention time.Duration `env:"INBOUND_PAYLOAD_RETENTION" envDefault:"2160h"`
+}
+
+func LoadRetention() (Retention, error) {
+	c, err := env.ParseAs[Retention]()
+	if err != nil {
+		return Retention{}, fmt.Errorf("config: %w", err)
+	}
+	if c.PayloadRetention <= 0 {
+		return Retention{}, fmt.Errorf("config: INBOUND_PAYLOAD_RETENTION must be > 0, got %s", c.PayloadRetention)
 	}
 	return c, nil
 }
