@@ -324,13 +324,13 @@ func (q *Queries) PostDecidedBefore(ctx context.Context, arg PostDecidedBeforePa
 
 const pruneInboundPayloads = `-- name: PruneInboundPayloads :execrows
 UPDATE inbound_events SET payload = NULL
-WHERE event_id IN (
+WHERE event_id = ANY (ARRAY(
     SELECT k.event_id FROM inbound_events k
     WHERE k.payload IS NOT NULL AND k.received_at < $1::timestamptz
     ORDER BY k.received_at
     LIMIT $2::int
     FOR UPDATE SKIP LOCKED
-)
+))
 `
 
 type PruneInboundPayloadsParams struct {
@@ -340,6 +340,8 @@ type PruneInboundPayloadsParams struct {
 
 // One batch of cmd/retention: drop raw bodies received before the cutoff; keeps event_id, type,
 // payload_sha256, result and received_at, which dedupe replay needs.
+// ANY(ARRAY(...)), not IN (...): IN plans a seq scan of the whole table per batch; the array is an
+// InitPlan and the update goes through the primary key.
 func (q *Queries) PruneInboundPayloads(ctx context.Context, arg PruneInboundPayloadsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneInboundPayloads, arg.Before, arg.RowLimit)
 	if err != nil {

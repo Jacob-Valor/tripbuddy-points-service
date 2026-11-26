@@ -12,14 +12,16 @@ UPDATE inbound_events SET result = $2 WHERE event_id = $1;
 -- name: PruneInboundPayloads :execrows
 -- One batch of cmd/retention: drop raw bodies received before the cutoff; keeps event_id, type,
 -- payload_sha256, result and received_at, which dedupe replay needs.
+-- ANY(ARRAY(...)), not IN (...): IN plans a seq scan of the whole table per batch; the array is an
+-- InitPlan and the update goes through the primary key.
 UPDATE inbound_events SET payload = NULL
-WHERE event_id IN (
+WHERE event_id = ANY (ARRAY(
     SELECT k.event_id FROM inbound_events k
     WHERE k.payload IS NOT NULL AND k.received_at < sqlc.arg(before)::timestamptz
     ORDER BY k.received_at
     LIMIT sqlc.arg(row_limit)::int
     FOR UPDATE SKIP LOCKED
-);
+));
 
 -- name: EnsureWallet :exec
 INSERT INTO wallets (user_id) VALUES ($1)

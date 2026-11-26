@@ -19,6 +19,7 @@ Status: built. Accepted by: <name>, <date>.
 
 ## Risks
 - Pruning rows another transaction holds: `SKIP LOCKED` skips them; the next day's run gets them.
+- The batch update uses `event_id = ANY (ARRAY(subquery))`: with `IN (subquery)` Postgres 17 seq-scanned the whole table per batch (158 ms at 2 M rows); the array form uses the primary key (31 ms).
 - The partial index makes the prune update non-HOT (the predicate names `payload`); that cost is
   paid once per row.
 - Not taken: deleting old rows (an old duplicate would pay twice); one big UPDATE (long locks).
