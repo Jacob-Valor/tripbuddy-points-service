@@ -322,6 +322,32 @@ func (q *Queries) PostDecidedBefore(ctx context.Context, arg PostDecidedBeforePa
 	return decided, err
 }
 
+const pruneInboundPayloads = `-- name: PruneInboundPayloads :execrows
+UPDATE inbound_events SET payload = NULL
+WHERE event_id IN (
+    SELECT k.event_id FROM inbound_events k
+    WHERE k.payload IS NOT NULL AND k.received_at < $1::timestamptz
+    ORDER BY k.received_at
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+)
+`
+
+type PruneInboundPayloadsParams struct {
+	Before   pgtype.Timestamptz
+	RowLimit int32
+}
+
+// One batch of cmd/retention: drop raw bodies received before the cutoff; keeps event_id, type,
+// payload_sha256, result and received_at, which dedupe replay needs.
+func (q *Queries) PruneInboundPayloads(ctx context.Context, arg PruneInboundPayloadsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneInboundPayloads, arg.Before, arg.RowLimit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const sumCountingEarnOnDay = `-- name: SumCountingEarnOnDay :one
 SELECT COALESCE(sum(amount), 0)::int AS earned
 FROM point_entries
