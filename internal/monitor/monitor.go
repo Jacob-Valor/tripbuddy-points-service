@@ -193,7 +193,7 @@ type LogSink struct{ Log *slog.Logger }
 
 func (l LogSink) Opened(_ context.Context, a Alert) (MessageRef, error) {
 	l.Log.Warn("ALERT", slog.String("severity", string(a.Severity)), slog.String("rule", a.Rule),
-		slog.String("fingerprint", a.Fingerprint), slog.String("summary", a.Summary))
+		slog.String("fingerprint", a.Fingerprint), slog.String("summary", a.Summary), slog.String("playbook", Playbook(a.Rule)))
 	return MessageRef{}, nil
 }
 

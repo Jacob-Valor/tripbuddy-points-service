@@ -28,7 +28,7 @@ Locally: `docker compose -f docker/compose.yaml run --rm --no-deps --entrypoint 
 |---|---|
 | When | daily [03:00] Lao time (20:00 UTC), and after every deploy |
 | Runs as | `points_app` (`DATABASE_URL`; SELECT on `v_wallet_ledger_mismatch` is all it needs) |
-| On exit 1 | P1 page: Telegram on-call group, SMS after 15 min (Spec §6, `docs/spec-source.md`), and a new `intent.md` |
+| On exit 1 | P1 page: Telegram on-call group, SMS after 15 min (Spec §6, `docs/spec-source.md`), and a new `intent.md`. Playbook: Playbooks §4.4 (the `reconcile failed` line logs `"playbook":"§4.4 reconcile exit 1"`) |
 | Owner | backend on-call (rota in Spec §6) |
 
 Deployment manifests (`k8s/`) are the CTO's under the org guide, so this repo doesn't ship one. When
@@ -58,6 +58,9 @@ Until then, run the command above by hand after every production deploy and past
 in the release PR.
 
 ## When it fails
+
+The on-call playbook is Playbooks §4.4 (`docs/spec-source.md`; after a deploy, roll back the image
+first). In short:
 
 1. Turn off the earn rules that write points (kill switches, Spec §6) if the count is growing.
 2. Read the warning lines: which wallets, balance vs ledger, last activity vs ledger.

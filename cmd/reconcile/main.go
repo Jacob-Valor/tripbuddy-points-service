@@ -22,9 +22,18 @@ func main() {
 	err := run(ctx, log, os.Args[1:])
 	stop()
 	if err != nil {
-		log.Error("reconcile failed", slog.Any("error", err))
+		logFailure(log, err)
 		os.Exit(1)
 	}
+}
+
+// playbook is the on-call playbook for exit 1 (Playbooks §4.4, docs/spec-source.md): no alert
+// without a playbook (T38).
+const playbook = "§4.4 reconcile exit 1"
+
+// logFailure is the line the exit-1 page points at.
+func logFailure(log *slog.Logger, err error) {
+	log.Error("reconcile failed", slog.Any("error", err), slog.String("playbook", playbook))
 }
 
 // errMismatch makes reconcile exit 1 when any wallet disagrees with the ledger.

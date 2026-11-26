@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -11,8 +12,9 @@ import (
 )
 
 // TestBandsMatchRules: every metric in ops/bands.yaml marked `live_in: cmd/monitor` names exactly
-// one `rule:` that the monitor raises, and every monitor rule is named by one such metric. A plain
-// line scan keeps the test free of a YAML dependency; the file keeps one key per line.
+// one `rule:` that the monitor raises and that rule's `playbook:`, and every monitor rule is named
+// by one such metric. A plain line scan keeps the test free of a YAML dependency; the file keeps
+// one key per line.
 func TestBandsMatchRules(t *testing.T) {
 	f, err := os.Open("../../ops/bands.yaml")
 	if err != nil {
@@ -21,8 +23,8 @@ func TestBandsMatchRules(t *testing.T) {
 	defer func() { _ = f.Close() }()
 
 	type metric struct {
-		name, liveIn, threshold string
-		rules                   []string
+		name, liveIn, threshold, playbook string
+		rules                             []string
 	}
 	var metrics []*metric
 	value := func(line, key string) (string, bool) {
@@ -53,6 +55,9 @@ func TestBandsMatchRules(t *testing.T) {
 		if v, ok := value(line, "rule"); ok {
 			m.rules = append(m.rules, v)
 		}
+		if v, ok := value(line, "playbook"); ok {
+			m.playbook = v
+		}
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
@@ -66,15 +71,18 @@ func TestBandsMatchRules(t *testing.T) {
 		switch {
 		case m.liveIn == "cmd/monitor" && len(m.rules) != 1:
 			t.Errorf("metric %s is live_in cmd/monitor but names %d rules (want 1 `rule:`)", m.name, len(m.rules))
-		case m.liveIn != "cmd/monitor" && len(m.rules) > 0:
-			t.Errorf("metric %s names rule %v but is not live_in cmd/monitor", m.name, m.rules)
+		case m.liveIn != "cmd/monitor" && (len(m.rules) > 0 || m.playbook != ""):
+			t.Errorf("metric %s names rule %v / playbook %q but is not live_in cmd/monitor", m.name, m.rules, m.playbook)
 		}
 		for _, r := range m.rules {
 			if want := bandThresholds(Default)[r]; m.threshold != want {
 				t.Errorf("metric %s: threshold %q in ops/bands.yaml, but monitor.Default says %q", m.name, m.threshold, want)
 			}
-			if !slices.Contains(Rules, r) {
+			if !slices.ContainsFunc(Rules, func(x Rule) bool { return x.ID == r }) {
 				t.Errorf("metric %s names rule %q, which the monitor does not have (monitor.Rules)", m.name, r)
+			}
+			if want := Playbook(r); m.playbook != want {
+				t.Errorf("metric %s: playbook %q in ops/bands.yaml, but monitor.Rules says %q", m.name, m.playbook, want)
 			}
 			if prev, dup := named[r]; dup {
 				t.Errorf("rule %s is named by both %s and %s", r, prev, m.name)
@@ -83,8 +91,8 @@ func TestBandsMatchRules(t *testing.T) {
 		}
 	}
 	for _, r := range Rules {
-		if _, ok := named[r]; !ok {
-			t.Errorf("monitor rule %s has no live_in: cmd/monitor metric in ops/bands.yaml", r)
+		if _, ok := named[r.ID]; !ok {
+			t.Errorf("monitor rule %s has no live_in: cmd/monitor metric in ops/bands.yaml", r.ID)
 		}
 	}
 }
@@ -100,10 +108,41 @@ func TestRulesListsEveryRule(t *testing.T) {
 		raised = append(raised, b.Rule)
 	}
 	slices.Sort(raised)
-	want := slices.Clone(Rules)
+	var want []string
+	for _, r := range Rules {
+		want = append(want, r.ID)
+	}
 	slices.Sort(want)
 	if !slices.Equal(raised, want) {
 		t.Errorf("Evaluate raised %v, Rules lists %v", raised, want)
+	}
+}
+
+// TestEveryRuleHasPlaybook: no alert without a playbook (Tech stack §9.3, T38). Every rule names a
+// Playbooks section ("§4.n <name>") or a `### <heading>` runbook in ops/monitor.md, and the
+// "Playbook per alert" table in ops/monitor.md lists it. A new rule in Rules without one fails here;
+// a new rule left out of Rules fails TestRulesListsEveryRule.
+func TestEveryRuleHasPlaybook(t *testing.T) {
+	raw, err := os.ReadFile("../../ops/monitor.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	section := regexp.MustCompile(`^§\d+\.\d+ \S+$`)
+	for _, r := range Rules {
+		heading, local := strings.CutPrefix(r.Playbook, "ops/monitor.md ")
+		switch {
+		case r.Playbook == "":
+			t.Errorf("rule %s has no playbook (monitor.Rules)", r.ID)
+			continue
+		case local && !strings.Contains(doc, "\n### "+heading+"\n"):
+			t.Errorf("rule %s: playbook %q, but ops/monitor.md has no `### %s` section", r.ID, r.Playbook, heading)
+		case !local && !section.MatchString(r.Playbook):
+			t.Errorf("rule %s: playbook %q is neither \"§n.n <name>\" nor \"ops/monitor.md <heading>\"", r.ID, r.Playbook)
+		}
+		if row := fmt.Sprintf("| `%s` | %s |", r.ID, r.Playbook); !strings.Contains(doc, row) {
+			t.Errorf("ops/monitor.md does not list %q", row)
+		}
 	}
 }
 

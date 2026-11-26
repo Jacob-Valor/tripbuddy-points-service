@@ -113,9 +113,13 @@ func (s Settings) Deliveries(now time.Time, active []Alert) []Delivery {
 
 func laoClock(t time.Time) string { return t.In(earn.Lao).Format("2006-01-02 15:04") + " Lao" }
 
-// OpenedText is the opening message (Telegram); runbook may be empty.
+// OpenedText is the opening message (Telegram): the rule's playbook (T38), then the runbook link
+// when runbook is set.
 func OpenedText(a Alert, runbook string) string {
 	s := fmt.Sprintf("%s alert: %s\n%s\nOpened: %s", a.Severity, a.Rule, a.Summary, laoClock(a.OpenedAt))
+	if p := Playbook(a.Rule); p != "" {
+		s += "\nPlaybook: " + p
+	}
 	if runbook != "" {
 		s += "\nRunbook: " + runbook
 	}

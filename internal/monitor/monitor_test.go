@@ -416,7 +416,7 @@ func TestLogSink(t *testing.T) {
 	r.store.metrics.MismatchedWallets = 0
 	r.tick(t)
 	out := buf.String()
-	for _, w := range []string{"msg=ALERT ", "rule=wallet_ledger_mismatch", "NOT ACKNOWLEDGED", "ALERT RESOLVED"} {
+	for _, w := range []string{"msg=ALERT ", "rule=wallet_ledger_mismatch", `playbook="§4.2 wallet_ledger_mismatch"`, "NOT ACKNOWLEDGED", "ALERT RESOLVED"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("log sink output lacks %q:\n%s", w, out)
 		}
