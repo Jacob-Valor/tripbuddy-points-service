@@ -101,6 +101,9 @@ services:
     environment:
       ADMIN_DATABASE_URL: postgres://points_admin:${ADMIN_DB_PASSWORD}@postgres:5432/points?sslmode=disable
       JWKS_URL: http://jwks:8000/jwks.json
+      # Dev issuer; scripts/mint-jwt.sh and web/e2e sign with it (ID7).
+      JWT_ISSUER: https://identity.tripbuddy.test
+      STAFF_REQUIRE_TOTP: ${STAFF_REQUIRE_TOTP:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "${ADMIN_PORT:-8081}:8081"

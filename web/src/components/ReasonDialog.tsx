@@ -57,7 +57,7 @@ export function ReasonDialog({
       reset();
       onOpenChange(false);
     } catch (e) {
-      setServerError(errorText(e));
+      setServerError(errorText(e, t));
     }
   });
   return (

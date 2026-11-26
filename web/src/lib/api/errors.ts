@@ -1,3 +1,5 @@
+import type { I18nKey, Translate } from "../i18n";
+
 // The server's envelope error; screens branch on code and show message (never their own text for money errors).
 // Status 0 is for failures raised by the client itself (a download that failed its checksum).
 export class ApiError extends Error {
@@ -39,7 +41,14 @@ export function isRefusal(e: unknown): e is ApiError {
   return e instanceof ApiError && e.status >= 400 && e.status < 500;
 }
 
-// What a failed call says on screen: "CODE: message" for the server's answers.
-export function errorText(e: unknown): string {
+// Refusals staff clear by proving who they are again, not by changing anything on the screen: no
+// TOTP in the sign-in (STAFF_REQUIRE_TOTP) or a sign-in older than the step-up window (ID13).
+const reauth: Partial<Record<string, I18nKey>> = { MFA_REQUIRED: "auth.mfaRequired", STEP_UP_REQUIRED: "auth.stepUpRequired" };
+
+// What a failed call says on screen: our own words for the re-authentication refusals above,
+// "CODE: message" for the server's other answers.
+export function errorText(e: unknown, t: Translate): string {
+  const again = e instanceof ApiError ? reauth[e.code] : undefined;
+  if (again) return t(again);
   return e instanceof ApiError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e);
 }

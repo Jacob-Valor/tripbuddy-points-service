@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/adminapi"
 )
 
 func send(h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
@@ -55,7 +57,7 @@ func wantOK(t *testing.T, res *httptest.ResponseRecorder, what string) {
 // refused, another user and the same user's reads are untouched, and tokens come back with time.
 func TestStaffWriteLimit(t *testing.T) {
 	clock := now
-	h := newRouterAt(&fake{}, func() time.Time { return clock })
+	h := newRouterAt(&fake{}, adminapi.StaffAuth{StepUpMaxAge: 5 * time.Minute}, func() time.Time { return clock })
 
 	for i := range 5 {
 		wantOK(t, write(h, "full"), "burst write "+strconv.Itoa(i+1))
@@ -80,7 +82,7 @@ func TestStaffWriteLimit(t *testing.T) {
 // Reads: [120] per minute per staff user, all at once if need be; spending them leaves writes alone.
 func TestStaffReadLimit(t *testing.T) {
 	clock := now
-	h := newRouterAt(&fake{}, func() time.Time { return clock })
+	h := newRouterAt(&fake{}, adminapi.StaffAuth{StepUpMaxAge: 5 * time.Minute}, func() time.Time { return clock })
 	for i := range 120 {
 		wantOK(t, read(h, "full"), "read "+strconv.Itoa(i+1))
 	}
@@ -96,7 +98,7 @@ func TestStaffReadLimit(t *testing.T) {
 
 // Unauthenticated calls are the ingress's to limit: here they are always 401, never 429.
 func TestUnauthenticatedIsNotLimited(t *testing.T) {
-	h := newRouterAt(&fake{}, func() time.Time { return now })
+	h := newRouterAt(&fake{}, adminapi.StaffAuth{StepUpMaxAge: 5 * time.Minute}, func() time.Time { return now })
 	for range 200 {
 		if res := write(h, "garbage"); res.Code != http.StatusUnauthorized {
 			t.Fatalf("%d %s", res.Code, res.Body)

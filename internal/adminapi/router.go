@@ -78,17 +78,26 @@ type Policy struct {
 }
 
 // Limits are the per-staff-user budgets, keyed by the verified token's sub: one for writes
-// (anything but GET and HEAD), one for reads. The buckets live in this process, so with 2 replicas
-// a user gets up to twice each budget; accepted, as the staff ingress also caps 5 rps.
-// Unauthenticated calls never reach them (the ingress limits those).
+// (anything but GET and HEAD), one for reads, on the Deps.Now clock. The buckets live in this
+// process, so with 2 replicas a user gets up to twice each budget; accepted, as the staff ingress
+// also caps 5 rps. Unauthenticated calls never reach them (the ingress limits those).
 type Limits struct {
 	Writes ratelimit.Rule
 	Reads  ratelimit.Rule
-	Now    func() time.Time
+}
+
+// StaffAuth is how strongly staff must have proved who they are (T36, ID13).
+type StaffAuth struct {
+	// RequireTOTP refuses every staff token whose amr lacks totp (STAFF_REQUIRE_TOTP).
+	RequireTOTP bool
+	// StepUpMaxAge is the oldest auth_time accepted for a step-up action (STEP_UP_MAX_AGE).
+	StepUpMaxAge time.Duration
 }
 
 type Deps struct {
 	Tokens       Tokens
+	Staff        StaffAuth
+	Now          func() time.Time // the clock auth_time is measured against
 	Adjustments  Adjustments
 	Policy       Policy
 	Wallets      Wallets
@@ -109,7 +118,7 @@ type server struct {
 const MaxBody = 16 << 10
 
 func NewRouter(d Deps) http.Handler {
-	s := &server{Deps: d, writes: ratelimit.New(d.Limits.Writes, d.Limits.Now), reads: ratelimit.New(d.Limits.Reads, d.Limits.Now)}
+	s := &server{Deps: d, writes: ratelimit.New(d.Limits.Writes, d.Now), reads: ratelimit.New(d.Limits.Reads, d.Now)}
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
 	r.NotFound(httpx.NotFound)
@@ -122,8 +131,8 @@ func NewRouter(d Deps) http.Handler {
 		r.With(s.need(PermRead)).Get("/adjustments", s.listAdjustments)
 		r.With(s.need(PermRead)).Get("/adjustments/{id}", s.getAdjustment)
 		r.With(s.need(PermAdjust)).Post("/adjustments", s.createAdjustment)
-		r.With(s.need(PermApprove)).Post("/adjustments/{id}/approve", s.approveAdjustment)
-		r.With(s.need(PermApprove)).Post("/adjustments/{id}/reject", s.rejectAdjustment)
+		r.With(s.need(PermApprove), s.stepUp).Post("/adjustments/{id}/approve", s.approveAdjustment)
+		r.With(s.need(PermApprove), s.stepUp).Post("/adjustments/{id}/reject", s.rejectAdjustment)
 		r.With(s.need(PermRead)).Get("/kill-switches", s.listKillSwitches)
 		r.With(s.need(PermKillSwitch)).Put("/kill-switches/{key}", s.putKillSwitch)
 		r.With(s.need(PermRead)).Get("/wallets/{userID}", s.getWallet)
@@ -141,10 +150,15 @@ func claims(r *http.Request) authn.Claims {
 	return c
 }
 
-var errForbidden = apperr.New(apperr.Forbidden, "FORBIDDEN", "You do not have permission for this action")
+var (
+	errForbidden   = apperr.New(apperr.Forbidden, "FORBIDDEN", "You do not have permission for this action")
+	errMFARequired = apperr.New(apperr.Forbidden, "MFA_REQUIRED", "Sign in with your authenticator code to use the dashboard")
+	errStepUp      = apperr.New(apperr.Forbidden, "STEP_UP_REQUIRED", "Confirm with your authenticator code and try again")
+)
 
-// requireStaff accepts only staff tokens issued for this dashboard; app user tokens and other
-// services' staff tokens are refused.
+// requireStaff accepts only staff tokens issued for this dashboard, with a session id (ID7); app
+// user tokens and other services' staff tokens are refused. With RequireTOTP, a token signed in
+// without TOTP is refused too (T36), even though identity should never have issued it.
 func (s *server) requireStaff(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -153,8 +167,12 @@ func (s *server) requireStaff(next http.Handler) http.Handler {
 			return
 		}
 		c, err := s.Tokens.Verify(r.Context(), raw)
-		if err != nil || !c.HasAudience(Audience) {
+		if err != nil || !c.HasAudience(Audience) || c.SessionID == "" {
 			httpx.WriteError(w, r, httpx.ErrUnauthenticated)
+			return
+		}
+		if s.Staff.RequireTOTP && !c.HasAMR("totp") {
+			httpx.Fail(w, r, s.Log, errMFARequired)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), claimsKey{}, c)))
@@ -162,7 +180,7 @@ func (s *server) requireStaff(next http.Handler) http.Handler {
 }
 
 // limit spends one token of the caller's read or write budget; it runs after requireStaff, so the
-// key is a verified subject. A request refused for permission still spends its token.
+// key is a verified subject. A request refused for permission or step-up still spends its token.
 func (s *server) limit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		l, budget := s.writes, "write"
@@ -174,6 +192,27 @@ func (s *server) limit(next http.Handler) http.Handler {
 			s.Log.WarnContext(r.Context(), "staff rate limited", slog.String("staff", sub), slog.String("budget", budget),
 				slog.Duration("retry_after", wait), slog.String("request_id", httpx.RequestID(r.Context())))
 			httpx.TooManyRequests(w, r, wait)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// freshAuth is the step-up rule (ID13): the person proved who they are at most StepUpMaxAge ago.
+// A token without auth_time never passes.
+func (s *server) freshAuth(r *http.Request) error {
+	at := claims(r).AuthTime
+	if at.IsZero() || s.Now().Sub(at) > s.Staff.StepUpMaxAge {
+		return errStepUp
+	}
+	return nil
+}
+
+// stepUp guards a route whose every call needs freshAuth (approve, reject).
+func (s *server) stepUp(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := s.freshAuth(r); err != nil {
+			httpx.Fail(w, r, s.Log, err)
 			return
 		}
 		next.ServeHTTP(w, r)

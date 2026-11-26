@@ -5,14 +5,29 @@ import type { Page } from "@playwright/test";
 
 // Signs staff tokens with the dev key that the compose JWKS serves (scripts/test-keys.sh), so the
 // real cmd/admin verifies them. Only tripbuddy-backend's login is stood in for: it has no
-// staff-token endpoint yet (T4).
-const keyFile = resolve(import.meta.dirname, "../../../docker/.test-keys/dev-1.pem");
+// staff-token endpoint yet (T4). Shaped as identity issues them (ID7, ID13): iss = the compose
+// JWT_ISSUER, sid, amr with totp, auth_time now (fresh enough for step-up actions).
+const kid = "2026-11-1";
+const issuer = "https://identity.tripbuddy.test";
+const keyFile = resolve(import.meta.dirname, `../../../docker/.test-keys/${kid}.pem`);
 
 const b64 = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 
 export function staffToken(sub: string, bp: string[], ttlSeconds = 900): string {
-  const head = b64({ alg: "EdDSA", typ: "JWT", kid: "dev-1" });
-  const body = b64({ sub, type: "access", aud: ["points-dashboard"], bp, exp: Math.floor(Date.now() / 1000) + ttlSeconds });
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64({ alg: "EdDSA", typ: "JWT", kid });
+  const body = b64({
+    iss: issuer,
+    sub,
+    type: "access",
+    aud: ["points-dashboard"],
+    bp,
+    sid: `e2e-${sub}`,
+    amr: ["pwd", "totp"],
+    auth_time: now,
+    iat: now,
+    exp: now + ttlSeconds,
+  });
   const sig = sign(null, Buffer.from(`${head}.${body}`), createPrivateKey(readFileSync(keyFile)));
   return `${head}.${body}.${sig.toString("base64url")}`;
 }

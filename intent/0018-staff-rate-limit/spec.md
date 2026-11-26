@@ -20,7 +20,8 @@ Status: draft. Skills applied: none.
   (one "bucket full again" time per key, integer durations, injected clock). A sweep at most once
   per refill period drops keys whose bucket is full.
 - `internal/platform/httpx.TooManyRequests(w, r, wait)`: the 429 answer (requirement 4).
-- `internal/adminapi`: `Deps.Limits{Writes, Reads, Now}`; middleware `limit` after `requireStaff`;
+- `internal/adminapi`: `Deps.Limits{Writes, Reads}` on the `Deps.Now` clock (the one step-up
+  uses); middleware `limit` after `requireStaff`, before permission and step-up checks;
   a refused call logs `staff rate limited` with `staff`, `budget`, `retry_after`, `request_id`.
 - `internal/config.Admin`: the three `STAFF_*` env values, defaults [10], [5], [120].
 - Contract: every staff operation in `contracts/http/admin.openapi.json` documents 429 with

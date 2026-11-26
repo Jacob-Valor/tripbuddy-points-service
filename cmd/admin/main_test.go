@@ -60,24 +60,36 @@ type staffKey struct {
 func newStaffKey(t *testing.T) staffKey {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"k1","x":%q}]}`, base64.RawURLEncoding.EncodeToString(pub))
+		_, _ = fmt.Fprintf(w, `{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"2026-11-1","x":%q}]}`, base64.RawURLEncoding.EncodeToString(pub))
 	}))
 	t.Cleanup(srv.Close)
 	return staffKey{priv: priv, jwks: srv}
 }
 
-func (k staffKey) token(t *testing.T, sub string, perms ...string) string {
+const testIssuer = "https://identity.tripbuddy.test"
+
+// token is a staff token as identity issues it (ID7, ID13), signed in authAge ago.
+func (k staffKey) token(t *testing.T, sub string, authAge time.Duration, perms ...string) string {
 	t.Helper()
+	now := time.Now()
 	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{
-		"sub": sub, "type": "access", "aud": []string{"points-dashboard"}, "bp": perms,
-		"exp": time.Now().Add(15 * time.Minute).Unix(),
+		"iss": testIssuer, "sub": sub, "type": "access", "aud": []string{"points-dashboard"}, "bp": perms,
+		"sid": "sess-" + sub, "amr": []string{"pwd", "totp"}, "auth_time": now.Add(-authAge).Unix(),
+		"iat": now.Unix(), "exp": now.Add(15 * time.Minute).Unix(),
 	})
-	tok.Header["kid"] = "k1"
+	tok.Header["kid"] = "2026-11-1"
 	s, err := tok.SignedString(k.priv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func testAdminConfig(dsn, jwksURL string) config.Admin {
+	return config.Admin{DatabaseURL: dsn, DBMaxConns: 2, JWKSURL: jwksURL,
+		JWKS:              config.JWKS{Issuer: testIssuer, StaleIfError: 24 * time.Hour},
+		ApprovalThreshold: 1000, StaffRequireTOTP: true, StepUpMaxAge: 5 * time.Minute, ShutdownTimeout: 2 * time.Second,
+		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120}
 }
 
 func do(t *testing.T, base, method, path, token, body string) (int, map[string]any) {
@@ -97,8 +109,7 @@ func do(t *testing.T, base, method, path, token, body string) (int, map[string]a
 
 func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	key := newStaffKey(t)
-	cfg := config.Admin{DatabaseURL: adminDB(t), DBMaxConns: 2, JWKSURL: key.jwks.URL, ApprovalThreshold: 1000, ShutdownTimeout: 2 * time.Second,
-		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120}
+	cfg := testAdminConfig(adminDB(t), key.jwks.URL)
 	srv, pool, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -107,8 +118,9 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler)
 	defer ts.Close()
 
-	a := key.token(t, "staff-a", "bp.read", "bp.adjust", "bp.approve")
-	b := key.token(t, "staff-b", "bp.read", "bp.approve")
+	a := key.token(t, "staff-a", 0, "bp.read", "bp.adjust", "bp.approve")
+	b := key.token(t, "staff-b", 0, "bp.read", "bp.approve")
+	bStale := key.token(t, "staff-b", 6*time.Minute, "bp.read", "bp.approve")
 
 	status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", a, `{"user_id":"u-e2e","amount":2000,"reason":"event prize"}`)
 	if status != http.StatusCreated {
@@ -118,6 +130,10 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 
 	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/approve", a, `{}`); status != http.StatusForbidden {
 		t.Fatalf("self-approve: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/approve", bStale, `{}`); status != http.StatusForbidden ||
+		env["error"].(map[string]any)["code"] != "STEP_UP_REQUIRED" {
+		t.Fatalf("approve with a 6-minute-old sign-in: %d %v", status, env)
 	}
 	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/approve", b, `{}`); status != http.StatusOK {
 		t.Fatalf("approve: %d %v", status, env)
@@ -130,7 +146,7 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/alerts", b, ""); status != http.StatusOK {
 		t.Fatalf("alerts: %d %v", status, env)
 	}
-	fin := key.token(t, "staff-f", "bp.report")
+	fin := key.token(t, "staff-f", 0, "bp.report")
 	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/reports", fin, ""); status != http.StatusOK {
 		t.Fatalf("reports as points_admin: %d %v", status, env)
 	}
@@ -139,7 +155,7 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	}
 
 	// The configured write burst reaches the router: a sixth write at once is 429, even if refused.
-	x := key.token(t, "staff-x", "bp.read")
+	x := key.token(t, "staff-x", 0, "bp.read")
 	for i := range 5 {
 		if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", x, `{"off":true,"reason":"abuse wave"}`); status != http.StatusForbidden {
 			t.Fatalf("write %d: %d %v", i+1, status, env)
@@ -151,7 +167,8 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 }
 
 func TestAdminFailsWithoutDatabase(t *testing.T) {
-	cfg := config.Admin{DatabaseURL: "postgres://nobody@127.0.0.1:1/none?connect_timeout=1", DBMaxConns: 1, JWKSURL: "http://127.0.0.1:1/jwks"}
+	cfg := testAdminConfig("postgres://nobody@127.0.0.1:1/none?connect_timeout=1", "http://127.0.0.1:1/jwks")
+	cfg.DBMaxConns = 1
 	if _, _, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler)); err == nil {
 		t.Fatal("started without a database")
 	}

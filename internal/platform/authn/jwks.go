@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -20,12 +21,17 @@ import (
 const (
 	// KeySetMinRefetch bounds refetches caused by unknown kids, so forged tokens cannot hammer the backend.
 	KeySetMinRefetch = 60 * time.Second
-	// KeySetMaxAge is how long fetched keys are trusted before the next Verify refreshes them;
-	// a key the backend retires stops working within this time.
+	// KeySetMaxAge is how long fetched keys are used before the next Verify refreshes them; a key
+	// identity retires stops working within this time, as long as the refresh succeeds.
 	KeySetMaxAge = 10 * time.Minute
+	// Leeway is the clock drift allowed on exp, nbf and iat between identity and this service (ID7).
+	Leeway       = 30 * time.Second
 	maxJWKSBody  = 64 << 10
 	fetchTimeout = 5 * time.Second
 )
+
+// kidFormat is identity's key id, YYYY-MM-<n> (ID7, signing_keys CHECK).
+var kidFormat = regexp.MustCompile(`^\d{4}-\d{2}-\d+$`)
 
 // Claims are the parts of a verified access token this service uses.
 type Claims struct {
@@ -33,16 +39,25 @@ type Claims struct {
 	Audience    []string
 	Permissions []string // claim "bp": staff permissions such as bp.adjust
 	ExpiresAt   time.Time
+	SessionID   string    // claim "sid" (ID7); staff tokens must carry it
+	AMR         []string  // claim "amr": how the person signed in (pwd, otp, totp; ID13)
+	AuthTime    time.Time // claim "auth_time": when the person last proved who they are; zero when absent (ID13)
 }
 
 func (c Claims) Has(p string) bool { return slices.Contains(c.Permissions, p) }
 
 func (c Claims) HasAudience(aud string) bool { return slices.Contains(c.Audience, aud) }
 
+func (c Claims) HasAMR(method string) bool { return slices.Contains(c.AMR, method) }
+
+// tokenClaims decodes only the claims above; any other claim is ignored (ID7).
 type tokenClaims struct {
 	jwt.RegisteredClaims
-	Type        string   `json:"type"`
-	Permissions []string `json:"bp"`
+	Type        string           `json:"type"`
+	Permissions []string         `json:"bp"`
+	SessionID   string           `json:"sid"`
+	AMR         []string         `json:"amr"`
+	AuthTime    *jwt.NumericDate `json:"auth_time"`
 }
 
 func (t tokenClaims) toClaims() (Claims, error) {
@@ -52,7 +67,12 @@ func (t tokenClaims) toClaims() (Claims, error) {
 	if t.Subject == "" || t.ExpiresAt == nil {
 		return Claims{}, ErrInvalid
 	}
-	return Claims{Subject: t.Subject, Audience: t.Audience, Permissions: t.Permissions, ExpiresAt: t.ExpiresAt.UTC()}, nil
+	c := Claims{Subject: t.Subject, Audience: t.Audience, Permissions: t.Permissions, ExpiresAt: t.ExpiresAt.UTC(),
+		SessionID: t.SessionID, AMR: t.AMR}
+	if t.AuthTime != nil {
+		c.AuthTime = t.AuthTime.UTC()
+	}
+	return c, nil
 }
 
 func parseErr(err error) error {
@@ -78,13 +98,14 @@ func (secret HS256) Verify(_ context.Context, raw string) (Claims, error) {
 	return tc.toClaims()
 }
 
-// KeySet verifies EdDSA tokens against the backend's JWKS (Ed25519 keys picked by kid).
+// KeySet verifies EdDSA tokens from one issuer against its JWKS (Ed25519 keys picked by kid).
 type KeySet struct {
 	// Now is the clock for key ages and token expiry; tests set it before the first Verify.
 	Now func() time.Time
 
-	url string
-	log *slog.Logger
+	url, issuer  string
+	staleIfError time.Duration
+	log          *slog.Logger
 
 	mu          sync.Mutex
 	keys        map[string]ed25519.PublicKey
@@ -92,19 +113,22 @@ type KeySet struct {
 	attemptedAt time.Time
 }
 
-// NewKeySet returns a verifier for the JWKS at url. A failed fetch is logged to log and the keys
-// already held are kept until KeySetMaxAge.
-func NewKeySet(url string, log *slog.Logger) *KeySet {
-	return &KeySet{Now: time.Now, url: url, log: log}
+// NewKeySet returns a verifier for tokens with iss = issuer, signed by a key in the JWKS at url.
+// Keys are refreshed every KeySetMaxAge; while refreshes fail (logged to log) the last good keys
+// stay trusted until staleIfError after they were fetched (ID6).
+func NewKeySet(url, issuer string, staleIfError time.Duration, log *slog.Logger) *KeySet {
+	return &KeySet{Now: time.Now, url: url, issuer: issuer, staleIfError: staleIfError, log: log}
 }
 
-// Verify checks signature (EdDSA only), expiry and type=access, and returns the claims.
+// Verify checks signature (EdDSA only), issuer, exp / nbf / iat with Leeway, and type=access, and
+// returns the claims.
 func (k *KeySet) Verify(ctx context.Context, raw string) (Claims, error) {
 	var tc tokenClaims
 	_, err := jwt.ParseWithClaims(raw, &tc, func(t *jwt.Token) (any, error) {
 		kid, _ := t.Header["kid"].(string)
 		return k.key(ctx, kid)
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(k.Now))
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}), jwt.WithExpirationRequired(),
+		jwt.WithIssuer(k.issuer), jwt.WithIssuedAt(), jwt.WithLeeway(Leeway), jwt.WithTimeFunc(k.Now))
 	if err != nil {
 		return Claims{}, parseErr(err)
 	}
@@ -112,7 +136,8 @@ func (k *KeySet) Verify(ctx context.Context, raw string) (Claims, error) {
 }
 
 func (k *KeySet) key(ctx context.Context, kid string) (ed25519.PublicKey, error) {
-	if kid == "" {
+	// A kid identity could not have issued is refused before the cache, so it never spends a refetch.
+	if !kidFormat.MatchString(kid) {
 		return nil, ErrInvalid
 	}
 	k.mu.Lock()
@@ -124,13 +149,15 @@ func (k *KeySet) key(ctx context.Context, kid string) (ed25519.PublicKey, error)
 		k.attemptedAt = now
 		keys, err := k.fetch(ctx)
 		if err != nil {
-			k.log.Error("jwks refresh failed", slog.String("url", k.url), slog.Any("error", err))
+			k.log.Error("jwks refresh failed", slog.String("url", k.url), slog.Any("error", err),
+				slog.Duration("keys_age", now.Sub(k.fetchedAt)))
 		} else {
 			k.keys, k.fetchedAt = keys, now
 		}
 	}
-	// Keys we could not refresh are not trusted past their age.
-	if now.Sub(k.fetchedAt) >= KeySetMaxAge {
+	// Stale-if-error (ID6): a successful fetch replaces the whole set, so a removed key is dropped at
+	// once; while fetches fail, the last good set is trusted up to staleIfError, then nothing is.
+	if now.Sub(k.fetchedAt) >= k.staleIfError {
 		return nil, ErrInvalid
 	}
 	if pub, ok := k.keys[kid]; ok {

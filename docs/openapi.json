@@ -594,7 +594,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -604,7 +604,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "429": {
             "content": {
@@ -696,7 +696,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -706,7 +706,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "422": {
             "content": {
@@ -799,7 +799,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -809,7 +809,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "404": {
             "content": {
@@ -850,7 +850,7 @@
     },
     "/api/v1/admin/adjustments/{id}/approve": {
       "post": {
-        "description": "Needs `bp.approve` in the token's bp claim. Retrying returns the approved request.",
+        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request.",
         "operationId": "approveAdjustment",
         "parameters": [
           {
@@ -903,7 +903,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -913,7 +913,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN, SAME_APPROVER"
+            "description": "FORBIDDEN, SAME_APPROVER, MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)"
           },
           "404": {
             "content": {
@@ -974,7 +974,7 @@
     },
     "/api/v1/admin/adjustments/{id}/reject": {
       "post": {
-        "description": "Needs `bp.approve` in the token's bp claim.",
+        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE).",
         "operationId": "rejectAdjustment",
         "parameters": [
           {
@@ -1036,7 +1036,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1046,7 +1046,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)"
           },
           "404": {
             "content": {
@@ -1142,7 +1142,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1152,7 +1152,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "429": {
             "content": {
@@ -1218,7 +1218,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1228,7 +1228,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "429": {
             "content": {
@@ -1259,7 +1259,7 @@
     },
     "/api/v1/admin/kill-switches/{key}": {
       "put": {
-        "description": "Needs `bp.kill_switch` in the token's bp claim.",
+        "description": "Needs `bp.kill_switch` in the token's bp claim. Turning a feature back on (`off: false`) also needs a fresh sign-in (auth_time within STEP_UP_MAX_AGE); turning one off never does.",
         "operationId": "putKillSwitch",
         "parameters": [
           {
@@ -1325,7 +1325,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1335,7 +1335,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (off: false only; auth_time missing or older than STEP_UP_MAX_AGE)"
           },
           "422": {
             "content": {
@@ -1408,7 +1408,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1418,7 +1418,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "429": {
             "content": {
@@ -1484,7 +1484,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1494,7 +1494,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "429": {
             "content": {
@@ -1564,7 +1564,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1574,7 +1574,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "404": {
             "content": {
@@ -1675,7 +1675,7 @@
                 }
               }
             },
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)"
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
           },
           "403": {
             "content": {
@@ -1685,7 +1685,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission)"
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
           },
           "422": {
             "content": {

@@ -17,6 +17,8 @@
   "theme.dark": "ມືດ",
   "auth.failed": "ເຂົ້າສູ່ລະບົບບໍ່ສຳເລັດ: {message}",
   "auth.noAccess": "ບັນຊີຂອງທ່ານບໍ່ມີສິດ Buddy Point.",
+  "auth.mfaRequired": "ກະລຸນາເຂົ້າສູ່ລະບົບໃໝ່ດ້ວຍລະຫັດຈາກແອັບຢືນຢັນຕົວຕົນ ເພື່ອໃຊ້ໜ້າຈັດການ.",
+  "auth.stepUpRequired": "ກະລຸນາຢືນຢັນດ້ວຍລະຫັດຈາກແອັບຢືນຢັນຕົວຕົນ ແລ້ວລອງໃໝ່.",
   "common.reason": "ເຫດຜົນ (ຢ່າງໜ້ອຍ {n} ຕົວອັກສອນ)",
   "common.reasonPlain": "ເຫດຜົນ",
   "common.cancel": "ຍົກເລີກ",

@@ -64,7 +64,7 @@ for _ in $(seq 30); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' "$ADMIN_URL/healthz")" = 200 ] && break
   sleep 1
 done
-key="$root/docker/.test-keys/dev-1.pem"
+key="$root/docker/.test-keys/2026-11-1.pem"
 staff_a=$(JWT_KEY="$key" AUD=points-dashboard BP=bp.read,bp.adjust,bp.approve "$root/scripts/mint-jwt.sh" smoke-staff-a)
 staff_b=$(JWT_KEY="$key" AUD=points-dashboard BP=bp.read,bp.approve "$root/scripts/mint-jwt.sh" smoke-staff-b)
 staff_user="u_smoke_staff_$run"
@@ -76,6 +76,11 @@ jq -e '.data.status == "pending"' <<<"$adj" >/dev/null
 self=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$ADMIN_URL/api/v1/admin/adjustments/$adj_id/approve" \
   -H "Authorization: Bearer $staff_a" -H 'Content-Type: application/json' --data '{}')
 [ "$self" = 403 ] || { echo "self-approval answered $self, want 403" >&2; exit 1; }
+# Step-up (ID13): an approval with a sign-in older than STEP_UP_MAX_AGE (5 min) is refused.
+stale_b=$(JWT_KEY="$key" AUD=points-dashboard BP=bp.read,bp.approve AUTH_AGE=600 "$root/scripts/mint-jwt.sh" smoke-staff-b)
+stale=$(curl -s -X POST "$ADMIN_URL/api/v1/admin/adjustments/$adj_id/approve" \
+  -H "Authorization: Bearer $stale_b" -H 'Content-Type: application/json' --data '{}' | jq -r '.error.code')
+[ "$stale" = STEP_UP_REQUIRED ] || { echo "approval with an old sign-in answered $stale, want STEP_UP_REQUIRED" >&2; exit 1; }
 curl -fsS -X POST "$ADMIN_URL/api/v1/admin/adjustments/$adj_id/approve" -H "Authorization: Bearer $staff_b" \
   -H 'Content-Type: application/json' --data '{}' | jq -e '.data.status == "approved"' >/dev/null
 staff_wallet=$(curl -fsS "$ADMIN_URL/api/v1/admin/wallets/$staff_user" -H "Authorization: Bearer $staff_b")
