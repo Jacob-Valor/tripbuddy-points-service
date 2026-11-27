@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorpoints"
+	creatorpointspg "github.com/paperplanehq/tripbuddy-points-service/internal/creatorpoints/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
@@ -51,12 +54,22 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	repo := killswitchpg.New(pool)
 	switches := killswitch.NewService(repo, nil)
 	svc := ledger.NewService(ledgerpg.New(pool), repo, earn.Default, nil)
+	creator := creatorpoints.NewService(creatorpointspg.New(pool), repo, creatorSettings(cfg), nil, uuid.NewString)
 	handler := api.NewRouter(api.Deps{
-		Ledger: svc, KillSwitches: switches, Ping: pool.Ping, Log: log,
+		Ledger: svc, KillSwitches: switches, Creator: creator, Ping: pool.Ping, Log: log,
 		Tokens: tokenVerifier(cfg, log), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
 		Nonces: pgnonces.New(pool),
 	})
 	return serve.Server(cfg.Port, handler), pool, nil
+}
+
+func creatorSettings(cfg config.Config) creatorpoints.Settings {
+	return creatorpoints.Settings{
+		LAKPerPoint: cfg.CreatorLAKPerPoint, MinCashOutPoints: cfg.CreatorMinCashOutPoints,
+		PayoutDaysMin: cfg.CreatorPayoutDaysMin, PayoutDaysMax: cfg.CreatorPayoutDaysMax,
+		ViewPointsPer1000: cfg.CreatorViewPointsPer1000, ClickPoints: cfg.CreatorClickPoints,
+		MinWatchSeconds: cfg.CreatorMinWatchSeconds,
+	}
 }
 
 // tokenVerifier follows config.Config.UsesJWKS: EdDSA via the backend's JWKS, else the HS256 secret

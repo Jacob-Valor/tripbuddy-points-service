@@ -14,6 +14,20 @@ EdDSA/JWKS tokens, staff adjustments with a second approver and an audit log, th
 ids on entries, [contracts/](contracts/), and the staff dashboard (`web/` served by `cmd/dashboard`,
 [ops/dashboard.md](ops/dashboard.md)). Deployment files: [k8s/](k8s/README.md).
 
+Creator Points (intent 0016, decision C1 still open; the app flag is off): `/api/v1/creator/points/*`
+for the app's earnings and cash-out screens, in their own tables. Try it after the quick start below:
+
+```bash
+scripts/seed-creator-points.sh                  # dev DB only; prints user id and a JWT (needs JWT_SECRET)
+TOKEN=$(scripts/mint-jwt.sh dev-creator-1 43200)
+curl -s localhost:8080/api/v1/creator/points/overview?range=7d -H "Authorization: Bearer $TOKEN"
+curl -s -XPOST localhost:8080/api/v1/creator/points/cash-outs -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"points":5000,"accountId":"<from /payout-account>","idempotencyKey":"k1"}'
+```
+
+The server listens on all interfaces (`PORT`), so a phone on the same Wi-Fi uses `http://<your LAN ip>:8080`
+and the iOS simulator `http://localhost:8080`.
+
 Rules for contributors and AI agents: [AGENTS.md](AGENTS.md). Event contract:
 [docs/events.md](docs/events.md). Changes start in [intent/](intent/).
 

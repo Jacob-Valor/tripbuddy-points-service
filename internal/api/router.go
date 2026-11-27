@@ -1,5 +1,5 @@
 // Package api wires the HTTP routes (chi) onto the domain services. One file per feature:
-// events.go, wallet.go, feed.go, admin_switches.go; signed.go holds the guard every /internal route
+// events.go, wallet.go, creator_points.go, feed.go, admin_switches.go; signed.go holds the guard every /internal route
 // sits behind, and this file the router and the validation helper. Errors are answered by httpx.Fail.
 package api
 
@@ -36,6 +36,7 @@ type KillSwitches interface {
 type Deps struct {
 	Ledger       Ledger
 	KillSwitches KillSwitches
+	Creator      CreatorPoints
 	Ping         func(ctx context.Context) error // the database, for /healthz
 	Log          *slog.Logger
 	Tokens       TokenVerifier
@@ -59,6 +60,7 @@ func NewRouter(d Deps) http.Handler {
 
 	r.Get("/healthz", httpx.Healthz(s.Log, s.Ping))
 	r.With(s.requireUser).Get("/api/v1/buddy-points/wallet", s.getWallet)
+	r.Route("/api/v1/creator/points", s.creatorRoutes)
 
 	events := authn.NewVerifier(callerEvents, s.EventsSecret, s.Nonces, s.Now)
 	admin := authn.NewVerifier(callerAdmin, s.AdminSecret, s.Nonces, s.Now)

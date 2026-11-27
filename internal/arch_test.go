@@ -59,10 +59,10 @@ func isPgx(path string) bool {
 // Areas and their Postgres adapters. Generated sqlc packages sit inside the adapter that owns them.
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
-		"internal/report"}
+		"internal/report", "internal/creatorpoints"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgstore", "internal/platform/pgutil",
 		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgstore", "internal/monitor/notify",
-		"internal/platform/authn/pgnonces"}
+		"internal/platform/authn/pgnonces", "internal/creatorpoints/pgrepo"}
 )
 
 func isAdapter(path string) bool {
@@ -143,6 +143,17 @@ var forbidden = []struct {
 	{"internal/earn", "internal/audit", "earn rules are pure"},
 	{"internal/earn", "internal/adjust", "earn rules are pure"},
 	{"internal/earn", "internal/report", "earn rules are pure"},
+	// Creator points are cashable and Buddy Points are not (Spec B.3): the two never share code.
+	{"internal/creatorpoints", "internal/ledger", "creator points have their own tables and rules"},
+	{"internal/creatorpoints", "internal/earn", "creator points have their own tables and rules"},
+	{"internal/creatorpoints", "internal/killswitch", "creator points read switches through their Switches port"},
+	{"internal/creatorpoints", "internal/adjust", "creator points are their own area"},
+	{"internal/creatorpoints", "internal/audit", "creator points are their own area"},
+	{"internal/creatorpoints", "internal/monitor", "creator points are their own area"},
+	{"internal/creatorpoints", "internal/report", "creator points are their own area"},
+	{"internal/ledger", "internal/creatorpoints", "Buddy Points know no creator points"},
+	{"internal/platform", "internal/creatorpoints", "platform code knows no domain"},
+	{"internal/config", "internal/creatorpoints", "config only reads the environment"},
 }
 
 // TestOnlyDashboardEmbedsWeb: the built app (package web) goes into cmd/dashboard only, so the

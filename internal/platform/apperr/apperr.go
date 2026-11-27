@@ -8,11 +8,12 @@ import "errors"
 type Kind uint8
 
 const (
-	Invalid   Kind = iota + 1 // the request is wrong (422)
-	NotFound                  // the subject does not exist (404)
-	Forbidden                 // the actor may not do this (403)
-	Conflict                  // the subject's state forbids it (409)
-	Busy                      // the database gave up waiting; nothing was written, retry (503)
+	Invalid     Kind = iota + 1 // the request is wrong (422)
+	NotFound                    // the subject does not exist (404)
+	Forbidden                   // the actor may not do this (403)
+	Conflict                    // the subject's state forbids it (409)
+	Busy                        // the database gave up waiting; nothing was written, retry (503)
+	Unavailable                 // the feature is switched off; retrying does not help (503)
 )
 
 const CodeBusy = "SERVICE_BUSY"

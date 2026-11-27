@@ -46,7 +46,7 @@ func status(k apperr.Kind) int {
 		return http.StatusForbidden
 	case apperr.Conflict:
 		return http.StatusConflict
-	case apperr.Busy:
+	case apperr.Busy, apperr.Unavailable:
 		return http.StatusServiceUnavailable
 	}
 	return http.StatusInternalServerError

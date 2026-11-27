@@ -20,7 +20,8 @@ func setValid(t *testing.T) {
 	t.Setenv("JWT_SECRET", jwtSecret)
 	t.Setenv("EVENTS_SECRET", eventsSecret)
 	t.Setenv("ADMIN_SECRET", adminSecret)
-	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL"} {
+	for _, k := range []string{"CREATOR_LAK_PER_POINT", "CREATOR_MIN_CASH_OUT_POINTS", "CREATOR_PAYOUT_DAYS_MIN", "CREATOR_PAYOUT_DAYS_MAX",
+		"CREATOR_VIEW_POINTS_PER_1000", "CREATOR_CLICK_POINTS", "CREATOR_MIN_WATCH_SECONDS", "PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL"} {
 		t.Setenv(k, "")
 	}
 }
@@ -33,6 +34,18 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if c.Port != 8080 || c.LogLevel != slog.LevelInfo || c.ShutdownTimeout != 10*time.Second || c.DBMaxConns != 10 {
 		t.Errorf("defaults = %+v", c)
+	}
+}
+
+func TestLoadCreatorPointsDefaults(t *testing.T) {
+	setValid(t)
+	c, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.CreatorLAKPerPoint != 10 || c.CreatorMinCashOutPoints != 5000 || c.CreatorPayoutDaysMin != 1 || c.CreatorPayoutDaysMax != 3 ||
+		c.CreatorViewPointsPer1000 != 100 || c.CreatorClickPoints != 2 || c.CreatorMinWatchSeconds != 10 {
+		t.Errorf("creator defaults = %+v", c)
 	}
 }
 
@@ -69,6 +82,9 @@ func TestLoadRejects(t *testing.T) {
 		{"admin same as jwt", "ADMIN_SECRET", jwtSecret, "ADMIN_SECRET must differ"},
 		{"admin same as events", "ADMIN_SECRET", eventsSecret, "ADMIN_SECRET must differ"},
 		{"zero max conns", "DB_MAX_CONNS", "0", "DB_MAX_CONNS"},
+		{"zero lak per point", "CREATOR_LAK_PER_POINT", "0", "CREATOR_LAK_PER_POINT must be at least 1"},
+		{"zero minimum", "CREATOR_MIN_CASH_OUT_POINTS", "0", "CREATOR_MIN_CASH_OUT_POINTS must be at least 1"},
+		{"payout days reversed", "CREATOR_PAYOUT_DAYS_MAX", "0", "CREATOR_PAYOUT_DAYS_MAX must be at least"},
 		{"bad log level", "LOG_LEVEL", "loud", "LogLevel"},
 	}
 	for _, tc := range tests {

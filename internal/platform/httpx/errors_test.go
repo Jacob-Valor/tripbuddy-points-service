@@ -29,6 +29,7 @@ func TestFailMapsEveryKind(t *testing.T) {
 		{"forbidden", apperr.New(apperr.Forbidden, "SAME_APPROVER", "x"), 403, "SAME_APPROVER", false},
 		{"conflict", apperr.New(apperr.Conflict, "ALREADY_DECIDED", "x"), 409, "ALREADY_DECIDED", false},
 		{"busy", apperr.NewBusy(errors.New("lock timeout")), 503, "SERVICE_BUSY", true},
+		{"unavailable", apperr.New(apperr.Unavailable, "CASH_OUT_PAUSED", "x"), 503, "CASH_OUT_PAUSED", false},
 		{"wrapped", errors.Join(errors.New("context"), apperr.New(apperr.Conflict, "ALREADY_DECIDED", "x")), 409, "ALREADY_DECIDED", false},
 		{"plain", errors.New("pq: password authentication failed"), 500, "INTERNAL_SERVER_ERROR", false},
 	} {

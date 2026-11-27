@@ -28,6 +28,18 @@ type Config struct {
 	Port            int           `env:"PORT" envDefault:"8080"`
 	LogLevel        slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`
+
+	// Creator Points (intent 0016): the rates and limits the server owns and the app only echoes.
+	// The defaults are the draft 16 proposals (1 point = 10 LAK, minimum 5,000, 1-3 working days).
+	CreatorLAKPerPoint       int64 `env:"CREATOR_LAK_PER_POINT" envDefault:"10"`
+	CreatorMinCashOutPoints  int64 `env:"CREATOR_MIN_CASH_OUT_POINTS" envDefault:"5000"`
+	CreatorPayoutDaysMin     int   `env:"CREATOR_PAYOUT_DAYS_MIN" envDefault:"1"`
+	CreatorPayoutDaysMax     int   `env:"CREATOR_PAYOUT_DAYS_MAX" envDefault:"3"`
+	CreatorViewPointsPer1000 int64 `env:"CREATOR_VIEW_POINTS_PER_1000" envDefault:"100"`
+	CreatorClickPoints       int64 `env:"CREATOR_CLICK_POINTS" envDefault:"2"`
+	// Spec draft 16: 40 s for a Reel, 10 s for a photo; posts are reported as photos until the
+	// platform sends the post kind.
+	CreatorMinWatchSeconds int `env:"CREATOR_MIN_WATCH_SECONDS" envDefault:"10"`
 }
 
 func Load() (Config, error) {
@@ -50,6 +62,18 @@ func (c Config) validate() error {
 	var errs []error
 	if c.DBMaxConns < 1 {
 		errs = append(errs, errors.New("DB_MAX_CONNS must be at least 1"))
+	}
+	for name, v := range map[string]int64{
+		"CREATOR_LAK_PER_POINT": c.CreatorLAKPerPoint, "CREATOR_MIN_CASH_OUT_POINTS": c.CreatorMinCashOutPoints,
+		"CREATOR_PAYOUT_DAYS_MIN": int64(c.CreatorPayoutDaysMin), "CREATOR_VIEW_POINTS_PER_1000": c.CreatorViewPointsPer1000,
+		"CREATOR_CLICK_POINTS": c.CreatorClickPoints, "CREATOR_MIN_WATCH_SECONDS": int64(c.CreatorMinWatchSeconds),
+	} {
+		if v < 1 {
+			errs = append(errs, fmt.Errorf("%s must be at least 1", name))
+		}
+	}
+	if c.CreatorPayoutDaysMax < c.CreatorPayoutDaysMin {
+		errs = append(errs, errors.New("CREATOR_PAYOUT_DAYS_MAX must be at least CREATOR_PAYOUT_DAYS_MIN"))
 	}
 	errs = append(errs,
 		checkSecret("EVENTS_SECRET", c.EventsSecret),

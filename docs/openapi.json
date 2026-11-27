@@ -103,6 +103,485 @@
           "P2"
         ]
       },
+      "CreatorCashOutRequest": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/CreatorPayoutAccount"
+          },
+          "checkWithinDays": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lak": {
+            "type": "integer"
+          },
+          "points": {
+            "type": "integer"
+          },
+          "remainingPoints": {
+            "type": "integer"
+          },
+          "requestedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "requested",
+              "checking",
+              "paid",
+              "rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "points",
+          "lak",
+          "account",
+          "status",
+          "requestedAt",
+          "checkWithinDays",
+          "remainingPoints"
+        ],
+        "type": "object"
+      },
+      "CreatorDelta": {
+        "properties": {
+          "changePct": {
+            "description": "Percent change against the previous period; null when there is none",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "value",
+          "changePct"
+        ],
+        "type": "object"
+      },
+      "CreatorPayoutAccount": {
+        "properties": {
+          "accountName": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last4": {
+            "description": "Last 4 digits only",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bankName",
+          "accountName",
+          "last4"
+        ],
+        "type": "object"
+      },
+      "CreatorPointsOverview": {
+        "properties": {
+          "activityPoints": {
+            "description": "Activity points: shown, never cashable",
+            "type": "integer"
+          },
+          "availablePoints": {
+            "description": "Spendable now: earned views/clicks past the check window, minus cash-outs",
+            "type": "integer"
+          },
+          "daily": {
+            "description": "Last 7 UTC days, oldest first, zero-filled",
+            "items": {
+              "properties": {
+                "clickPoints": {
+                  "type": "integer"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "viewPoints": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "day",
+                "viewPoints",
+                "clickPoints"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "lakPerPoint": {
+            "type": "integer"
+          },
+          "minCashOutPoints": {
+            "type": "integer"
+          },
+          "payoutDays": {
+            "properties": {
+              "max": {
+                "type": "integer"
+              },
+              "min": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "min",
+              "max"
+            ],
+            "type": "object"
+          },
+          "pendingPoints": {
+            "description": "Earned views/clicks still being checked",
+            "type": "integer"
+          },
+          "range": {
+            "properties": {
+              "clickRate": {
+                "type": "number"
+              },
+              "clicks": {
+                "$ref": "#/components/schemas/CreatorSource"
+              },
+              "clicksToPlaces": {
+                "$ref": "#/components/schemas/CreatorDelta"
+              },
+              "comparedTo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "countedViews": {
+                "$ref": "#/components/schemas/CreatorDelta"
+              },
+              "earnedChangePct": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "earnedPoints": {
+                "type": "integer"
+              },
+              "newFollowers": {
+                "$ref": "#/components/schemas/CreatorDelta"
+              },
+              "views": {
+                "$ref": "#/components/schemas/CreatorSource"
+              }
+            },
+            "required": [
+              "earnedPoints",
+              "earnedChangePct",
+              "comparedTo",
+              "views",
+              "clicks",
+              "countedViews",
+              "clicksToPlaces",
+              "clickRate",
+              "newFollowers"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "availablePoints",
+          "pendingPoints",
+          "activityPoints",
+          "lakPerPoint",
+          "minCashOutPoints",
+          "payoutDays",
+          "range",
+          "daily"
+        ],
+        "type": "object"
+      },
+      "CreatorPostPoints": {
+        "properties": {
+          "clicks": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "points": {
+            "type": "integer"
+          },
+          "postId": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "views": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "postId",
+          "title",
+          "kind",
+          "thumbnailUrl",
+          "views",
+          "clicks",
+          "points"
+        ],
+        "type": "object"
+      },
+      "CreatorPostsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreatorPostPoints"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CreatorReelInsights": {
+        "properties": {
+          "audience": {
+            "properties": {
+              "locals": {
+                "type": "integer"
+              },
+              "tourists": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "tourists",
+              "locals"
+            ],
+            "type": "object"
+          },
+          "averageClickRate": {
+            "type": "number"
+          },
+          "avgWatchSeconds": {
+            "type": "integer"
+          },
+          "clickRate": {
+            "type": "number"
+          },
+          "clicks": {
+            "$ref": "#/components/schemas/CreatorSource"
+          },
+          "clicksWentTo": {
+            "items": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "completionRate": {
+            "type": "number"
+          },
+          "countedViews": {
+            "type": "integer"
+          },
+          "dailyViews": {
+            "items": {
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "views": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "day",
+                "views"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lakPerPoint": {
+            "type": "integer"
+          },
+          "minWatchSeconds": {
+            "type": "integer"
+          },
+          "notCounted": {
+            "properties": {
+              "own": {
+                "type": "integer"
+              },
+              "sameViewer": {
+                "type": "integer"
+              },
+              "tooShort": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "tooShort",
+              "sameViewer",
+              "own"
+            ],
+            "type": "object"
+          },
+          "notCountedViews": {
+            "type": "integer"
+          },
+          "pendingPoints": {
+            "type": "integer"
+          },
+          "placeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "points": {
+            "type": "integer"
+          },
+          "postId": {
+            "type": "string"
+          },
+          "postedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "viewSources": {
+            "items": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "views": {
+            "$ref": "#/components/schemas/CreatorSource"
+          }
+        },
+        "required": [
+          "postId",
+          "title",
+          "kind",
+          "thumbnailUrl",
+          "durationSeconds",
+          "postedAt",
+          "placeName",
+          "points",
+          "lakPerPoint",
+          "minWatchSeconds",
+          "pendingPoints",
+          "views",
+          "clicks",
+          "dailyViews",
+          "countedViews",
+          "notCountedViews",
+          "notCounted",
+          "avgWatchSeconds",
+          "completionRate",
+          "clicksWentTo",
+          "clickRate",
+          "averageClickRate",
+          "viewSources",
+          "audience"
+        ],
+        "type": "object"
+      },
+      "CreatorSource": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "points": {
+            "type": "integer"
+          },
+          "rate": {
+            "description": "Views: points per 1,000 counted views. Clicks: points per click.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "points",
+          "count",
+          "rate"
+        ],
+        "type": "object"
+      },
       "Entry": {
         "properties": {
           "amount": {
@@ -1530,6 +2009,476 @@
               }
             },
             "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/creator/points/cash-outs": {
+      "get": {
+        "operationId": "listCreatorCashOuts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "description": "Newest first",
+                      "items": {
+                        "$ref": "#/components/schemas/CreatorCashOutRequest"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "requestCreatorCashOut",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "accountId": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "points": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "points",
+                  "accountId",
+                  "idempotencyKey"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorCashOutRequest"
+                }
+              }
+            },
+            "description": "The idempotencyKey was used before: the first request, nothing debited again"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorCashOutRequest"
+                }
+              }
+            },
+            "description": "Created: points debited and the request recorded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR, BELOW_MINIMUM, INSUFFICIENT_POINTS, NO_PAYOUT_ACCOUNT"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY, CASH_OUT_PAUSED (kill switch payout.all)"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/creator/points/cash-outs/{id}": {
+      "get": {
+        "operationId": "getCreatorCashOut",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorCashOutRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CASH_OUT_NOT_FOUND"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/creator/points/overview": {
+      "get": {
+        "operationId": "getCreatorOverview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "7d",
+                "month",
+                "all"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorPointsOverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/creator/points/payout-account": {
+      "get": {
+        "operationId": "getCreatorPayoutAccount",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "account": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/CreatorPayoutAccount"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "account"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/creator/points/posts": {
+      "get": {
+        "operationId": "getCreatorPosts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "points",
+              "enum": [
+                "points",
+                "views",
+                "clicks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "7d",
+                "month",
+                "all"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorPostsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/creator/points/posts/{postId}/insights": {
+      "get": {
+        "operationId": "getCreatorInsights",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "postId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorReelInsights"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "POST_NOT_FOUND"
           },
           "503": {
             "content": {

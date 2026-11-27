@@ -35,6 +35,43 @@ type AuditLog struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type CreatorCashOut struct {
+	ID              string
+	UserID          string
+	Points          int32
+	Lak             int64
+	AccountID       string
+	Status          string
+	IdempotencyKey  string
+	RequestedAt     pgtype.Timestamptz
+	CheckWithinDays int32
+	RemainingPoints int32
+	EntryID         int64
+}
+
+type CreatorPayoutAccount struct {
+	ID          string
+	UserID      string
+	BankName    string
+	AccountName string
+	Last4       string
+	Verified    bool
+	CreatedAt   pgtype.Timestamptz
+}
+
+type CreatorPointEntry struct {
+	ID          int64
+	UserID      string
+	Points      int32
+	Kind        string
+	Source      string
+	PostID      pgtype.Text
+	Count       int32
+	RuleKey     string
+	AvailableAt pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+}
+
 type FraudWriteOff struct {
 	ID         int64
 	UserID     string

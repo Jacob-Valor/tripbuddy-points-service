@@ -114,6 +114,12 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `GET /internal/v1/kill-switches`, `PUT /internal/v1/kill-switches/{key}` (HMAC with
   `ADMIN_SECRET`, tripbuddy-backend admin only); `GET /internal/v1/feed` (HMAC with `EVENTS_SECRET`,
   backend pull feed, `docs/events.md` §8).
+- Creator Points (intent 0016, decision C1; own tables, never `point_entries`/`wallets`):
+  `/api/v1/creator/points/{overview,posts,posts/{postId}/insights,payout-account,cash-outs[/{id}]}`,
+  Bearer JWT as the wallet, bare JSON bodies. `POST cash-outs` is idempotent on `idempotencyKey` and
+  runs under a per-user advisory lock; kill switch `payout.all` off → 503 `CASH_OUT_PAUSED`. Rates and
+  limits: `CREATOR_*` env (`internal/config/api.go`). Area `internal/creatorpoints` (adapter
+  `pgrepo`, sqlc `creatorpointsdb`).
 - Internal-call HMAC (intent 0015; same recipe as payments and identity): `X-Timestamp` (±300 s),
   `X-Nonce` (single use per secret, `request_nonces`), `X-Signature: sha256=` hex HMAC-SHA256 of
   `METHOD\nPATH?QUERY\nTS\nNONCE\nhex(SHA256(body))` (`docs/events.md` §3, test vector there).
@@ -163,12 +169,12 @@ One package per area; each area owns its rules, its port and its Postgres adapte
 - Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
   wallet, `Reconcile`, `Feed`, `ApplyAdjustment`); `internal/killswitch` (keys, validation, List/Set);
   `internal/monitor` (rules, alert lifecycle, message texts; `internal/monitor/notify` delivers: Telegram, SMS, GitHub dispatch); `internal/adjust` (staff adjustments, second
-  approver); `internal/audit` (audit entry and its checks); `internal/report` (Spec D.9 report).
+  approver); `internal/audit` (audit entry and its checks); `internal/report` (Spec D.9 report); `internal/creatorpoints` (creator balance and cash-out rules).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
   `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
-  `internal/report/pgstore`, `internal/platform/authn/pgnonces`. Each has its own sqlc package
-  (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `noncedb`) generated from
-  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,nonces}.sql`. Only `cmd/*` and other adapters
+  `internal/report/pgstore`, `internal/platform/authn/pgnonces`, `internal/creatorpoints/pgrepo`. Each has its own sqlc package
+  (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `noncedb`, `creatorpointsdb`) generated from
+  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,nonces,creator_points}.sql`. Only `cmd/*` and other adapters
   import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
   the ledger entry in it (`ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment`).
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,

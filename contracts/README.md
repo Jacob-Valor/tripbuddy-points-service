@@ -5,7 +5,7 @@ a contract change: same PR pair rules as `docs/events.md`, and the tests below f
 
 | Path | Owner | Kept honest by |
 |---|---|---|
-| `http/api.openapi.json` | this service (`cmd/api`: wallet, events, feed, kill switches) | `TestRoutesMatchContract` (`internal/api`) |
+| `http/api.openapi.json` | this service (`cmd/api`: wallet, creator points, events, feed, kill switches) | `TestRoutesMatchContract` (`internal/api`) |
 | `http/admin.openapi.json` | this service (`cmd/admin`: staff API) | `TestRoutesMatchContract` (`internal/adminapi`) |
 | `events/points.feed-item.v1.schema.json` | this service (pull feed item, `docs/events.md` §8) | `TestFeedItemMatchesSchema` (`internal/ledger`) |
 | `events/vectors/` | this service: example payloads for consumers' tests | consumers pin them |

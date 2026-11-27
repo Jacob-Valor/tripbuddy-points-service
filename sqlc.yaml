@@ -57,3 +57,11 @@ sql:
         package: noncedb
         out: internal/platform/authn/pgnonces/noncedb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/creator_points.sql
+    gen:
+      go:
+        package: creatorpointsdb
+        out: internal/creatorpoints/pgrepo/creatorpointsdb
+        sql_package: pgx/v5
