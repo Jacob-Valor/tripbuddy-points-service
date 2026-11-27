@@ -3,8 +3,8 @@
 The Python backend owns users, posts and reviews. When something that can move points happens, it
 tells this service through a **transactional outbox** and a **relay**. This file explains the
 contract; the machine-readable parts are in `contracts/` (`post.created` schema and test vectors in
-`contracts/upstream/core/`; the `user.banned` / `user.unbanned` schemas and vectors and the feed
-item in `contracts/events/`). Both sides change them in the same PR pair.
+`contracts/upstream/core/`; the `user.banned` / `user.unbanned` / `user.earning_changed` schemas and
+vectors and the feed item in `contracts/events/`). Both sides change them in the same PR pair.
 
 ```
 request handler ──(same DB transaction)──▶ posts row + points_outbox row
@@ -123,9 +123,9 @@ Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
 
 `outcome` for `post.created` is one of `awarded`, `phone_unverified`, `no_place_tag`,
 `no_new_media`, `caption_too_short`, `daily_post_limit`, `daily_cap_reached`, `already_processed`,
-`paused`, `user_banned`. A post that earns 0 is still a 200: the event was handled. For
-`user.banned` / `user.unbanned` it is `applied` or `stale_version` (§6), with amount 0 and no
-`rule_key`, `entry_id` or `action_day`.
+`paused`, `user_banned`, `not_eligible`. A post that earns 0 is still a 200: the event was handled.
+For `user.banned` / `user.unbanned` / `user.earning_changed` it is `applied` or `stale_version`
+(§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`.
 
 `paused` means a kill switch (`earn.rule.post` or `earn.category.create`, see
 `ops/kill-switches.md`) was off when the event was processed: amount 0, no ledger entry, and the
@@ -136,6 +136,12 @@ turned back on, and it does not use a daily bracket slot. The relay must not res
 checked after `already_processed` and `paused`, before the earn rule, and is the same as `paused`:
 amount 0, no ledger entry, the post decided (not qualified) with outcome `user_banned` in
 `post_decisions`, **never paid later** even after an unban, no daily bracket slot used.
+
+`not_eligible` means the author may not earn (§6 `user.earning_changed` with `can_earn: false`: a
+staff account, or an active vendor or sponsor member) when the event was processed. It is checked
+right after `user_banned` (a banned author gets `user_banned`) and is the same as `paused`: amount
+0, no ledger entry, the post decided (not qualified) with outcome `not_eligible`, **never paid
+later** even after the user can earn again, no daily bracket slot used.
 
 ## 5. Idempotency
 
@@ -152,9 +158,10 @@ Two layers, both inside the one write transaction:
    same `post_id` under a new event id (e.g. after an edit) earns nothing, whether the first
    decision qualified or not; it gets `already_processed`.
 
-User events (`user.banned`, `user.unbanned`) have no `rule_key`; instead the per-user **`version`**
-(T37) orders them: `user_status` keeps the highest version applied, and an event with an equal or
-lower version is answered `stale_version` and changes nothing.
+User events (`user.banned`, `user.unbanned`, `user.earning_changed`) have no `rule_key`; instead the
+per-user **`version`** (T37) orders them: `user_status` and `earn_eligibility` each keep the highest
+version applied, and an event with an equal or lower version is answered `stale_version` and
+changes nothing.
 
 The relay may therefore retry freely, and deliver in any order.
 
@@ -240,6 +247,48 @@ Effect (T4, before 1a):
   banned, read in its write transaction after the wallet lock; the 1a voucher intent carries this.
 - A ban racing a post (both in flight) may still let that post earn, as with a kill switch: the ban
   applies to events processed after it commits.
+
+### `user.earning_changed` — live
+
+Sent by identity when whether a user may earn Buddy Points changes (owner rule 2026-11-27: only
+users and creators earn; staff accounts never earn, and an active member — owner, admin or staff —
+of a vendor or sponsor earns nothing while the membership is active). Delivered like
+`user.banned` (signed, same envelope). Schema: `contracts/events/user.earning_changed.v1.schema.json`.
+
+```json
+{
+  "event_id": "7c3a1f9e-4b2d-4e8a-9f1c-3d5b7a9e2c40",
+  "type": "user.earning_changed",
+  "occurred_at": "2026-11-23T03:15:00Z",
+  "data": {
+    "user_id": "u_42",
+    "can_earn": false,
+    "reason": "vendor_member",
+    "version": 9
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `user_id` | required, non-empty; same value as the JWT `sub` |
+| `can_earn` | required, boolean |
+| `reason` | required, one of `vendor_member`, `sponsor_member`, `staff_account`, `none` |
+| `version` | required, integer ≥ 1: identity's `accounts.status_version`, shared with `user.banned`, so it only goes up per user (T37) |
+| `occurred_at` | RFC 3339 with offset; same [5 min] / [7 days] window as `post.created`, otherwise 422 |
+
+Effect (intent 0018):
+
+- One row per user in `earn_eligibility` (`can_earn`, `reason`, `version`, `event_id`) under the
+  same version guard as `user_status`: higher version → `applied`, equal or lower → 200
+  `stale_version`, nothing changes. A user with no row can earn (a normal user).
+- While `can_earn` is false, every `post.created` of the user gets `not_eligible` (§4): no points,
+  never paid later. After a newer `can_earn: true`, later posts earn again.
+- No points move and no ledger entry is written, so the pull feed (§8) shows nothing.
+- **1a spending:** the voucher spend (not built yet) must also refuse a user whose
+  `earn_eligibility` row has `can_earn = false`, read in its write transaction after the wallet
+  lock; the 1a voucher intent carries this.
+- Points earned before the change stay in the wallet.
 
 ### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
 

@@ -60,6 +60,10 @@ func TestCategoriesMatchTheCheck(t *testing.T) {
 		sqlList(t, migration(t, "00001_ledger.sql"), "category"))
 }
 
+func TestEarnReasonsMatchTheCheck(t *testing.T) {
+	sameSet(t, "earn_eligibility.reason", ledger.EarnReasons, sqlList(t, migration(t, "00016_earn_eligibility.sql"), "reason"))
+}
+
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
 func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 	b, err := os.ReadFile("queries/report.sql")

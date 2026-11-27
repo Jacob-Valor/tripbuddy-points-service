@@ -52,6 +52,11 @@ type Tx interface {
 	// ApplyUserStatus stores s when its version is higher than the stored one (or none is stored);
 	// false means the stored version is equal or higher and nothing changed (T37).
 	ApplyUserStatus(ctx context.Context, s UserStatus) (bool, error)
+	// UserCanEarn reports whether the user's latest earn eligibility allows earning; no row can earn.
+	UserCanEarn(ctx context.Context, userID string) (bool, error)
+	// ApplyEarnEligibility stores e when its version is higher than the stored one (or none is
+	// stored); false means the stored version is equal or higher and nothing changed (T37).
+	ApplyEarnEligibility(ctx context.Context, e EarnEligibility) (bool, error)
 	PostDecidedBefore(ctx context.Context, userID, postID string) (bool, error)
 	CountQualifiedPostsOnDay(ctx context.Context, userID string, day time.Time) (int, error)
 	RecordPostDecision(ctx context.Context, d PostDecision) error
@@ -117,6 +122,15 @@ type PostDecision struct {
 type UserStatus struct {
 	UserID  string
 	Banned  bool
+	Version int64
+	EventID string
+}
+
+// EarnEligibility is one user.earning_changed to store under the version guard.
+type EarnEligibility struct {
+	UserID  string
+	CanEarn bool
+	Reason  string
 	Version int64
 	EventID string
 }

@@ -370,6 +370,39 @@ func (q *Queries) SumCountingEarnOnDay(ctx context.Context, arg SumCountingEarnO
 	return earned, err
 }
 
+const upsertEarnEligibility = `-- name: UpsertEarnEligibility :execrows
+INSERT INTO earn_eligibility (user_id, can_earn, reason, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (user_id) DO UPDATE
+SET can_earn = EXCLUDED.can_earn, reason = EXCLUDED.reason, version = EXCLUDED.version,
+    event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE earn_eligibility.version < EXCLUDED.version
+`
+
+type UpsertEarnEligibilityParams struct {
+	UserID  string
+	CanEarn bool
+	Reason  string
+	Version int64
+	EventID string
+}
+
+// Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when the stored
+// version is equal or higher (stale event, nothing changes).
+func (q *Queries) UpsertEarnEligibility(ctx context.Context, arg UpsertEarnEligibilityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertEarnEligibility,
+		arg.UserID,
+		arg.CanEarn,
+		arg.Reason,
+		arg.Version,
+		arg.EventID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const upsertUserStatus = `-- name: UpsertUserStatus :execrows
 INSERT INTO user_status (user_id, banned, version, event_id, updated_at)
 VALUES ($1, $2, $3, $4, now())
@@ -411,6 +444,20 @@ func (q *Queries) UserBanned(ctx context.Context, userID string) (bool, error) {
 	var banned bool
 	err := row.Scan(&banned)
 	return banned, err
+}
+
+const userCanEarn = `-- name: UserCanEarn :one
+SELECT NOT EXISTS (
+    SELECT 1 FROM earn_eligibility WHERE user_id = $1 AND NOT can_earn
+) AS can_earn
+`
+
+// No row = can earn (a normal user).
+func (q *Queries) UserCanEarn(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRow(ctx, userCanEarn, userID)
+	var can_earn bool
+	err := row.Scan(&can_earn)
+	return can_earn, err
 }
 
 const userEntries = `-- name: UserEntries :many

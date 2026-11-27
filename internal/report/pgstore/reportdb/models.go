@@ -55,6 +55,15 @@ type CreatorEarning struct {
 	CreatedAt      pgtype.Timestamptz
 }
 
+type EarnEligibility struct {
+	UserID    string
+	CanEarn   bool
+	Reason    string
+	Version   int64
+	EventID   string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type FraudWriteOff struct {
 	ID         int64
 	UserID     string

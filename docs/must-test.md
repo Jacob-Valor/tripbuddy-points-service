@@ -55,6 +55,18 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Kill switch is checked before the ban; bad `user_id` / `version` → 422; a failed write rolls back | `TestPausedBeforeBanned`, `TestUserEventRejects`, `TestUserEventRepoFailureRollsBack` (`internal/ledger`) |
 | Schemas and vectors in `contracts/events/` match the payload and the real validation | `TestUserEventSchemasMatchPayload`, `TestUserEventVectors` (`internal/ledger`) |
 
+## Earn eligibility (intent 0018, owner rule 2026-11-27)
+
+| Path / rule | Proven by |
+|---|---|
+| A user with no `earn_eligibility` row earns | `TestEligibleByDefault` (`internal/ledger`), `TestHTTPNotEligibleRefusesEarn` (integration) |
+| Signed `user.earning_changed` `can_earn=false` as `points_app` → next post `not_eligible`, amount 0, no entry, decided not qualified; equal or lower version → `stale_version`, still refused; higher `can_earn=true` → later posts earn, the refused post never does | `TestHTTPNotEligibleRefusesEarn` (integration), `TestNotEligibleRefusesEarn` (`internal/ledger`) |
+| Same `event_id` replays the stored result; reused with a different body → 422, nothing changed | `TestHTTPNotEligibleRefusesEarn`, `TestEarningEventReplayAndReuse` (`internal/ledger`) |
+| Banned wins over `not_eligible`; a kill switch wins over both | `TestHTTPBannedBeforeNotEligible` (integration), `TestBannedBeforeNotEligible` (`internal/ledger`) |
+| Concurrent versions of one user leave the highest; `version` ≥ 1 and the `reason` vocabulary enforced by the columns; Go reasons match the CHECK | `TestConcurrentEarningEventsKeepHighestVersion`, `TestEarnEligibilityChecks` (integration), `TestEarnReasonsMatchTheCheck` (`db`) |
+| Bad `user_id` / `can_earn` / `reason` / `version` → 422; a failed write or read rolls back | `TestEarningEventRejects`, `TestEarningEventRepoFailureRollsBack` (`internal/ledger`) |
+| Schema and vectors match the payload and the real validation; the OpenAPI outcome enum lists every outcome | `TestEarningEventSchemaMatchesPayload`, `TestUserEventVectors`, `TestEventOutcomeEnumMatchesConstants` (`internal/ledger`) |
+
 ## Kill switches (intent 0002)
 
 | Path / rule | Proven by |

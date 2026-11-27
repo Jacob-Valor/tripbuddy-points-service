@@ -9,6 +9,7 @@ a contract change: same PR pair rules as `docs/events.md`, and the tests below f
 | `http/admin.openapi.json` | this service (`cmd/admin`: staff API) | `TestRoutesMatchContract` (`internal/adminapi`) |
 | `events/points.feed-item.v1.schema.json` | this service (pull feed item, `docs/events.md` §8) | `TestFeedItemMatchesSchema` (`internal/ledger`) |
 | `events/user.banned.v1.schema.json`, `events/user.unbanned.v1.schema.json` | this service, as the consumer (T4, T37); tripbuddy-backend's `events` module (T6) adopts them as its producer contract | `TestUserEventSchemasMatchPayload`, `TestUserEventVectors` (`internal/ledger`) run every `user.*` vector through the real validation |
+| `events/user.earning_changed.v1.schema.json` | this service, as the consumer (intent 0018); identity adopts it as its producer contract | `TestEarningEventSchemaMatchesPayload`, `TestUserEventVectors` (`internal/ledger`) |
 | `events/vectors/` | this service: example payloads for consumers' tests (`feed.*`) and producer vectors for the user events (`user.*`, with `expect`) | consumers and the producer pin them |
 | `upstream/core/` | **tripbuddy-backend** (`post.created`): a pinned copy, `core.ref` says from where | `TestUpstreamPostCreatedVectors` (`internal/ledger`) runs every vector through the real validation |
 

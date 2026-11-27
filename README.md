@@ -7,7 +7,8 @@ serves the app's wallet screen. Product spec: current draft named in
 
 Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (intent 0001).
 `user.banned` / `user.unbanned` → a banned user's posts earn nothing (outcome `user_banned`, per-user
-version guard T37, intent 0017). Kill switches for earning (admin API,
+version guard T37, intent 0017). `user.earning_changed` → staff accounts and active vendor or sponsor
+members earn nothing (outcome `not_eligible`, intent 0018). Kill switches for earning (admin API,
 [ops/kill-switches.md](ops/kill-switches.md)) and the transaction monitor `cmd/monitor` with
 Telegram/SMS alerts ([ops/monitor.md](ops/monitor.md)) (intent 0002).
 Built on `feature/points-v4` (intents 0004–0012): the backend pull feed (`docs/events.md` §8),
@@ -31,7 +32,7 @@ flowchart LR
     app --> api
     relay -->|POST /internal/v1/events · HMAC| caddy
     caddy --> svc[points-service · Go]
-    svc --> pg[(Postgres: point_entries, wallets, post_decisions, inbound_events, user_status, fraud_write_offs)]
+    svc --> pg[(Postgres: point_entries, wallets, post_decisions, inbound_events, user_status, earn_eligibility, fraud_write_offs)]
 ```
 
 Inside the service, one package per area: `internal/api` (HTTP) → `internal/ledger` (money rules,
@@ -165,7 +166,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `user.banned`, `user.unbanned` |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `user.banned`, `user.unbanned`, `user.earning_changed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
@@ -187,8 +188,9 @@ Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
 
 A paused earn (kill switch off) is a 200 with outcome `paused`, amount 0: the post is decided and
 never paid later ([docs/events.md](docs/events.md)). A banned author's post is the same with outcome
-`user_banned`; a `user.banned` / `user.unbanned` whose version is not above the stored one is a 200
-with outcome `stale_version` and changes nothing.
+`user_banned`, and an author who may not earn (staff account, vendor or sponsor member) with outcome
+`not_eligible`; a `user.banned` / `user.unbanned` / `user.earning_changed` whose version is not above
+the stored one is a 200 with outcome `stale_version` and changes nothing.
 
 ## Monitor
 

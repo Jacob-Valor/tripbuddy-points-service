@@ -33,6 +33,9 @@ GRANT SELECT, INSERT, DELETE ON request_nonces TO points_app;
 -- User status (00013): user.banned / user.unbanned upsert a row (version guard); the post earn
 -- rule reads it. No DELETE: a ban state is replaced by a newer version, never removed.
 GRANT SELECT, INSERT, UPDATE ON user_status TO points_app;
+-- Earn eligibility (00016): user.earning_changed upserts a row (version guard); the post earn rule
+-- reads it. No DELETE: a state is replaced by a newer version, never removed.
+GRANT SELECT, INSERT, UPDATE ON earn_eligibility TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts

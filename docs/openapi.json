@@ -246,6 +246,22 @@
             "type": "string"
           },
           "outcome": {
+            "description": "post.created: the earn decision (docs/events.md §4); user events: applied or stale_version",
+            "enum": [
+              "awarded",
+              "phone_unverified",
+              "no_place_tag",
+              "no_new_media",
+              "caption_too_short",
+              "daily_post_limit",
+              "daily_cap_reached",
+              "already_processed",
+              "paused",
+              "user_banned",
+              "not_eligible",
+              "applied",
+              "stale_version"
+            ],
             "type": "string"
           },
           "rule_key": {
@@ -1564,7 +1580,7 @@
     },
     "/internal/v1/events": {
       "post": {
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, user.banned and user.unbanned in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, user.banned, user.unbanned and user.earning_changed in contracts/events/",
         "operationId": "postEvent",
         "parameters": [
           {
@@ -1607,6 +1623,9 @@
                   },
                   {
                     "$ref": "../contracts/events/user.unbanned.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/user.earning_changed.v1.schema.json"
                   }
                 ]
               }
