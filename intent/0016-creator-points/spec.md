@@ -28,7 +28,7 @@ Status: draft. Skills applied: none.
 6. Creator points never touch `point_entries`, `wallets` or `cmd/reconcile`.
 
 ## Design
-Migration `00013_creator_points.sql`: `creator_point_entries` (append-only trigger, shape CHECK),
+Migration `00015_creator_points.sql`: `creator_point_entries` (append-only trigger, shape CHECK),
 `creator_payout_accounts`, `creator_cash_outs` (`UNIQUE (user_id, idempotency_key)`). `points_app`
 gets SELECT and INSERT on entries and cash-outs, SELECT on accounts (db/roles.sql). Area
 `internal/creatorpoints` (rules, ports), adapter `creatorpoints/pgrepo` (sqlc package

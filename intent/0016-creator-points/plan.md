@@ -2,7 +2,7 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/migrations/00013_creator_points.sql` (new), `db/roles.sql` (grants), `db/queries/creator_points.sql`
+- `db/migrations/00015_creator_points.sql` (new; 00013 is user_status, 00014 the 1a money tables), `db/roles.sql` (grants), `db/queries/creator_points.sql`
   (new), `sqlc.yaml`; `make sqlc` also adds the three models to every other sqlc package (one schema).
 - `internal/creatorpoints/` (rules, ports: `creatorpoints.go`, `overview.go`, `posts.go`, `cashout.go`),
   `internal/creatorpoints/pgrepo/` (adapter + `creatorpointsdb`).
