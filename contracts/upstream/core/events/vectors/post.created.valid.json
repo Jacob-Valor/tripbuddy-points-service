@@ -1,0 +1,16 @@
+{
+  "expect": "accepted",
+  "event": {
+    "event_id": "7f6c1c1e-4a9b-4a63-9d55-0c2f4f3b8a10",
+    "type": "post.created",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "post_id": "p_123",
+      "user_id": "u_42",
+      "place_tagged": true,
+      "new_media_count": 2,
+      "caption_length": 48,
+      "phone_verified": true
+    }
+  }
+}

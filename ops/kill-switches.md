@@ -1,0 +1,96 @@
+# Kill switches
+
+A kill switch stops one kind of earning (later: redeeming, payouts, games) without a deploy. It
+never moves points: it only stops new ones. Design: `intent/0002-kill-switches-monitor/spec.md`.
+
+A key with no row in `kill_switches` is **on**. Turning a switch off writes the row and one
+append-only `kill_switch_changes` row (who, when, why) in one transaction.
+
+## Keys
+
+| Key | Effect today | Stops |
+|---|---|---|
+| `earn.rule.post` | **live** | post points (`post.created` → outcome `paused`) |
+| `earn.category.create` | **live** | every earn rule in the `create` category (today: posts) |
+| `earn.category.daily`, `earn.category.visit`, `earn.category.play` | stored only | earn rules of that category, when they ship |
+| `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
+| `payout.all` | stored only | vendor payouts, when they ship |
+| `game.wheel`, `game.sponsor.<id>` | stored only | lucky wheel / one sponsor's games, when they ship |
+
+Any other key is rejected with 422 `VALIDATION_ERROR`.
+
+## Which switch for which alert
+
+Alerts come from the monitor ([ops/monitor.md](monitor.md)); each names its full playbook there
+("Playbook per alert", T38). First stop the bleeding, then diagnose.
+
+| Alert | First action | Switch |
+|---|---|---|
+| `points_spike` (P1) | Look at the top earners of the last hour; if it is abuse or a bug | `earn.rule.post` off |
+| `wallet_ledger_mismatch` (P1) | Money bug: stop all writes that can make it worse | `earn.category.create` off (and every live earn key), then `ops/reconcile.md` |
+| `points_day_high` (P2) | Check whether a campaign or holiday explains it; if not, as `points_spike` | `earn.rule.post` off if abuse |
+| `cap_streak` (P2) | Review the user(s) named in the alert; suspend the account in tripbuddy-backend | none (per-user, not a switch) |
+| `events_stalled` (P2) | Check the Python relay and `points_outbox` dead letters in tripbuddy-backend | none |
+
+## What the user sees
+
+While `earn.rule.post` or `earn.category.create` is off, new posts publish normally but earn 0.
+The event reply has outcome `paused`; the post is recorded as decided and is **never paid later**,
+even after the switch is back on (spec, "Areas of concern": product owner confirms). Points already
+earned, balances and the wallet screen are unchanged. Tell support and the product owner in the
+incident channel when you turn a switch off.
+
+## How to toggle
+
+**Normal way: backend admin.** An admin turns the switch in the tripbuddy-backend admin screen;
+the backend checks the admin role and calls this service with its own signed request. The
+admin's user id lands in `changed_by` and the audit table.
+
+**Points dashboard.** Staff with `bp.kill_switch` use the Kill switches screen (staff API
+`PUT /api/v1/admin/kill-switches/{key}`). Turning a switch **off** never asks for more than the
+sign-in, so an abuse wave can always be stopped. Turning it back **on** needs a sign-in at most
+`STEP_UP_MAX_AGE` old (5 min, ID13); an older one answers 403 `STEP_UP_REQUIRED` and the screen
+asks for the authenticator code (`ops/dashboard.md` "Sign-in strength").
+
+**Fallback: `scripts/kill-switch.sh`** (actor defaults to `$USER`; use your admin id) (needs `ADMIN_SECRET`, from the vault; never paste it in chat):
+
+```bash
+export ADMIN_SECRET=…  API_URL=https://<points-host>   # API_URL defaults to http://localhost:8080
+scripts/kill-switch.sh list
+scripts/kill-switch.sh set earn.rule.post off "points spike, abuse suspected" <your-admin-id>
+scripts/kill-switch.sh set earn.rule.post on  "abuse blocked in backend" <your-admin-id>
+```
+
+**Raw API** (what the backend admin screen and the script call): `GET /internal/v1/kill-switches` and
+`PUT /internal/v1/kill-switches/{key}` with body `{"off": true, "reason": "…", "actor_id": "…"}`.
+`reason` is at least 5 characters. Signed like events (`docs/events.md` §3/§7) with
+`ADMIN_SECRET`: `X-Timestamp`, a fresh `X-Nonce` and `X-Signature` over method, path, timestamp,
+nonce and body hash (`scripts/sign.sh`); a GET signs the empty body. Bad, stale or replayed
+signature → 401 `INVALID_SIGNATURE`.
+
+Step-up does not apply to this route: it is signed with `ADMIN_SECRET` and carries no user token,
+so there is no `auth_time` to check. Whoever holds `ADMIN_SECRET` (the backend admin screen, the
+script) can turn a switch on without TOTP; the backend admin screen must do its own step-up before
+it calls (identity draft 3 §6.4, ID13).
+
+## Turning back on
+
+1. The cause is fixed or blocked (fix deployed, accounts suspended, relay restarted).
+2. `/reconcile` passes if money was involved (`ops/reconcile.md`).
+3. Turn on with a reason that says what fixed it; post in the incident channel. In the dashboard,
+   confirm with your authenticator code if it asks (`STEP_UP_REQUIRED`).
+4. Watch the next monitor run (5 min): the alert resolves and a "resolved" message is sent.
+
+Posts made while the switch was off stay unpaid. A goodwill grant, if the product owner wants
+one, is a separate decision (no tool for it yet).
+
+## Audit
+
+Every change: one `kill_switch_changes` row (append-only; triggers reject UPDATE, DELETE and TRUNCATE) and
+one log line with key, off, actor_id and reason.
+
+```sql
+SELECT * FROM kill_switch_changes ORDER BY changed_at DESC LIMIT 50;
+```
+
+Add each use to `docs/lessons.md` ("Kill switch used").

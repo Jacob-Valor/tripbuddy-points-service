@@ -1,0 +1,234 @@
+package internal_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+const module = "github.com/paperplanehq/tripbuddy-points-service"
+
+type pkg struct {
+	ImportPath string
+	Imports    []string // direct, non-test
+	Deps       []string // transitive, non-test
+}
+
+func listPackages(t *testing.T) map[string]pkg {
+	t.Helper()
+	out, err := exec.Command("go", "list", "-deps", "-json", module+"/...").Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			t.Fatalf("go list: %v\n%s", err, ee.Stderr)
+		}
+		t.Fatalf("go list: %v", err)
+	}
+	pkgs := map[string]pkg{}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var p pkg
+		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatalf("decode go list output: %v", err)
+		}
+		if p.ImportPath == module || strings.HasPrefix(p.ImportPath, module+"/") {
+			pkgs[p.ImportPath] = p
+		}
+	}
+	if len(pkgs) < 10 {
+		t.Fatalf("only %d module packages listed", len(pkgs))
+	}
+	return pkgs
+}
+
+func under(path, rel string) bool {
+	full := module + "/" + rel
+	return path == full || strings.HasPrefix(path, full+"/")
+}
+
+func isPgx(path string) bool {
+	return path == "github.com/jackc/pgx/v5" || strings.HasPrefix(path, "github.com/jackc/pgx/v5/")
+}
+
+// Areas and their Postgres adapters. Generated sqlc packages sit inside the adapter that owns them.
+var (
+	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
+		"internal/report"}
+	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgstore", "internal/platform/pgutil",
+		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgstore", "internal/monitor/notify",
+		"internal/platform/authn/pgnonces"}
+)
+
+func isAdapter(path string) bool {
+	for _, a := range adapters {
+		if under(path, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// forbidden is the table of import edges that must not exist, checked transitively (Deps): the
+// importer tree must not reach the imported tree by any path.
+var forbidden = []struct {
+	from, to string
+	why      string
+}{
+	{"internal/api", "internal/monitor", "the API does not run the monitor"},
+	{"internal/earn", "internal/ledger", "earn rules are below the ledger"},
+	{"internal/earn", "internal/killswitch", "earn rules are pure"},
+	{"internal/earn", "internal/monitor", "earn rules are pure"},
+	{"internal/ledger", "internal/killswitch", "the ledger reads switches through its Switches port"},
+	{"internal/ledger", "internal/monitor", "the monitor watches the ledger, not the other way round"},
+	{"internal/killswitch", "internal/ledger", "kill switches are their own area"},
+	{"internal/killswitch", "internal/monitor", "kill switches are their own area"},
+	{"internal/monitor", "internal/ledger", "the monitor reads the ledger's views, not its code"},
+	{"internal/monitor", "internal/killswitch", "the monitor is its own area"},
+	{"internal/platform", "internal/earn", "platform code knows no domain"},
+	{"internal/platform", "internal/ledger", "platform code knows no domain"},
+	{"internal/platform", "internal/killswitch", "platform code knows no domain"},
+	{"internal/platform", "internal/monitor", "platform code knows no domain"},
+	{"internal/platform", "internal/api", "platform code knows no domain"},
+	{"internal/platform", "internal/config", "platform code knows no domain"},
+	{"internal/config", "internal/ledger", "config only reads the environment"},
+	{"internal/config", "internal/killswitch", "config only reads the environment"},
+	{"internal/api", "internal/adjust", "the public API does no staff work (cmd/admin does)"},
+	{"internal/ledger", "internal/adjust", "adjustments sit above the ledger"},
+	{"internal/killswitch", "internal/adjust", "kill switches are their own area"},
+	{"internal/monitor", "internal/adjust", "the monitor is its own area"},
+	{"internal/audit", "internal/ledger", "the audit log records, it knows no area"},
+	{"internal/audit", "internal/adjust", "the audit log records, it knows no area"},
+	{"internal/platform", "internal/adjust", "platform code knows no domain"},
+	{"internal/platform", "internal/audit", "platform code knows no domain"},
+	{"internal/config", "internal/adjust", "config only reads the environment"},
+	{"internal/api", "internal/adminapi", "the public API and the staff API are separate processes"},
+	{"internal/adminapi", "internal/api", "the public API and the staff API are separate processes"},
+	{"internal/platform", "internal/adminapi", "platform code knows no domain"},
+	{"internal/config", "internal/adminapi", "config only reads the environment"},
+	{"internal/report", "internal/ledger", "the report reads the ledger tables through its own queries"},
+	{"internal/report", "internal/adjust", "the report is its own area"},
+	{"internal/api", "internal/report", "reports are staff-only (cmd/admin)"},
+	{"internal/platform", "internal/report", "platform code knows no domain"},
+	{"internal/config", "internal/report", "config only reads the environment"},
+	{"internal/dashboard", "internal/ledger", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/adjust", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/killswitch", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/report", "the dashboard server only serves files"},
+	{"internal/dashboard", "internal/adminapi", "the staff API is its own process"},
+	{"internal/platform", "internal/dashboard", "platform code knows no domain"},
+	// Domains are siblings: none reaches another except through the edges the code needs (adjust →
+	// ledger/audit/earn, killswitch → audit/earn, ledger → earn, report → earn). The rest are denied
+	// in both directions.
+	{"internal/audit", "internal/killswitch", "the audit log records, it knows no area"},
+	{"internal/audit", "internal/report", "the audit log records, it knows no area"},
+	{"internal/audit", "internal/monitor", "the audit log records, it knows no area"},
+	{"internal/audit", "internal/earn", "the audit log records, it knows no area"},
+	{"internal/report", "internal/killswitch", "the report is its own area"},
+	{"internal/report", "internal/monitor", "the report is its own area"},
+	{"internal/report", "internal/audit", "the report is its own area"},
+	{"internal/adjust", "internal/monitor", "adjustments are their own area"},
+	{"internal/adjust", "internal/killswitch", "adjustments are their own area"},
+	{"internal/adjust", "internal/report", "adjustments are their own area"},
+	{"internal/ledger", "internal/audit", "the ledger knows no staff audit"},
+	{"internal/ledger", "internal/report", "the ledger knows no report"},
+	{"internal/killswitch", "internal/report", "kill switches are their own area"},
+	{"internal/monitor", "internal/audit", "the monitor is its own area"},
+	{"internal/monitor", "internal/report", "the monitor is its own area"},
+	{"internal/earn", "internal/audit", "earn rules are pure"},
+	{"internal/earn", "internal/adjust", "earn rules are pure"},
+	{"internal/earn", "internal/report", "earn rules are pure"},
+}
+
+// TestOnlyDashboardEmbedsWeb: the built app (package web) goes into cmd/dashboard only, so the
+// money binaries never carry the front end, and cmd/dashboard never reaches pgx.
+func TestOnlyDashboardEmbedsWeb(t *testing.T) {
+	for name, p := range listPackages(t) {
+		for _, dep := range p.Deps {
+			if dep == module+"/web" && name != module+"/cmd/dashboard" {
+				t.Errorf("%s depends on web", name)
+			}
+			if name == module+"/cmd/dashboard" && isPgx(dep) {
+				t.Errorf("cmd/dashboard depends on %s", dep)
+			}
+		}
+	}
+}
+
+func TestForbiddenEdges(t *testing.T) {
+	pkgs := listPackages(t)
+	for _, e := range forbidden {
+		found := false
+		for name, p := range pkgs {
+			if !under(name, e.from) {
+				continue
+			}
+			found = true
+			for _, dep := range p.Deps {
+				if under(dep, e.to) && !under(dep, e.from) {
+					t.Errorf("%s depends on %s: %s", name, dep, e.why)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no package under %s: update the forbidden-edge table", e.from)
+		}
+	}
+}
+
+// TestDomainStaysPure: the domain packages hold the rules and must not reach HTTP or SQL, even
+// transitively (adapters and test helpers: TestOnlyCmdWiresAdapters, TestNoTestHelpersInBinaries).
+func TestDomainStaysPure(t *testing.T) {
+	pkgs := listPackages(t)
+	for _, d := range domains {
+		name := module + "/" + d
+		p, ok := pkgs[name]
+		if !ok {
+			t.Fatalf("package %s not found", name)
+		}
+		for _, dep := range p.Deps {
+			if dep == "net/http" || dep == "database/sql" || isPgx(dep) {
+				t.Errorf("%s depends on %s", name, dep)
+			}
+		}
+	}
+}
+
+// TestOnlyCmdWiresAdapters: storage adapters are imported only by cmd/* (composition) and by other
+// adapter code (an adapter's own sqlc package, pgutil); pgx stays inside adapters and cmd/*.
+func TestOnlyCmdWiresAdapters(t *testing.T) {
+	for name, p := range listPackages(t) {
+		if under(name, "cmd") {
+			continue
+		}
+		for _, imp := range p.Imports {
+			switch {
+			case isAdapter(imp) && !isAdapter(name):
+				t.Errorf("%s imports adapter %s; only cmd/* wires adapters", name, imp)
+			case isPgx(imp) && !isAdapter(name):
+				t.Errorf("%s imports %s; pgx stays in the adapters", name, imp)
+			case strings.HasSuffix(imp, "db") && isAdapter(imp) && !strings.HasPrefix(imp, name+"/"):
+				t.Errorf("%s imports %s; a sqlc package belongs to its parent adapter only", name, imp)
+			}
+		}
+	}
+}
+
+// TestNoTestHelpersInBinaries: testpg (and testcontainers) never reach non-test code.
+func TestNoTestHelpersInBinaries(t *testing.T) {
+	for name, p := range listPackages(t) {
+		if under(name, "internal/testpg") {
+			continue
+		}
+		for _, dep := range p.Deps {
+			if under(dep, "internal/testpg") || strings.HasPrefix(dep, "github.com/testcontainers/") {
+				t.Errorf("%s depends on %s", name, dep)
+			}
+		}
+	}
+}

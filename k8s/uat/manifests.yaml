@@ -1,0 +1,670 @@
+# tripbuddy-points-service in tripbuddy-points-uat (TechStack draft 13 §6, §8.2). The deploy workflow sets the
+# image tags in kustomization.yaml and applies this folder (kustomize build k8s/uat). Order on every
+# release: Job points-migrate (migrate up, then roles) must finish before the Deployments roll.
+apiVersion: v1
+kind: Service
+metadata:
+  name: points-api
+  labels: {app: points-api, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  selector: {app: points-api}
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: points-admin
+  labels: {app: points-admin, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  selector: {app: points-admin}
+  ports:
+  - port: 8081
+    targetPort: 8081
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: points-dashboard
+  labels: {app: points-dashboard, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  selector: {app: points-dashboard}
+  ports:
+  - port: 8082
+    targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: points-api
+  labels: {app: points-api, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: points-api}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels: {app: points-api, app.kubernetes.io/part-of: tripbuddy-points}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: docr-pull
+      nodeSelector:
+        unit: tripbuddy
+      tolerations:
+      - effect: NoSchedule
+        key: unit
+        operator: Equal
+        value: tripbuddy
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: points-api
+        image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+        command: ["/api"]
+        envFrom:
+        - configMapRef: {name: points-config}
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: DATABASE_URL
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: JWT_SECRET
+        - name: EVENTS_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: EVENTS_SECRET
+        - name: ADMIN_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: ADMIN_SECRET
+        - {name: PORT, value: "8080"}
+        ports:
+          - containerPort: 8080
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 20
+          failureThreshold: 3
+        resources:
+          requests: {cpu: 250m, memory: 128Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: points-admin
+  labels: {app: points-admin, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: points-admin}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels: {app: points-admin, app.kubernetes.io/part-of: tripbuddy-points}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: docr-pull
+      nodeSelector:
+        unit: tripbuddy
+      tolerations:
+      - effect: NoSchedule
+        key: unit
+        operator: Equal
+        value: tripbuddy
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: points-admin
+        image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+        command: ["/admin"]
+        envFrom:
+        - configMapRef: {name: points-config}
+        env:
+        - name: ADMIN_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: ADMIN_DATABASE_URL
+        - {name: PORT, value: "8081"}
+        - {name: DB_MAX_CONNS, value: "2"}
+        # Staff tokens: EdDSA via the backend's JWKS (T4). Only cmd/admin gets JWKS_URL: cmd/api keeps
+        # HS256 (JWT_SECRET) until the app's tokens move to EdDSA, and would refuse HS256 once it is set.
+        - {name: JWKS_URL, value: "http://backend.tripbuddy-uat.svc:8000/.well-known/jwks.json"}
+        # The one iss accepted (ID7). JWKS_STALE_IF_ERROR (24h, ID6) and STEP_UP_MAX_AGE (5m, ID13) keep their defaults.
+        - {name: JWT_ISSUER, value: "https://identity-uat.tripbuddy.co"}
+        # Staff MFA (T36, ID13): off through 0a, on before 1a (ops/dashboard.md "Sign-in strength").
+        - {name: STAFF_REQUIRE_TOTP, value: "false"}
+        ports:
+          - containerPort: 8081
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8081}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8081}
+          periodSeconds: 20
+          failureThreshold: 3
+        resources:
+          requests: {cpu: 250m, memory: 128Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: points-dashboard
+  labels: {app: points-dashboard, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: points-dashboard}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels: {app: points-dashboard, app.kubernetes.io/part-of: tripbuddy-points}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: docr-pull
+      nodeSelector:
+        unit: tripbuddy
+      tolerations:
+      - effect: NoSchedule
+        key: unit
+        operator: Equal
+        value: tripbuddy
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: points-dashboard
+        image: registry.digitalocean.com/paperplane/tripbuddy-points-dashboard:unreleased
+        command: ["/dashboard"]
+        envFrom:
+        - configMapRef: {name: points-config}
+        env:
+        - {name: PORT, value: "8082"}
+        ports:
+          - containerPort: 8082
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8082}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8082}
+          periodSeconds: 20
+          failureThreshold: 3
+        resources:
+          requests: {cpu: 50m, memory: 32Mi}
+          limits: {cpu: "1", memory: 64Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: points-monitor
+  labels: {app: points-monitor, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: points-monitor}
+  # One copy: a second would wait on the advisory lock (ops/monitor.md).
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels: {app: points-monitor, app.kubernetes.io/part-of: tripbuddy-points}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: docr-pull
+      nodeSelector:
+        unit: tripbuddy
+      tolerations:
+      - effect: NoSchedule
+        key: unit
+        operator: Equal
+        value: tripbuddy
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: points-monitor
+        image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+        command: ["/monitor"]
+        envFrom:
+        - configMapRef: {name: points-config}
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: DATABASE_URL
+        - name: TELEGRAM_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: TELEGRAM_BOT_TOKEN
+        - name: TELEGRAM_ONCALL_CHAT_ID
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: TELEGRAM_ONCALL_CHAT_ID
+        - name: TELEGRAM_P2_CHAT_ID
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: TELEGRAM_P2_CHAT_ID
+        - name: ONCALL_PHONES
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: ONCALL_PHONES
+        - name: TELBIZ_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: TELBIZ_CLIENT_ID
+        - name: TELBIZ_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: TELBIZ_SECRET
+        - name: GITHUB_DISPATCH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: GITHUB_DISPATCH_TOKEN
+
+        resources:
+          requests: {cpu: 250m, memory: 128Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-reconcile
+  labels: {app: points-reconcile, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-reconcile, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-reconcile
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/reconcile"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
+# Inbound payload retention (ops/retention.md): 04:00 Lao time, after the 03:00 reconcile.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-retention
+  labels: {app: points-retention, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: {app: points-retention, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-retention
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/retention"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            - name: INBOUND_PAYLOAD_RETENTION
+              value: "2160h"
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-report
+  labels: {app: points-report, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "0 2 1 * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 86400
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-report, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-report
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/report"]
+            env:
+            - name: REPORT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: REPORT_DATABASE_URL
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
+# One Job per release, as the schema owner. ttlSecondsAfterFinished removes it so the next release
+# can create it again (Jobs are immutable). Never `migrate down` in uat (TechStack §8.1).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: points-migrate
+  labels: {app: points-migrate, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {app: points-migrate, app.kubernetes.io/part-of: tripbuddy-points}
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: docr-pull
+      nodeSelector:
+        unit: tripbuddy
+      tolerations:
+      - effect: NoSchedule
+        key: unit
+        operator: Equal
+        value: tripbuddy
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: migrate-up
+        image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+        command: ["/migrate", "up"]
+        env:
+        - name: MIGRATE_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: MIGRATE_DATABASE_URL
+        resources:
+          requests: {cpu: 100m, memory: 64Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+      containers:
+      - name: migrate-roles
+        image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+        command: ["/migrate", "roles"]
+        env:
+        - name: MIGRATE_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: MIGRATE_DATABASE_URL
+        resources:
+          requests: {cpu: 100m, memory: 64Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: points-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: points-api}
+---
+# Public: only the wallet path; everything else is 404 at the ingress. [20] rps per IP.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: points-public
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-tripbuddy
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "2"
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: points-uat.tripbuddy.co
+    http:
+      paths:
+      - path: /api/v1/buddy-points
+        pathType: Prefix
+        backend:
+          service: {name: points-api, port: {number: 8080}}
+  tls:
+  - hosts: [points-uat.tripbuddy.co]
+    secretName: points-public-tls
+---
+# Staff only (D2 open: office/VPN allow-list vs zero-trust). Fails closed: the allow-list admits
+# no one until the CTO sets the office/VPN ranges. Dashboard and staff API share one host, so the
+# browser needs no CORS.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: points-staff
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-tripbuddy
+    nginx.ingress.kubernetes.io/whitelist-source-range: "127.0.0.1/32"
+    nginx.ingress.kubernetes.io/limit-rps: "5"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "4"
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: points-admin-uat.tripbuddy.co
+    http:
+      paths:
+      - path: /api/v1/admin
+        pathType: Prefix
+        backend:
+          service: {name: points-admin, port: {number: 8081}}
+      - path: /
+        pathType: Prefix
+        backend:
+          service: {name: points-dashboard, port: {number: 8082}}
+  tls:
+  - hosts: [points-admin-uat.tripbuddy.co]
+    secretName: points-staff-tls
+---
+# Nothing reaches a points pod unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# cmd/api: the ingress controller (public wallet path) and the backend's pods (/internal: events,
+# feed, kill switches) only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: points-api-ingress
+spec:
+  podSelector:
+    matchLabels: {app: points-api}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: tripbuddy-uat}
+      podSelector:
+        matchExpressions:
+        - {key: app, operator: In, values: [backend, worker]}
+    ports:
+    - port: 8080
+---
+# Staff API and dashboard: the ingress controller only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: points-staff-ingress
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: app, operator: In, values: [points-admin, points-dashboard]}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+    ports:
+    - port: 8081
+    - port: 8082

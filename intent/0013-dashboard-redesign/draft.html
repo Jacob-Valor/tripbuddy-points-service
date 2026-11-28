@@ -1,0 +1,1844 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Buddy Point staff — redesign draft</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<script src="lottie_svg.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Lao:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+/*
+  Design rules (the "locks"):
+  - One accent: TripBuddy yellow, spent only on the primary action, the active nav marker and focus.
+  - One grey family: warm stone. Semantic red/green/orange only for state, never decoration.
+  - Shape: 6px nested (a segment inside its track), 8px controls, 12px surfaces (cards, panels, dialog), pills
+    for status, counts, toggles and avatars. Nothing else (checked mechanically).
+  - Spacing: 4px base (4, 8, 12, 16, 24, 32, 48).
+  - Type: Noto Sans (+ Noto Sans Lao) one family; JetBrains Mono only for ids and keys. Tabular numbers.
+*/
+:root {
+  --font: "Noto Sans", "Noto Sans Lao", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --accent: #ffd23f; --on-accent: #1c1a17;
+  --r-nested: 6px; --r-control: 8px; --r-card: 12px; --r-pill: 999px;
+  /* Type: 8 steps for a dense console; 14 px body. */
+  --fs-2xs: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 24px; --fs-3xl: 32px;
+  --lh-tight: 1.25; --lh-snug: 1.35; --lh-body: 1.55;
+  /* Spacing: 4 px grid (2 px only for hairline insets). */
+  --s-0-5: 2px; --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px; --s-16: 64px;
+  --card-pad: var(--s-5);
+  --dur-fast: 120ms; --dur-base: 200ms; --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --z-sticky: 5; --z-menu: 6; --z-draft: 20; --z-toast: 30; --z-sheet: 35; --z-palette: 40;
+  --accent-hover: #f5c623;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f6f3; --surface: #ffffff; --raised: #fbfaf8; --line: #e7e4de; --line-strong: #d6d2ca;
+  --ink: #1c1a17; --ink-2: #4a4640; --muted: #6b665e;
+  --hover: #f2f0ec; --active-nav: #fff4c7;
+  --red: #c4320a; --on-red: #ffffff; --red-bg: #fdeee8; --green: #136c34; --green-bg: #e8f6ed; --orange: #b45309; --orange-bg: #fdf1e1;
+  --shadow: 0 1px 2px rgba(28,26,23,.06), 0 1px 1px rgba(28,26,23,.04);
+  --shadow-pop: 0 12px 32px rgba(28,26,23,.18), 0 2px 6px rgba(28,26,23,.08);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121110; --surface: #1a1917; --raised: #1f1e1b; --line: #2b2926; --line-strong: #3a3733;
+  --ink: #f2f0ec; --ink-2: #cbc6bd; --muted: #9a958b;
+  --hover: #23211e; --active-nav: #2f2a17;
+  --red: #ff7a59; --on-red: #1c1a17; --red-bg: #3a1d14; --green: #4ade80; --green-bg: #15281b; --orange: #fbbf5a; --orange-bg: #33260f;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --shadow-pop: 0 16px 40px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.4);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--font); background: var(--bg); color: var(--ink); font-size: var(--fs-md); line-height: var(--lh-body); -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--mono); font-size: var(--fs-sm); }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Environment strip: unmistakable on every non-prod screen. */
+.env { height: 28px; display: flex; align-items: center; justify-content: center; gap: var(--s-2); font-size: var(--fs-xs); font-weight: 600;
+  letter-spacing: .02em; background: repeating-linear-gradient(-45deg, var(--orange-bg), var(--orange-bg) 10px, transparent 10px, transparent 20px), var(--raised);
+  color: var(--orange); border-bottom: 1px solid var(--line); }
+
+.app { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: calc(100% - 28px); }
+
+/* Sidebar */
+aside { border-right: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; padding: var(--s-4) var(--s-3); gap: var(--s-6); }
+.brand { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-2); }
+.brand-mark { width: 36px; height: 36px; border-radius: var(--r-control); background: #1c1a17; box-shadow: inset 0 0 0 1px var(--line-strong); display: grid; place-items: center; position: relative; }
+.brand-mark img { width: 24px; height: 24px; }
+.brand-mark::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: var(--r-pill); background: var(--accent); border: 2px solid var(--surface); }
+.brand b { display: block; font-size: var(--fs-lg); line-height: var(--lh-tight); }
+.brand small { color: var(--muted); font-size: var(--fs-xs); }
+.nav-group { display: grid; gap: var(--s-0-5); }
+.nav-label { font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 var(--s-2) var(--s-1); }
+.nav a { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2); border-radius: var(--r-control); color: var(--ink-2); text-decoration: none; position: relative; cursor: pointer; }
+.nav a svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
+.nav a:hover { background: var(--hover); color: var(--ink); }
+.nav a.active { background: var(--active-nav); color: var(--ink); font-weight: 600; }
+.nav a.active::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: var(--r-pill); background: var(--accent); }
+.nav a.active svg { color: var(--ink); }
+.count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 var(--s-2); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; display: grid; place-items: center; background: var(--hover); color: var(--ink-2); }
+.count.hot { background: var(--red); color: var(--on-red); }
+.count.warn { background: var(--orange-bg); color: var(--orange); }
+.me { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-1); }
+.avatar { width: 32px; height: 32px; border-radius: var(--r-pill); background: var(--hover); border: 1px solid var(--line); display: grid; place-items: center; font-weight: 600; font-size: var(--fs-sm); }
+.me div { line-height: var(--lh-tight); } .me small { color: var(--muted); font-size: var(--fs-xs); }
+.icon-btn { margin-left: auto; width: 32px; height: 32px; border-radius: var(--r-control); border: 1px solid transparent; background: none; display: grid; place-items: center; color: var(--muted); }
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.icon-btn svg { width: 20px; height: 20px; }
+.seg { display: flex; background: var(--hover); border-radius: var(--r-control); padding: var(--s-1); gap: var(--s-0-5); }
+.seg button { flex: 1; border: 0; background: none; border-radius: var(--r-nested); padding: var(--s-1) var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); display: flex; align-items: center; justify-content: center; gap: var(--s-2); }
+.seg button svg { width: 16px; height: 16px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+
+/* Main */
+main { overflow: auto; }
+.page { width: 100%; max-width: 1120px; margin: 0 auto; padding: var(--s-8) var(--s-10) var(--s-16); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+.head { display: flex; align-items: flex-end; gap: var(--s-4); }
+.head h1 { margin: 0; font-size: var(--fs-2xl); font-weight: 700; line-height: var(--lh-tight); letter-spacing: -.015em; }
+.head p { margin: var(--s-1) 0 0; color: var(--muted); }
+.head .actions { margin-left: auto; display: flex; gap: var(--s-2); }
+.btn { height: 36px; padding: 0 var(--s-4); border-radius: var(--r-control); border: 1px solid var(--line-strong); background: var(--surface); font-weight: 600; font-size: var(--fs-md); display: inline-flex; align-items: center; gap: var(--s-2); transition: transform .12s cubic-bezier(.23,1,.32,1); }
+.btn:hover { background: var(--hover); }
+.btn:active { transform: scale(.97); }
+.btn svg { width: 16px; height: 16px; }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.danger { background: var(--red); border-color: transparent; color: var(--on-red); }
+.btn.danger-quiet { color: var(--red); }
+.btn.sm { height: 32px; padding: 0 var(--s-3); font-size: var(--fs-sm); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); }
+
+/* Overview: status first */
+.status { padding: var(--card-pad); display: grid; gap: var(--s-4); }
+.status-top { display: flex; align-items: center; gap: var(--s-3); }
+.pulse { width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--red); box-shadow: 0 0 0 4px var(--red-bg); }
+.status h2 { margin: 0; font-size: var(--fs-xl); }
+.status .when { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
+.issue { display: grid; grid-template-columns: auto 1fr auto; gap: var(--s-4); align-items: center; padding: var(--s-4) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--raised); }
+.issue .title { font-weight: 600; }
+.issue .meta { color: var(--muted); font-size: var(--fs-sm); }
+.clear { display: grid; grid-template-columns: 96px 1fr; gap: var(--s-6); align-items: center; padding: var(--s-6); }
+.clear img { width: 96px; height: 96px; object-fit: contain; }
+.clear h2 { margin: 0 0 var(--s-1); font-size: var(--fs-xl); }
+.clear p { margin: 0; color: var(--muted); }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-4); }
+.tile { padding: var(--card-pad); display: grid; gap: var(--s-1); text-decoration: none; color: inherit; cursor: pointer; }
+.tile:hover { border-color: var(--line-strong); }
+.tile .label { color: var(--muted); font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--s-2); }
+.tile .label svg { width: 16px; height: 16px; }
+.tile .value { font-size: var(--fs-3xl); font-weight: 700; line-height: var(--lh-tight); letter-spacing: -.02em; }
+.tile .value.bad { color: var(--red); }
+.tile .value.warn { color: var(--orange); }
+.tile .sub { color: var(--muted); font-size: var(--fs-sm); }
+
+.section-title { display: flex; align-items: baseline; gap: var(--s-3); margin: var(--s-2) 0 calc(-1 * var(--s-2)); }
+.section-title h3 { margin: 0; font-size: var(--fs-lg); }
+.section-title a { margin-left: auto; color: var(--ink-2); font-size: var(--fs-sm); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+
+/* Pills */
+.pill { display: inline-flex; align-items: center; gap: var(--s-2); height: 24px; padding: 0 var(--s-2); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-pill); background: currentColor; }
+.pill.ok { color: var(--green); background: var(--green-bg); }
+.pill.bad { color: var(--red); background: var(--red-bg); }
+.pill.warn { color: var(--orange); background: var(--orange-bg); }
+.pill.idle { color: var(--muted); background: var(--hover); }
+.sev { font-family: var(--mono); font-weight: 600; font-size: var(--fs-xs); padding: var(--s-0-5) var(--s-2); border-radius: var(--r-pill); background: var(--orange-bg); color: var(--orange); }
+
+/* Tables */
+.toolbar { display: flex; gap: var(--s-3); align-items: center; }
+.search { flex: 0 1 320px; height: 36px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); color: var(--muted); }
+.search svg { width: 16px; height: 16px; }
+.search input { border: 0; outline: 0; background: none; font: inherit; color: var(--ink); width: 100%; }
+.tabs { display: flex; gap: var(--s-1); flex-wrap: wrap; }
+.tabs button { height: 32px; padding: 0 var(--s-3); border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); font-size: var(--fs-sm); color: var(--ink-2); display: flex; align-items: center; gap: var(--s-2); }
+.tabs button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 600; }
+.tabs .n { font-size: var(--fs-xs); color: inherit; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); background: var(--raised); }
+th:first-child { border-top-left-radius: var(--r-card); } th:last-child { border-top-right-radius: var(--r-card); }
+td { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--hover); }
+.right { text-align: right; }
+.stack { display: grid; line-height: var(--lh-snug); } .stack small { color: var(--muted); font-size: var(--fs-xs); }
+.id { display: inline-flex; align-items: center; gap: var(--s-2); }
+.id .copy { opacity: 0; width: 24px; height: 24px; border: 0; background: none; color: var(--muted); border-radius: var(--r-control); display: grid; place-items: center; }
+.id .copy svg { width: 16px; height: 16px; }
+tr:hover .id .copy { opacity: 1; }
+.pts { font-weight: 600; }
+.pts.plus { color: var(--green); } .pts.minus { color: var(--red); }
+.people { color: var(--ink-2); font-size: var(--fs-sm); } .people span { color: var(--muted); }
+
+/* Kill switches */
+.group { overflow: hidden; }
+.group-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); background: var(--raised); }
+.group-head h3 { margin: 0; font-size: var(--fs-md); }
+.group-head small { color: var(--muted); }
+.sw-row { display: grid; grid-template-columns: 1fr auto auto; gap: var(--s-6); align-items: center; padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
+.sw-row:last-child { border-bottom: 0; }
+.sw-row.off { background: linear-gradient(90deg, var(--red-bg), transparent 60%); box-shadow: inset 3px 0 0 var(--red); }
+.sw-row .key { font-family: var(--mono); font-size: var(--fs-sm); font-weight: 500; }
+.sw-row .why { color: var(--muted); font-size: var(--fs-sm); }
+.toggle { width: 40px; height: 24px; border-radius: var(--r-pill); border: 0; padding: var(--s-0-5); background: var(--green); position: relative; }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 18px; width: 20px; height: 20px; border-radius: var(--r-pill); background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left .18s cubic-bezier(.23,1,.32,1); }
+.toggle[aria-checked="false"] { background: var(--line-strong); }
+.toggle[aria-checked="false"]::after { left: 2px; }
+.note { display: flex; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-card); background: var(--raised); border: 1px dashed var(--line-strong); color: var(--ink-2); font-size: var(--fs-sm); }
+.note svg { width: 20px; height: 20px; flex: none; color: var(--muted); margin-top: 1px; }
+
+/* Dialog */
+.scrim { position: fixed; inset: 0; background: rgba(18,17,16,.45); display: none; place-items: center; z-index: 10; }
+.scrim.open { display: grid; animation: fade .18s cubic-bezier(.23,1,.32,1); }
+.dialog { width: min(460px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-pop); padding: var(--s-6); display: grid; gap: var(--s-4); animation: pop .2s cubic-bezier(.23,1,.32,1); }
+.dialog h2 { margin: 0; font-size: var(--fs-xl); }
+.dialog p { margin: 0; color: var(--ink-2); }
+.change { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--s-3); align-items: center; padding: var(--s-3); border-radius: var(--r-card); background: var(--raised); border: 1px solid var(--line); }
+.change .arrow { color: var(--muted); }
+.field { display: grid; gap: var(--s-2); }
+.field label { font-weight: 600; font-size: var(--fs-sm); }
+.field textarea { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-control); padding: var(--s-3) var(--s-3); min-height: 72px; resize: vertical; }
+.field small { color: var(--muted); font-size: var(--fs-xs); }
+.dialog .row { display: flex; gap: var(--s-2); justify-content: flex-end; }
+@keyframes fade { from { opacity: 0 } }
+@keyframes pop { from { opacity: 0; transform: scale(.96) } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+
+/* Mascots: rare, friendly moments only (sign-in, all clear, empty results, a restored switch). */
+.buddy { display: block; }
+.clear { grid-template-columns: 300px 1fr; }
+.clear .buddy { width: 300px; height: 66px; }
+.empty { display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-10) var(--s-6); text-align: center; }
+.empty .buddy { width: 112px; height: 112px; }
+.empty h3 { margin: 0; font-size: var(--fs-lg); } .empty p { margin: 0; color: var(--muted); max-width: 360px; }
+.toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 30; display: none; align-items: center; gap: var(--s-3);
+  padding: var(--s-3) var(--s-4) var(--s-3) var(--s-3); border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop); font-weight: 500; }
+.toast.open { display: flex; animation: rise .24s cubic-bezier(.23,1,.32,1); }
+.toast .buddy { width: 40px; height: 40px; }
+.toast .dot { width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--muted); margin: 0 var(--s-2) 0 var(--s-2); }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 8px) } }
+.login { position: fixed; inset: 28px 0 0; z-index: 15; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: var(--s-4); overflow: hidden; isolation: isolate; }
+.login-dots { position: absolute; inset: 0; z-index: -1; background-image: radial-gradient(var(--line-strong) 1.2px, transparent 1.6px); background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 50%, #000 30%, transparent 80%); mask-image: radial-gradient(ellipse 70% 65% at 50% 50%, #000 30%, transparent 80%); }
+.login-route { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; color: var(--line-strong); }
+/* Ambient motion (sign-in is rare, so a little delight is allowed): dashes drift along the route, a dot travels it,
+   pins bob 3 px. Transform / dash offset only, linear and slow; off under Reduce Motion. */
+.login-route .dash { animation: route-drift 1.6s linear infinite; }
+.login-route .pin { transform-box: fill-box; transform-origin: 50% 100%; animation: pin-bob 3.2s cubic-bezier(.45, 0, .55, 1) infinite alternate; }
+.login-route .pin.late { animation-delay: -1.6s; }
+@keyframes route-drift { to { stroke-dashoffset: -12; } }
+@keyframes pin-bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .login-route .dash, .login-route .pin { animation: none; } .login-route .traveller { display: none; } }
+.login .login-card { position: relative; box-shadow: 0 1px 2px rgba(28,26,23,.06), 0 12px 32px -8px rgba(28,26,23,.14); }
+[data-theme="dark"] .login .login-card { box-shadow: 0 1px 2px rgba(0,0,0,.4), 0 16px 40px -8px rgba(0,0,0,.6); }
+.login .login-foot { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+@media (max-width: 600px) { .login .login-card { width: calc(100vw - 2 * var(--s-4)); padding: var(--s-6); } .login-route { opacity: .6; } }
+.login-card { width: 400px; display: grid; gap: var(--s-5); padding: var(--s-8); }
+.login-buddies { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-1); }
+.login-buddies .buddy { width: 100%; aspect-ratio: 1; min-width: 0; }
+.buddy.stack { position: relative; } .buddy.stack .layer { position: absolute; inset: 0; }
+.login h1 { margin: 0; font-size: var(--fs-2xl); text-align: center; } .login p { margin: calc(-1 * var(--s-3)) 0 0; color: var(--muted); text-align: center; }
+.login .field input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-control); height: 40px; padding: 0 var(--s-3); }
+.login .btn.primary { height: 40px; justify-content: center; }
+.gallery { display: grid; gap: var(--s-4); }
+.g-row { padding: var(--s-4) var(--s-5); }
+.g-row h3 { margin: 0 0 var(--s-3); font-size: var(--fs-md); display: flex; gap: var(--s-2); align-items: baseline; } .g-row h3 small { color: var(--muted); font-weight: 400; }
+.g-grid { display: grid; grid-template-columns: repeat(var(--cols, 10), minmax(0, 1fr)); gap: var(--s-1); }
+.g-cell { display: grid; justify-items: center; gap: var(--s-0-5); padding: var(--s-2) var(--s-1); border-radius: var(--r-control); cursor: pointer; border: 0; background: none; font: inherit; color: inherit; }
+.g-cell:hover { background: var(--hover); }
+.g-cell .buddy { width: 100%; max-width: 76px; aspect-ratio: 1; height: auto; }
+.g-cell.ink .buddy { background: #1c1a17; border-radius: var(--r-card); }
+.g-cell.wide { grid-column: span 5; } .g-cell.wide .buddy { width: 100%; max-width: none; aspect-ratio: auto; height: 76px; }
+.g-cell span { font-size: var(--fs-xs); color: var(--muted); font-family: var(--mono); }
+
+
+/* Loading: skeletons keep the final layout's shape (text turns into bars of the same size). */
+.bar { display: inline-block; height: 12px; border-radius: var(--r-nested); background: var(--hover); }
+[data-view="loading"] .bar, [data-view="loading"] .tile .value, [data-view="loading"] .tile .sub, [data-view="loading"] tbody td > * {
+  color: transparent !important; background: var(--hover) !important; border-radius: var(--r-nested); animation: shimmer 1.2s ease-in-out infinite; box-shadow: none; }
+[data-view="loading"] tbody td * { color: transparent !important; background: transparent; }
+[data-view="loading"] tbody td:not(:has(*)) { color: transparent !important; background: linear-gradient(var(--hover), var(--hover)) no-repeat 16px 50% / 55% 12px; animation: shimmer 1.2s ease-in-out infinite; }
+[data-view="loading"] tbody td.right:not(:has(*)) { background-position: calc(100% - 16px) 50%; background-size: 48px 12px; }
+[data-view="loading"] .tile .value { width: 48px; }
+[data-view="loading"] tbody td > *::before { visibility: hidden; }
+[data-view="loading"] .count { visibility: hidden; }
+@keyframes shimmer { 50% { opacity: .55 } }
+/* Offline: keep the last data, say how old it is, pause actions. */
+.offline { display: grid; grid-template-columns: auto 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-4) var(--s-4); background: var(--red-bg); border-color: transparent; }
+.offline > svg { width: 20px; height: 20px; color: var(--red); }
+.offline .title { font-weight: 600; } .offline .meta { color: var(--ink-2); font-size: var(--fs-sm); }
+[data-view="offline"] .tile .value::after { content: " · stale"; font-size: var(--fs-xs); font-weight: 600; color: var(--red); letter-spacing: 0; }
+.btn:disabled, .toggle:disabled { opacity: .45; cursor: not-allowed; }
+a.btn { text-decoration: none; color: inherit; }
+.tile, .nav a { outline-offset: 2px; }
+.table-wrap { overflow-x: auto; border-radius: var(--r-card); }
+.table-wrap table { min-width: 760px; }
+.stack, .people, .pts, .id, td.num { white-space: nowrap; }
+.table-wrap td:nth-child(4) { min-width: 200px; }
+
+/* Narrower screens: icon rail below 1100 px, stacked actions below 820 px. */
+@media (max-width: 1100px) {
+  .app { grid-template-columns: 72px minmax(0, 1fr); }
+  aside { padding: var(--s-4) var(--s-3); align-items: center; }
+  .brand { padding: var(--s-1) 0; } .brand > div:last-child, .nav-label, .nav .t { display: none; }
+  .nav-group { justify-items: center; width: 100%; }
+  .nav a { width: 44px; height: 40px; justify-content: center; padding: 0; }
+  .nav a.active::before { left: -10px; }
+  .nav a .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; font-size: var(--fs-2xs); padding: 0 var(--s-1); }
+  .page { padding: var(--s-8) var(--s-6) 96px; }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .head { flex-wrap: wrap; } .head .actions { margin-left: 0; }
+}
+@media (max-width: 820px) {
+  .tiles { grid-template-columns: 1fr; }
+  .tile { grid-template-columns: 1fr auto; align-items: center; } .tile .label { grid-column: 1 / -1; } .tile .value { grid-row: 2; } .tile .sub { grid-row: 2; justify-self: end; text-align: right; }
+  .issue, .offline { grid-template-columns: auto 1fr; }
+  .issue > :last-child, .offline > .btn { grid-column: 1 / -1; justify-self: end; }
+  .toolbar { flex-wrap: wrap; } .toolbar .search { flex: 1 1 100%; margin-left: 0 !important; }
+  .clear { grid-template-columns: 1fr; justify-items: start; }
+  .sw-row { grid-template-columns: 1fr auto; } .sw-row .pill { display: none; }
+  .g-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; } .g-cell.wide { grid-column: span 5; }
+  .draft { left: 88px; right: 8px; overflow-x: auto; }
+}
+
+
+/* Top bar: breadcrumb, one global search (⌘K), alerts, account menu. Solid surface, sticky in the scroll area. */
+main { display: flex; flex-direction: column; scroll-padding-top: 72px; }
+.topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--s-4); height: 56px; padding: 0 var(--s-6);
+  background: var(--surface); border-bottom: 1px solid var(--line); flex: none; }
+.crumbs { display: flex; align-items: center; gap: var(--s-2); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; min-width: 0; }
+.crumbs svg { width: 16px; height: 16px; } .crumbs b { color: var(--ink); font-weight: 600; }
+.gsearch { flex: 0 1 420px; margin: 0 auto; height: 36px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-3); border-radius: var(--r-control);
+  border: 1px solid var(--line-strong); background: var(--raised); color: var(--muted); text-align: left; }
+.gsearch:hover { border-color: var(--muted); background: var(--surface); }
+.gsearch svg { width: 16px; height: 16px; flex: none; } .gsearch .ph { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+kbd { font: 600 11px/1 var(--font); padding: var(--s-1) var(--s-2); border-radius: var(--r-nested); border: 1px solid var(--line-strong); background: var(--surface); color: var(--muted); }
+.tb-right { display: flex; align-items: center; gap: var(--s-2); }
+.tb-bell { position: relative; width: 36px; height: 36px; margin: 0; color: var(--ink-2); }
+.tb-bell svg { width: 20px; height: 20px; }
+.dot-count { position: absolute; top: 1px; right: -1px; min-width: 16px; height: 16px; line-height: 1; padding: 0 var(--s-1); border-radius: var(--r-pill); background: var(--red); color: var(--on-red);
+  font-size: var(--fs-2xs); font-weight: 700; display: grid; place-items: center; border: 2px solid var(--surface); box-sizing: content-box; }
+.menu-wrap { position: relative; }
+.me-btn { height: 36px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-1); border-radius: var(--r-pill); border: 1px solid transparent; background: none; }
+.me-btn:hover, .me-btn[aria-expanded="true"] { background: var(--hover); }
+.me-btn .avatar { width: 28px; height: 28px; font-size: var(--fs-xs); } .me-btn > svg { width: 16px; height: 16px; color: var(--muted); }
+.me-name { font-weight: 600; font-size: var(--fs-sm); }
+.menu { position: absolute; right: 0; top: calc(100% + 8px); width: 280px; padding: var(--s-2); display: grid; gap: var(--s-2); background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-card); box-shadow: var(--shadow-pop); transform-origin: top right; animation: grow .16s cubic-bezier(.23,1,.32,1); z-index: 6; }
+.menu-head { display: flex; gap: var(--s-3); align-items: center; padding: var(--s-1) var(--s-1) var(--s-2); border-bottom: 1px solid var(--line); }
+.menu-head div { display: grid; line-height: var(--lh-snug); } .menu-head small { color: var(--muted); font-size: var(--fs-xs); }
+.menu-label { font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 var(--s-1); margin-bottom: calc(-1 * var(--s-1)); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
+.menu-item { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 var(--s-2); border: 0; background: none; border-radius: var(--r-control); text-align: left; }
+a.menu-item { color: inherit; text-decoration: none; }
+.menu-item:hover { background: var(--hover); } .menu-item svg { width: 16px; height: 16px; color: var(--muted); }
+@keyframes grow { from { opacity: 0; transform: scale(.95) } }
+
+/* Search palette: an overlay over the still-visible screen. */
+.palette-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(18,17,16,.4); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+.palette-scrim:not([hidden]) { animation: fade .14s ease-out; }
+.palette { width: min(640px, calc(100vw - 32px)); max-height: 70vh; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-card); box-shadow: var(--shadow-pop); overflow: hidden; animation: pop .18s cubic-bezier(.23,1,.32,1); }
+.palette-input { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); height: 56px; border-bottom: 1px solid var(--line); }
+.palette-input svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
+.palette-input input { flex: 1; height: 100%; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-lg); color: var(--ink); }
+.pal-list { overflow: auto; padding: var(--s-2); }
+.pal-group { font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: var(--s-3) var(--s-2) var(--s-1); }
+.pal-item { display: grid; grid-template-columns: 32px 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-2); border-radius: var(--r-control); cursor: pointer; }
+.pal-item[aria-selected="true"] { background: var(--hover); }
+.pal-item .ic { width: 32px; height: 32px; border-radius: var(--r-control); display: grid; place-items: center; background: var(--raised); border: 1px solid var(--line); color: var(--ink-2); }
+.pal-item .ic svg { width: 16px; height: 16px; }
+.pal-item .tt { min-width: 0; } .pal-item .tt b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-item .tt small { display: block; color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-item .go { color: var(--muted); opacity: 0; } .pal-item .go svg { width: 16px; height: 16px; }
+.pal-item[aria-selected="true"] .go { opacity: 1; }
+.pal-item mark { background: var(--active-nav); color: inherit; border-radius: 2px; }
+.pal-empty { display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-6) var(--s-6) var(--s-8); text-align: center; }
+.pal-empty .buddy { width: 96px; height: 96px; } .pal-empty .hint { color: var(--muted); font-size: var(--fs-sm); }
+.palette-foot { display: flex; gap: var(--s-4); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-xs); background: var(--raised); }
+.palette-foot kbd { margin-right: var(--s-1); }
+.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 30% { box-shadow: inset 0 0 0 2px var(--accent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+
+@media (max-width: 1100px) { .topbar { padding: 0 var(--s-4); } .me-name { display: none; } }
+@media (max-width: 820px) {
+  .crumbs #crumb-group, .crumbs svg { display: none; }
+  .gsearch { flex: 0 0 36px; width: 36px; padding: 0; justify-content: center; margin: 0 0 0 auto; } .gsearch .ph, .gsearch kbd { display: none; }
+  .palette-scrim { padding-top: var(--s-4); } .palette-foot { display: none; }
+}
+
+
+/* ---- Detail pages (review adjustment, refund) */
+.back { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--ink-2); text-decoration: none; font-size: var(--fs-sm); margin-bottom: calc(-1 * var(--s-3)); width: fit-content; }
+.back svg { width: 16px; height: 16px; } .back:hover { color: var(--ink); }
+.h1-mono { font-size: var(--fs-xl); font-weight: 500; }
+.muted { color: var(--muted); } .link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.callout { display: grid; grid-template-columns: auto 1fr; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-card); background: var(--raised); border: 1px solid var(--line); color: var(--ink-2); }
+.callout svg { width: 20px; height: 20px; margin-top: var(--s-0-5); color: var(--muted); } .callout b { color: var(--ink); }
+.callout.warn { background: var(--orange-bg); border-color: transparent; } .callout.warn svg { color: var(--orange); }
+.callout.bad { background: var(--red-bg); border-color: transparent; } .callout.bad svg { color: var(--red); }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-6); align-items: start; }
+.col { display: grid; gap: var(--s-4); min-width: 0; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.side .facts { grid-template-columns: 1fr; }
+.fact { display: grid; gap: var(--s-0-5); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
+.facts .fact:nth-child(odd) { border-right: 1px solid var(--line); } .side .facts .fact { border-right: 0; }
+.facts .fact:nth-last-child(-n+2) { border-bottom: 0; } .side .facts .fact:nth-last-child(2) { border-bottom: 1px solid var(--line); }
+.fact > span { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.fact b { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; } .fact small { color: var(--muted); font-size: var(--fs-sm); }
+.wallet-effect { overflow: hidden; } .we-head { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-4) var(--s-5) 0; }
+.we-head h3, .decide h3, .timeline h3, .step-card h3 { margin: 0; font-size: var(--fs-lg); } .we-head small { color: var(--muted); }
+.we-row { display: grid; grid-template-columns: auto auto auto 1fr; gap: var(--s-4); align-items: center; padding: var(--s-3) var(--s-5) var(--s-4); }
+.we-row > div:not(.we-bar) { display: grid; } .we-row span { color: var(--muted); font-size: var(--fs-xs); } .we-row b { font-size: var(--fs-2xl); font-weight: 700; }
+.arrow-r { width: 20px; height: 20px; color: var(--muted); }
+.we-bar { height: 8px; border-radius: var(--r-pill); background: var(--hover); display: flex; overflow: hidden; }
+.we-bar i { display: block; background: var(--line-strong); } .we-bar i.add { background: var(--green); opacity: .8; }
+.wallet-effect .table-wrap { border-top: 1px solid var(--line); border-radius: 0; } .wallet-effect .table-wrap table { min-width: 420px; }
+.decide { padding: var(--card-pad); display: grid; gap: var(--s-3); } .decide p { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
+.btn.wide { width: 100%; justify-content: center; height: 40px; }
+.timeline { padding: var(--card-pad); } .timeline ol { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: 0; }
+.timeline li { position: relative; padding: 0 0 var(--s-4) var(--s-6); display: grid; } .timeline li:last-child { padding-bottom: 0; }
+.timeline li::before { content: ""; position: absolute; left: 4px; top: 6px; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--line-strong); }
+.timeline li:not(:last-child)::after { content: ""; position: absolute; left: 7px; top: 18px; bottom: 2px; width: 2px; background: var(--line); }
+.timeline li.done::before { background: var(--green); } .timeline li.closed::before { background: var(--muted); } .timeline li.now::before { background: var(--accent); box-shadow: 0 0 0 4px var(--active-nav); }
+.timeline li b { font-weight: 500; font-size: var(--fs-md); } .timeline li small { color: var(--muted); font-size: var(--fs-xs); }
+.tag2 { display: inline-block; margin-left: var(--s-1); font-size: var(--fs-2xs); font-weight: 600; color: var(--ink-2); border: 1px solid var(--line-strong); border-radius: var(--r-pill); padding: 1px var(--s-2); }
+.stepper { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-2); }
+.stepper li { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); border-radius: var(--r-card); border: 1px solid var(--line); background: var(--surface); }
+.stepper .dot { grid-row: span 2; width: 28px; height: 28px; border-radius: var(--r-pill); display: grid; place-items: center; font-size: var(--fs-xs); font-weight: 700; background: var(--hover); color: var(--muted); }
+.stepper b { font-size: var(--fs-md); } .stepper small { color: var(--muted); font-size: var(--fs-xs); }
+.stepper li.now { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } .stepper li.now .dot { background: var(--accent); color: var(--on-accent); }
+.stepper li.done .dot { background: var(--green-bg); color: var(--green); }
+.step-card { padding: var(--card-pad); display: grid; gap: var(--s-4); }
+.money-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); }
+.money-grid > div { display: grid; gap: var(--s-0-5); padding: var(--s-3); border-radius: var(--r-card); background: var(--raised); border: 1px solid var(--line); min-width: 0; }
+.money-grid span { color: var(--muted); font-size: var(--fs-xs); } .money-grid b { font-size: var(--fs-lg); overflow-wrap: anywhere; } .money-grid small { color: var(--muted); font-size: var(--fs-xs); }
+.amount-row { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.amount-in, .text-in { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-control); height: 40px; padding: 0 var(--s-3); }
+.amount-in { width: 180px; font-size: var(--fs-lg); font-weight: 600; text-align: right; } .text-in { width: 100%; }
+.amount-in[aria-invalid="true"] { border-color: var(--red); }
+#rf-amount-note.bad, .preview.bad { color: var(--red); } #rf-amount-note.two { color: var(--orange); }
+.row-actions { display: flex; gap: var(--s-2); justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.hint-inline { color: var(--muted); font-size: var(--fs-sm); margin-right: auto; }
+.payee { border: 1px solid var(--line); border-radius: var(--r-card); background: var(--raised); }
+.payee-hidden { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-4); } .payee-hidden > div { display: grid; flex: 1; } .payee-hidden small { color: var(--muted); font-size: var(--fs-sm); }
+.payee-shown { display: grid; padding: var(--s-2) var(--s-4) var(--s-3); }
+.pf { display: grid; grid-template-columns: 140px 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.pf span { color: var(--muted); font-size: var(--fs-sm); } .pf b { font-size: var(--fs-lg); }
+.audit { color: var(--muted); font-size: var(--fs-xs); padding-top: var(--s-2); }
+.copy-btn { width: 32px; height: 32px; border: 0; background: none; color: var(--muted); border-radius: var(--r-control); display: grid; place-items: center; }
+.copy-btn:hover { background: var(--hover); color: var(--ink); } .copy-btn svg { width: 16px; height: 16px; }
+.drop { display: flex; gap: var(--s-3); align-items: center; padding: var(--s-4); border: 1px dashed var(--line-strong); border-radius: var(--r-card); cursor: pointer; background: var(--surface); }
+.drop:hover { background: var(--hover); } .drop svg { width: 24px; height: 24px; color: var(--muted); } .drop span { display: grid; } .drop small { color: var(--muted); font-size: var(--fs-sm); }
+.file-chip { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--green-bg); color: var(--ink); font-size: var(--fs-sm); }
+.file-chip > svg { width: 16px; height: 16px; color: var(--green); } .file-chip span { flex: 1; }
+.check { display: flex; gap: var(--s-3); align-items: center; font-size: var(--fs-md); } .check input { width: 20px; height: 20px; accent-color: #1c1a17; }
+.done-card { grid-template-columns: 120px 1fr; align-items: center; } .done-card .buddy { width: 120px; height: 120px; } .done-card p { margin: var(--s-2) 0 0; color: var(--ink-2); }
+
+/* ---- Side sheet (new adjustment): a short task over the list */
+.sheet-scrim { position: fixed; inset: 0; z-index: 35; background: rgba(18,17,16,.4); display: flex; justify-content: flex-end; }
+.sheet-scrim:not([hidden]) { animation: fade .16s ease-out; }
+.sheet { width: min(440px, 100vw); height: 100%; background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow-pop); display: flex; flex-direction: column;
+  animation: slide-in .22s cubic-bezier(.23,1,.32,1); }
+@keyframes slide-in { from { transform: translateX(24px); opacity: 0 } }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); } .sheet-head h2 { margin: 0; font-size: var(--fs-xl); }
+.sheet-body { flex: 1; overflow: auto; padding: var(--s-5); display: grid; gap: var(--s-5); align-content: start; }
+.sheet-body .field textarea { min-height: 88px; }
+.sheet-foot { display: flex; gap: var(--s-2); justify-content: flex-end; padding: var(--s-4) var(--s-5); border-top: 1px solid var(--line); }
+.user-found { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--raised); margin-top: var(--s-2); }
+.user-found div { display: grid; flex: 1; line-height: var(--lh-snug); } .user-found small { color: var(--muted); font-size: var(--fs-xs); }
+.preview { display: grid; gap: var(--s-0-5); padding: var(--s-3) var(--s-3); border-radius: var(--r-card); background: var(--raised); border: 1px solid var(--line); margin-top: var(--s-2); font-size: var(--fs-sm); }
+.preview b { font-size: var(--fs-lg); } .preview .rule { color: var(--muted); } .preview.two .rule { color: var(--orange); }
+
+@media (max-width: 1100px) { .two-col { grid-template-columns: 1fr; } .stepper { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 820px) { .facts, .money-grid { grid-template-columns: 1fr; } .facts .fact { border-right: 0 !important; border-bottom: 1px solid var(--line) !important; } .facts .fact:last-child { border-bottom: 0 !important; }
+  .we-row { grid-template-columns: auto auto auto; } .we-bar { grid-column: 1 / -1; } .pf { grid-template-columns: 1fr auto; } .pf span { grid-column: 1 / -1; } .done-card { grid-template-columns: 1fr; } }
+
+
+/* ---- Profile */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.you { display: flex; gap: var(--s-4); align-items: center; padding: var(--card-pad); }
+.avatar.big { width: 56px; height: 56px; font-size: var(--fs-2xl); flex: none; }
+.you-main { display: grid; flex: 1; line-height: var(--lh-snug); } .you-main b { font-size: var(--fs-xl); } .you-main span { color: var(--ink-2); } .you-main small { color: var(--muted); font-size: var(--fs-sm); }
+.managed { color: var(--muted); font-size: var(--fs-xs); max-width: 180px; text-align: right; }
+.pref { padding: var(--card-pad); display: grid; gap: var(--s-1); } .pref h3, .access h3, .session h3, .mine h3 { margin: 0; font-size: var(--fs-lg); }
+.pref-row { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.pref-row:last-child { border-bottom: 0; padding-bottom: 0; } .pref-row > div:first-child { display: grid; flex: 1; min-width: 180px; }
+.pref-row small { color: var(--muted); font-size: var(--fs-sm); } .pref-row .seg { min-width: 260px; } .pref-row.static > span { color: var(--ink-2); }
+.seg button[aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+.access { padding: var(--card-pad); display: grid; gap: var(--s-4); } .access-head { display: grid; } .access-head small { color: var(--muted); font-size: var(--fs-sm); }
+.perm-title { display: flex; align-items: baseline; gap: var(--s-2); margin-bottom: var(--s-2); } .perm-title span { font-weight: 600; font-size: var(--fs-sm); } .perm-title small { color: var(--muted); font-size: var(--fs-xs); }
+.perms { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-4); }
+.perms li { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--raised); border: 1px solid var(--line); position: relative; }
+.perms li > svg { width: 16px; height: 16px; flex: none; margin-top: var(--s-0-5); } .perms li.ok > svg { color: var(--green); } .perms li.no > svg { color: var(--muted); }
+.perms li span:not(.sr) { display: grid; min-width: 0; } .perms li b { font-weight: 500; font-size: var(--fs-sm); } .perms li small { color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; }
+.perms li.no { background: transparent; border-style: dashed; } .perms li.no b { color: var(--muted); }
+.session { padding: var(--card-pad); display: grid; gap: var(--s-3); } .session dl { margin: 0; display: grid; gap: var(--s-3); }
+.session dl div { display: grid; } .session dt { color: var(--muted); font-size: var(--fs-xs); } .session dd { margin: 0; font-size: var(--fs-md); }
+.mine { padding: var(--s-5) var(--s-5) var(--s-3); } .mine-head { display: flex; align-items: baseline; gap: var(--s-2); margin-bottom: var(--s-2); } .mine-head small { color: var(--muted); font-size: var(--fs-xs); }
+.mine ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.mine li { display: grid; grid-template-columns: 32px 1fr; gap: var(--s-3); align-items: center; padding: var(--s-2) 0; border-bottom: 1px solid var(--line); } .mine li:last-child { border-bottom: 0; }
+.mine .ic { width: 32px; height: 32px; border-radius: var(--r-control); display: grid; place-items: center; background: var(--raised); border: 1px solid var(--line); color: var(--ink-2); }
+.mine .ic svg { width: 16px; height: 16px; } .mine li b { font-weight: 500; font-size: var(--fs-sm); display: block; } .mine li small { color: var(--muted); font-size: var(--fs-xs); }
+@media (max-width: 820px) { .perms { grid-template-columns: 1fr; } .you { flex-wrap: wrap; } .pref-row .seg { min-width: 0; width: 100%; } }
+
+
+/* ---- Wallet */
+.lookup { display: flex; gap: var(--s-3); padding: var(--s-4); align-items: center; flex-wrap: wrap; }
+.search.big { flex: 1 1 320px; height: 44px; } .search.big input { font-size: var(--fs-lg); }
+.recent-w { padding: var(--s-5) var(--s-5) var(--s-2); } .recent-w ul { list-style: none; margin: 0; padding: 0; }
+.rw { display: grid; grid-template-columns: 32px 1fr 16px; gap: var(--s-3); align-items: center; padding: var(--s-3) var(--s-2); margin: 0 calc(-1 * var(--s-2)); border-radius: var(--r-control); color: inherit; text-decoration: none; }
+.rw:hover { background: var(--hover); } .rw > span:nth-child(2) { display: grid; } .rw small { color: var(--muted); font-size: var(--fs-xs); } .rw svg { width: 16px; height: 16px; color: var(--muted); }
+.copy-btn.inline { display: inline-grid; vertical-align: middle; }
+.callout.as-link { text-decoration: none; } .callout.as-link:hover { filter: brightness(.98); }
+.hist-head { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.hist-head h3 { margin: 0; font-size: var(--fs-lg); } .hist-head .tabs { margin-left: auto; }
+.hist-head .tabs button { height: 28px; font-size: var(--fs-sm); }
+#w-table td:nth-child(2) .stack small { white-space: normal; }
+.pill.sm { height: 20px; font-size: var(--fs-xs); padding: 0 var(--s-2); }
+.load-more { display: flex; gap: var(--s-3); align-items: center; justify-content: center; padding: var(--s-4); border-top: 1px solid var(--line); } .load-more small { color: var(--muted); font-size: var(--fs-xs); }
+.w-empty { justify-items: center; } .w-empty .buddy { width: 120px; height: 120px; }
+
+
+/* Layout rhythm: more air between major sections than inside them; one card padding. */
+.page { row-gap: var(--s-6); }
+.page > .head { margin-bottom: var(--s-2); }
+.page > .tiles + .section-title, .page > .card + .section-title { margin-top: var(--s-4); }
+.section-title h3, .we-head h3, .decide h3, .timeline h3, .step-card h3, .pref h3, .access h3, .session h3, .mine h3, .hist-head h3, .group-head h3 { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.005em; }
+.tile .value { font-size: var(--fs-3xl); }
+@media (max-width: 820px) { :root { --card-pad: var(--s-4); } .page { padding-left: var(--s-4); padding-right: var(--s-4); } }
+.search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--ink-2); }
+
+/* Phones (≤ 600 px, WCAG reflow at 320): the menu becomes a drawer. */
+.nav-toggle { display: none; margin: 0; }
+.drawer-scrim { display: none; }
+@media (max-width: 600px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .nav-toggle { display: grid; }
+  aside#sidebar { position: fixed; z-index: var(--z-sheet); inset: 28px auto 0 0; width: 260px; align-items: stretch; padding: var(--s-4) var(--s-3);
+    transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); box-shadow: var(--shadow-pop); }
+  body.nav-open aside#sidebar { transform: none; visibility: visible; transition: transform var(--dur-base) var(--ease-out); }
+  body.nav-open .drawer-scrim { display: block; position: fixed; inset: 0; z-index: calc(var(--z-sheet) - 1); background: rgba(18,17,16,.4); }
+  aside#sidebar .brand > div:last-child, aside#sidebar .nav-label, aside#sidebar .nav .t { display: revert; }
+  aside#sidebar .nav-group { justify-items: stretch; }
+  aside#sidebar .nav a { width: auto; height: auto; justify-content: flex-start; padding: var(--s-2); }
+  aside#sidebar .nav a .count { position: static; margin-left: auto; min-width: 20px; height: 20px; font-size: var(--fs-2xs); }
+  .topbar { gap: var(--s-2); padding: 0 var(--s-3); } .crumbs { flex: 1; min-width: 0; } .crumbs b { overflow: hidden; text-overflow: ellipsis; }
+  .page { padding-left: var(--s-3); padding-right: var(--s-3); }
+  .you-main, .fact b, .money-grid b, .h1-mono { overflow-wrap: anywhere; } .you { flex-wrap: wrap; } .managed { text-align: left; max-width: none; }
+  .head h1 { overflow-wrap: anywhere; } .seg { flex-wrap: wrap; } .pref-row .seg { min-width: 0; }
+  .lookup .btn { width: 100%; justify-content: center; } .stepper { grid-template-columns: 1fr 1fr; }
+  .amount-in { width: 100%; } .row-actions .btn { flex: 1; justify-content: center; }
+}
+
+.env-short { display: none; }
+@media (max-width: 600px) { .env-long { display: none; } .env-short { display: inline; } .status-top { flex-wrap: wrap; row-gap: 0; } .status .when { margin-left: 22px; flex-basis: 100%; } }
+/* Draft controls (not part of the design) */
+.draft { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; gap: 6px; padding: 6px; max-width: calc(100vw - 32px); overflow-x: auto; white-space: nowrap; border-radius: var(--r-card); background: #1c1a17; color: #f2f0ec; font-size: 12px; box-shadow: var(--shadow-pop); align-items: center; }
+.draft span { opacity: .6; padding: 0 4px; }
+.draft button { border: 1px solid #3a3733; background: #2b2926; color: #f2f0ec; border-radius: var(--r-control); padding: 4px 10px; font-size: 12px; }
+.draft button[aria-pressed="true"] { background: var(--accent); color: #1c1a17; border-color: var(--accent); font-weight: 600; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-adjust" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M17 8l-5-5-5 5"/><path d="M7 16l5 5 5-5"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-report" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h6"/><path d="M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10 4 15l5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
+    <symbol id="i-refund" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v10M9.5 9.5h3.75a1.75 1.75 0 0 1 0 3.5h-2.5a1.75 1.75 0 0 0 0 3.5H15"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  </defs>
+</svg>
+
+<div class="env"><span class="env-long">DEV ENVIRONMENT · test data · changes here never reach users</span><span class="env-short">DEV · test data only</span></div>
+
+<div class="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><img src="t.png" alt="" /></div>
+      <div><b>Buddy Point</b><small>Staff console</small></div>
+    </div>
+
+    <nav class="nav nav-group">
+      <div class="nav-label">Monitor</div>
+      <a href="#overview" data-go="overview" class="active"><svg><use href="#i-home"/></svg><span class="t">Overview</span></a>
+      <a href="#overview" data-go="overview"><svg><use href="#i-bell"/></svg><span class="t">Alerts</span><span class="count hot" data-attn>1</span></a>
+    </nav>
+    <nav class="nav nav-group">
+      <div class="nav-label">Points</div>
+      <a href="#adjustments" data-go="adjustments"><svg><use href="#i-adjust"/></svg><span class="t">Adjustments</span><span class="count warn">1</span></a>
+      <a href="#wallets" data-go="wallets"><svg><use href="#i-wallet"/></svg><span class="t">Wallets</span></a>
+      <a href="#adjustments" data-go="adjustments"><svg><use href="#i-report"/></svg><span class="t">Monthly report</span></a>
+    </nav>
+    <nav class="nav nav-group">
+      <div class="nav-label">Payments</div>
+      <a href="#refunds" data-go="refunds"><svg><use href="#i-refund"/></svg><span class="t">Refunds</span><span class="count warn">3</span></a>
+    </nav>
+    <nav class="nav nav-group">
+      <div class="nav-label">Controls</div>
+      <a href="#switches" data-go="switches"><svg><use href="#i-power"/></svg><span class="t">Kill switches</span></a>
+    </nav>
+
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
+      <nav class="crumbs" aria-label="Breadcrumb"><span id="crumb-group">Monitor</span><svg><use href="#i-chev"/></svg><b id="crumb-page" aria-current="page">Overview</b></nav>
+      <button class="gsearch" id="gsearch" type="button" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K /">
+        <svg><use href="#i-search"/></svg><span class="ph">Search users, adjustments, switches…</span><kbd>⌘K</kbd>
+      </button>
+      <div class="tb-right">
+        <a class="icon-btn tb-bell" href="#overview" aria-label="Alerts: 1 open" title="Alerts"><svg><use href="#i-bell"/></svg><span class="dot-count" data-attn>1</span></a>
+        <div class="menu-wrap">
+          <button class="me-btn" id="me-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="me-menu"><span class="avatar">Z</span><span class="me-name">zhang</span><svg><use href="#i-chev-down"/></svg></button>
+          <div class="menu" id="me-menu" role="menu" hidden>
+            <div class="menu-head"><span class="avatar">Z</span><div><b>zhang</b><small>Finance · zhang@tripbuddy.la</small></div></div>
+            <a class="menu-item" role="menuitem" href="#profile" id="menu-profile"><svg><use href="#i-user"/></svg>Profile</a>
+            <hr />
+            <div class="menu-label">Theme</div>
+            <div class="seg" role="group" aria-label="Theme">
+              <button data-theme-set="system" aria-pressed="false"><svg><use href="#i-monitor"/></svg>Auto</button>
+              <button data-theme-set="light" aria-pressed="true"><svg><use href="#i-sun"/></svg>Light</button>
+              <button data-theme-set="dark" aria-pressed="false"><svg><use href="#i-moon"/></svg>Dark</button>
+            </div>
+            <div class="menu-label">Language</div>
+            <div class="seg" role="group" aria-label="Language">
+              <button aria-pressed="false" data-lang="lo">ລາວ</button>
+              <button aria-pressed="true" data-lang="en">English</button>
+            </div>
+            <hr />
+            <button class="menu-item" role="menuitem" id="sign-out"><svg><use href="#i-out"/></svg>Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <!-- OVERVIEW -->
+    <section class="page" data-screen="overview">
+      <div class="head">
+        <div><h1>Overview</h1><p>Tuesday 24 November · 13:20 Vientiane</p></div>
+      </div>
+
+      <div class="card offline" data-state="offline" hidden role="status">
+        <svg><use href="#i-info"/></svg>
+        <div>
+          <div class="title">Can’t reach the staff API</div>
+          <div class="meta">Showing what we had at 13:18 (2 min ago). Actions are paused until it’s back. Trying again in 20 s.</div>
+        </div>
+        <button class="btn sm" id="retry-btn">Retry now</button>
+      </div>
+
+      <div class="card status" data-state="attention">
+        <div class="status-top">
+          <span class="pulse"></span>
+          <h2>1 alert needs attention</h2>
+          <span class="when">checked 20 s ago</span>
+        </div>
+        <div class="issue">
+          <span class="sev">P2</span>
+          <div>
+            <div class="title">No point events for 3 h 29 min</div>
+            <div class="meta">Rule <span class="mono">events_stalled</span> · last event 09:48 · opened 11:53 · nobody has acknowledged it</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <a class="btn sm" href="https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md" target="_blank" rel="noopener">Runbook</a>
+            <button class="btn sm primary" id="ack-btn">Acknowledge</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card status skel-card" data-state="loading" hidden aria-busy="true" aria-label="Checking alerts">
+        <div class="status-top"><span class="bar" style="width:10px;height:10px;border-radius:var(--r-pill)"></span><span class="bar" style="width:220px;height:18px"></span><span class="bar" style="margin-left:auto;width:90px"></span></div>
+        <div class="issue"><span class="bar" style="width:28px;height:20px"></span><div style="display:grid;gap:8px"><span class="bar" style="width:60%;height:14px"></span><span class="bar" style="width:85%"></span></div><span class="bar" style="width:200px;height:30px"></span></div>
+      </div>
+
+      <div class="card clear" data-state="clear" hidden>
+        <div class="buddy" data-lottie="buddies/all_wave" aria-hidden="true"></div>
+        <div>
+          <h2>All clear</h2>
+          <p>No open alerts and every kill switch is live. Checked 20 s ago.</p>
+        </div>
+      </div>
+
+      <div class="tiles">
+        <a href="#overview" class="card tile" data-go="overview">
+          <span class="label"><svg><use href="#i-bell"/></svg>Open alerts</span>
+          <span class="value num" data-attn-value>1</span>
+          <span class="sub" data-attn-sub>1 P2 · none acknowledged</span>
+        </a>
+        <a href="#adjustments" class="card tile" data-go="adjustments">
+          <span class="label"><svg><use href="#i-adjust"/></svg>Waiting for a second person</span>
+          <span class="value num warn">1</span>
+          <span class="sub">+5,000 points · fin-a · 12 min ago</span>
+        </a>
+        <a href="#switches" class="card tile" data-go="switches">
+          <span class="label"><svg><use href="#i-power"/></svg>Kill switches off</span>
+          <span class="value num">0</span>
+          <span class="sub">All 6 switches live</span>
+        </a>
+      </div>
+
+      <div class="section-title"><h3>Latest adjustments</h3><a href="#adjustments" data-go="adjustments">See all</a></div>
+      <div class="card">
+        <div class="table-wrap"><table>
+          <thead><tr><th>When</th><th>User</th><th class="right">Points</th><th>Reason</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr><td><div class="stack"><span>3 h ago</span><small>09:48</small></div></td><td><span class="mono">u_smoke_staff_3c73ed15e5a2</span></td><td class="right num pts plus">+2,000</td><td>smoke prize</td><td><span class="pill ok">Approved</span></td></tr>
+            <tr><td><div class="stack"><span>3 h ago</span><small>09:29</small></div></td><td><span class="mono">u_e2e_1795487392752</span></td><td class="right num pts plus">+2,000</td><td>e2e event prize</td><td><span class="pill ok">Approved</span></td></tr>
+            <tr><td><div class="stack"><span>3 h ago</span><small>09:29</small></div></td><td><span class="mono">u_e2e_1795487385614</span></td><td class="right num pts plus">+2,000</td><td>e2e event prize</td><td><span class="pill ok">Approved</span></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- ADJUSTMENTS -->
+    <section class="page" data-screen="adjustments" hidden>
+      <div class="head">
+        <div><h1>Adjustments</h1><p>Add or remove points by hand. Over 1,000 points needs a second person.</p></div>
+        <div class="actions"><button class="btn primary" id="new-adj-btn" aria-haspopup="dialog"><svg><use href="#i-plus"/></svg>New adjustment</button></div>
+      </div>
+      <div class="toolbar">
+        <div class="tabs">
+          <button aria-pressed="true" data-adj-status="all">All <span class="n">6</span></button>
+          <button aria-pressed="false" data-adj-status="Waiting">Waiting <span class="n">1</span></button>
+          <button aria-pressed="false" data-adj-status="Approved">Approved <span class="n">4</span></button>
+          <button aria-pressed="false" data-adj-status="Rejected">Rejected <span class="n">1</span></button>
+        </div>
+        <label class="search" style="margin-left:auto"><svg><use href="#i-search"/></svg><input id="adj-search" placeholder="Filter this list by user id or reason" aria-label="Filter adjustments" /></label>
+      </div>
+      <div class="card">
+        <div class="table-wrap"><table>
+          <thead><tr><th>When</th><th>User</th><th class="right">Points</th><th>Reason</th><th>Requested → approved</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <tr>
+              <td><div class="stack"><span>12 min ago</span><small>24 Nov 13:08</small></div></td>
+              <td><span class="id"><span class="mono">u_vte_somchai_7781</span><button class="copy" title="Copy user id" aria-label="Copy user id"><svg><use href="#i-copy"/></svg></button></span></td>
+              <td class="right num pts plus">+5,000</td><td>Lantern festival winner</td>
+              <td class="people">fin-a <span>→ waiting</span></td>
+              <td><span class="pill warn">Waiting</span></td>
+              <td class="right"><a class="btn sm" href="#review">Review</a></td>
+            </tr>
+            <tr>
+              <td><div class="stack"><span>3 h ago</span><small>24 Nov 09:48</small></div></td>
+              <td><span class="id"><span class="mono">u_smoke_staff_3c73ed15e5a2</span><button class="copy" title="Copy user id" aria-label="Copy user id"><svg><use href="#i-copy"/></svg></button></span></td>
+              <td class="right num pts plus">+2,000</td><td>smoke prize</td>
+              <td class="people">smoke-staff-a <span>→ auto</span></td>
+              <td><span class="pill ok">Approved</span></td><td></td>
+            </tr>
+            <tr>
+              <td><div class="stack"><span>3 h ago</span><small>24 Nov 09:31</small></div></td>
+              <td><span class="id"><span class="mono">u_lpq_noy_2210</span><button class="copy" title="Copy user id" aria-label="Copy user id"><svg><use href="#i-copy"/></svg></button></span></td>
+              <td class="right num pts minus">−1,500</td><td>Duplicate check-in reward</td>
+              <td class="people">fin-b <span>→ fin-a</span></td>
+              <td><span class="pill bad">Rejected</span></td><td></td>
+            </tr>
+            <tr>
+              <td><div class="stack"><span>3 h ago</span><small>24 Nov 09:29</small></div></td>
+              <td><span class="id"><span class="mono">u_e2e_1795487392752</span><button class="copy" title="Copy user id" aria-label="Copy user id"><svg><use href="#i-copy"/></svg></button></span></td>
+              <td class="right num pts plus">+2,000</td><td>e2e event prize</td>
+              <td class="people">e2e-a <span>→ e2e-b</span></td>
+              <td><span class="pill ok">Approved</span></td><td></td>
+            </tr>
+            <tr>
+              <td><div class="stack"><span>3 h ago</span><small>24 Nov 09:29</small></div></td>
+              <td><span class="id"><span class="mono">u_e2e_1795487385614</span><button class="copy" title="Copy user id" aria-label="Copy user id"><svg><use href="#i-copy"/></svg></button></span></td>
+              <td class="right num pts plus">+2,000</td><td>e2e event prize</td>
+              <td class="people">e2e-a <span>→ e2e-b</span></td>
+              <td><span class="pill ok">Approved</span></td><td></td>
+            </tr>
+            <tr>
+              <td><div class="stack"><span>4 h ago</span><small>24 Nov 08:58</small></div></td>
+              <td><span class="id"><span class="mono">u_smoke_staff_d9cc4305765f</span><button class="copy" title="Copy user id" aria-label="Copy user id"><svg><use href="#i-copy"/></svg></button></span></td>
+              <td class="right num pts plus">+2,000</td><td>smoke prize</td>
+              <td class="people">smoke-staff-a <span>→ auto</span></td>
+              <td><span class="pill ok">Approved</span></td><td></td>
+            </tr>
+          </tbody>
+        </table></div>
+        <div class="empty" id="adj-empty" hidden>
+          <div class="buddy" data-lottie="buddies/nobu_react" data-play="once" aria-hidden="true"></div>
+          <h3>No adjustment matches “<span id="adj-q"></span>”</h3>
+          <p>Search by the full or partial user id, or by words in the reason.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- KILL SWITCHES -->
+    <section class="page" data-screen="switches" hidden>
+      <div class="head">
+        <div><h1>Kill switches</h1><p>Switching off stops new points for that rule at once. Points already earned stay.</p></div>
+        <div class="actions"><button class="btn" id="sw-other"><svg><use href="#i-power"/></svg>Switch off another key</button></div>
+      </div>
+
+      <div class="card group">
+        <div class="group-head"><h3>Earn rules</h3><small>1 switch</small><span style="margin-left:auto" class="pill ok">All live</span></div>
+        <div class="sw-row">
+          <div><div class="key">earn.rule.post</div><div class="why">Live · “smoke test done” · smoke · 24 Nov 09:48</div></div>
+          <span class="pill ok">Live</span>
+          <button class="toggle" role="switch" aria-checked="true" data-key="earn.rule.post" title="Turn off"></button>
+        </div>
+      </div>
+
+      <div class="card group">
+        <div class="group-head"><h3>Game sponsors</h3><small>5 switches</small><span style="margin-left:auto" class="pill bad">1 off</span></div>
+        <div class="sw-row off">
+          <div><div class="key">game.sponsor.e2e1795486774106</div><div class="why">Off · “sponsor budget used up” · zhang · 24 Nov 13:02</div></div>
+          <span class="pill bad">Off</span>
+          <button class="toggle" role="switch" aria-checked="false" data-key="game.sponsor.e2e1795486774106" title="Turn on"></button>
+        </div>
+        <div class="sw-row">
+          <div><div class="key">game.sponsor.e2e1795487313609</div><div class="why">Live · “e2e wave over” · e2e-staff · 24 Nov 09:28</div></div>
+          <span class="pill ok">Live</span>
+          <button class="toggle" role="switch" aria-checked="true" data-key="game.sponsor.e2e1795487313609" title="Turn off"></button>
+        </div>
+        <div class="sw-row">
+          <div><div class="key">game.sponsor.e2e1795487360756</div><div class="why">Live · “e2e wave over” · e2e-staff · 24 Nov 09:29</div></div>
+          <span class="pill ok">Live</span>
+          <button class="toggle" role="switch" aria-checked="true" data-key="game.sponsor.e2e1795487360756" title="Turn off"></button>
+        </div>
+        <div class="sw-row">
+          <div><div class="key">game.sponsor.e2e1795487378173</div><div class="why">Live · “e2e wave over” · e2e-staff · 24 Nov 09:29</div></div>
+          <span class="pill ok">Live</span>
+          <button class="toggle" role="switch" aria-checked="true" data-key="game.sponsor.e2e1795487378173" title="Turn off"></button>
+        </div>
+      </div>
+
+      <div class="note"><svg><use href="#i-info"/></svg><div>Every change asks for a reason and is recorded with your name. The toggle shows what the server says, never a guess: it moves only after the change is saved.</div></div>
+    </section>
+
+
+    <!-- REVIEW ADJUSTMENT -->
+    <section class="page" data-screen="review" hidden>
+      <a class="back" href="#adjustments"><svg><use href="#i-back"/></svg>Adjustments</a>
+      <div class="head">
+        <div><h1>+5,000 points for <span class="mono h1-mono">u_vte_somchai_7781</span></h1>
+        <p>Requested by fin-a · 24 Nov 13:08 (12 min ago) · ADJ-20261124-0042</p></div>
+      </div>
+
+      <div class="callout warn" data-role-view="approver">
+        <svg><use href="#i-info"/></svg>
+        <div><b>Waiting for a second person.</b> Over 1,000 points, so someone other than fin-a must approve before anything reaches the wallet.</div>
+      </div>
+      <div class="callout" data-role-view="requester" hidden>
+        <svg><use href="#i-info"/></svg>
+        <div><b>You asked for this.</b> Another person with approve rights must decide. You can withdraw it until then.</div>
+      </div>
+      <div class="callout bad" id="adj-error" hidden role="alert">
+        <svg><use href="#i-x"/></svg>
+        <div><b>Couldn’t save your approval.</b> The server didn’t answer, so nothing was written to the wallet and the request is still waiting. Try again in a moment.</div>
+      </div>
+
+      <div class="two-col">
+        <div class="col">
+          <div class="card facts">
+            <div class="fact"><span>Change</span><b class="num pts plus">+5,000 points</b><small>= 50,000 LAK face value</small></div>
+            <div class="fact"><span>Reason</span><b>Lantern festival winner</b><small>“Photo contest, 1st place — event #LF-2026”</small></div>
+            <div class="fact"><span>User</span><b><a class="mono link" href="#wallet">u_vte_somchai_7781</a></b><small>Opens the wallet</small></div>
+            <div class="fact"><span>Why it waits</span><b>Over 1,000 points</b><small>Up to 1,000 applies at once, within the daily limits</small></div>
+          </div>
+
+          <div class="card wallet-effect">
+            <div class="we-head"><h3>Effect on the wallet</h3><small>live balance</small></div>
+            <div class="we-row">
+              <div><span>Now</span><b class="num">1,240</b></div>
+              <svg class="arrow-r"><use href="#i-chev"/></svg>
+              <div><span>After approval</span><b class="num">6,240</b></div>
+              <div class="we-bar" aria-hidden="true"><i style="width:20%"></i><i class="add" style="width:80%"></i></div>
+            </div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Recent activity</th><th class="right">Points</th><th>When</th></tr></thead>
+              <tbody>
+                <tr><td>Check-in · That Luang</td><td class="right num pts plus">+40</td><td>2 h ago</td></tr>
+                <tr><td>Redeemed · Coffee voucher</td><td class="right num pts minus">−300</td><td>yesterday</td></tr>
+                <tr><td>Post · review of Kuang Si</td><td class="right num pts plus">+20</td><td>2 days ago</td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </div>
+
+        <div class="col side">
+          <div class="card decide" data-role-view="approver">
+            <h3>Your decision</h3>
+            <p>Approving writes +5,000 to the ledger right away and can’t be undone; a correction is a new adjustment.</p>
+            <button class="btn primary wide" id="adj-approve"><svg><use href="#i-check"/></svg>Approve +5,000</button>
+            <button class="btn wide" id="adj-reject">Reject…</button>
+          </div>
+          <div class="card decide" data-role-view="requester" hidden>
+            <h3>Your request</h3>
+            <p>Nothing changes in the wallet until another person approves.</p>
+            <button class="btn wide" id="adj-withdraw">Withdraw…</button>
+          </div>
+          <div class="card timeline">
+            <h3>History</h3>
+            <ol>
+              <li class="done"><b>Requested</b><small>fin-a · 13:08</small></li>
+              <li class="now"><b>Waiting for a second person</b><small>since 12 min</small></li>
+              <li><b>Approved or rejected</b><small>written to the ledger on approval</small></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REFUNDS QUEUE -->
+    <section class="page" data-screen="refunds" hidden>
+      <div class="head">
+        <div><h1>Refunds</h1><p>Money goes back by bank transfer: someone records it with proof, a second person confirms.</p></div>
+      </div>
+      <div class="toolbar">
+        <div class="tabs" id="ref-tabs">
+          <button aria-pressed="true" data-stage="all">All <span class="n">6</span></button>
+          <button aria-pressed="false" data-stage="review">Needs review <span class="n">2</span></button>
+          <button aria-pressed="false" data-stage="transfer">To transfer <span class="n">1</span></button>
+          <button aria-pressed="false" data-stage="confirm">To confirm <span class="n">1</span></button>
+          <button aria-pressed="false" data-stage="payee">Waiting for payee <span class="n">1</span></button>
+          <button aria-pressed="false" data-stage="closed">Done <span class="n">1</span></button>
+        </div>
+      </div>
+      <div class="card"><div class="table-wrap"><table id="ref-table">
+        <thead><tr><th>Refund</th><th>Why</th><th class="right">Paid</th><th class="right">Refund</th><th>Waiting</th><th>Stage</th><th></th></tr></thead>
+        <tbody>
+          <tr data-stage="review"><td><div class="stack"><span class="mono">RF-7Q2K</span><small>booking bk_8812 · LaoQR</small></div></td><td>Booking cancelled<br><small class="muted">policy moderate · 50%</small></td><td class="right num">250,000 LAK</td><td class="right num">125,000 LAK<br><small class="muted">suggested</small></td><td>2 h</td><td><span class="pill warn">Needs review</span></td><td class="right"><a class="btn sm primary" href="#refund">Review</a></td></tr>
+          <tr data-stage="review"><td><div class="stack"><span class="mono">RF-3M9D</span><small>booking bk_8790 · LaoQR</small></div></td><td>User request<br><small class="muted">“tour moved, can’t go”</small></td><td class="right num">800,000 LAK</td><td class="right num">600,000 LAK<br><small class="muted">asked</small></td><td>5 h</td><td><span class="pill warn">Needs review</span> <span class="tag2">2 approvers</span></td><td class="right"><a class="btn sm" href="#refund">Review</a></td></tr>
+          <tr data-stage="transfer"><td><div class="stack"><span class="mono">RF-9A1C</span><small>order or_2207 · LaoQR</small></div></td><td>Late payment<br><small class="muted">paid after the QR closed</small></td><td class="right num">95,000 LAK</td><td class="right num">95,000 LAK<br><small class="muted">approved</small></td><td>1 d</td><td><span class="pill warn">To transfer</span></td><td class="right"><a class="btn sm" href="#refund">Transfer</a></td></tr>
+          <tr data-stage="confirm"><td><div class="stack"><span class="mono">RF-5T7H</span><small>booking bk_8701 · LaoQR</small></div></td><td>Booking cancelled<br><small class="muted">policy flexible · 100%</small></td><td class="right num">180,000 LAK</td><td class="right num">180,000 LAK<br><small class="muted">recorded by fin-f</small></td><td>3 h</td><td><span class="pill warn">To confirm</span></td><td class="right"><a class="btn sm" href="#refund">Confirm</a></td></tr>
+          <tr data-stage="payee"><td><div class="stack"><span class="mono">RF-2B8N</span><small>booking bk_8655 · LaoQR</small></div></td><td>User request<br><small class="muted">“double booked”</small></td><td class="right num">120,000 LAK</td><td class="right num">120,000 LAK<br><small class="muted">asked</small></td><td>2 d</td><td><span class="pill idle">Waiting for payee</span></td><td class="right"><small class="muted">user reminded</small></td></tr>
+          <tr data-stage="closed"><td><div class="stack"><span class="mono">RF-1C4P</span><small>booking bk_8590 · LaoQR</small></div></td><td>Booking cancelled</td><td class="right num">300,000 LAK</td><td class="right num">150,000 LAK</td><td>—</td><td><span class="pill ok">Done</span></td><td class="right"><small class="muted">reconciled</small></td></tr>
+        </tbody>
+      </table></div></div>
+    </section>
+
+    <!-- REFUND DETAIL -->
+    <section class="page" data-screen="refund" hidden>
+      <a class="back" href="#refunds"><svg><use href="#i-back"/></svg>Refunds</a>
+      <div class="head">
+        <div><h1>Refund <span class="mono h1-mono">RF-7Q2K</span></h1><p>Booking bk_8812 cancelled by the guest · requested 24 Nov 11:20 (2 h ago)</p></div>
+      </div>
+
+      <ol class="stepper" id="stepper" aria-label="Refund progress">
+        <li data-step="review"><span class="dot">1</span><b>Review</b><small>amount</small></li>
+        <li data-step="transfer"><span class="dot">2</span><b>Transfer</b><small>with proof</small></li>
+        <li data-step="confirm"><span class="dot">3</span><b>Confirm</b><small>second person</small></li>
+        <li data-step="done"><span class="dot">4</span><b>Done</b><small>then reconciled</small></li>
+      </ol>
+
+      <div class="two-col">
+        <div class="col">
+          <!-- step: review -->
+          <div class="card step-card" data-step-view="review">
+            <h3>How much goes back?</h3>
+            <div class="money-grid">
+              <div><span>Paid</span><b class="num">250,000 LAK</b><small>LaoQR · 23 Nov 18:42</small></div>
+              <div><span>Policy suggests</span><b class="num">125,000 LAK</b><small>moderate · 50% (snapshot from the booking)</small></div>
+              <div><span>Can still refund</span><b class="num">250,000 LAK</b><small>nothing done or in progress yet</small></div>
+            </div>
+            <div class="field">
+              <label for="rf-amount">Refund amount (LAK, whole kip)</label>
+              <div class="amount-row"><input id="rf-amount" class="amount-in num" inputmode="numeric" value="125,000" /><button class="btn sm" id="rf-use-suggest">Use suggestion</button><button class="btn sm" id="rf-use-full">Full amount</button></div>
+              <small id="rf-amount-note">One approver is enough: 50% of the payment and under 500,000 LAK.</small>
+            </div>
+            <div class="row-actions">
+              <button class="btn" id="rf-reject">Reject…</button>
+              <button class="btn primary" id="rf-approve"><svg><use href="#i-check"/></svg>Approve 125,000 LAK</button>
+            </div>
+          </div>
+
+          <!-- step: transfer -->
+          <div class="card step-card" data-step-view="transfer" hidden>
+            <h3>Send 125,000 LAK, then record it</h3>
+            <div class="payee" id="payee-box">
+              <div class="payee-hidden" id="payee-hidden">
+                <div><b>Payout account</b><small>Entered by the guest in the app. Opening it is recorded with your name.</small></div>
+                <button class="btn" id="payee-reveal"><svg><use href="#i-eye"/></svg>Show account</button>
+              </div>
+              <div class="payee-shown" id="payee-shown" hidden>
+                <div class="pf"><span>Bank</span><b>BCEL</b></div>
+                <div class="pf"><span>Account number</span><b class="mono">010-12-00-12345678-001</b><button class="copy-btn" aria-label="Copy account number"><svg><use href="#i-copy"/></svg></button></div>
+                <div class="pf"><span>Account name</span><b>Somchai Phommachanh</b></div>
+                <small class="audit">Opened by zhang at 13:22 · recorded in the audit log</small>
+              </div>
+            </div>
+            <div class="field"><label for="rf-ref">Bank reference</label><input id="rf-ref" class="text-in mono" placeholder="e.g. BCEL-OUT-88123" /></div>
+            <div class="field"><label>Transfer slip</label>
+              <label class="drop" for="rf-file"><svg><use href="#i-upload"/></svg><span><b>Upload the bank slip</b><small>PDF, PNG or JPEG · goes to the private proofs store</small></span><input id="rf-file" type="file" accept=".pdf,.png,.jpg,.jpeg" hidden /></label>
+              <div class="file-chip" id="rf-file-chip" hidden><svg><use href="#i-report"/></svg><span>slip-BCEL-OUT-88123.pdf · 182 KB</span><button class="copy-btn" aria-label="Remove file"><svg><use href="#i-x"/></svg></button></div>
+            </div>
+            <label class="check"><input type="checkbox" id="rf-same" /> I sent it to exactly the account shown above</label>
+            <div class="row-actions"><span class="hint-inline" id="rf-record-hint">Needs: bank reference, slip, and the check above</span><button class="btn primary" id="rf-record" disabled>Record transfer</button></div>
+          </div>
+
+          <!-- step: confirm -->
+          <div class="card step-card" data-step-view="confirm" hidden>
+            <h3>Check the transfer, then confirm</h3>
+            <div class="money-grid">
+              <div><span>Sent</span><b class="num">125,000 LAK</b><small>to BCEL ···8001, Somchai Phommachanh</small></div>
+              <div><span>Bank reference</span><b class="mono">BCEL-OUT-88123</b><small>recorded by zhang · just now</small></div>
+              <div><span>Slip</span><b><a class="link" href="#refund" id="rf-view-slip">View slip</a></b><small>opening it is recorded</small></div>
+            </div>
+            <div class="callout" data-role-view="requester" hidden><svg><use href="#i-info"/></svg><div><b>You recorded this transfer.</b> A different person must confirm it.</div></div>
+            <div class="row-actions" data-role-view="approver"><span class="hint-inline">Confirming marks the refund done and tells the guest.</span><button class="btn primary" id="rf-confirm"><svg><use href="#i-check"/></svg>Confirm transfer</button></div>
+          </div>
+
+          <!-- step: done -->
+          <div class="card step-card done-card" data-step-view="done" hidden>
+            <div class="buddy" data-lottie="buddies/juni_happy" aria-hidden="true"></div>
+            <div><h3>125,000 LAK is back with the guest</h3><p>Recorded by zhang, confirmed by fin-g. It shows as reconciled once finance uploads the BCEL statement with reference BCEL-OUT-88123.</p></div>
+          </div>
+        </div>
+
+        <div class="col side">
+          <div class="card facts">
+            <div class="fact"><span>Guest</span><b class="mono">user 8d7f…5566</b><small>names stay in the backend</small></div>
+            <div class="fact"><span>Purchase</span><b>Booking bk_8812</b><small>Vang Vieng kayak tour · 2 guests</small></div>
+            <div class="fact"><span>Reason</span><b>Booking cancelled</b><small>by the guest, 3 days before</small></div>
+          </div>
+          <div class="card timeline">
+            <h3>History</h3>
+            <ol id="rf-history">
+              <li class="done"><b>Payment captured</b><small>23 Nov 18:42</small></li>
+              <li class="done"><b>Refund requested</b><small>cancellation event · 11:20</small></li>
+              <li class="done"><b>Payout account entered</b><small>guest, in the app · 11:31</small></li>
+              <li class="now" data-h="review"><b>Review</b><small>waiting for finance</small></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- PROFILE -->
+    <section class="page" data-screen="profile" hidden>
+      <div class="head"><div><h1>Profile</h1><p>Your account comes from TripBuddy. Preferences here are saved in this browser.</p></div></div>
+      <div class="two-col">
+        <div class="col">
+          <div class="card you">
+            <span class="avatar big">Z</span>
+            <div class="you-main"><b>Zhang</b><span>zhang@tripbuddy.la</span><small>Finance · staff id <span class="mono">zhang</span></small></div>
+            <small class="managed">Name and email are managed in your TripBuddy account</small>
+          </div>
+
+          <div class="card pref">
+            <h3>Preferences</h3>
+            <div class="pref-row"><div><b>Theme</b><small>Auto follows your computer</small></div>
+              <div class="seg" role="group" aria-label="Theme">
+                <button data-theme-set="system" aria-pressed="false"><svg><use href="#i-monitor"/></svg>Auto</button>
+                <button data-theme-set="light" aria-pressed="true"><svg><use href="#i-sun"/></svg>Light</button>
+                <button data-theme-set="dark" aria-pressed="false"><svg><use href="#i-moon"/></svg>Dark</button>
+              </div></div>
+            <div class="pref-row"><div><b>Language</b><small>Menus, buttons and messages</small></div>
+              <div class="seg" role="group" aria-label="Language"><button aria-pressed="false" data-lang="lo">ລາວ</button><button aria-pressed="true" data-lang="en">English</button></div></div>
+            <div class="pref-row"><div><b>First page after sign-in</b><small>Where you land each time</small></div>
+              <div class="seg" role="radiogroup" aria-label="First page after sign-in" id="start-page">
+                <button role="radio" data-start="overview" aria-checked="true">Overview</button>
+                <button role="radio" data-start="adjustments" aria-checked="false">Adjustments</button>
+                <button role="radio" data-start="refunds" aria-checked="false">Refunds</button>
+              </div></div>
+            <div class="pref-row static"><div><b>Time zone</b><small>Everyone sees the same clock</small></div><span>Vientiane (UTC+7)</span></div>
+          </div>
+
+          <div class="card access">
+            <div class="access-head"><h3>Your access</h3><small>Set by TripBuddy admins · ask your manager to change it</small></div>
+            <div class="perm-group"><div class="perm-title"><span>Buddy Point</span><small>5 of 5</small></div><ul class="perms"><li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>See points, wallets, switches and alerts</b><small class="mono">bp.read</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Request adjustments</b><small class="mono">bp.adjust</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Approve or reject someone else’s adjustment</b><small class="mono">bp.approve</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Turn points kill switches off and on</b><small class="mono">bp.kill_switch</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Open monthly reports</b><small class="mono">bp.report</small></span><span class="sr">granted</span></li></ul></div>
+            <div class="perm-group"><div class="perm-title"><span>Payments</span><small>6 of 8</small></div><ul class="perms"><li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Review and approve refunds</b><small class="mono">pay.finance.refund.review</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Open payout accounts and record transfers</b><small class="mono">pay.finance.refund.record</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Confirm someone else’s transfer</b><small class="mono">pay.finance.refund.confirm</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Change exchange rates</b><small class="mono">pay.finance.fx</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>Upload bank statements and match lines</b><small class="mono">pay.finance.reconcile</small></span><span class="sr">granted</span></li>
+<li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span><b>See payments, gateways and alerts</b><small class="mono">pay.tech.read</small></span><span class="sr">granted</span></li>
+<li class="no"><svg aria-hidden="true"><use href="#i-x"/></svg><span><b>Re-check a payment with BCEL</b><small class="mono">pay.tech.recheck</small></span><span class="sr">not granted</span></li>
+<li class="no"><svg aria-hidden="true"><use href="#i-x"/></svg><span><b>Payment kill switches, gateway tests, alert acks</b><small class="mono">pay.tech.ops</small></span><span class="sr">not granted</span></li></ul></div>
+          </div>
+        </div>
+
+        <div class="col side">
+          <div class="card session">
+            <h3>This session</h3>
+            <dl>
+              <div><dt>Signed in</dt><dd>Today 13:05</dd></div>
+              <div><dt>Staff access</dt><dd>renews every 15 min · next in <span class="num">11</span> min</dd></div>
+              <div><dt>Browser</dt><dd>Chrome on macOS</dd></div>
+            </dl>
+            <button class="btn wide" id="profile-sign-out"><svg><use href="#i-out"/></svg>Sign out</button>
+          </div>
+          <div class="card mine">
+            <div class="mine-head"><h3>Your recent actions</h3><small>from the audit log</small></div>
+            <ul>
+              <li><span class="ic"><svg><use href="#i-refund"/></svg></span><div><b>Recorded transfer · RF-5T7H</b><small>180,000 LAK · BCEL-OUT-88090 · 13:40</small></div></li>
+              <li><span class="ic"><svg><use href="#i-check"/></svg></span><div><b>Approved +2,000 points</b><small>u_e2e_1795487392752 · 09:29</small></div></li>
+              <li><span class="ic"><svg><use href="#i-power"/></svg></span><div><b>Turned off game.sponsor.e2e…774106</b><small>“sponsor budget used up” · 13:02</small></div></li>
+              <li><span class="ic"><svg><use href="#i-eye"/></svg></span><div><b>Opened payout account · RF-9A1C</b><small>yesterday 16:12</small></div></li>
+              <li><span class="ic"><svg><use href="#i-x"/></svg></span><div><b>Rejected −1,500 points</b><small>u_lpq_noy_2210 · “duplicate reward” · yesterday</small></div></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- WALLET LOOKUP -->
+    <section class="page" data-screen="wallets" hidden>
+      <div class="head"><div><h1>Wallets</h1><p>Look up one user’s points: balance, history and adjustments.</p></div></div>
+      <div class="card lookup">
+        <label class="search big"><svg><use href="#i-search"/></svg><input id="wallet-q" placeholder="Paste a user id, e.g. u_vte_somchai_7781" aria-label="User id" /></label>
+        <button class="btn primary" id="wallet-go">Open wallet</button>
+      </div>
+      <div class="card recent-w">
+        <div class="mine-head"><h3>Recently opened</h3><small>in this browser</small></div>
+        <ul>
+          <li><a href="#wallet" class="rw"><span class="avatar">S</span><span><b class="mono">u_vte_somchai_7781</b><small>1,240 points · 1 adjustment waiting</small></span><svg><use href="#i-chev"/></svg></a></li>
+          <li><a href="#wallet" class="rw" data-empty-wallet><span class="avatar">K</span><span><b class="mono">u_new_khamla_0193</b><small>no points yet</small></span><svg><use href="#i-chev"/></svg></a></li>
+          <li><a href="#wallet" class="rw"><span class="avatar">N</span><span><b class="mono">u_lpq_noy_2210</b><small>3,410 points</small></span><svg><use href="#i-chev"/></svg></a></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- WALLET -->
+    <section class="page" data-screen="wallet" hidden>
+      <a class="back" href="#wallets"><svg><use href="#i-back"/></svg>Wallets</a>
+      <div class="head">
+        <div><h1>Wallet <span class="mono h1-mono" id="w-user">u_vte_somchai_7781</span> <button class="copy-btn inline" aria-label="Copy user id" title="Copy user id"><svg><use href="#i-copy"/></svg></button></h1>
+        <p><span id="w-last">Last activity today 13:02</span> · amounts in points (1 point = 10 LAK)</p></div>
+        <div class="actions"><button class="btn primary" id="w-new-adj"><svg><use href="#i-plus"/></svg>New adjustment</button></div>
+      </div>
+
+      <a class="callout warn as-link" href="#review" data-w-full>
+        <svg><use href="#i-info"/></svg>
+        <div><b>+5,000 points waiting for a second person</b> · requested by fin-a 12 min ago. Not in the balance until approved. <span class="link">Review</span></div>
+      </a>
+
+      <div class="tiles" data-w-full>
+        <div class="card tile"><span class="label">Balance</span><span class="value num">1,240</span><span class="sub">= 12,400 LAK</span></div>
+        <div class="card tile"><span class="label">Spendable now</span><span class="value num">1,180</span><span class="sub">can be used for vouchers today</span></div>
+        <div class="card tile"><span class="label">Locked</span><span class="value num">60</span><span class="sub">earned today · spendable after the waiting period</span></div>
+      </div>
+
+      <div class="card" data-w-full>
+        <div class="hist-head">
+          <h3>History</h3>
+          <div class="tabs" id="w-tabs">
+            <button aria-pressed="true" data-t="all">All</button>
+            <button aria-pressed="false" data-t="earn">Earned</button>
+            <button aria-pressed="false" data-t="spend">Spent</button>
+            <button aria-pressed="false" data-t="admin">Adjustments</button>
+            <button aria-pressed="false" data-t="take_back expiry">Taken back / expired</button>
+            <button aria-pressed="false" data-t="refund">Returned</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="w-table">
+          <thead><tr><th>When</th><th>What</th><th class="right">Points</th><th class="right">Balance after</th><th>Source</th></tr></thead>
+          <tbody>
+              <tr data-type="earn"><td><div class="stack"><span>Today 13:02</span><small>#90412</small></div></td>
+                <td><div class="stack"><span><span class="pill ok sm">Earned · check-in</span> <span class="tag2" title="Earned recently: spendable after the waiting period">locked</span></span><small>Check-in · That Luang</small></div></td>
+                <td class="right num pts plus">+40</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">checkin:ck_9912</span></td></tr>
+              <tr data-type="earn"><td><div class="stack"><span>Today 11:40</span><small>#90388</small></div></td>
+                <td><div class="stack"><span><span class="pill ok sm">Earned · post</span> <span class="tag2" title="Earned recently: spendable after the waiting period">locked</span></span><small>Post</small></div></td>
+                <td class="right num pts plus">+20</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">post:p_88213</span></td></tr>
+              <tr data-type="spend"><td><div class="stack"><span>Yesterday 19:05</span><small>#90270</small></div></td>
+                <td><div class="stack"><span><span class="pill idle sm">Spent</span> </span><small>Coffee voucher · Saffron Café</small></div></td>
+                <td class="right num pts minus">−300</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">redemption:rd_4410</span></td></tr>
+              <tr data-type="earn"><td><div class="stack"><span>22 Nov 16:20</span><small>#90102</small></div></td>
+                <td><div class="stack"><span><span class="pill ok sm">Earned · post</span> </span><small>Post</small></div></td>
+                <td class="right num pts plus">+20</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">post:p_87650</span></td></tr>
+              <tr data-type="earn"><td><div class="stack"><span>21 Nov 20:11</span><small>#89955</small></div></td>
+                <td><div class="stack"><span><span class="pill ok sm">Earned · game</span> </span><small>Quiz · Lao New Year</small></div></td>
+                <td class="right num pts plus">+100</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">game:g_331</span></td></tr>
+              <tr data-type="take_back"><td><div class="stack"><span>20 Nov 09:44</span><small>#89870</small></div></td>
+                <td><div class="stack"><span><span class="pill bad sm">Taken back</span> </span><small>Post removed by moderation</small></div></td>
+                <td class="right num pts minus">−20</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">post:p_87001</span></td></tr>
+              <tr data-type="admin"><td><div class="stack"><span>18 Nov 14:03</span><small>#89512</small></div></td>
+                <td><div class="stack"><span><span class="pill warn sm">Adjustment</span> </span><small>Welcome bonus correction (fin-b → fin-a)</small></div></td>
+                <td class="right num pts plus">+500</td>
+                <td class="right num bal-after"></td>
+                <td><a class="mono link" href="#review">adjustment:ADJ-20261118-0007</a></td></tr>
+              <tr data-type="expiry"><td><div class="stack"><span>15 Nov 00:00</span><small>#89301</small></div></td>
+                <td><div class="stack"><span><span class="pill idle sm">Expired</span> </span><small>Unused points expired</small></div></td>
+                <td class="right num pts minus">−80</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">expiry:2026-11</span></td></tr>
+              <tr data-type="earn"><td><div class="stack"><span>12 Nov 08:15</span><small>#89120</small></div></td>
+                <td><div class="stack"><span><span class="pill ok sm">Earned · daily</span> </span><small>Daily check-in streak</small></div></td>
+                <td class="right num pts plus">+10</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">daily:2026-11-12</span></td></tr>
+              <tr data-type="refund"><td><div class="stack"><span>10 Nov 18:30</span><small>#88990</small></div></td>
+                <td><div class="stack"><span><span class="pill ok sm">Returned</span> </span><small>Voucher cancelled · points returned</small></div></td>
+                <td class="right num pts plus">+300</td>
+                <td class="right num bal-after"></td>
+                <td><span class="mono">redemption:rd_4102</span></td></tr>
+          </tbody>
+        </table></div>
+        <div class="empty" id="w-filter-empty" hidden><h3>Nothing of this kind yet</h3><p>Try “All”.</p></div>
+        <div class="load-more"><button class="btn sm" id="w-more">Load older entries</button><small>Showing the latest 10</small></div>
+      </div>
+
+      <div class="card empty w-empty" data-w-empty hidden>
+        <div class="buddy" data-lottie="buddies/momo_idle" data-play="loop" aria-hidden="true"></div>
+        <h3>No points yet</h3>
+        <p>This user hasn’t earned anything. Points appear after their first post, check-in or game — or you can add some with a New adjustment.</p>
+      </div>
+    </section>
+
+    <!-- MASCOTS (draft: every animation) -->
+    <section class="page" data-screen="mascots" hidden>
+      <div class="head"><div><h1>TripBuddy mascots</h1><p>Every Lottie from the app (assets/lottie). Hover or tab to a cell to replay it. Draft reference, not a dashboard screen.</p></div></div>
+      <div class="gallery" id="gallery"></div>
+    </section>
+  </main>
+</div>
+
+<div class="scrim" id="confirm">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <h2 id="dlg-title">Turn off <span class="mono" id="dlg-key"></span>?</h2>
+    <p>Users stop earning points from this rule right away.</p>
+    <div class="field" id="dlg-key-field" hidden><label for="dlg-key-in">Switch key</label><input id="dlg-key-in" class="text-in mono" placeholder="e.g. earn.rule.post or game.sponsor.&lt;id&gt;" /></div>
+    <div class="change"><span class="pill ok">Live</span><span class="arrow">→</span><span class="pill bad">Off</span></div>
+    <div class="field">
+      <label for="why">Reason</label>
+      <textarea id="why" placeholder="e.g. sponsor budget used up"></textarea>
+      <small>At least 5 characters. Saved with your name in the audit log.</small>
+    </div>
+    <div class="row"><button class="btn" data-close>Cancel</button><button class="btn danger" data-close>Turn off</button></div>
+  </div>
+</div>
+
+
+<div class="login" id="login" hidden>
+  <div class="login-dots" aria-hidden="true"></div>
+  <svg class="login-route" id="login-route" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none">
+    <path id="route-a" class="dash" d="M-40 760 C 180 700, 260 560, 420 600 S 560 840, 760 820 S 1000 600, 1060 470 S 1080 340, 1080 340 S 1300 220, 1480 120" stroke="currentColor" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round"/>
+    <path id="route-b" class="dash" d="M-40 180 C 140 240, 220 120, 380 170 S 560 330, 700 250" stroke="currentColor" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round" opacity=".7"/>
+    <g fill="var(--surface)" stroke="currentColor" stroke-width="2">
+      <circle cx="420" cy="600" r="7"/><circle cx="1080" cy="340" r="7"/><circle cx="380" cy="170" r="6"/>
+    </g>
+    <g stroke="currentColor" stroke-width="2" fill="var(--surface)">
+      <g class="pin"><path d="M1258 196c0-14 11-24 24-24s24 10 24 24c0 18-24 38-24 38s-24-20-24-38z"/><circle cx="1282" cy="196" r="7"/></g>
+      <g class="pin late"><path d="M140 704c0-12 9-20 20-20s20 8 20 20c0 15-20 32-20 32s-20-17-20-32z"/><circle cx="160" cy="704" r="6"/></g>
+    </g>
+    <g class="traveller" fill="var(--ink-2)" stroke="var(--bg)" stroke-width="3">
+      <circle r="6"><animateMotion dur="32s" repeatCount="indefinite" rotate="auto"><mpath href="#route-a"/></animateMotion></circle>
+      <circle r="5"><animateMotion dur="20s" begin="-7s" repeatCount="indefinite"><mpath href="#route-b"/></animateMotion></circle>
+    </g>
+  </svg>
+  <div class="card login-card">
+    <div class="login-buddies" id="login-buddies"></div>
+    <h1>Buddy Point staff</h1>
+    <p>Sign in with your TripBuddy staff account</p>
+    <div class="field"><label for="em">Email</label><input id="em" value="zhang@tripbuddy.la" /></div>
+    <div class="field"><label for="pw">Password</label><input id="pw" type="password" value="dev-password" /></div>
+    <a class="btn primary" href="#overview" data-signin onclick="document.getElementById('login').hidden=true;document.querySelector('.app').inert=false;this.href='#'+(localStorage.getItem('bp-start')||'overview')">Sign in</a>
+  </div>
+  <p class="login-foot">Staff only · access is granted by your team lead</p>
+</div>
+
+<div class="drawer-scrim" id="drawer-scrim"></div>
+<div class="palette-scrim" id="palette" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="palette-input">
+      <svg><use href="#i-search"/></svg>
+      <input id="pal-q" type="text" autocomplete="off" spellcheck="false" placeholder="Search users, adjustments, switches, pages…"
+        role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" />
+      <kbd>Esc</kbd>
+    </div>
+    <div class="pal-list" id="pal-list" role="listbox" aria-label="Results"></div>
+    <div class="pal-empty" id="pal-empty" hidden>
+      <div class="buddy" id="pal-buddy" aria-hidden="true"></div>
+      <b>Nothing matches “<span id="pal-q-echo"></span>”</b>
+      <span class="hint">Try a user id (u_vte_…), a switch key (game.sponsor…) or a page name.</span>
+    </div>
+    <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div>
+  </div>
+</div>
+
+<div class="sheet-scrim" id="new-adj" hidden>
+  <form class="sheet" role="dialog" aria-modal="true" aria-labelledby="na-title" onsubmit="return false">
+    <div class="sheet-head"><h2 id="na-title">New adjustment</h2><button type="button" class="icon-btn" data-sheet-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <div class="sheet-body">
+      <div class="field"><label for="na-user">User id</label><input id="na-user" class="text-in mono" placeholder="u_…" value="u_lpq_noy_2210" />
+        <div class="user-found" id="na-found"><span class="avatar">N</span><div><b class="mono">u_lpq_noy_2210</b><small>Balance 3,410 points · last activity 2 h ago</small></div><span class="pill ok">Found</span></div></div>
+      <div class="field"><label>Change</label>
+        <div class="seg" role="group" aria-label="Add or take away"><button type="button" aria-pressed="true" data-dir="1">Add points</button><button type="button" aria-pressed="false" data-dir="-1">Take away</button></div></div>
+      <div class="field"><label for="na-amount">Points</label><input id="na-amount" class="amount-in num" inputmode="numeric" value="800" />
+        <div class="preview" id="na-preview"></div></div>
+      <div class="field"><label for="na-reason">Reason</label><textarea id="na-reason" placeholder="e.g. Lantern festival photo contest, 2nd place">Lantern festival photo contest, 2nd place</textarea><small>At least 5 characters. Saved with your name in the audit log.</small></div>
+    </div>
+    <div class="sheet-foot"><button type="button" class="btn" data-sheet-close>Cancel</button><button type="button" class="btn primary" id="na-submit">Apply now</button></div>
+  </form>
+</div>
+
+<div class="scrim" id="reason-dlg">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rd-title">
+    <h2 id="rd-title">Reject this adjustment?</h2>
+    <p id="rd-body">Nothing reaches the wallet. fin-a sees your reason.</p>
+    <div class="field"><label for="rd-why">Reason</label><textarea id="rd-why" placeholder="e.g. Contest results not confirmed yet"></textarea><small>At least 5 characters. Saved with your name.</small></div>
+    <div class="row"><button class="btn" data-rd-close>Cancel</button><button class="btn danger" id="rd-ok">Reject</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"><div class="buddy" id="toast-buddy" aria-hidden="true"></div><span class="dot" id="toast-dot" hidden></span><span id="toast-text"></span></div>
+
+<div class="draft">
+  <span>Draft</span>
+  <button data-show="login" aria-pressed="false">Sign in</button>
+  <button data-show="overview" aria-pressed="true">Overview</button>
+  <button data-show="adjustments" aria-pressed="false">Adjustments</button>
+  <button data-show="switches" aria-pressed="false">Kill switches</button>
+  <button data-show="review" aria-pressed="false">Review adj.</button>
+  <button data-show="refunds" aria-pressed="false">Refunds</button>
+  <button data-show="refund" aria-pressed="false">Refund detail</button>
+  <button data-show="wallets" aria-pressed="false">Wallets</button>
+  <button data-show="wallet" aria-pressed="false">Wallet</button>
+  <button data-show="profile" aria-pressed="false">Profile</button>
+  <button data-show="mascots" aria-pressed="false">Mascots</button>
+  <span>·</span>
+  <button data-state-set="attention" aria-pressed="true">Needs attention</button>
+  <button data-state-set="clear" aria-pressed="false">All clear</button>
+  <button data-state-set="loading" aria-pressed="false">Loading</button>
+  <button data-state-set="offline" aria-pressed="false">Offline</button>
+  <span>·</span>
+  <button data-role="approver" aria-pressed="true">As approver</button>
+  <button data-role="requester" aria-pressed="false">As requester</button>
+  <button id="draft-err" aria-pressed="false">Approve fails</button>
+</div>
+
+<script>
+const $ = (s, el = document) => [...el.querySelectorAll(s)];
+function show(screen) {
+  document.getElementById("login").hidden = screen !== "login";
+  if (typeof setLoginAnimating === "function") setLoginAnimating(screen === "login");
+  document.querySelector(".app").inert = screen === "login";
+  if (screen === "login") { $("[data-show]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.show === screen)); return; }
+  $("[data-screen]").forEach((s) => (s.hidden = s.dataset.screen !== screen));
+  if (screen === "mascots" && !galleryShown) { galleryShown = true; $(".g-cell").forEach((c) => c._show()); }
+  $("[data-show]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.show === screen));
+  $(".nav a").forEach((a) => a.classList.remove("active"));
+  const first = $(`.nav a[data-go="${screen}"]`)[0];
+  if (first) { first.classList.add("active"); first.setAttribute("aria-current", "page"); }
+  $(".nav a").forEach((a) => a !== first && a.removeAttribute("aria-current"));
+  const crumbs = { overview: ["Monitor", "Overview"], adjustments: ["Points", "Adjustments"], review: ["Adjustments", "+5,000 for u_vte_somchai_7781"], wallets: ["Points", "Wallets"], wallet: ["Wallets", "u_vte_somchai_7781"], refunds: ["Payments", "Refunds"], refund: ["Refunds", "RF-7Q2K"], switches: ["Controls", "Kill switches"], profile: ["Account", "Profile"], mascots: ["Draft", "Mascots"] }[screen] || ["Monitor", "Overview"];
+  document.getElementById("crumb-group").textContent = crumbs[0];
+  document.getElementById("crumb-page").textContent = screen === "wallet" ? document.getElementById("w-user").textContent : crumbs[1];
+}
+$("[data-show]").forEach((b) => (b.onclick = () => { if (b.dataset.show === "login") show("login"); else if (location.hash.slice(1) === b.dataset.show) route(); else location.hash = b.dataset.show; }));
+const route = () => show(location.hash.slice(1) || "overview");
+addEventListener("hashchange", route);
+$("[data-theme-set]").forEach((b) => (b.onclick = () => {
+  const t = b.dataset.themeSet;
+  document.documentElement.dataset.theme = t === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t;
+  $("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+}));
+$("[data-state-set]").forEach((b) => (b.onclick = () => {
+  const st = b.dataset.stateSet, clear = st === "clear";
+  document.body.dataset.view = st;
+  $("[data-state]").forEach((c) => (c.hidden = !(c.dataset.state === st || (st === "offline" && c.dataset.state === "attention"))));
+  $("[data-attn]").forEach((c) => (c.hidden = clear));
+  $("[data-attn-value]").forEach((v) => { v.textContent = clear ? "0" : "1"; v.classList.toggle("bad", !clear); });
+  $("[data-attn-sub]").forEach((v) => (v.textContent = clear ? "Nothing open" : "1 P2 · none acknowledged"));
+  $(".status .when").forEach((w) => (w.textContent = st === "offline" ? "last checked 2 min ago" : "checked 20 s ago"));
+  $("[data-screen=overview] .btn.primary, .toggle, .head .btn.primary").forEach((x) => (x.disabled = st === "offline"));
+  if (clear) { const w = $("[data-state=clear] [data-lottie]")[0]; play(w, w.dataset.lottie); }
+  $("[data-state-set]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+}));
+$("[data-attn-value]").forEach((v) => v.classList.add("bad"));
+$("[data-close]").forEach((b) => { if (!b.classList.contains("danger")) b.onclick = () => document.getElementById("confirm").classList.remove("open"); });
+// ---- Mascots (lottie-web). Rare moments only; Reduce Motion shows the last frame, still.
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const BUDDIES = ["momo", "taro", "juni", "nobu", "ruki", "bloo"];
+const ACTIONS = ["idle", "blink", "bob", "happy", "jump", "pop", "popin", "react", "spin", "wiggle"];
+const TARO = ["thinking", "idle", "blink", "bob", "happy", "jump", "pop", "popin", "react", "spin", "wiggle"];
+function play(el, name, { loop = false, autoplay = true } = {}) {
+  if (el._anim) el._anim.destroy();
+  const a = lottie.loadAnimation({ container: el, renderer: "svg", loop: loop && !reduce, autoplay: autoplay && !reduce, path: `lottie/${name}.json`,
+    rendererSettings: { preserveAspectRatio: "xMidYMid meet" } });
+  if (reduce || !autoplay) a.addEventListener("DOMLoaded", () => a.goToAndStop(reduce ? a.totalFrames - 1 : 0, true));
+  el._anim = a;
+  return a;
+}
+function mountIn(root) {
+  $("[data-lottie]", root).forEach((el) => { if (!el._anim) play(el, el.dataset.lottie, { loop: el.dataset.play === "loop" }); });
+}
+// Sign-in: six buddies idle and blink now and then. Both animations are loaded once per buddy and
+// stacked; switching shows one and hides the other (never destroy + reload, which left the box blank
+// for a frame or two). A blink starts only when the idle loop completes, so both begin from the same
+// pose; buddies start at different points of the loop so they don't blink together. Paused while the
+// sign-in screen is hidden; Reduce Motion shows the idle pose, still.
+const lb = document.getElementById("login-buddies");
+const loginBuddies = BUDDIES.map((b, i) => {
+  const el = document.createElement("div"); el.className = "buddy stack"; lb.append(el);
+  const layer = (name, loop) => {
+    const c = document.createElement("div"); c.className = "layer"; el.append(c);
+    return lottie.loadAnimation({ container: c, renderer: "svg", loop, autoplay: false, path: `lottie/buddies/${b}_${name}.json`, rendererSettings: { preserveAspectRatio: "xMidYMid meet" } });
+  };
+  const idle = layer("idle", true), blink = layer("blink", false), bd = { idle, blink, loops: 0, ready: 0 };
+  blink.wrapper.style.visibility = "hidden";
+  const onReady = () => { if (++bd.ready === 2) { idle.goToAndStop(Math.round((idle.totalFrames * i) / BUDDIES.length), true); if (loginOn && !reduce) idle.play(); } };
+  idle.addEventListener("DOMLoaded", onReady); blink.addEventListener("DOMLoaded", onReady);
+  idle.addEventListener("loopComplete", () => {
+    if (reduce || ++bd.loops % 2 === 0) return;           // blink every other idle cycle
+    idle.pause(); idle.goToAndStop(0, true);
+    blink.goToAndStop(0, true);                           // draw blink's first frame before showing it
+    blink.wrapper.style.visibility = "visible"; idle.wrapper.style.visibility = "hidden";
+    blink.play();
+  });
+  blink.addEventListener("complete", () => {
+    idle.goToAndStop(0, true);
+    idle.wrapper.style.visibility = "visible"; blink.wrapper.style.visibility = "hidden";
+    if (loginOn) idle.play();
+  });
+  return bd;
+});
+let loginOn = false;
+function setLoginAnimating(on) {
+  loginOn = on && !reduce;
+  const route = document.getElementById("login-route");
+  if (loginOn) route.unpauseAnimations(); else route.pauseAnimations();
+  loginBuddies.forEach(({ idle, blink, ready }) => { if (ready < 2) return; if (loginOn) { if (blink.wrapper.style.visibility === "visible") blink.play(); else idle.play(); } else { idle.pause(); blink.pause(); } });
+}
+// Gallery: every file, played once on first view; hover replays.
+const gal = document.getElementById("gallery");
+function cell(grid, name, label, wide, ink) {
+  const c = document.createElement("button"); c.type = "button"; c.className = "g-cell" + (wide ? " wide" : "") + (ink ? " ink" : "");
+  c.innerHTML = `<div class="buddy" aria-hidden="true"></div><span>${label}</span>`; c.setAttribute("aria-label", `Play ${label}`); grid.append(c);
+  const el = c.firstChild;
+  c._show = () => play(el, name);
+  c.onmouseenter = c.onfocus = () => play(el, name, { loop: true });
+  c.onmouseleave = c.onblur = () => el._anim && el._anim.setLoop?.(false);
+}
+function row(title, sub) {
+  const r = document.createElement("div"); r.className = "card g-row";
+  r.innerHTML = `<h3>${title} <small>${sub}</small></h3><div class="g-grid"></div>`; gal.append(r); return r.lastChild;
+}
+{ const g = row("Together", "buddies/all_wave + splash"); cell(g, "buddies/all_wave", "all_wave", true); cell(g, "tripbuddy-splash", "splash", false, true); }
+BUDDIES.forEach((b) => { const g = row(b[0].toUpperCase() + b.slice(1), `buddies/${b}_*`); ACTIONS.forEach((a) => cell(g, `buddies/${b}_${a}`, a)); });
+{ const g = row("Taro (app poses)", "taro/*"); g.style.setProperty("--cols", 11); TARO.forEach((a) => cell(g, `taro/${a}`, a)); }
+let galleryShown = false;
+// Toast: a buddy only for good news (a switch back on); plain for serious changes.
+let toastTimer;
+function toast(text, happy) {
+  const t = document.getElementById("toast");
+  document.getElementById("toast-text").textContent = text;
+  const b = document.getElementById("toast-buddy"); b.hidden = !happy; document.getElementById("toast-dot").hidden = happy;
+  if (happy) play(b, "buddies/momo_happy");
+  t.classList.add("open"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("open"), 3200);
+}
+function setSwitch(t, on) {
+  const row = t.closest(".sw-row");
+  t.setAttribute("aria-checked", on); row.classList.toggle("off", !on);
+  const pill = row.querySelector(".pill"); pill.className = "pill " + (on ? "ok" : "bad"); pill.textContent = on ? "Live" : "Off";
+  t.title = on ? "Turn off" : "Turn on";
+  row.querySelector(".why").textContent = on ? "Live · turned on by zhang · just now" : `Off · “${document.getElementById("why").value.trim() || "reason"}” · zhang · just now`;
+  const group = row.closest(".group"), off = group.querySelectorAll(".sw-row.off").length, gp = group.querySelector(".group-head .pill");
+  gp.className = "pill " + (off ? "bad" : "ok"); gp.textContent = off ? `${off} off` : "All live";
+}
+let pendingSwitch;
+$(".toggle").forEach((t) => (t.onclick = () => {
+  if (t.getAttribute("aria-checked") === "true") { pendingSwitch = t; document.getElementById("dlg-key").textContent = t.dataset.key; document.getElementById("confirm").classList.add("open"); }
+  else { setSwitch(t, true); toast(`${t.dataset.key} is live again`, true); }
+}));
+$(".dialog .btn.danger").forEach((b) => (b.onclick = () => {
+  document.getElementById("confirm").classList.remove("open");
+  if (pendingSwitch) { setSwitch(pendingSwitch, false); toast(`${pendingSwitch.dataset.key} turned off · recorded with your name`, false); }
+}));
+// Search: filter rows; nothing found shows the empty state.
+document.getElementById("adj-search").oninput = (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  let shown = 0;
+  $("[data-screen=adjustments] tbody tr").forEach((tr) => { const hit = !q || tr.textContent.toLowerCase().includes(q); tr.hidden = !hit; shown += hit; });
+  const empty = document.getElementById("adj-empty");
+  const table = $("[data-screen=adjustments] .table-wrap")[0];
+  table.hidden = shown === 0; empty.hidden = shown !== 0;
+  document.getElementById("adj-q").textContent = e.target.value.trim();
+  if (shown === 0) play(empty.querySelector("[data-lottie]"), "buddies/nobu_react");
+};
+
+new MutationObserver(() => {
+  const t = document.documentElement.dataset.theme;
+  $("[data-theme-set]").forEach((x) => { if (x.dataset.themeSet !== "system" || x.getAttribute("aria-pressed") !== "true") x.setAttribute("aria-pressed", x.dataset.themeSet === t); });
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+// ---- Account menu (top bar)
+document.getElementById("sign-out").onclick = () => { setMenu(false); show("login"); };
+const meBtn = document.getElementById("me-btn"), meMenu = document.getElementById("me-menu");
+function setMenu(open) { meMenu.hidden = !open; meBtn.setAttribute("aria-expanded", open); if (open) meMenu.querySelector("button").focus(); }
+meBtn.onclick = (e) => { e.stopPropagation(); setMenu(meMenu.hidden); };
+meMenu.onclick = (e) => e.stopPropagation();
+document.addEventListener("click", () => setMenu(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !meMenu.hidden) { setMenu(false); meBtn.focus(); } });
+
+// ---- Global search palette (⌘K / Ctrl+K / "/")
+const ICON = { page: "i-home", alert: "i-bell", user: "i-user", adjustment: "i-adjust", refund: "i-refund", switch: "i-power" };
+const GROUPS = [["page", "Pages"], ["alert", "Alerts"], ["user", "Users"], ["adjustment", "Adjustments"], ["refund", "Refunds"], ["switch", "Kill switches"]];
+function buildIndex() {
+  const idx = [
+    { kind: "page", icon: "i-home", title: "Overview", sub: "Monitor", go: () => (location.hash = "overview") },
+    { kind: "page", icon: "i-bell", title: "Alerts", sub: "Monitor", go: () => (location.hash = "overview") },
+    { kind: "page", icon: "i-adjust", title: "Adjustments", sub: "Points", go: () => (location.hash = "adjustments") },
+    { kind: "page", icon: "i-wallet", title: "Wallets", sub: "Points", go: () => (location.hash = "wallets") },
+    { kind: "page", icon: "i-report", title: "Monthly report", sub: "Points", go: () => (location.hash = "adjustments") },
+    { kind: "page", icon: "i-power", title: "Kill switches", sub: "Controls", go: () => (location.hash = "switches") },
+    { kind: "page", icon: "i-refund", title: "Refunds", sub: "Payments", go: () => (location.hash = "refunds") },
+    { kind: "page", icon: "i-user", title: "Profile", sub: "Your account and preferences", go: () => (location.hash = "profile") },
+    { kind: "alert", title: "No point events for 3 h 29 min", sub: "P2 · events_stalled · open", go: () => { location.hash = "overview"; flash("[data-state=attention] .issue"); } },
+  ];
+  const users = new Map();
+  $("[data-screen=adjustments] tbody tr").forEach((tr) => {
+    const user = tr.querySelector(".mono").textContent, pts = tr.querySelector(".pts").textContent, reason = tr.children[3].textContent, status = tr.querySelector(".pill").textContent;
+    idx.push({ kind: "adjustment", title: `${pts} · ${reason}`, sub: `${user} · ${status}`, go: () => (status === "Waiting" ? (location.hash = "review") : filterAdjustments(user)) });
+    users.set(user, (users.get(user) || 0) + 1);
+  });
+  users.forEach((n, u) => idx.push({ kind: "user", title: u, sub: `${n} adjustment${n > 1 ? "s" : ""} · open wallet`, go: () => openWallet(u) }));
+  $("[id=ref-table] tbody tr").forEach((tr) => {
+    const id = tr.querySelector(".mono").textContent, why = tr.children[1].firstChild.textContent, amt = tr.children[3].firstChild.textContent, stage = tr.querySelector(".pill").textContent;
+    idx.push({ kind: "refund", title: `${id} · ${amt}`, sub: `${why} · ${stage} · ${tr.querySelector(".stack small").textContent}`, go: () => (location.hash = "refund") });
+  });
+  $(".sw-row").forEach((row) => {
+    const key = row.querySelector(".key").textContent, state = row.querySelector(".pill").textContent;
+    idx.push({ kind: "switch", title: key, sub: `${state} · ${row.closest(".group").querySelector("h3").textContent}`, go: () => { location.hash = "switches"; flash(row); } });
+  });
+  return idx;
+}
+function flash(target) {
+  setTimeout(() => { const el = typeof target === "string" ? $(target)[0] : target; if (!el) return; el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" }); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }, 60);
+}
+function filterAdjustments(q) {
+  location.hash = "adjustments";
+  const input = document.getElementById("adj-search"); input.value = q; input.dispatchEvent(new Event("input"));
+}
+const pal = document.getElementById("palette"), palQ = document.getElementById("pal-q"), palList = document.getElementById("pal-list"), palEmpty = document.getElementById("pal-empty");
+let palItems = [], palActive = 0, palReturn = null;
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const mark = (t, q) => { if (!q) return esc(t); const i = t.toLowerCase().indexOf(q); return i < 0 ? esc(t) : esc(t.slice(0, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length)); };
+function renderPalette() {
+  const q = palQ.value.trim().toLowerCase();
+  const all = buildIndex();
+  const hits = q ? all.filter((e) => (e.title + " " + e.sub).toLowerCase().includes(q)) : all.filter((e) => e.kind === "page" || e.kind === "alert");
+  palItems = [];
+  let html = "";
+  for (const [kind, label] of GROUPS) {
+    const g = hits.filter((e) => e.kind === kind).slice(0, q ? 5 : 8);
+    if (!g.length) continue;
+    html += `<div class="pal-group" role="presentation">${q ? label : kind === "page" ? "Jump to" : label}</div>`;
+    for (const e of g) {
+      const i = palItems.push(e) - 1;
+      html += `<div class="pal-item" role="option" id="pal-${i}" data-i="${i}" aria-selected="false"><span class="ic"><svg><use href="#${e.icon || ICON[kind]}"/></svg></span>` +
+        `<span class="tt"><b>${mark(e.title, q)}</b><small>${mark(e.sub, q)}</small></span><span class="go"><svg><use href="#i-enter"/></svg></span></div>`;
+    }
+  }
+  palList.innerHTML = html;
+  const none = palItems.length === 0;
+  palList.hidden = none; palEmpty.hidden = !none;
+  if (none) { document.getElementById("pal-q-echo").textContent = palQ.value.trim(); const b = document.getElementById("pal-buddy"); if (!b._shownFor || b._shownFor !== q) { b._shownFor = q; play(b, "buddies/nobu_react"); } }
+  setActive(0);
+}
+function setActive(i) {
+  if (!palItems.length) { palQ.removeAttribute("aria-activedescendant"); return; }
+  palActive = (i + palItems.length) % palItems.length;
+  $(".pal-item", palList).forEach((el) => el.setAttribute("aria-selected", +el.dataset.i === palActive));
+  const el = document.getElementById(`pal-${palActive}`); palQ.setAttribute("aria-activedescendant", el.id); el.scrollIntoView({ block: "nearest" });
+}
+function openPalette() {
+  if (!pal.hidden) return;
+  setMenu(false); palReturn = document.activeElement; palQ.value = ""; pal.hidden = false; document.querySelector(".app").inert = true; renderPalette(); palQ.focus();
+}
+function closePalette() { pal.hidden = true; document.querySelector(".app").inert = false; (palReturn && palReturn !== document.body && palReturn.isConnected ? palReturn : document.getElementById("gsearch")).focus(); }
+function choose(i) { const e = palItems[i]; if (!e) return; closePalette(); e.go(); }
+document.getElementById("gsearch").onclick = openPalette;
+palQ.oninput = renderPalette;
+palList.onmousemove = (e) => { const it = e.target.closest(".pal-item"); if (it && +it.dataset.i !== palActive) setActive(+it.dataset.i); };
+palList.onclick = (e) => { const it = e.target.closest(".pal-item"); if (it) choose(+it.dataset.i); };
+pal.onclick = (e) => { if (e.target === pal) closePalette(); };
+palQ.onkeydown = (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); setActive(palActive + 1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); setActive(palActive - 1); }
+  else if (e.key === "Enter") { e.preventDefault(); choose(palActive); }
+  else if (e.key === "Escape") { e.preventDefault(); closePalette(); }
+};
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if ((e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) { e.preventDefault(); openPalette(); }
+});
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) $(".gsearch kbd").forEach((k) => (k.textContent = "Ctrl K"));
+
+// ================= Review adjustment
+const fmt = (n) => n.toLocaleString("en-US");
+function setRole(role) {
+  document.body.dataset.role = role;
+  $("[data-role-view]").forEach((el) => (el.hidden = el.dataset.roleView !== role));
+  $("[data-role]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.role === role));
+}
+$("[data-role]").forEach((b) => (b.onclick = () => setRole(b.dataset.role)));
+let reasonDone = null;
+function askReason(title, body, okLabel, done) {
+  document.getElementById("rd-title").textContent = title; document.getElementById("rd-body").textContent = body;
+  const ok = document.getElementById("rd-ok"); ok.textContent = okLabel; document.getElementById("rd-why").value = "";
+  reasonDone = done; document.getElementById("reason-dlg").classList.add("open"); document.getElementById("rd-why").focus();
+}
+$("[data-rd-close]").forEach((b) => (b.onclick = () => document.getElementById("reason-dlg").classList.remove("open")));
+document.getElementById("rd-ok").onclick = () => {
+  const why = document.getElementById("rd-why").value.trim();
+  if (why.length < 5) { document.getElementById("rd-why").focus(); document.getElementById("rd-why").setAttribute("aria-invalid", "true"); return; }
+  document.getElementById("reason-dlg").classList.remove("open"); reasonDone && reasonDone(why);
+};
+function settleAdj(text, approved) {
+  $("[data-screen=review] .decide").forEach((d) => (d.hidden = true));
+  $("[data-screen=review] .callout.warn").forEach((d) => (d.hidden = true));
+  const ol = $("[data-screen=review] .timeline ol")[0];
+  ol.children[1].className = "done"; ol.children[1].querySelector("small").textContent = "12 min";
+  ol.children[2].className = approved ? "done" : "closed"; ol.children[2].querySelector("b").textContent = text;
+  ol.children[2].querySelector("small").textContent = "zhang · just now";
+}
+document.getElementById("adj-approve").onclick = () => {
+  if (document.body.dataset.adjError === "1") { document.getElementById("adj-error").hidden = false; return; }
+  settleAdj("Approved · +5,000 written to the ledger", true); toast("+5,000 points are in u_vte_somchai_7781’s wallet", true);
+};
+document.getElementById("adj-reject").onclick = () => askReason("Reject this adjustment?", "Nothing reaches the wallet. fin-a sees your reason.", "Reject",
+  (why) => { settleAdj(`Rejected · “${why}”`, false); toast("Rejected · no change to the wallet", false); });
+document.getElementById("adj-withdraw").onclick = () => askReason("Withdraw your request?", "It closes without touching the wallet.", "Withdraw",
+  (why) => { settleAdj(`Withdrawn · “${why}”`, false); toast("Withdrawn · no change to the wallet", false); });
+
+// ================= New adjustment sheet
+const naScrim = document.getElementById("new-adj");
+let naDir = 1, naReturn = null;
+function openSheet() { naReturn = document.activeElement; naScrim.hidden = false; document.querySelector(".app").inert = true; renderNA(); document.getElementById("na-amount").focus(); }
+function closeSheet() { naScrim.hidden = true; document.querySelector(".app").inert = false; (naReturn || document.getElementById("new-adj-btn")).focus(); }
+document.getElementById("new-adj-btn").onclick = openSheet;
+$("[data-sheet-close]").forEach((b) => (b.onclick = closeSheet));
+naScrim.onclick = (e) => { if (e.target === naScrim) closeSheet(); };
+naScrim.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+$("[data-dir]").forEach((b) => (b.onclick = () => { naDir = +b.dataset.dir; $("[data-dir]").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderNA(); }));
+function renderNA() {
+  const raw = document.getElementById("na-amount").value.replace(/[,\s]/g, ""), n = /^\d+$/.test(raw) ? +raw : 0, bal = 3410;
+  const pv = document.getElementById("na-preview"), btn = document.getElementById("na-submit"), reason = document.getElementById("na-reason").value.trim();
+  pv.className = "preview"; btn.disabled = false;
+  if (!n) { pv.innerHTML = `<span class="rule">Enter a whole number above 0.</span>`; pv.classList.add("bad"); btn.disabled = true; btn.textContent = "Apply now"; return; }
+  if (naDir < 0 && n > bal) { pv.innerHTML = `<b>−${fmt(n)} points</b><span>More than the balance (${fmt(bal)}). Wallets never go below 0.</span>`; pv.classList.add("bad"); btn.disabled = true; return; }
+  const two = n > 1000, after = bal + naDir * n;
+  pv.innerHTML = `<b>${naDir > 0 ? "+" : "−"}${fmt(n)} points <span class="muted">= ${fmt(n * 10)} LAK</span></b>` +
+    `<span>Balance ${fmt(bal)} → ${fmt(after)}</span>` +
+    `<span class="rule">${two ? "Over 1,000: goes to a second person before it touches the wallet." : "Up to 1,000: applies at once, within the daily limits."}</span>`;
+  if (two) pv.classList.add("two");
+  btn.textContent = two ? "Send for approval" : "Apply now";
+  if (reason.length < 5) btn.disabled = true;
+}
+["na-amount", "na-reason"].forEach((id) => (document.getElementById(id).oninput = renderNA));
+document.getElementById("na-submit").onclick = () => {
+  const two = document.getElementById("na-submit").textContent === "Send for approval";
+  closeSheet(); toast(two ? "Sent for approval · waiting for a second person" : "Applied · the wallet is updated", !two);
+};
+
+// ================= Refunds queue
+$("#ref-tabs button".replace("#ref-tabs ", "[id=ref-tabs] ")).forEach((b) => (b.onclick = () => {
+  $("[id=ref-tabs] button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  $("#ref-table tbody tr".replace("#ref-table", "[id=ref-table]")).forEach((tr) => (tr.hidden = b.dataset.stage !== "all" && tr.dataset.stage !== b.dataset.stage));
+}));
+
+// ================= Refund detail
+const PAID = 250000, CEILING = 250000, SUGGEST = 125000;
+let step = "review";
+function setStep(s) {
+  step = s;
+  const order = ["review", "transfer", "confirm", "done"], i = order.indexOf(s);
+  $("[id=stepper] li").forEach((li, k) => { li.className = k < i || s === "done" ? "done" : k === i ? "now" : ""; li.querySelector(".dot").innerHTML = k < i || s === "done" ? '<svg width="14" height="14"><use href="#i-check"/></svg>' : k + 1; if (k === i) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
+  $("[data-step-view]").forEach((el) => (el.hidden = el.dataset.stepView !== s));
+  if (s === "done") { const b = $("[data-step-view=done] [data-lottie]")[0]; play(b, b.dataset.lottie); }
+}
+function addHistory(text, sub) {
+  const ol = document.getElementById("rf-history"), now = ol.querySelector(".now");
+  if (now) { now.className = "done"; now.querySelector("b").textContent = text; now.querySelector("small").textContent = sub; }
+}
+function nextHistory(text, sub) { const li = document.createElement("li"); li.className = "now"; li.innerHTML = `<b>${text}</b><small>${sub}</small>`; document.getElementById("rf-history").append(li); }
+function rfAmount() { const raw = document.getElementById("rf-amount").value.replace(/[,\s]/g, ""); return /^\d+$/.test(raw) ? +raw : 0; }
+function renderRf() {
+  const n = rfAmount(), note = document.getElementById("rf-amount-note"), btn = document.getElementById("rf-approve"), inp = document.getElementById("rf-amount");
+  note.className = ""; inp.removeAttribute("aria-invalid"); btn.disabled = false;
+  if (!n) { note.textContent = "Enter a whole number of kip above 0."; note.className = "bad"; inp.setAttribute("aria-invalid", "true"); btn.disabled = true; btn.lastChild.textContent = "Approve"; return; }
+  if (n > CEILING) { note.textContent = `Can’t be more than ${fmt(CEILING)} LAK — what is left to refund on this payment.`; note.className = "bad"; inp.setAttribute("aria-invalid", "true"); btn.disabled = true; btn.lastChild.textContent = "Approve"; return; }
+  const pct = Math.round((n / PAID) * 100), two = n > 500000 || n / PAID > 0.5;
+  note.textContent = two ? `${pct}% of the payment: a second approver must confirm this amount before the transfer.` : `One approver is enough: ${pct}% of the payment and under 500,000 LAK.`;
+  if (two) note.className = "two";
+  btn.lastChild.textContent = `${two ? "Approve (1 of 2)" : "Approve"} ${fmt(n)} LAK`;
+}
+document.getElementById("rf-amount").oninput = renderRf;
+document.getElementById("rf-amount").onblur = () => { const n = rfAmount(); if (n) document.getElementById("rf-amount").value = fmt(n); };
+document.getElementById("rf-use-suggest").onclick = () => { document.getElementById("rf-amount").value = fmt(SUGGEST); renderRf(); };
+document.getElementById("rf-use-full").onclick = () => { document.getElementById("rf-amount").value = fmt(CEILING); renderRf(); };
+document.getElementById("rf-approve").onclick = () => {
+  const n = rfAmount(), two = n / PAID > 0.5 || n > 500000;
+  if (two) { addHistory(`Approved ${fmt(n)} LAK (1 of 2)`, "zhang · just now"); nextHistory("Second approval", "another finance person"); toast(`Approved 1 of 2 · waiting for a second approver`, false); return; }
+  addHistory(`Approved ${fmt(n)} LAK`, "zhang · just now"); nextHistory("Transfer", "send, then record with proof"); setStep("transfer");
+};
+document.getElementById("rf-reject").onclick = () => askReason("Reject this refund?", "The guest is told it was not approved. Your reason is kept with the refund.", "Reject",
+  (why) => { addHistory(`Rejected · “${why}”`, "zhang · just now"); toast("Refund rejected", false); location.hash = "refunds"; });
+document.getElementById("payee-reveal").onclick = () => { document.getElementById("payee-hidden").hidden = true; document.getElementById("payee-shown").hidden = false; };
+const rfReady = () => {
+  const ok = document.getElementById("rf-ref").value.trim().length >= 4 && !document.getElementById("rf-file-chip").hidden && document.getElementById("rf-same").checked && document.getElementById("payee-hidden").hidden;
+  document.getElementById("rf-record").disabled = !ok;
+  const miss = [];
+  if (!document.getElementById("payee-hidden").hidden) miss.push("open the account");
+  if (document.getElementById("rf-ref").value.trim().length < 4) miss.push("bank reference");
+  if (document.getElementById("rf-file-chip").hidden) miss.push("slip");
+  if (!document.getElementById("rf-same").checked) miss.push("the check");
+  document.getElementById("rf-record-hint").textContent = ok ? "Ready: a second person confirms next." : "Needs: " + miss.join(", ");
+};
+document.querySelector("label.drop").onclick = (e) => { e.preventDefault(); document.querySelector("label.drop").hidden = true; document.getElementById("rf-file-chip").hidden = false; rfReady(); };
+document.querySelector("#rf-file-chip .copy-btn".replace("#rf-file-chip", "[id=rf-file-chip]")).onclick = () => { document.querySelector("label.drop").hidden = false; document.getElementById("rf-file-chip").hidden = true; rfReady(); };
+["rf-ref", "rf-same"].forEach((id) => (document.getElementById(id).oninput = document.getElementById(id).onchange = rfReady));
+document.getElementById("payee-reveal").addEventListener("click", rfReady);
+document.getElementById("rf-record").onclick = () => { addHistory("Transfer recorded", "zhang · BCEL-OUT-88123 · slip uploaded"); nextHistory("Confirm", "a different finance person"); setStep("confirm"); setRole("requester"); toast("Transfer recorded · a second person confirms next", false); };
+document.getElementById("rf-confirm").onclick = () => { addHistory("Confirmed", "fin-g · just now"); nextHistory("Reconciled", "when the BCEL statement is matched"); setStep("done"); toast("Refund done · the guest is told", true); };
+document.getElementById("rf-view-slip").onclick = (e) => { e.preventDefault(); toast("Slip opened · recorded in the audit log", false); };
+
+// Keep the focused control clear of the sticky top bar (focus not obscured).
+document.querySelector("main").addEventListener("focusin", (e) => {
+  const main = e.currentTarget, bar = document.querySelector(".topbar").getBoundingClientRect().bottom, r = e.target.getBoundingClientRect();
+  if (r.top < bar + 8 && !e.target.closest(".topbar")) main.scrollBy({ top: r.top - bar - 16 });
+});
+// ================= Profile
+document.getElementById("profile-sign-out").onclick = () => show("login");
+document.getElementById("menu-profile").onclick = () => setMenu(false);
+const startBtns = $("[data-start]");
+function setStart(v) { localStorage.setItem("bp-start", v); startBtns.forEach((b) => b.setAttribute("aria-checked", b.dataset.start === v)); }
+startBtns.forEach((b) => (b.onclick = () => { setStart(b.dataset.start); toast(`You’ll start on ${b.textContent} next time`, false); }));
+setStart(localStorage.getItem("bp-start") || "overview");
+document.getElementById("start-page").onkeydown = (e) => {
+  if (!["ArrowRight", "ArrowLeft"].includes(e.key)) return;
+  const i = startBtns.findIndex((b) => b.getAttribute("aria-checked") === "true"), n = startBtns[(i + (e.key === "ArrowRight" ? 1 : -1) + startBtns.length) % startBtns.length];
+  setStart(n.dataset.start); n.focus(); e.preventDefault();
+};
+
+
+// ================= Wallet
+function openWallet(u, empty) { document.body.dataset.walletEmpty = empty ? "1" : "0"; document.getElementById("w-user").textContent = u; location.hash = "wallet"; renderWallet(); }
+function renderWallet() {
+  const empty = document.body.dataset.walletEmpty === "1";
+  $("[data-w-full]").forEach((el) => (el.hidden = empty)); $("[data-w-empty]").forEach((el) => (el.hidden = !empty));
+  document.getElementById("w-last").textContent = empty ? "No activity yet" : "Last activity today 13:02";
+  document.getElementById("crumb-page").textContent = document.getElementById("w-user").textContent;
+  if (empty) { const b = $("[data-w-empty] [data-lottie]")[0]; if (!b._anim) play(b, b.dataset.lottie, { loop: true }); }
+  // Balance after each entry, walking back from today's balance (entries are newest first).
+  let bal = 1240;
+  $("[id=w-table] tbody tr").forEach((tr) => { tr.querySelector(".bal-after").textContent = fmt(bal); bal -= +tr.querySelector(".pts").textContent.replace(/[^\d]/g, "") * (tr.querySelector(".pts").classList.contains("minus") ? -1 : 1); });
+}
+$("[id=w-tabs] button").forEach((b) => (b.onclick = () => {
+  $("[id=w-tabs] button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  const types = b.dataset.t.split(" "); let shown = 0;
+  $("[id=w-table] tbody tr").forEach((tr) => { const ok = b.dataset.t === "all" || types.includes(tr.dataset.type); tr.hidden = !ok; shown += ok; });
+  document.getElementById("w-filter-empty").hidden = shown > 0;
+}));
+document.getElementById("w-more").onclick = (e) => { e.currentTarget.disabled = true; e.currentTarget.nextElementSibling.textContent = "Older entries load here, 50 at a time (sample data ends at 10 Nov)"; };
+document.getElementById("w-new-adj").onclick = () => { openSheet(); const u = document.getElementById("na-user"); u.value = document.getElementById("w-user").textContent; $(".user-found b")[0].textContent = u.value; $(".user-found small")[0].textContent = document.body.dataset.walletEmpty === "1" ? "Balance 0 points · no activity yet" : "Balance 1,240 points · last activity today 13:02"; };
+$("[data-empty-wallet]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openWallet("u_new_khamla_0193", true); }));
+$(".rw:not([data-empty-wallet])").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openWallet(a.querySelector("b").textContent, false); }));
+const goWallet = () => { const v = document.getElementById("wallet-q").value.trim(); if (v) openWallet(v, !/somchai|noy/.test(v)); };
+document.getElementById("wallet-go").onclick = goWallet;
+document.getElementById("wallet-q").onkeydown = (e) => { if (e.key === "Enter") goWallet(); };
+renderWallet();
+
+
+// ================= Wiring the last inert controls (design-qa)
+const copyText = async (t, label) => { try { await navigator.clipboard.writeText(t); } catch {} toast(`${label} copied`, false); };
+$("[data-screen=adjustments] .copy").forEach((b) => (b.onclick = () => copyText(b.previousElementSibling.textContent, "User id")));
+$("[data-screen=refund] .pf .copy-btn").forEach((b) => (b.onclick = () => copyText(b.previousElementSibling.textContent, "Account number")));
+document.querySelector('.copy-btn.inline').onclick = () => copyText(document.getElementById("w-user").textContent, "User id");
+$("[data-adj-status]").forEach((b) => (b.onclick = () => {
+  $("[data-adj-status]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  $("[data-screen=adjustments] tbody tr").forEach((tr) => (tr.hidden = b.dataset.adjStatus !== "all" && tr.querySelector(".pill").textContent !== b.dataset.adjStatus));
+}));
+document.getElementById("ack-btn").onclick = (e) => {
+  e.currentTarget.disabled = true; e.currentTarget.textContent = "Acknowledged";
+  document.querySelector(".status h2").textContent = "1 alert, acknowledged by you";
+  document.querySelector(".status .pulse").style.background = "var(--orange)";
+  $("[data-screen=overview] .issue .meta")[0].lastChild.textContent = " · last event 09:48 · opened 11:53 · acknowledged by zhang just now";
+  $(".dot-count").forEach((d) => (d.hidden = true));
+  toast("Acknowledged · on-call is no longer paged for this alert", false);
+};
+document.getElementById("retry-btn").onclick = (e) => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = "Retrying…";
+  setTimeout(() => { b.disabled = false; b.textContent = "Retry now"; $('[data-state-set="attention"]')[0].click(); toast("Back online · data is current", false); }, 900);
+};
+document.getElementById("sw-other").onclick = () => {
+  pendingSwitch = null; document.getElementById("dlg-key").textContent = "another key"; document.getElementById("dlg-key-field").hidden = false;
+  document.getElementById("confirm").classList.add("open"); document.getElementById("dlg-key-in").focus();
+};
+$(".toggle").forEach((t) => t.addEventListener("click", () => (document.getElementById("dlg-key-field").hidden = true)));
+$(".dialog .btn.danger").forEach((b) => b.addEventListener("click", () => {
+  const k = document.getElementById("dlg-key-in").value.trim();
+  if (!document.getElementById("dlg-key-field").hidden && k) toast(`${k} turned off · recorded with your name`, false);
+}));
+// Language: real strings from the points lo.json; strings it doesn't have yet stay English.
+const LO = { "Overview": "ພາບລວມ", "Adjustments": "ການປັບຄະແນນ", "Wallets": "ກະເປົາຄະແນນ", "Kill switches": "ສະວິດປິດດ່ວນ", "Alerts": "ການແຈ້ງເຕືອນ",
+  "Monthly report": "ລາຍງານປະຈຳເດືອນ", "Sign out": "ອອກຈາກລະບົບ", "Theme": "ຮູບແບບສີ", "Auto": "ຕາມລະບົບ", "Light": "ແຈ້ງ", "Dark": "ມືດ",
+  "Open alerts": "ການແຈ້ງເຕືອນທີ່ຍັງເປີດຢູ່", "Waiting for a second person": "ການປັບຄະແນນທີ່ລໍຖ້າຄົນທີສອງອະນຸມັດ", "Kill switches off": "ສະວິດທີ່ປິດຢູ່",
+  "New adjustment": "ປັບຄະແນນໃໝ່", "Reject…": "ປະຕິເສດ…" };
+function textNodes(root) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const out = []; while (w.nextNode()) if (w.currentNode.nodeValue.trim()) out.push(w.currentNode); return out; }
+function setLang(lang) {
+  document.documentElement.lang = lang;
+  textNodes(document.body).forEach((n) => {
+    if (n.parentElement.closest(".draft, script, style")) return;
+    const key = n.__en ?? n.nodeValue.trim();
+    if (!(key in LO)) return;
+    n.__en = key; n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), lang === "lo" ? LO[key] : key);
+  });
+  $("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang));
+  document.getElementById("crumb-page").textContent = lang === "lo" && LO[document.getElementById("crumb-page").textContent] || document.getElementById("crumb-page").textContent;
+}
+$("[data-lang]").forEach((b) => (b.onclick = () => setLang(b.dataset.lang)));
+
+
+// ---- Phone drawer
+const navToggle = document.getElementById("nav-toggle");
+function setNav(open) { document.body.classList.toggle("nav-open", open); navToggle.setAttribute("aria-expanded", open); if (open) document.querySelector("#sidebar .nav a").focus(); }
+navToggle.onclick = () => setNav(!document.body.classList.contains("nav-open"));
+document.getElementById("drawer-scrim").onclick = () => setNav(false);
+document.getElementById("sidebar").addEventListener("click", (e) => { if (e.target.closest("a")) setNav(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("nav-open")) { setNav(false); navToggle.focus(); } });
+
+document.getElementById('draft-err').onclick = (e) => { const on = document.body.dataset.adjError !== '1'; document.body.dataset.adjError = on ? '1' : '0'; e.currentTarget.setAttribute('aria-pressed', on); if (!on) document.getElementById('adj-error').hidden = true; };
+setRole('approver'); setStep('review'); renderRf(); rfReady();
+route();
+</script>
+</body>
+</html>

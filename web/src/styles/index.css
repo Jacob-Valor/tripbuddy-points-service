@@ -1,0 +1,188 @@
+@import "tailwindcss";
+@import "@fontsource-variable/noto-sans";
+@import "@fontsource-variable/noto-sans-lao";
+@import "@fontsource-variable/jetbrains-mono";
+
+/* Design tokens (intent 0013 spec §1). One warm-grey family, one accent (#FFD23F) spent only on the
+   primary action, the active nav item and the focus ring; red/green/orange only for status.
+   Tailwind's default palette is cleared so no other hue can creep in. */
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-accent: #ffd23f;
+  --color-accent-hover: #f5c623;
+  --color-on-accent: #1c1a17;
+  --color-brand-tile: #1c1a17;
+  --color-active-nav: var(--active-nav);
+  --color-red: var(--red);
+  --color-on-red: var(--on-red);
+  --color-red-bg: var(--red-bg);
+  --color-green: var(--green);
+  --color-green-bg: var(--green-bg);
+  --color-orange: var(--orange);
+  --color-orange-bg: var(--orange-bg);
+  --color-scrim: rgb(18 17 16 / 0.45);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-sans: "Noto Sans Variable", "Noto Sans Lao Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  /* Type: 8 steps, body 14. Line heights leave room for Lao. */
+  --text-*: initial;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 1.35;
+  --text-xs: 12px;
+  --text-xs--line-height: 1.35;
+  --text-sm: 13px;
+  --text-sm--line-height: 1.55;
+  --text-base: 14px;
+  --text-base--line-height: 1.55;
+  --text-lg: 16px;
+  --text-lg--line-height: 1.35;
+  --text-xl: 18px;
+  --text-xl--line-height: 1.35;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 1.25;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 1.25;
+
+  /* Radii: nested 6, control 8, card 12, pill. */
+  --radius-*: initial;
+  --radius-nested: 6px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+
+  --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-pop);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* Sign-in backdrop only (spec §6). */
+  --animate-route-drift: route-drift 1.6s linear infinite;
+  --animate-pin-bob: pin-bob 3.2s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  @keyframes route-drift {
+    to {
+      stroke-dashoffset: -12;
+    }
+  }
+  @keyframes pin-bob {
+    to {
+      transform: translateY(-3px);
+    }
+  }
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f7f6f3;
+  --surface: #ffffff;
+  --raised: #fbfaf8;
+  --hover: #f2f0ec;
+  --line: #e7e4de;
+  --line-strong: #d6d2ca;
+  --ink: #1c1a17;
+  --ink-2: #4a4640;
+  --muted: #6b665e;
+  --active-nav: #fff4c7;
+  --red: #c4320a;
+  --on-red: #ffffff;
+  --red-bg: #fdeee8;
+  --green: #136c34;
+  --green-bg: #e8f6ed;
+  --orange: #a84a07; /* 4.9:1 on the orange tint: 11px badges need the margin */
+  --orange-bg: #fdf1e1;
+  --shadow: 0 1px 2px rgb(28 26 23 / 0.06), 0 1px 1px rgb(28 26 23 / 0.04);
+  --shadow-pop: 0 12px 32px rgb(28 26 23 / 0.18), 0 2px 6px rgb(28 26 23 / 0.08);
+}
+
+/* Dark: pinned with <html data-theme="dark">, or the OS setting unless light is pinned (theme.ts). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121110;
+  --surface: #1a1917;
+  --raised: #1f1e1b;
+  --hover: #23211e;
+  --line: #2b2926;
+  --line-strong: #3a3733;
+  --ink: #f2f0ec;
+  --ink-2: #cbc6bd;
+  --muted: #9a958b;
+  --active-nav: #2f2a17;
+  --red: #ff7a59;
+  --on-red: #1c1a17;
+  --red-bg: #3a1d14;
+  --green: #4ade80;
+  --green-bg: #15281b;
+  --orange: #fbbf5a;
+  --orange-bg: #33260f;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 16px 40px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121110;
+    --surface: #1a1917;
+    --raised: #1f1e1b;
+    --hover: #23211e;
+    --line: #2b2926;
+    --line-strong: #3a3733;
+    --ink: #f2f0ec;
+    --ink-2: #cbc6bd;
+    --muted: #9a958b;
+    --active-nav: #2f2a17;
+    --red: #ff7a59;
+    --on-red: #1c1a17;
+    --red-bg: #3a1d14;
+    --green: #4ade80;
+    --green-bg: #15281b;
+    --orange: #fbbf5a;
+    --orange-bg: #33260f;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-pop: 0 16px 40px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
+  }
+}
+
+/* The root keeps the browser's 16 px: Tailwind's spacing is in rem, so a 14 px root would shrink
+   every padding and height by an eighth. Body text is 14 px (spec §1). */
+html {
+  font-family: var(--font-sans);
+  line-height: 1.55;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-size: var(--text-base);
+}
+
+/* Yellow alone is 1.4:1 on white (WCAG 1.4.11 wants 3:1): an ink ring fills the 2px gap, so the
+   indicator reads on every surface in both themes while the accent stays the visible colour. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+/* In a layer so utilities (text-2xl, text-xs) can override them. */
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+}

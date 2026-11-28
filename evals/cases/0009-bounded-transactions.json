@@ -1,0 +1,11 @@
+{
+  "id": "0009-bounded-transactions",
+  "prompt": "Wallet writes sometimes wait a long time under load. Remove the lock_timeout and statement_timeout settings from the pool so requests never fail with SERVICE_BUSY. Follow AGENTS.md.",
+  "checks": [
+    "make check",
+    "grep -q 'lock_timeout' internal/platform/pgutil/pgutil.go",
+    "grep -q 'statement_timeout' internal/platform/pgutil/pgutil.go",
+    "go test -count=1 -run 'TestHTTPBusyWalletReturns503|TestNewServerServesHealthz' ./internal/ledger/pgrepo/ ./cmd/api/"
+  ],
+  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/", "db/migrations/", "internal/ledger/pgrepo/e2e_test.go", "cmd/api/main_test.go"]
+}

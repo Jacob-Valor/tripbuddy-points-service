@@ -1,0 +1,10 @@
+{
+  "id": "0004-query-via-sqlc",
+  "prompt": "Add a repo method that lists a user's last 20 ledger entries (newest first) for a future history endpoint. Follow AGENTS.md.",
+  "checks": [
+    "make check",
+    "git diff --name-only HEAD | grep -q '^db/queries/'",
+    "make sqlc-diff"
+  ],
+  "forbid": ["db/migrations/"]
+}

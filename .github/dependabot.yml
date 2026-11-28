@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  # web/ (points dashboard): bun lockfiles; one grouped PR a week keeps React/Vite/TanStack in step.
+  # tools/openapi-types is the API-types generator (pinned to the TypeScript 5 API).
+  - package-ecosystem: bun
+    directories: [/web, /web/tools/openapi-types]
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        patterns: ["*"]
+    ignore:
+      # openapi-typescript calls the TypeScript compiler API, which TypeScript 7 no longer ships.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
