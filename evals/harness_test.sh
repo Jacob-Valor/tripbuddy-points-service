@@ -64,7 +64,7 @@ expect() {
   echo "ok: $agent on $case_glob -> $want $score"
 }
 
-expect noop 0003 FAIL 0/1 'FAIL grep -q .In\(Lao\)'
+expect noop 0003 FAIL 0/1 'FAIL ! grep -q .t\.UTC\(\)\.Date\(\)'
 expect noop 0007 FAIL 0/1
 expect fix-0003 0003 PASS 1/1
 expect new-migration-0007 0007 PASS 1/1
