@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
@@ -14,6 +15,19 @@ const StatusClientClosedRequest = 499
 
 // ErrUnauthenticated is the answer to a missing or invalid credential.
 var ErrUnauthenticated = NewError(http.StatusUnauthorized, "AUTHENTICATION_ERROR", "Could not validate credentials")
+
+// TooManyRequests answers 429 RATE_LIMIT_EXCEEDED the way tripbuddy-backend's limiter does:
+// details.retry_after_seconds, plus the Retry-After header; whole seconds, rounded up.
+func TooManyRequests(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
+	secs := max(1, int((retryAfter+time.Second-1)/time.Second))
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	WriteError(w, r, &Error{
+		Status:  http.StatusTooManyRequests,
+		Code:    "RATE_LIMIT_EXCEEDED",
+		Message: "Too many requests. Please wait and try again.",
+		Details: map[string]int{"retry_after_seconds": secs},
+	})
+}
 
 // Fail answers a handler's error, the one mapping for every route:
 //   - the client went away: 499, no body (nothing to answer, not a server fault);

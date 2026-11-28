@@ -45,7 +45,7 @@ export function ReportTable() {
       id: "download",
       header: "",
       cell: (c) => (
-        <Button size="sm" onClick={() => downloadReport(c.row.original.month ?? "").catch((e) => toast.error(errorText(e)))}>
+        <Button size="sm" onClick={() => downloadReport(c.row.original.month ?? "").catch((e) => toast.error(errorText(e, t)))}>
           <Download aria-hidden />
           {t("reports.download")}
         </Button>

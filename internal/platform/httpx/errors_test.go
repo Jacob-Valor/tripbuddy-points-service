@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
@@ -58,5 +60,21 @@ func TestFailClientGone(t *testing.T) {
 	httpx.Fail(w, r, slog.New(slog.DiscardHandler), apperr.NewBusy(errors.New("canceling statement")))
 	if w.Code != 499 || w.Body.Len() != 0 {
 		t.Errorf("%d %q, want 499 with no body", w.Code, w.Body)
+	}
+}
+
+// 429 carries the wait twice, as tripbuddy-backend does: Retry-After and details.retry_after_seconds,
+// whole seconds rounded up, never 0.
+func TestTooManyRequests(t *testing.T) {
+	for wait, want := range map[time.Duration]float64{6 * time.Second: 6, 1500 * time.Millisecond: 2, time.Millisecond: 1} {
+		w, body := serve(t, func(w http.ResponseWriter, r *http.Request) { httpx.TooManyRequests(w, r, wait) }, "")
+		e := body["error"].(map[string]any)
+		details, _ := e["details"].(map[string]any)
+		if w.Code != http.StatusTooManyRequests || e["code"] != "RATE_LIMIT_EXCEEDED" || e["status_code"] != 429.0 || details["retry_after_seconds"] != want {
+			t.Errorf("%v: %d %v", wait, w.Code, e)
+		}
+		if got := w.Header().Get("Retry-After"); got != strconv.Itoa(int(want)) {
+			t.Errorf("%v: Retry-After = %q, want %v", wait, got, want)
+		}
 	}
 }

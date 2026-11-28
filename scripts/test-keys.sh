@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Usage: scripts/test-keys.sh [kid]
 # Makes a throwaway Ed25519 key in docker/.test-keys/<kid>.pem (git-ignored) and writes
-# docker/.test-keys/jwks.json with every key there. Dev/CI only: the backend owns the real keys.
+# docker/.test-keys/jwks.json with every key there. kid must be identity's YYYY-MM-<n> (ID7):
+# verifiers refuse any other. Dev/CI only: identity owns the real keys.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dir="$root/docker/.test-keys"
-kid="${1:-dev-1}"
+kid="${1:-2026-11-1}"
+[[ "$kid" =~ ^[0-9]{4}-[0-9]{2}-[0-9]+$ ]] || { echo "kid must be YYYY-MM-<n>, got $kid" >&2; exit 2; }
 mkdir -p "$dir"
 [ -f "$dir/$kid.pem" ] || { (umask 077; openssl genpkey -algorithm ed25519 -out "$dir/$kid.pem"); }
 

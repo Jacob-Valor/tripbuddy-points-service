@@ -21,6 +21,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
@@ -37,12 +38,23 @@ func (t tokens) Verify(_ context.Context, raw string) (authn.Claims, error) {
 
 var allPerms = []string{"bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"}
 
+// Staff tokens carry sid, amr and auth_time (ID7, ID13); "full" and "approver" signed in just now.
 var staffTokens = tokens{
-	"full":     {Subject: "staff-a", Audience: []string{"points-dashboard"}, Permissions: allPerms},
-	"approver": {Subject: "staff-b", Audience: []string{"points-dashboard"}, Permissions: allPerms},
-	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}},
-	"user":     {Subject: "u1", Permissions: allPerms},                                            // app user token: no audience
-	"payments": {Subject: "staff-p", Audience: []string{"payments-admin"}, Permissions: allPerms}, // other service's staff token
+	"full":     staff("staff-a", now, "pwd"),
+	"approver": staff("staff-b", now, "pwd"),
+	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}, SessionID: "sess-r"},
+	"totp":     staff("staff-t", now, "pwd", "totp"),
+	"stale":    staff("staff-s", now.Add(-5*time.Minute-time.Second), "pwd", "totp"),
+	"no-auth-time": {Subject: "staff-n", Audience: []string{"points-dashboard"}, Permissions: allPerms, SessionID: "sess-n",
+		AMR: []string{"pwd", "totp"}},
+	"no-sid":   {Subject: "staff-x", Audience: []string{"points-dashboard"}, Permissions: allPerms, AuthTime: now},
+	"user":     {Subject: "u1", Permissions: allPerms, SessionID: "sess-u"},                                            // app user token: no audience
+	"payments": {Subject: "staff-p", Audience: []string{"payments-admin"}, Permissions: allPerms, SessionID: "sess-p"}, // other service's staff token
+}
+
+func staff(sub string, authTime time.Time, amr ...string) authn.Claims {
+	return authn.Claims{Subject: sub, Audience: []string{"points-dashboard"}, Permissions: allPerms, SessionID: "sess-" + sub,
+		AMR: amr, AuthTime: authTime}
 }
 
 type fake struct {
@@ -112,12 +124,25 @@ func (f *fake) ActiveAlerts(context.Context) ([]monitor.Alert, error) {
 }
 
 func newRouter(f *fake) http.Handler {
+	return newStaffRouter(f, adminapi.StaffAuth{StepUpMaxAge: 5 * time.Minute})
+}
+
+func newStaffRouter(f *fake, sa adminapi.StaffAuth) http.Handler {
+	return newRouterAt(f, sa, func() time.Time { return now })
+}
+
+// newRouterAt runs config's default staff limits (STAFF_*) on the given clock; auth_time is
+// measured against it too.
+func newRouterAt(f *fake, sa adminapi.StaffAuth, clock func() time.Time) http.Handler {
 	return adminapi.NewRouter(adminapi.Deps{
-		Tokens: staffTokens, Adjustments: f, Policy: adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
-		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{},
+		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f,
+		Policy:  adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
+		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{}, Limits: defaultLimits,
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
+
+var defaultLimits = adminapi.Limits{Writes: ratelimit.Rule{PerMinute: 10, Burst: 5}, Reads: ratelimit.Rule{PerMinute: 120, Burst: 120}}
 
 func call(t *testing.T, h http.Handler, method, path, token, body string) (int, map[string]any) {
 	t.Helper()
@@ -142,7 +167,7 @@ func errCode(env map[string]any) string {
 
 func TestAdminRejectsWrongAudience(t *testing.T) {
 	h := newRouter(&fake{})
-	for _, tok := range []string{"", "garbage", "user", "payments"} {
+	for _, tok := range []string{"", "garbage", "user", "payments", "no-sid"} {
 		status, env := call(t, h, http.MethodGet, "/api/v1/admin/adjustments", tok, "")
 		if status != http.StatusUnauthorized || errCode(env) != "AUTHENTICATION_ERROR" {
 			t.Errorf("token %q: %d %s", tok, status, errCode(env))
@@ -321,7 +346,7 @@ func TestMeReportsThePolicyItWasGiven(t *testing.T) {
 	rs.PointValueLAK = 25
 	h := adminapi.NewRouter(adminapi.Deps{
 		Tokens: staffTokens, Adjustments: &fake{}, Policy: adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 777}, Earn: es, Report: rs},
-		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Limits: defaultLimits, Now: time.Now, Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 	status, env := call(t, h, http.MethodGet, "/api/v1/admin/me", "full", "")
 	if status != http.StatusOK {
@@ -330,5 +355,54 @@ func TestMeReportsThePolicyItWasGiven(t *testing.T) {
 	got := env["data"].(map[string]any)["settings"].(map[string]any)
 	if got["approval_threshold"] != 777.0 || got["point_value_lak"] != 25.0 || got["lock_days"] != 3.0 {
 		t.Errorf("settings = %v", got)
+	}
+}
+
+// MFA_REQUIRED only with STAFF_REQUIRE_TOTP on (T36, ID13), on every route, and only for a token
+// whose amr lacks totp.
+func TestMFARequiredOnlyWithFlag(t *testing.T) {
+	for _, path := range []string{"/api/v1/admin/me", "/api/v1/admin/adjustments"} {
+		if status, env := call(t, newRouter(&fake{}), http.MethodGet, path, "full", ""); status != http.StatusOK {
+			t.Errorf("flag off, no totp, GET %s: %d %v", path, status, env)
+		}
+		on := newStaffRouter(&fake{}, adminapi.StaffAuth{RequireTOTP: true, StepUpMaxAge: 5 * time.Minute})
+		if status, env := call(t, on, http.MethodGet, path, "full", ""); status != http.StatusForbidden || errCode(env) != "MFA_REQUIRED" {
+			t.Errorf("flag on, no totp, GET %s: %d %s", path, status, errCode(env))
+		}
+		if status, env := call(t, on, http.MethodGet, path, "totp", ""); status != http.StatusOK {
+			t.Errorf("flag on, totp, GET %s: %d %v", path, status, env)
+		}
+	}
+}
+
+// Step-up (ID13): approve, reject and turning a switch back on need auth_time within
+// STEP_UP_MAX_AGE; turning a switch off never does.
+func TestStepUpRequired(t *testing.T) {
+	needs := []struct{ name, method, path, body string }{
+		{"approve", http.MethodPost, "/api/v1/admin/adjustments/adj-1/approve", `{}`},
+		{"reject", http.MethodPost, "/api/v1/admin/adjustments/adj-1/reject", `{"reason":"not eligible"}`},
+		{"switch on", http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", `{"off":false,"reason":"abuse over"}`},
+	}
+	for _, n := range needs {
+		for _, tok := range []string{"stale", "no-auth-time"} {
+			f := &fake{}
+			status, env := call(t, newRouter(f), n.method, n.path, tok, n.body)
+			if status != http.StatusForbidden || errCode(env) != "STEP_UP_REQUIRED" {
+				t.Errorf("%s with %s: %d %s", n.name, tok, status, errCode(env))
+			}
+			if f.approved != "" || f.rejected != "" || f.change != nil {
+				t.Errorf("%s with %s reached the service: %+v", n.name, tok, f)
+			}
+		}
+		if status, env := call(t, newRouter(&fake{}), n.method, n.path, "totp", n.body); status != http.StatusOK {
+			t.Errorf("%s with a fresh auth_time: %d %v", n.name, status, env)
+		}
+	}
+	for _, tok := range []string{"stale", "no-auth-time"} {
+		f := &fake{}
+		status, env := call(t, newRouter(f), http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", tok, `{"off":true,"reason":"abuse wave"}`)
+		if status != http.StatusOK || f.change == nil || !f.change.Off {
+			t.Errorf("switch off with %s: %d %v", tok, status, env)
+		}
 	}
 }

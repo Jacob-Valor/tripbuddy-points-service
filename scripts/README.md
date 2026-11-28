@@ -5,8 +5,8 @@ Helpers for people and CI. Each script prints its usage when run without argumen
 
 | Script | Use |
 |---|---|
-| `mint-jwt.sh <user_id> [ttl]` | Dev access token (`sub`, `type=access`): HS256 with `JWT_SECRET`, or EdDSA with `JWT_KEY=<pem>` (+ `AUD`, `BP` comma lists for staff tokens) |
-| `test-keys.sh [kid]` | Throwaway Ed25519 key in `docker/.test-keys/` (git-ignored) and its `jwks.json` |
+| `mint-jwt.sh <user_id> [ttl]` | Dev access token (`sub`, `type=access`): HS256 with `JWT_SECRET`, or EdDSA with `JWT_KEY=<pem>` shaped like identity's (`iss`, `sid`, `amr`, `auth_time`; `ISS`, `SID`, `AMR`, `AUTH_AGE` override) (+ `AUD`, `BP` comma lists for staff tokens) |
+| `test-keys.sh [kid]` | Throwaway Ed25519 key in `docker/.test-keys/` (git-ignored) and its `jwks.json`; kid `YYYY-MM-<n>`, default `2026-11-1` |
 | `feed.sh [after] [limit]` | One page of the pull feed, signed with `EVENTS_SECRET` |
 | `sign.sh <METHOD> <path?query> [body] [curl args]` | One signed internal call with `SIGN_SECRET` (X-Timestamp, X-Nonce, X-Signature; `docs/events.md` §3); `feed.sh`, `send-event.sh` and `kill-switch.sh` use it |
 | `send-event.sh <post_id> <user_id> [event_id]` | Sign and send one `post.created` to `API_URL` with `EVENTS_SECRET` |

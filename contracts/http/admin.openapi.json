@@ -3,7 +3,7 @@
   "info": {
     "title": "tripbuddy-points-service — cmd/admin (staff API)",
     "version": "1.0.0",
-    "description": "Points dashboard staff API. EdDSA staff token from tripbuddy-backend: aud contains points-dashboard, permissions in bp. Actor = sub."
+    "description": "Points dashboard staff API. EdDSA staff token (iss = JWT_ISSUER, kid YYYY-MM-<n>, 30 s leeway): aud contains points-dashboard, sid present, permissions in bp. With STAFF_REQUIRE_TOTP on, amr must contain totp (403 MFA_REQUIRED). Approve, reject and turning a kill switch back on need auth_time within STEP_UP_MAX_AGE, default 5 min (403 STEP_UP_REQUIRED; ID13). Actor = sub."
   },
   "components": {
     "securitySchemes": {
@@ -459,6 +459,25 @@
         "operationId": "me",
         "description": "Needs `bp.read` in the token's bp claim.",
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -481,7 +500,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -491,7 +510,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -534,6 +553,25 @@
           }
         ],
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -559,7 +597,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -569,7 +607,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -615,6 +653,25 @@
           }
         },
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "201": {
             "description": "OK",
             "content": {
@@ -657,7 +714,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -667,7 +724,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -694,6 +751,25 @@
           }
         ],
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -726,7 +802,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -736,7 +812,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -751,7 +827,7 @@
     "/api/v1/admin/adjustments/{id}/approve": {
       "post": {
         "operationId": "approveAdjustment",
-        "description": "Needs `bp.approve` in the token's bp claim. Retrying returns the approved request.",
+        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request.",
         "parameters": [
           {
             "name": "id",
@@ -774,6 +850,25 @@
           }
         },
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -826,7 +921,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -836,7 +931,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN, SAME_APPROVER",
+            "description": "FORBIDDEN, SAME_APPROVER, MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -851,7 +946,7 @@
     "/api/v1/admin/adjustments/{id}/reject": {
       "post": {
         "operationId": "rejectAdjustment",
-        "description": "Needs `bp.approve` in the token's bp claim.",
+        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE).",
         "parameters": [
           {
             "name": "id",
@@ -883,6 +978,25 @@
           }
         },
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -935,7 +1049,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -945,7 +1059,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -962,6 +1076,25 @@
         "operationId": "listKillSwitches",
         "description": "Needs `bp.read` in the token's bp claim.",
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -987,7 +1120,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -997,7 +1130,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1012,7 +1145,7 @@
     "/api/v1/admin/kill-switches/{key}": {
       "put": {
         "operationId": "putKillSwitch",
-        "description": "Needs `bp.kill_switch` in the token's bp claim.",
+        "description": "Needs `bp.kill_switch` in the token's bp claim. Turning a feature back on (`off: false`) also needs a fresh sign-in (auth_time within STEP_UP_MAX_AGE); turning one off never does.",
         "parameters": [
           {
             "name": "key",
@@ -1048,6 +1181,25 @@
           }
         },
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -1080,7 +1232,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1090,7 +1242,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (off: false only; auth_time missing or older than STEP_UP_MAX_AGE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1125,6 +1277,25 @@
           }
         ],
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -1157,7 +1328,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1167,7 +1338,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1184,6 +1355,25 @@
         "operationId": "listAlerts",
         "description": "Needs `bp.read` in the token's bp claim.",
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -1209,7 +1399,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1219,7 +1409,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1236,6 +1426,25 @@
         "operationId": "listReports",
         "description": "Needs `bp.report` in the token's bp claim.",
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -1261,7 +1470,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1271,7 +1480,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1299,6 +1508,25 @@
           }
         ],
         "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "200": {
             "description": "CSV",
             "headers": {
@@ -1337,7 +1565,7 @@
             }
           },
           "401": {
-            "description": "AUTHENTICATION_ERROR (no token, wrong audience)",
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1347,7 +1575,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (permission)",
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {

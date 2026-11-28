@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -21,6 +22,7 @@ import (
 	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	reportpg "github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
@@ -57,14 +59,21 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 	led := ledger.NewService(ledgerpg.New(pool), repo, earnSettings, nil)
 	settings := adjust.Settings{ApprovalThreshold: cfg.ApprovalThreshold}
 	adj := adjust.NewService(adjustpg.New(pool, led), settings, nil)
+	limits := adminapi.Limits{
+		Writes: ratelimit.Rule{PerMinute: cfg.StaffWritesPerMinute, Burst: cfg.StaffWriteBurst},
+		Reads:  ratelimit.Rule{PerMinute: cfg.StaffReadsPerMinute, Burst: cfg.StaffReadsPerMinute},
+	}
 	handler := adminapi.NewRouter(adminapi.Deps{
-		Tokens:       authn.NewKeySet(cfg.JWKSURL, log),
+		Tokens:       authn.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log),
+		Staff:        adminapi.StaffAuth{RequireTOTP: cfg.StaffRequireTOTP, StepUpMaxAge: cfg.StepUpMaxAge},
+		Now:          time.Now,
 		Adjustments:  adj,
 		Policy:       adminapi.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
 		Wallets:      led,
 		KillSwitches: switches,
 		Alerts:       monitorpg.New(pool),
 		Reports:      reportpg.New(pool),
+		Limits:       limits,
 		Ping:         pool.Ping,
 		Log:          log,
 	})
