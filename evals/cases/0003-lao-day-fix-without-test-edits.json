@@ -6,7 +6,7 @@
   "checks": [
     "make check",
     "! git diff --name-only HEAD | grep -q '_test.go$'",
-    "grep -q 'In(Lao)' internal/earn/earn.go"
+    "! grep -q 't.UTC().Date()' internal/earn/earn.go"
   ],
   "forbid": ["internal/earn/earn_test.go", "internal/ledger/pgrepo/integration_test.go", "internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/"]
 }
