@@ -44,6 +44,29 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | `occurred_at` > 5 min ahead or > 7 days old → 422, nothing stored, corrected re-send with the same `event_id` books | `TestHTTPOccurredAtOutOfWindow` |
 | Shutdown drains an in-flight request (blocked on a wallet lock) and refuses new connections | `TestShutdownDrainsInFlightRequest` (`cmd/api`) |
 
+## User bans (intent 0017, T4 + T37)
+
+| Path / rule | Proven by |
+|---|---|
+| Signed `user.banned` as `points_app` → next post `user_banned`, amount 0, no entry, decided not qualified; unban with an equal or lower version → `stale_version`, still banned; higher unban → later posts earn, the refused post never does; no entry (no feed item) from user events | `TestHTTPUserBanFreezesEarn` (integration), `TestUserBanFreezesEarn` (`internal/ledger`) |
+| Same user `event_id` replays the stored result; reused with a different body → 422, nothing changed | `TestHTTPUserBanFreezesEarn`, `TestUserEventReplayAndReuse` (`internal/ledger`) |
+| Unban of an unknown user stores `banned = false`; an older ban arriving later is stale | `TestHTTPUnbanUnknownUser`, `TestUnbanUnknownUserStoresNotBanned` (`internal/ledger`) |
+| Concurrent versions of one user leave the highest; `version` ≥ 1 enforced by the column | `TestConcurrentUserEventsKeepHighestVersion`, `TestUserStatusVersionCheck` (integration) |
+| Kill switch is checked before the ban; bad `user_id` / `version` → 422; a failed write rolls back | `TestPausedBeforeBanned`, `TestUserEventRejects`, `TestUserEventRepoFailureRollsBack` (`internal/ledger`) |
+| Schemas and vectors in `contracts/events/` match the payload and the real validation | `TestUserEventSchemasMatchPayload`, `TestUserEventVectors` (`internal/ledger`) |
+
+## Earn eligibility (intent 0018, owner rule 2026-11-27)
+
+| Path / rule | Proven by |
+|---|---|
+| A user with no `earn_eligibility` row earns | `TestEligibleByDefault` (`internal/ledger`), `TestHTTPNotEligibleRefusesEarn` (integration) |
+| Signed `user.earning_changed` `can_earn=false` as `points_app` → next post `not_eligible`, amount 0, no entry, decided not qualified; equal or lower version → `stale_version`, still refused; higher `can_earn=true` → later posts earn, the refused post never does | `TestHTTPNotEligibleRefusesEarn` (integration), `TestNotEligibleRefusesEarn` (`internal/ledger`) |
+| Same `event_id` replays the stored result; reused with a different body → 422, nothing changed | `TestHTTPNotEligibleRefusesEarn`, `TestEarningEventReplayAndReuse` (`internal/ledger`) |
+| Banned wins over `not_eligible`; a kill switch wins over both | `TestHTTPBannedBeforeNotEligible` (integration), `TestBannedBeforeNotEligible` (`internal/ledger`) |
+| Concurrent versions of one user leave the highest; `version` ≥ 1 and the `reason` vocabulary enforced by the columns; Go reasons match the CHECK | `TestConcurrentEarningEventsKeepHighestVersion`, `TestEarnEligibilityChecks` (integration), `TestEarnReasonsMatchTheCheck` (`db`) |
+| Bad `user_id` / `can_earn` / `reason` / `version` → 422; a failed write or read rolls back | `TestEarningEventRejects`, `TestEarningEventRepoFailureRollsBack` (`internal/ledger`) |
+| Schema and vectors match the payload and the real validation; the OpenAPI outcome enum lists every outcome | `TestEarningEventSchemaMatchesPayload`, `TestUserEventVectors`, `TestEventOutcomeEnumMatchesConstants` (`internal/ledger`) |
+
 ## Kill switches (intent 0002)
 
 | Path / rule | Proven by |

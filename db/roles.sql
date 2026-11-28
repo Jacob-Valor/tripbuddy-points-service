@@ -30,6 +30,12 @@ GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch TO po
 -- Request nonces (00012): the API records each signed call's nonce; cmd/retention deletes expired
 -- ones (DELETE … WHERE expires_at needs SELECT). No UPDATE: a used nonce never changes.
 GRANT SELECT, INSERT, DELETE ON request_nonces TO points_app;
+-- User status (00013): user.banned / user.unbanned upsert a row (version guard); the post earn
+-- rule reads it. No DELETE: a ban state is replaced by a newer version, never removed.
+GRANT SELECT, INSERT, UPDATE ON user_status TO points_app;
+-- Earn eligibility (00016): user.earning_changed upserts a row (version guard); the post earn rule
+-- reads it. No DELETE: a state is replaced by a newer version, never removed.
+GRANT SELECT, INSERT, UPDATE ON earn_eligibility TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
@@ -72,3 +78,18 @@ GRANT SELECT ON point_entries, fraud_write_offs, wallets TO points_report;
 GRANT SELECT, INSERT ON report_runs TO points_report;
 -- The staff API lists and downloads stored runs.
 GRANT SELECT ON report_runs TO points_admin;
+
+-- Phase 1a money tables (00014). points_app issues, cancels, expires and redeems vouchers, applies
+-- reward and staff snapshots from backend events, and appends creator post_day rows. A voucher's
+-- copied price and split are never updatable, for any role (column grants + vouchers_guard).
+GRANT SELECT, INSERT, UPDATE ON reward_snapshots, vendor_staff TO points_app;
+GRANT SELECT, INSERT ON vouchers, voucher_scans, creator_earnings TO points_app;
+GRANT UPDATE (status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at)
+    ON vouchers TO points_app;
+-- points_admin refunds a refused voucher by hand (Spec §4.3), closes a vendor's open vouchers and
+-- appends creator payout, adjustment and fraud rows once a second person has approved them.
+GRANT SELECT ON vouchers, voucher_scans, reward_snapshots, vendor_staff TO points_admin;
+GRANT UPDATE (status, closed_at, cancel_reason, refund_entry_id) ON vouchers TO points_admin;
+GRANT SELECT, INSERT ON creator_earnings TO points_admin;
+-- points_report reads them for the farming report (D.8), creator cash owed (D.9c) and vendor statements.
+GRANT SELECT ON vouchers, voucher_scans, reward_snapshots, creator_earnings TO points_report;

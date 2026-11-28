@@ -56,6 +56,36 @@ FROM point_entries
 WHERE user_id = $1 AND action_day = $2 AND type = 'earn'
   AND category = ANY (sqlc.arg(categories)::text[]);
 
+-- name: UpsertUserStatus :execrows
+-- Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when the stored
+-- version is equal or higher (stale event, nothing changes).
+INSERT INTO user_status (user_id, banned, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, now())
+ON CONFLICT (user_id) DO UPDATE
+SET banned = EXCLUDED.banned, version = EXCLUDED.version, event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE user_status.version < EXCLUDED.version;
+
+-- name: UserBanned :one
+SELECT EXISTS (
+    SELECT 1 FROM user_status WHERE user_id = $1 AND banned
+) AS banned;
+
+-- name: UpsertEarnEligibility :execrows
+-- Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when the stored
+-- version is equal or higher (stale event, nothing changes).
+INSERT INTO earn_eligibility (user_id, can_earn, reason, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (user_id) DO UPDATE
+SET can_earn = EXCLUDED.can_earn, reason = EXCLUDED.reason, version = EXCLUDED.version,
+    event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE earn_eligibility.version < EXCLUDED.version;
+
+-- name: UserCanEarn :one
+-- No row = can earn (a normal user).
+SELECT NOT EXISTS (
+    SELECT 1 FROM earn_eligibility WHERE user_id = $1 AND NOT can_earn
+) AS can_earn;
+
 -- name: InsertEntry :one
 -- created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
 INSERT INTO point_entries (
