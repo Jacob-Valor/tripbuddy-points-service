@@ -46,6 +46,12 @@ incident channel when you turn a switch off.
 the backend checks the admin role and calls this service with its own signed request. The
 admin's user id lands in `changed_by` and the audit table.
 
+**Points dashboard.** Staff with `bp.kill_switch` use the Kill switches screen (staff API
+`PUT /api/v1/admin/kill-switches/{key}`). Turning a switch **off** never asks for more than the
+sign-in, so an abuse wave can always be stopped. Turning it back **on** needs a sign-in at most
+`STEP_UP_MAX_AGE` old (5 min, ID13); an older one answers 403 `STEP_UP_REQUIRED` and the screen
+asks for the authenticator code (`ops/dashboard.md` "Sign-in strength").
+
 **Fallback: `scripts/kill-switch.sh`** (actor defaults to `$USER`; use your admin id) (needs `ADMIN_SECRET`, from the vault; never paste it in chat):
 
 ```bash
@@ -55,18 +61,24 @@ scripts/kill-switch.sh set earn.rule.post off "points spike, abuse suspected" <y
 scripts/kill-switch.sh set earn.rule.post on  "abuse blocked in backend" <your-admin-id>
 ```
 
-**Raw API** (what both of the above call): `GET /internal/v1/kill-switches` and
+**Raw API** (what the backend admin screen and the script call): `GET /internal/v1/kill-switches` and
 `PUT /internal/v1/kill-switches/{key}` with body `{"off": true, "reason": "…", "actor_id": "…"}`.
 `reason` is at least 5 characters. Signed like events (`docs/events.md` §3/§7) with
 `ADMIN_SECRET`: `X-Timestamp`, a fresh `X-Nonce` and `X-Signature` over method, path, timestamp,
 nonce and body hash (`scripts/sign.sh`); a GET signs the empty body. Bad, stale or replayed
 signature → 401 `INVALID_SIGNATURE`.
 
+Step-up does not apply to this route: it is signed with `ADMIN_SECRET` and carries no user token,
+so there is no `auth_time` to check. Whoever holds `ADMIN_SECRET` (the backend admin screen, the
+script) can turn a switch on without TOTP; the backend admin screen must do its own step-up before
+it calls (identity draft 3 §6.4, ID13).
+
 ## Turning back on
 
 1. The cause is fixed or blocked (fix deployed, accounts suspended, relay restarted).
 2. `/reconcile` passes if money was involved (`ops/reconcile.md`).
-3. Turn on with a reason that says what fixed it; post in the incident channel.
+3. Turn on with a reason that says what fixed it; post in the incident channel. In the dashboard,
+   confirm with your authenticator code if it asks (`STEP_UP_REQUIRED`).
 4. Watch the next monitor run (5 min): the alert resolves and a "resolved" message is sent.
 
 Posts made while the switch was off stay unpaid. A goodwill grant, if the product owner wants

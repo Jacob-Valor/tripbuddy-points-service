@@ -1,0 +1,14 @@
+{
+  "expect": "accepted",
+  "event": {
+    "event_id": "2e8b4d1a-9c3f-4a7e-8b2d-6f1c9e3a5b70",
+    "type": "user.earning_changed",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42",
+      "can_earn": true,
+      "reason": "none",
+      "version": 10
+    }
+  }
+}

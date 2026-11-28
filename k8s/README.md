@@ -7,7 +7,7 @@ TechStack draft 13 §6 and §8.2.
 | Object | What | Notes |
 |---|---|---|
 | `points-api` | Deployment, prod 2 / uat 1, `/api` | `points_app`; HS256 (`JWT_SECRET`) until app tokens move to EdDSA (T4) |
-| `points-admin` | Deployment, 1, `/admin` | `points_admin`, `DB_MAX_CONNS=2`, `JWKS_URL` = backend in-cluster JWKS |
+| `points-admin` | Deployment, 1, `/admin` | `points_admin`, `DB_MAX_CONNS=2`, `JWKS_URL` = backend in-cluster JWKS, `JWT_ISSUER`, `STAFF_REQUIRE_TOTP` (off until before 1a) |
 | `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` |
 | `points-monitor` | Deployment, 1, `Recreate`, `/monitor` | Telegram + Telbiz secrets |
 | `points-reconcile` | CronJob 03:00 Asia/Vientiane daily | `ops/reconcile.md`; also run after each deploy |
@@ -15,7 +15,7 @@ TechStack draft 13 §6 and §8.2.
 | `points-report` | CronJob 02:00 Asia/Vientiane on the 1st | `points_report`; `ops/report.md` |
 | `points-migrate` | Job per release: `/migrate up` (init) then `/migrate roles` | `points_owner`; removed 10 min after it finishes |
 | `points-public` | Ingress `points[-uat].tripbuddy.co`, only `/api/v1/buddy-points`, 20 rps/IP | cert-manager `letsencrypt-tripbuddy` |
-| `points-staff` | Ingress `points-admin[-uat].tripbuddy.co`: `/api/v1/admin` → admin, `/` → dashboard, 5 rps | **allow-list fails closed (`127.0.0.1/32`) until D2** sets office/VPN ranges or a zero-trust proxy |
+| `points-staff` | Ingress `points-admin[-uat].tripbuddy.co`: `/api/v1/admin` → admin, `/` → dashboard, 5 rps | **allow-list fails closed (`127.0.0.1/32`) until D2** sets office/VPN ranges or a zero-trust proxy; behind it `cmd/admin` limits each staff user per pod (`STAFF_*`, README) |
 | NetworkPolicies | default deny; api from ingress-nginx and backend/worker pods; admin and dashboard from ingress-nginx | the backend's namespace is `tripbuddy-prod` / `tripbuddy-uat` |
 
 Every pod: non-root, read-only root filesystem, no capabilities, `RuntimeDefault` seccomp, no service

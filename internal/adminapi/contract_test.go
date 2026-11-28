@@ -57,6 +57,35 @@ func TestRoutesMatchContract(t *testing.T) {
 	}
 }
 
+// TestStaffRoutesDocumentRateLimit: every staff operation sits behind the per-user limit, so each
+// documents its 429 with Retry-After.
+func TestStaffRoutesDocumentRateLimit(t *testing.T) {
+	raw, err := os.ReadFile("../../contracts/http/admin.openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct {
+				Headers map[string]any `json:"headers"`
+			} `json:"responses"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for path, ops := range doc.Paths {
+		if !strings.HasPrefix(path, "/api/v1/admin/") {
+			continue
+		}
+		for method, op := range ops {
+			if r, ok := op.Responses["429"]; !ok || r.Headers["Retry-After"] == nil {
+				t.Errorf("%s %s: no 429 with Retry-After", method, path)
+			}
+		}
+	}
+}
+
 // TestAudienceMatchesDashboard: the dashboard asks the backend for a token with this audience and
 // rejects a token without it, so the two literals must agree.
 func TestAudienceMatchesDashboard(t *testing.T) {

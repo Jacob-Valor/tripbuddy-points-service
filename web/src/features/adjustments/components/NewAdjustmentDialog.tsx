@@ -60,7 +60,7 @@ function NewAdjustmentForm({ userId, settings }: { userId?: string; settings: Se
       setOpen(false);
       navigate({ to: "/adjustments/$adjustmentId", params: { adjustmentId: a.id } });
     } catch (e) {
-      setServerError(errorText(e));
+      setServerError(errorText(e, t));
     }
   });
 

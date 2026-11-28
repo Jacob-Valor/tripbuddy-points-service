@@ -5,9 +5,12 @@ earn rules, and the wallet API. It earns points from events sent by `tripbuddy-b
 serves the app's wallet screen. Product spec: current draft named in
 [docs/spec-source.md](docs/spec-source.md).
 
-Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (intent 0001). Kill
-switches for earning (admin API, [ops/kill-switches.md](ops/kill-switches.md)) and the transaction
-monitor `cmd/monitor` with Telegram/SMS alerts ([ops/monitor.md](ops/monitor.md)) (intent 0002).
+Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (intent 0001).
+`user.banned` / `user.unbanned` → a banned user's posts earn nothing (outcome `user_banned`, per-user
+version guard T37, intent 0017). `user.earning_changed` → staff accounts and active vendor or sponsor
+members earn nothing (outcome `not_eligible`, intent 0018). Kill switches for earning (admin API,
+[ops/kill-switches.md](ops/kill-switches.md)) and the transaction monitor `cmd/monitor` with
+Telegram/SMS alerts ([ops/monitor.md](ops/monitor.md)) (intent 0002).
 Built on `feature/points-v4` (intents 0004–0012): the backend pull feed (`docs/events.md` §8),
 EdDSA/JWKS tokens, staff adjustments with a second approver and an audit log, the staff API
 (`cmd/admin`), the monthly report job (`cmd/report`, [ops/report.md](ops/report.md)), phone/device
@@ -29,7 +32,7 @@ flowchart LR
     app --> api
     relay -->|POST /internal/v1/events · HMAC| caddy
     caddy --> svc[points-service · Go]
-    svc --> pg[(Postgres: point_entries, wallets, post_decisions, inbound_events, fraud_write_offs)]
+    svc --> pg[(Postgres: point_entries, wallets, post_decisions, inbound_events, user_status, earn_eligibility, fraud_write_offs)]
 ```
 
 Inside the service, one package per area: `internal/api` (HTTP) → `internal/ledger` (money rules,
@@ -90,7 +93,9 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 | `MIGRATE_DATABASE_URL` | for `make migrate` | falls back to `DATABASE_URL` (with a warning) | Postgres URL as the schema owner |
 | `DB_MAX_CONNS` | no | `10` | pgx pool size (≥ 1) |
 | `JWT_SECRET` | until `JWKS_URL` is set | — | HS256 secret shared with tripbuddy-backend (user tokens); ≥ 32 chars |
-| `JWKS_URL` | no | — | Backend JWKS (Ed25519). When set, only EdDSA tokens are accepted (TechStack T4) |
+| `JWKS_URL` | no | — | Identity JWKS (Ed25519). When set, only EdDSA tokens are accepted (TechStack T4); `kid` must be `YYYY-MM-<n>`, 30 s clock leeway (ID7) |
+| `JWT_ISSUER` | with `JWKS_URL` | — | The one `iss` accepted, identity's `https://identity.<domain>` (ID7) |
+| `JWKS_STALE_IF_ERROR` | no | `24h` | While JWKS fetches fail, keep the last good keys this long (≥ 10m; ID6) |
 | `EVENTS_SECRET` | yes | — | HMAC secret shared with the Python relay; ≥ 32 chars, ≠ `JWT_SECRET` |
 | `ADMIN_SECRET` | yes | — | HMAC secret for the admin kill-switch routes (tripbuddy-backend admin); ≥ 32 chars, ≠ the other two |
 | `PORT` | no | `8080` | HTTP port |
@@ -99,6 +104,27 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 
 The API refuses to start if a secret is shorter than 32 characters, still contains `change-me`, or
 if both secrets are equal. Generate one with `openssl rand -hex 32`.
+
+Staff API (`cmd/admin`, `make run-admin`) reads its own set (`internal/config/admin.go`):
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `ADMIN_DATABASE_URL` | yes | — | Postgres URL as the `points_admin` role |
+| `JWKS_URL` | yes | — | Backend JWKS; EdDSA staff tokens with `aud` `points-dashboard` only |
+| `JWT_ISSUER` | yes | — | expected `iss` of staff tokens |
+| `JWKS_STALE_IF_ERROR` | no | `24h` | how long the last good keys are kept when a JWKS fetch fails |
+| `ADJUST_APPROVAL_THRESHOLD` | no | `1000` | adjustments above it need a second person |
+| `STAFF_REQUIRE_TOTP` | no | `false` | When `true`, refuse staff tokens whose `amr` lacks `totp` (403 `MFA_REQUIRED`); off through 0a, on before 1a (T36, ID13) |
+| `STEP_UP_MAX_AGE` | no | `5m` | Oldest `auth_time` accepted for approve, reject and turning a kill switch back on (403 `STEP_UP_REQUIRED`; ID13) |
+| `STAFF_WRITES_PER_MINUTE` | no | `10` [proposal] | writes (POST/PUT/DELETE) per staff user per minute, sustained (≥ 1) |
+| `STAFF_WRITE_BURST` | no | `5` [proposal] | writes a staff user may send at once (≥ 1) |
+| `STAFF_READS_PER_MINUTE` | no | `120` [proposal] | reads per staff user per minute, all at once if need be (≥ 1) |
+| `PORT`, `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` | no | `8081`, `5`, `info`, `10s` | as above |
+
+The staff limits are keyed by the token's `sub` and kept in each pod's memory: with 2 replicas a
+user gets up to twice each budget (accepted; the staff ingress also caps 5 rps). Over a limit the API
+answers 429 `RATE_LIMIT_EXCEEDED` with `Retry-After`. Calls without a valid token are left to the
+ingress.
 
 ## Make targets
 
@@ -163,7 +189,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `user.banned`, `user.unbanned`, `user.earning_changed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
@@ -184,7 +210,10 @@ Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
 | `INTERNAL_SERVER_ERROR` | 500 | unexpected error (logged with `request_id`) |
 
 A paused earn (kill switch off) is a 200 with outcome `paused`, amount 0: the post is decided and
-never paid later ([docs/events.md](docs/events.md)).
+never paid later ([docs/events.md](docs/events.md)). A banned author's post is the same with outcome
+`user_banned`, and an author who may not earn (staff account, vendor or sponsor member) with outcome
+`not_eligible`; a `user.banned` / `user.unbanned` / `user.earning_changed` whose version is not above
+the stored one is a 200 with outcome `stale_version` and changes nothing.
 
 ## Monitor
 

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,8 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
 )
+
+const issuer = "https://identity.tripbuddy.test"
 
 type testKey struct {
 	kid  string
@@ -40,6 +43,7 @@ func newKey(t *testing.T, kid string) testKey {
 type jwksServer struct {
 	mu      sync.Mutex
 	keys    []testKey
+	down    atomic.Bool // answers 503 while set
 	fetches atomic.Int32
 	srv     *httptest.Server
 }
@@ -48,6 +52,10 @@ func newJWKSServer(t *testing.T, keys ...testKey) *jwksServer {
 	s := &jwksServer{keys: keys}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		s.fetches.Add(1)
+		if s.down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		type jwk struct {
@@ -88,18 +96,25 @@ func signEdDSA(t *testing.T, k testKey, claims jwt.MapClaims) string {
 }
 
 func staffClaims(sub string) jwt.MapClaims {
-	return jwt.MapClaims{"sub": sub, "type": "access", "aud": []string{"points-dashboard"},
-		"bp": []string{"bp.read", "bp.adjust"}, "exp": t0.Add(15 * time.Minute).Unix()}
+	return jwt.MapClaims{"iss": issuer, "sub": sub, "type": "access", "aud": []string{"points-dashboard"},
+		"bp": []string{"bp.read", "bp.adjust"}, "iat": t0.Unix(), "exp": t0.Add(15 * time.Minute).Unix()}
+}
+
+// validUntil is staffClaims with exp moved to the given time (for tests that move the clock).
+func validUntil(sub string, exp time.Time) jwt.MapClaims {
+	c := staffClaims(sub)
+	c["exp"] = exp.Unix()
+	return c
 }
 
 func newKeySet(s *jwksServer, clock *time.Time) *authn.KeySet {
-	ks := authn.NewKeySet(s.srv.URL, slog.New(slog.DiscardHandler))
+	ks := authn.NewKeySet(s.srv.URL, issuer, 24*time.Hour, slog.New(slog.DiscardHandler))
 	ks.Now = func() time.Time { return *clock }
 	return ks
 }
 
 func TestVerifyEdDSAToken(t *testing.T) {
-	k := newKey(t, "k1")
+	k := newKey(t, "2026-11-1")
 	clock := t0
 	ks := newKeySet(newJWKSServer(t, k), &clock)
 
@@ -116,7 +131,7 @@ func TestVerifyEdDSAToken(t *testing.T) {
 }
 
 func TestPermissionsClaimParsed(t *testing.T) {
-	k := newKey(t, "k1")
+	k := newKey(t, "2026-11-1")
 	clock := t0
 	ks := newKeySet(newJWKSServer(t, k), &clock)
 	c, err := ks.Verify(context.Background(), signEdDSA(t, k, staffClaims("staff-1")))
@@ -128,22 +143,57 @@ func TestPermissionsClaimParsed(t *testing.T) {
 	}
 }
 
+// sid, amr and auth_time (ID7, ID13) are read; a claim this service does not know is ignored.
+func TestSessionClaimsParsedUnknownIgnored(t *testing.T) {
+	k := newKey(t, "2026-11-1")
+	clock := t0
+	ks := newKeySet(newJWKSServer(t, k), &clock)
+	claims := staffClaims("staff-1")
+	claims["sid"] = "sess-1"
+	claims["amr"] = []string{"pwd", "totp"}
+	claims["auth_time"] = t0.Add(-2 * time.Minute).Unix()
+	claims["class"] = "vendor"
+	claims["perms"] = []string{"pay.refund"}
+	c, err := ks.Verify(context.Background(), signEdDSA(t, k, claims))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SessionID != "sess-1" || !slices.Equal(c.AMR, []string{"pwd", "totp"}) || !c.HasAMR("totp") ||
+		!c.AuthTime.Equal(t0.Add(-2*time.Minute)) {
+		t.Errorf("claims = %+v", c)
+	}
+
+	plain, err := ks.Verify(context.Background(), signEdDSA(t, k, staffClaims("staff-1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.SessionID != "" || plain.AMR != nil || !plain.AuthTime.IsZero() {
+		t.Errorf("absent claims = %+v", plain)
+	}
+}
+
 func TestEdDSARejects(t *testing.T) {
-	k := newKey(t, "k1")
-	other := newKey(t, "k1") // same kid, different key: a forgery
+	k := newKey(t, "2026-11-1")
+	other := newKey(t, "2026-11-1") // same kid, different key: a forgery
 	clock := t0
 	ks := newKeySet(newJWKSServer(t, k), &clock)
 
 	hs := jwt.NewWithClaims(jwt.SigningMethodHS256, staffClaims("staff-1"))
-	hs.Header["kid"] = "k1"
+	hs.Header["kid"] = "2026-11-1"
 	hsRaw, _ := hs.SignedString([]byte("0123456789abcdef0123456789abcdef"))
 
 	refresh := staffClaims("staff-1")
 	refresh["type"] = "refresh"
 	expired := staffClaims("staff-1")
-	expired["exp"] = t0.Add(-time.Second).Unix()
+	expired["exp"] = t0.Add(-time.Minute).Unix()
 	noExp := staffClaims("staff-1")
 	delete(noExp, "exp")
+	wrongIss := staffClaims("staff-1")
+	wrongIss["iss"] = "https://api.tripbuddy.test"
+	noIss := staffClaims("staff-1")
+	delete(noIss, "iss")
+	future := staffClaims("staff-1")
+	future["iat"] = t0.Add(time.Minute).Unix()
 
 	tests := []struct {
 		name string
@@ -155,6 +205,9 @@ func TestEdDSARejects(t *testing.T) {
 		{"refresh token", signEdDSA(t, k, refresh), authn.ErrWrongType},
 		{"expired", signEdDSA(t, k, expired), authn.ErrExpired},
 		{"no exp", signEdDSA(t, k, noExp), authn.ErrInvalid},
+		{"wrong iss", signEdDSA(t, k, wrongIss), authn.ErrInvalid},
+		{"no iss", signEdDSA(t, k, noIss), authn.ErrInvalid},
+		{"issued in the future past the leeway", signEdDSA(t, k, future), authn.ErrInvalid},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -165,8 +218,39 @@ func TestEdDSARejects(t *testing.T) {
 	}
 }
 
+// Clocks drift between identity and this service: 30 s either way is accepted (ID7).
+func TestExpiryLeeway(t *testing.T) {
+	k := newKey(t, "2026-11-1")
+	clock := t0
+	ks := newKeySet(newJWKSServer(t, k), &clock)
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k, validUntil("s", t0.Add(-20*time.Second)))); err != nil {
+		t.Errorf("20 s expired: %v", err)
+	}
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k, validUntil("s", t0.Add(-40*time.Second)))); !errors.Is(err, authn.ErrExpired) {
+		t.Errorf("40 s expired: err = %v, want %v", err, authn.ErrExpired)
+	}
+}
+
+// A kid that is not YYYY-MM-<n> is refused before the cache: no fetch, so forged kids cost nothing.
+func TestMalformedKidRefusedWithoutFetch(t *testing.T) {
+	k := newKey(t, "2026-11-1")
+	clock := t0
+	srv := newJWKSServer(t, k)
+	ks := newKeySet(srv, &clock)
+	for _, kid := range []string{"", "k1", "2026-11", "2026-11-x", "26-11-1", "2026-11-1/../x", "2026-11-1\n"} {
+		forged := k
+		forged.kid = kid
+		if _, err := ks.Verify(context.Background(), signEdDSA(t, forged, staffClaims("s"))); !errors.Is(err, authn.ErrInvalid) {
+			t.Errorf("kid %q: err = %v", kid, err)
+		}
+	}
+	if n := srv.fetches.Load(); n != 0 {
+		t.Errorf("fetches = %d, want 0", n)
+	}
+}
+
 func TestRotationTwoKeys(t *testing.T) {
-	k1, k2 := newKey(t, "k1"), newKey(t, "k2")
+	k1, k2 := newKey(t, "2026-11-1"), newKey(t, "2026-11-2")
 	clock := t0
 	srv := newJWKSServer(t, k1, k2)
 	ks := newKeySet(srv, &clock)
@@ -175,25 +259,56 @@ func TestRotationTwoKeys(t *testing.T) {
 			t.Fatalf("%s during rotation: %v", k.kid, err)
 		}
 	}
-	// k1 retired: once the cache is older than KeySetMaxAge, tokens signed with it stop working.
+	// k1 retired: the next successful fetch after KeySetMaxAge drops it at once.
 	srv.set(k2)
 	clock = t0.Add(authn.KeySetMaxAge + time.Second)
-	claims := staffClaims("s")
-	claims["exp"] = clock.Add(time.Minute).Unix()
-	if _, err := ks.Verify(context.Background(), signEdDSA(t, k1, claims)); !errors.Is(err, authn.ErrInvalid) {
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k1, validUntil("s", clock.Add(time.Minute)))); !errors.Is(err, authn.ErrInvalid) {
 		t.Errorf("retired key accepted: %v", err)
 	}
 }
 
+// Stale-if-error (ID6): while identity cannot be reached, the last good keys keep working for
+// 24 h after they were fetched, and not after.
+func TestStaleIfErrorKeepsLastGoodKeys(t *testing.T) {
+	k := newKey(t, "2026-11-1")
+	clock := t0
+	srv := newJWKSServer(t, k)
+	ks := newKeySet(srv, &clock)
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k, staffClaims("s"))); err != nil {
+		t.Fatal(err)
+	}
+	srv.down.Store(true)
+
+	clock = t0.Add(23 * time.Hour)
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k, validUntil("s", clock.Add(time.Minute)))); err != nil {
+		t.Errorf("23 h after the last good fetch: %v", err)
+	}
+	if n := srv.fetches.Load(); n != 2 {
+		t.Errorf("fetches = %d, want 2 (the failed refresh was tried)", n)
+	}
+
+	clock = t0.Add(25 * time.Hour)
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k, validUntil("s", clock.Add(time.Minute)))); !errors.Is(err, authn.ErrInvalid) {
+		t.Errorf("25 h after the last good fetch: err = %v, want %v", err, authn.ErrInvalid)
+	}
+
+	// Back up: one fetch restores the keys.
+	srv.down.Store(false)
+	clock = clock.Add(authn.KeySetMinRefetch)
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k, validUntil("s", clock.Add(time.Minute)))); err != nil {
+		t.Errorf("after recovery: %v", err)
+	}
+}
+
 func TestUnknownKidRefetchIsRateLimited(t *testing.T) {
-	k1 := newKey(t, "k1")
+	k1 := newKey(t, "2026-11-1")
 	clock := t0
 	srv := newJWKSServer(t, k1)
 	ks := newKeySet(srv, &clock)
 	if _, err := ks.Verify(context.Background(), signEdDSA(t, k1, staffClaims("s"))); err != nil {
 		t.Fatal(err)
 	}
-	stranger := newKey(t, "unknown")
+	stranger := newKey(t, "2026-11-9")
 	for range 20 {
 		_, _ = ks.Verify(context.Background(), signEdDSA(t, stranger, staffClaims("s")))
 	}
@@ -202,12 +317,10 @@ func TestUnknownKidRefetchIsRateLimited(t *testing.T) {
 	}
 
 	// A new key published later is picked up by one refetch once the interval has passed.
-	k3 := newKey(t, "k3")
+	k3 := newKey(t, "2026-12-1")
 	srv.set(k1, k3)
 	clock = t0.Add(authn.KeySetMinRefetch + time.Second)
-	claims := staffClaims("s")
-	claims["exp"] = clock.Add(time.Minute).Unix()
-	if _, err := ks.Verify(context.Background(), signEdDSA(t, k3, claims)); err != nil {
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, k3, validUntil("s", clock.Add(time.Minute)))); err != nil {
 		t.Fatalf("new kid after interval: %v", err)
 	}
 	if n := srv.fetches.Load(); n != 2 {
@@ -221,9 +334,9 @@ func TestFetchFailureIsLogged(t *testing.T) {
 	defer down.Close()
 	var buf bytes.Buffer
 	clock := t0
-	ks := authn.NewKeySet(down.URL, slog.New(slog.NewTextHandler(&buf, nil)))
+	ks := authn.NewKeySet(down.URL, issuer, 24*time.Hour, slog.New(slog.NewTextHandler(&buf, nil)))
 	ks.Now = func() time.Time { return clock }
-	k := newKey(t, "k1")
+	k := newKey(t, "2026-11-1")
 	for range 5 {
 		if _, err := ks.Verify(context.Background(), signEdDSA(t, k, staffClaims("s"))); !errors.Is(err, authn.ErrInvalid) {
 			t.Fatalf("err = %v", err)

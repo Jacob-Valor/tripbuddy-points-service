@@ -59,7 +59,7 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
                 toast.success(t("adj.approved"));
                 setApproving(false);
               } catch (e) {
-                setError(errorText(e));
+                setError(errorText(e, t));
               }
             }}
           >

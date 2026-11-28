@@ -44,7 +44,7 @@ export function QueryState<T>({
   // didn't load (with its own retry), so no page-wide "can't reach" banner.
   const olderOnly = "isFetchNextPageError" in query && query.isFetchNextPageError === true;
   const failure = query.isError ? query.error : retrying ? lastError.current : null;
-  const why = failure && !olderOnly ? describeQueryError(failure) : null;
+  const why = failure && !olderOnly ? describeQueryError(failure, t) : null;
   const error = why && (
     <div
       role="alert"
