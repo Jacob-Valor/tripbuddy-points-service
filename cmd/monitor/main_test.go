@@ -36,6 +36,8 @@ func setTelegramEnv(t *testing.T, tgURL, telbizURL string) {
 		"TELEGRAM_P2_CHAT_ID": "-1002", "ONCALL_PHONES": "2055550001,+8562055550002", "TELBIZ_CLIENT_ID": "client",
 		"TELBIZ_SECRET": "telbiz-secret-value", "RUNBOOK_URL": "https://runbook.example/monitor",
 		"TELEGRAM_API_URL": tgURL, "TELBIZ_API_URL": telbizURL, "MONITOR_INTERVAL": "20ms",
+		// GitHub Actions sets GITHUB_REPOSITORY on every job; clear the dispatch pair so it can't half-configure.
+		"GITHUB_DISPATCH_TOKEN": "", "GITHUB_REPOSITORY": "",
 	} {
 		t.Setenv(k, v)
 	}
@@ -153,6 +155,8 @@ func TestLogSinkRunsWithoutCredentials(t *testing.T) {
 	t.Setenv("DATABASE_URL", appURL)
 	t.Setenv("MONITOR_SINK", "log")
 	t.Setenv("MONITOR_INTERVAL", "20ms")
+	t.Setenv("GITHUB_DISPATCH_TOKEN", "")
+	t.Setenv("GITHUB_REPOSITORY", "")
 	cfg, err := config.LoadMonitor()
 	if err != nil {
 		t.Fatal(err)
