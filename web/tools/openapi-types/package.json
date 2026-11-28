@@ -4,6 +4,6 @@
   "description": "Generates src/lib/api/generated/admin.ts. Its own lockfile: openapi-typescript needs the TypeScript 5 API, the app uses TypeScript 7.",
   "devDependencies": {
     "openapi-typescript": "7.13.0",
-    "typescript": "7.0.2"
+    "typescript": "5.9.3"
   }
 }
