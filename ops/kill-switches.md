@@ -21,7 +21,8 @@ Any other key is rejected with 422 `VALIDATION_ERROR`.
 
 ## Which switch for which alert
 
-Alerts come from the monitor ([ops/monitor.md](monitor.md)). First stop the bleeding, then diagnose.
+Alerts come from the monitor ([ops/monitor.md](monitor.md)); each names its full playbook there
+("Playbook per alert", T38). First stop the bleeding, then diagnose.
 
 | Alert | First action | Switch |
 |---|---|---|

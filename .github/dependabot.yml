@@ -21,3 +21,7 @@ updates:
     groups:
       web:
         patterns: ["*"]
+    ignore:
+      # openapi-typescript calls the TypeScript compiler API, which TypeScript 7 no longer ships.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]

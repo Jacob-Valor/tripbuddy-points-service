@@ -149,20 +149,22 @@ func TestOpenedAndResolvedMessages(t *testing.T) {
 	r := newRig()
 	ctx := context.Background()
 
-	// P1: on-call chat, with the Acknowledge button.
+	// P1: on-call chat, with the Acknowledge button and the rule's playbook (T38).
 	ref, err := r.tg.Opened(ctx, p1Alert())
 	if err != nil || ref != (monitor.MessageRef{ChatID: oncall, MessageID: 101}) {
 		t.Fatalf("P1 opened: %+v %v", ref, err)
 	}
 	m := r.bot.sent[0]
 	if m.ChatID != oncall || !strings.Contains(m.Text, "2 wallets") || !strings.Contains(m.Text, "https://runbook") ||
+		!strings.Contains(m.Text, "\nPlaybook: §4.2 wallet_ledger_mismatch\n") ||
 		m.ReplyMarkup == nil || m.ReplyMarkup.InlineKeyboard[0][0].CallbackData != "ack:1" {
 		t.Fatalf("P1 message: %+v", m)
 	}
 
-	// P2: its own chat, no button.
+	// P2: its own chat, no button; a rule without a Playbooks section points at ops/monitor.md.
 	a2 := monitor.Alert{ID: 2, Rule: monitor.RulePointsDayHigh, Severity: monitor.P2}
-	if ref, err = r.tg.Opened(ctx, a2); err != nil || ref.ChatID != p2 || r.bot.sent[1].ReplyMarkup != nil {
+	if ref, err = r.tg.Opened(ctx, a2); err != nil || ref.ChatID != p2 || r.bot.sent[1].ReplyMarkup != nil ||
+		!strings.Contains(r.bot.sent[1].Text, "\nPlaybook: ops/monitor.md points_day_high\n") {
 		t.Fatalf("P2 opened: %+v %v %+v", ref, err, r.bot.sent[1])
 	}
 

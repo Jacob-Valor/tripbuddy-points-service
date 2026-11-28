@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"testing"
@@ -30,6 +33,20 @@ func TestUsageErrors(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://app@127.0.0.1:1/points?connect_timeout=1")
 	if err := run(context.Background(), quiet, nil); err == nil || errors.Is(err, errMismatch) {
 		t.Errorf("unreachable database: err = %v", err)
+	}
+}
+
+// TestFailureNamesPlaybook: the exit-1 log line names Playbooks §4.4 (T38).
+func TestFailureNamesPlaybook(t *testing.T) {
+	var buf bytes.Buffer
+	logFailure(slog.New(slog.NewJSONHandler(&buf, nil)), fmt.Errorf("%w: 2 wallets", errMismatch))
+	var line struct{ Level, Msg, Error, Playbook string }
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatalf("%v: %s", err, buf.String())
+	}
+	if line.Level != "ERROR" || line.Msg != "reconcile failed" || line.Error != "wallets disagree with the ledger: 2 wallets" ||
+		line.Playbook != "§4.4 reconcile exit 1" {
+		t.Errorf("failure line %+v", line)
 	}
 }
 

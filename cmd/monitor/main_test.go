@@ -277,12 +277,13 @@ func TestTelegramLifecycleAndSingleInstance(t *testing.T) {
 	clk.set(monday10)
 	first := start(t, cfg, clk)
 
-	// Open: one P1 message to the on-call chat with an Acknowledge button and the runbook.
+	// Open: one P1 message to the on-call chat with an Acknowledge button, the playbook and the runbook.
 	eventually(t, "the P1 message", func() bool { s, _, _ := tg.snapshot(); return len(s) == 1 })
 	s, _, _ := tg.snapshot()
 	m := s[0]
 	if m.ChatID != -1001 || m.ReplyMarkup == nil || m.ReplyMarkup.InlineKeyboard[0][0].Text != "Acknowledge" ||
-		!strings.Contains(m.Text, "wallet_ledger_mismatch") || !strings.Contains(m.Text, "https://runbook.example/monitor") {
+		!strings.Contains(m.Text, "wallet_ledger_mismatch") || !strings.Contains(m.Text, "Playbook: §4.2 wallet_ledger_mismatch") ||
+		!strings.Contains(m.Text, "https://runbook.example/monitor") {
 		t.Fatalf("P1 message %+v", m)
 	}
 	ackData := m.ReplyMarkup.InlineKeyboard[0][0].CallbackData

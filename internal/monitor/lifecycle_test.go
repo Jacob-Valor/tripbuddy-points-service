@@ -76,9 +76,9 @@ func TestTexts(t *testing.T) {
 		got  string
 		want []string
 	}{
-		"opened":            {OpenedText(a, "https://runbook"), []string{"P1 alert: points_spike", "1500 points", "2026-11-23 10:00 Lao", "Runbook: https://runbook"}},
-		"opened no runbook": {OpenedText(a, ""), []string{"P1 alert"}},
-		"acked":             {AckedText(a, ""), []string{"Acknowledged by @noy at 2026-11-23 10:05 Lao"}},
+		"opened":            {OpenedText(a, "https://runbook"), []string{"P1 alert: points_spike", "1500 points", "2026-11-23 10:00 Lao", "\nPlaybook: §4.1 points_spike\nRunbook: https://runbook"}},
+		"opened no runbook": {OpenedText(a, ""), []string{"P1 alert", "\nPlaybook: §4.1 points_spike"}},
+		"acked":             {AckedText(a, ""), []string{"Playbook: §4.1 points_spike", "Acknowledged by @noy at 2026-11-23 10:05 Lao"}},
 		"resolved":          {ResolvedText(a), []string{"Resolved: P1 alert points_spike", "resolved 2026-11-23 11:00 Lao"}},
 		"sms":               {SMSText(a, 15*time.Minute), []string{"P1: points_spike not acknowledged in 15m0s"}},
 	} {
@@ -90,5 +90,8 @@ func TestTexts(t *testing.T) {
 	}
 	if strings.Contains(OpenedText(a, ""), "Runbook") {
 		t.Error("runbook line without a runbook URL")
+	}
+	if gone := (Alert{Rule: "retired_rule", OpenedAt: monday10}); strings.Contains(OpenedText(gone, ""), "Playbook") {
+		t.Error("playbook line for a rule the monitor no longer has")
 	}
 }

@@ -2,7 +2,8 @@
 
 `cmd/monitor` (`/monitor` in the image) checks the ledger every `MONITOR_INTERVAL` ([5m]) and
 alerts on Telegram, escalating unacknowledged P1s by SMS (Telbiz). Design:
-`intent/0002-kill-switches-monitor/spec.md`. What to do for each alert: [kill-switches.md](kill-switches.md).
+`intent/0002-kill-switches-monitor/spec.md`. What to do for each alert: its playbook
+([Playbook per alert](#playbook-per-alert-t38)); which switch: [kill-switches.md](kill-switches.md).
 
 Only one instance is active: it holds a Postgres advisory lock; a second instance waits for it
 (safe to run two for failover). It runs as `points_app` and writes only `monitor_alerts` and
@@ -35,6 +36,65 @@ are Lao time (Asia/Vientiane, UTC+7).
 
 Later, when the data exists: vendor redemption spike, unapproved admin change, payout total
 mismatch, dead-letter age (lives in tripbuddy-backend).
+
+## Playbook per alert (T38)
+
+No alert without a playbook (Tech stack §9.3, T38, `docs/spec-source.md`): every rule the monitor
+can raise, and `/reconcile` exit 1, names its on-call playbook. `§n.n` is a section of Playbooks
+(first 5 minutes, diagnose, fix, switch back, who to tell); a rule Playbooks does not cover yet
+has its runbook below until Playbooks adds one. The opening Telegram message carries it as one line,
+`Playbook: §4.1 points_spike`; the log sink logs it as `playbook=`; `/reconcile` logs it on its
+`reconcile failed` line.
+
+The reference lives in `monitor.Rules` (`internal/monitor/rules.go`) and in `playbook:` of
+`ops/bands.yaml`. `TestEveryRuleHasPlaybook` and `TestBandsMatchRules` (`internal/monitor`) fail
+when a rule has no playbook, when the two disagree, when a runbook below is missing, or when this
+table lacks the rule; `TestRulesListsEveryRule` fails when `Evaluate` raises a rule `monitor.Rules`
+does not list. A new rule ships with its playbook, or CI stays red.
+
+| Alert | Playbook |
+|---|---|
+| `points_spike` | §4.1 points_spike |
+| `wallet_ledger_mismatch` | §4.2 wallet_ledger_mismatch |
+| `points_day_high` | ops/monitor.md points_day_high |
+| `cap_streak` | ops/monitor.md cap_streak |
+| `events_stalled` | §4.3 events_stalled |
+| `/reconcile` exit 1 (`cmd/reconcile`) | §4.4 reconcile exit 1 |
+
+Kill switch on / off is §4.5. When the later rules above ship, their playbooks exist already:
+dead-letter item §4.6, vendor redemption spike §4.7.
+
+### points_day_high
+
+Playbooks has no section for this rule yet; §4.1 is for an hourly P1 spike and starts by turning
+earning off, too much for a daily P2 that a holiday or a campaign often explains.
+
+| Step | What |
+|---|---|
+| Trigger | Earn points so far today (Lao) > [150%] of the previous 7 Lao days' daily average **and** > [1,000] |
+| Impact | More points paid today than usual; the liability grows, slower than a spike |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it (P2 messages have no button). If `points_spike` is open too, follow §4.1 first. Today by category and the top earners: `SELECT category, count(*), sum(amount) FROM v_earn_entries WHERE action_day = (now() AT TIME ZONE 'Asia/Vientiane')::date GROUP BY 1;` and `SELECT user_id, sum(amount) FROM v_earn_entries WHERE action_day = (now() AT TIME ZONE 'Asia/Vientiane')::date GROUP BY 1 ORDER BY 2 DESC LIMIT 20;` |
+| Diagnose | Holiday, campaign or new app release? Growth spread over many users is normal; a few users at the cap point to farming (`cap_streak`); duplicate posts or `event_id`s point to a bug |
+| Fix | Explained: nothing to fix, note it in the incident channel. Abuse or bug: as §4.1 (`earn.rule.post` off, suspend the accounts in tripbuddy-backend, take back by admin adjustment with a second approver, forward fix) |
+| Switch back | Only if a switch went off: as §4.1. The alert resolves when today's earn falls back under the band or a new Lao day starts |
+| Who to tell | Incident channel; product owner and support if a switch went off |
+| After | False alarm from a known event: tune `DayHighPercent` in `monitor.Settings` (P4) |
+
+### cap_streak
+
+Playbooks has no section for this rule yet; none fits: §4.1 is service-wide and §4.7 is per vendor,
+while this alert is about one user and has no kill switch (`ops/kill-switches.md`).
+
+| Step | What |
+|---|---|
+| Trigger | One user reached the [150]/day counting cap (`earn.Default`) on [3] Lao days in a row; one alert per user. The Telegram message names the user id; the band-breach dispatch withholds it |
+| Impact | Possible farming (scripted or copied posts, shared phones); the cost per user is bounded by the cap. Real heavy users trip it too |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it. The user's last week: `SELECT action_day, category, count(*), sum(amount) FROM v_earn_entries WHERE user_id = '<user id>' AND action_day >= (now() AT TIME ZONE 'Asia/Vientiane')::date - 7 GROUP BY 1, 2 ORDER BY 1;` |
+| Diagnose | In tripbuddy-backend: are the posts real (varied photos, places, text)? Posting times regular to the minute? Same phone or device as other accounts (Business §5)? Other users with the same pattern? |
+| Fix | Farming: suspend the account in tripbuddy-backend and take the points back by admin adjustment (second approver). A real user: nothing |
+| Switch back | None (no switch). The alert resolves after a Lao day below the cap |
+| Who to tell | Incident channel; support if the account is suspended; finance if points were taken back |
+| After | Farming: a lesson in `docs/lessons.md`. Many real users at the cap: the product owner reviews the cap or `CapStreakDays` (P4) |
 
 ## Lifecycle and routing
 

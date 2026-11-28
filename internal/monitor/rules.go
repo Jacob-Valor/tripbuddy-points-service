@@ -146,8 +146,33 @@ type Breach struct {
 	PublicSummary string
 }
 
-// Rules lists every rule id Evaluate can raise; ops/bands.yaml names each one (bands_test.go).
-var Rules = []string{RulePointsSpike, RuleWalletLedgerMismatch, RulePointsDayHigh, RuleCapStreak, RuleEventsStalled}
+// Rule is one rule Evaluate can raise and its on-call playbook: "§n.n <name>" in Playbooks
+// (docs/spec-source.md), or "ops/monitor.md <heading>" while Playbooks has no section for it.
+// No alert without a playbook (Tech stack §9.3, T38): bands_test.go fails on an empty one.
+type Rule struct {
+	ID       string
+	Playbook string
+}
+
+// Rules lists every rule Evaluate can raise; ops/bands.yaml names each one with its playbook
+// (bands_test.go).
+var Rules = []Rule{
+	{RulePointsSpike, "§4.1 points_spike"},
+	{RuleWalletLedgerMismatch, "§4.2 wallet_ledger_mismatch"},
+	{RulePointsDayHigh, "ops/monitor.md points_day_high"},
+	{RuleCapStreak, "ops/monitor.md cap_streak"},
+	{RuleEventsStalled, "§4.3 events_stalled"},
+}
+
+// Playbook is the playbook reference of rule; "" for a rule the monitor no longer has.
+func Playbook(rule string) string {
+	for _, r := range Rules {
+		if r.ID == rule {
+			return r.Playbook
+		}
+	}
+	return ""
+}
 
 // Result is one evaluation. Rules in Skipped were not checked (outside their hours): their open
 // alerts are left as they are instead of being resolved.
