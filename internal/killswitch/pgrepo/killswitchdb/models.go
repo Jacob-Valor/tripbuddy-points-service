@@ -35,6 +35,35 @@ type AuditLog struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type CreatorEarning struct {
+	ID             int64
+	UserID         string
+	Kind           string
+	AmountLak      int64
+	IdempotencyKey string
+	PostID         pgtype.Text
+	EarnDay        pgtype.Date
+	Metric         pgtype.Text
+	Quantity       pgtype.Int4
+	RateLak        pgtype.Numeric
+	PeriodMonth    pgtype.Date
+	PayoutBatchID  pgtype.Text
+	BankReference  pgtype.Text
+	ApprovalID     pgtype.Text
+	Reason         pgtype.Text
+	CreatedBy      string
+	CreatedAt      pgtype.Timestamptz
+}
+
+type EarnEligibility struct {
+	UserID    string
+	CanEarn   bool
+	Reason    string
+	Version   int64
+	EventID   string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type FraudWriteOff struct {
 	ID         int64
 	UserID     string
@@ -144,6 +173,29 @@ type RequestNonce struct {
 	ExpiresAt pgtype.Timestamptz
 }
 
+type RewardSnapshot struct {
+	RewardID          string
+	VendorID          string
+	CostPoints        int32
+	FaceValueLak      int64
+	TripbuddyShareLak int64
+	FundedBy          string
+	MinBillLak        int64
+	MinAge            int16
+	StockLimit        pgtype.Int4
+	HiddenFrom        pgtype.Timestamptz
+	Version           int64
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type UserStatus struct {
+	UserID    string
+	Banned    bool
+	Version   int64
+	EventID   string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type VEarnEntry struct {
 	UserID    string
 	Category  pgtype.Text
@@ -162,6 +214,52 @@ type VWalletLedgerMismatch struct {
 	LedgerBalance        int32
 	WalletLastActivityAt pgtype.Timestamptz
 	LedgerLastActivityAt pgtype.Timestamptz
+}
+
+type VendorStaff struct {
+	VendorID  string
+	UserID    string
+	Active    bool
+	Version   int64
+	UpdatedAt pgtype.Timestamptz
+}
+
+type Voucher struct {
+	ID                int64
+	UserID            string
+	RewardID          string
+	VendorID          string
+	Code              string
+	CostPoints        int32
+	FaceValueLak      int64
+	TripbuddyShareLak int64
+	FundedBy          string
+	MinBillLak        int64
+	SpendEntryID      pgtype.Int8
+	IssuedAt          pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+	Status            string
+	ClosedAt          pgtype.Timestamptz
+	CancelReason      pgtype.Text
+	RefundEntryID     pgtype.Int8
+	ScanID            pgtype.UUID
+	BillAmountLak     pgtype.Int8
+	ScannedAt         pgtype.Timestamptz
+	ReceivedAt        pgtype.Timestamptz
+}
+
+type VoucherScan struct {
+	ScanID        pgtype.UUID
+	RequestSha256 []byte
+	Code          string
+	VoucherID     pgtype.Int8
+	VendorID      string
+	StaffUserID   string
+	DeviceID      pgtype.Text
+	BillAmountLak pgtype.Int8
+	ScannedAt     pgtype.Timestamptz
+	ReceivedAt    pgtype.Timestamptz
+	Result        string
 }
 
 type Wallet struct {

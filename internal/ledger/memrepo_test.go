@@ -15,6 +15,8 @@ import (
 type memRepo struct {
 	events     map[string]ledger.StoredEvent
 	decisions  map[string]ledger.PostDecision // user|post
+	statuses   map[string]ledger.UserStatus
+	eligible   map[string]ledger.EarnEligibility
 	entries    []ledger.NewEntry
 	wallets    map[string]ledger.Wallet
 	mismatches []ledger.WalletMismatch
@@ -28,6 +30,8 @@ func newMemRepo() *memRepo {
 	return &memRepo{
 		events:    map[string]ledger.StoredEvent{},
 		decisions: map[string]ledger.PostDecision{},
+		statuses:  map[string]ledger.UserStatus{},
+		eligible:  map[string]ledger.EarnEligibility{},
 		wallets:   map[string]ledger.Wallet{},
 	}
 }
@@ -62,14 +66,45 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		return err
 	}
 	saved := memRepo{
-		events: maps.Clone(m.events), decisions: maps.Clone(m.decisions),
-		entries: slices.Clone(m.entries), wallets: maps.Clone(m.wallets),
+		events: maps.Clone(m.events), decisions: maps.Clone(m.decisions), statuses: maps.Clone(m.statuses),
+		eligible: maps.Clone(m.eligible), entries: slices.Clone(m.entries), wallets: maps.Clone(m.wallets),
 	}
 	if err := fn(m); err != nil {
-		m.events, m.decisions, m.entries, m.wallets = saved.events, saved.decisions, saved.entries, saved.wallets
+		m.events, m.decisions, m.statuses, m.eligible, m.entries, m.wallets = saved.events, saved.decisions, saved.statuses, saved.eligible, saved.entries, saved.wallets
 		return err
 	}
 	return nil
+}
+
+func (m *memRepo) UserBanned(_ context.Context, userID string) (bool, error) {
+	return m.statuses[userID].Banned, m.fail("UserBanned")
+}
+
+func (m *memRepo) ApplyUserStatus(_ context.Context, s ledger.UserStatus) (bool, error) {
+	if err := m.fail("ApplyUserStatus"); err != nil {
+		return false, err
+	}
+	if old, ok := m.statuses[s.UserID]; ok && old.Version >= s.Version {
+		return false, nil
+	}
+	m.statuses[s.UserID] = s
+	return true, nil
+}
+
+func (m *memRepo) UserCanEarn(_ context.Context, userID string) (bool, error) {
+	e, ok := m.eligible[userID]
+	return !ok || e.CanEarn, m.fail("UserCanEarn")
+}
+
+func (m *memRepo) ApplyEarnEligibility(_ context.Context, e ledger.EarnEligibility) (bool, error) {
+	if err := m.fail("ApplyEarnEligibility"); err != nil {
+		return false, err
+	}
+	if old, ok := m.eligible[e.UserID]; ok && old.Version >= e.Version {
+		return false, nil
+	}
+	m.eligible[e.UserID] = e
+	return true, nil
 }
 
 func (m *memRepo) InSnapshot(_ context.Context, fn func(ledger.Reader) error) error {

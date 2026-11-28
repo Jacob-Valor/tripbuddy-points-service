@@ -1,0 +1,13 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "7c3a1f9e-4b2d-4e8a-9f1c-3d5b7a9e2c40",
+    "type": "user.earning_changed",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42",
+      "reason": "staff_account",
+      "version": 9
+    }
+  }
+}

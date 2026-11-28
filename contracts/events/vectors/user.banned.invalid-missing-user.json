@@ -1,0 +1,11 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "0b8e2f4a-6c1d-4e9a-8f3b-2d7c5a1e9b40",
+    "type": "user.banned",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "version": 7
+    }
+  }
+}
