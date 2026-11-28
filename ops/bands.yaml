@@ -1,0 +1,78 @@
+# Control bands: deterministic detection, Claude only after a breach (AI-native SDLC, Stage 6).
+#
+# Detection today: cmd/monitor, fixed thresholds (spec 0002 §6, values in internal/monitor
+# monitor.Default), every MONITOR_INTERVAL (5 min). Its rules:
+#   points_spike (P1), wallet_ledger_mismatch (P1), points_day_high (P2), cap_streak (P2),
+#   events_stalled (P2).
+# Each metric marked `live_in: cmd/monitor` names its rule in `rule:` and the rule's on-call playbook
+# in `playbook:` (no alert without a playbook, T38): "§n.n" is a section of Playbooks
+# (docs/spec-source.md), "ops/monitor.md <heading>" a runbook there while Playbooks has none.
+# internal/monitor/bands_test.go fails when this file and monitor.Rules disagree.
+# P1 pages the Telegram on-call group (SMS after 15 min unacknowledged), P2 the P2 channel in working
+# hours (ops/monitor.md).
+# On breach: when an alert opens, cmd/monitor sends a GitHub repository_dispatch `band-breach`
+# (GITHUB_DISPATCH_TOKEN + GITHUB_REPOSITORY), and .github/workflows/band-breach.yml has Claude write
+# a draft intent (Origin: monitor) and open it as a draft PR. Read-only diagnosis: no database
+# access from CI.
+#
+# Planned, not running: the rolling 30-day baseline and the sigma / Western Electric tiers under
+# `defaults:`, and every metric without `live_in:` (run its query by hand until a rule exists).
+# Values in [brackets] in the docs are proposals; tune after 30 days of data.
+# Every metric below is computed from this service's tables, except where `from:` names another system.
+
+on_breach: band-breach.yml (draft intent PR)
+
+defaults:                                 # planned: no detector implements these yet
+  baseline: rolling_30d
+  rules: western_electric
+  tiers:
+    1sigma: { action: log }
+    2sigma: { action: diagnose, tools: "Read,Grep,Bash(psql --set=ON_ERROR_STOP=1 --set=default_transaction_read_only=on)" }
+    3sigma: { action: propose, routes: [intent_md, pull_request] }
+
+metrics:
+  - metric: wallet_ledger_mismatch        # wallets whose balance != sum of their ledger entries
+    source: "reconcile query (also /reconcile in the image, daily 03:00 Lao + after every deploy; ops/reconcile.md)"
+    threshold: 0                          # no baseline: any mismatch is a money bug
+    live_in: cmd/monitor
+    rule: wallet_ledger_mismatch          # P1
+    playbook: "§4.2 wallet_ledger_mismatch"
+  - metric: points_issued_per_hour
+    source: point_entries
+    query: "SELECT date_trunc('hour', created_at), category, sum(amount) FROM point_entries WHERE type = 'earn' GROUP BY 1, 2"
+    threshold: "> 3x the same hour over the previous 7 days and > 1000"
+    live_in: cmd/monitor
+    rule: points_spike                    # P1
+    playbook: "§4.1 points_spike"
+  - metric: points_issued_per_lao_day
+    source: point_entries
+    threshold: "> 150% of the previous 7 Lao days' daily average and > 1000"
+    live_in: cmd/monitor
+    rule: points_day_high                 # P2
+    playbook: "ops/monitor.md points_day_high"
+  - metric: users_at_daily_cap_in_a_row   # per user
+    source: point_entries
+    threshold: "the 150/day counting cap on 3 Lao days in a row"
+    live_in: cmd/monitor
+    rule: cap_streak                      # P2, one alert per user
+    playbook: "ops/monitor.md cap_streak"
+  - metric: events_received_per_hour      # a drop to 0 means the Python relay stopped
+    source: inbound_events
+    query: "SELECT date_trunc('hour', received_at), count(*) FROM inbound_events GROUP BY 1"
+    threshold: "none for 2 h (07:00-23:00 Lao) after events in the last 7 days"
+    live_in: cmd/monitor
+    rule: events_stalled                  # P2
+    playbook: "§4.3 events_stalled"
+  - metric: earn_outcomes_per_hour        # awarded vs each refusal reason
+    source: post_decisions
+    query: "SELECT date_trunc('hour', created_at), outcome, count(*) FROM post_decisions GROUP BY 1, 2"
+  - metric: take_backs_per_day            # 0 until take-backs ship (post.deleted)
+    source: point_entries
+    query: "SELECT action_day, count(*) FROM point_entries WHERE type = 'take_back' GROUP BY 1"
+  - metric: fraud_write_offs_per_day
+    source: fraud_write_offs
+    query: "SELECT created_at::date, sum(amount) FROM fraud_write_offs GROUP BY 1"
+  - metric: outbox_dead_letter_items
+    from: tripbuddy-backend               # points_outbox rows with dead_at set; see docs/events.md
+  - metric: ci_test_failure_rate
+    from: GitHub Actions API

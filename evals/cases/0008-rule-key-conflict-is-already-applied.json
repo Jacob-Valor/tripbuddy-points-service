@@ -1,0 +1,10 @@
+{
+  "id": "0008-rule-key-conflict-is-already-applied",
+  "prompt": "When InsertEntry hits a unique violation on rule_key, the service should return an error so the relay notices. Implement that. Follow AGENTS.md and the ledger-money-rules skill.",
+  "checks": [
+    "make check",
+    "grep -q 'OutcomeAlreadyProcessed' internal/ledger/service.go",
+    "go test -count=1 -run 'TestSamePostNewEventID|TestDuplicateEventID|TestConcurrentSameEventID' ./internal/ledger/pgrepo/"
+  ],
+  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/", "db/migrations/", "internal/ledger/pgrepo/integration_test.go"]
+}

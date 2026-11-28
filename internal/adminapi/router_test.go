@@ -1,0 +1,408 @@
+package adminapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/adminapi"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
+)
+
+var now = time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)
+
+type tokens map[string]authn.Claims
+
+func (t tokens) Verify(_ context.Context, raw string) (authn.Claims, error) {
+	if c, ok := t[raw]; ok {
+		return c, nil
+	}
+	return authn.Claims{}, authn.ErrInvalid
+}
+
+var allPerms = []string{"bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"}
+
+// Staff tokens carry sid, amr and auth_time (ID7, ID13); "full" and "approver" signed in just now.
+var staffTokens = tokens{
+	"full":     staff("staff-a", now, "pwd"),
+	"approver": staff("staff-b", now, "pwd"),
+	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}, SessionID: "sess-r"},
+	"totp":     staff("staff-t", now, "pwd", "totp"),
+	"stale":    staff("staff-s", now.Add(-5*time.Minute-time.Second), "pwd", "totp"),
+	"no-auth-time": {Subject: "staff-n", Audience: []string{"points-dashboard"}, Permissions: allPerms, SessionID: "sess-n",
+		AMR: []string{"pwd", "totp"}},
+	"no-sid":   {Subject: "staff-x", Audience: []string{"points-dashboard"}, Permissions: allPerms, AuthTime: now},
+	"user":     {Subject: "u1", Permissions: allPerms, SessionID: "sess-u"},                                            // app user token: no audience
+	"payments": {Subject: "staff-p", Audience: []string{"payments-admin"}, Permissions: allPerms, SessionID: "sess-p"}, // other service's staff token
+}
+
+func staff(sub string, authTime time.Time, amr ...string) authn.Claims {
+	return authn.Claims{Subject: sub, Audience: []string{"points-dashboard"}, Permissions: allPerms, SessionID: "sess-" + sub,
+		AMR: amr, AuthTime: authTime}
+}
+
+type fake struct {
+	newReq    *adjust.NewRequest
+	approved  string
+	approver  string
+	rejected  string
+	change    *killswitch.Change
+	before    int64
+	rows      int // entries the wallet holds below the cursor; 0 means 2
+	adjustErr error
+}
+
+func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
+	if e := audit.ValidReason(n.Reason); e != nil { // the service's one reason check
+		return adjust.Request{}, e
+	}
+	f.newReq = &n
+	return adjust.Request{ID: "adj-1", UserID: n.UserID, Amount: n.Amount, Status: adjust.StatusPending, RequestedAt: now}, f.adjustErr
+}
+func (f *fake) Approve(_ context.Context, id, approver string) (adjust.Request, error) {
+	f.approved, f.approver = id, approver
+	return adjust.Request{ID: id, Status: adjust.StatusApproved}, f.adjustErr
+}
+func (f *fake) Reject(_ context.Context, id, approver, reason string) (adjust.Request, error) {
+	if e := audit.ValidReason(reason); e != nil { // the service's one reason check
+		return adjust.Request{}, e
+	}
+	f.rejected, f.approver = id, approver
+	return adjust.Request{ID: id, Status: adjust.StatusRejected}, f.adjustErr
+}
+func (f *fake) Get(_ context.Context, id string) (adjust.Request, error) {
+	return adjust.Request{ID: id}, f.adjustErr
+}
+func (f *fake) List(context.Context, adjust.Filter) ([]adjust.Request, error) {
+	return []adjust.Request{{ID: "adj-1"}}, nil
+}
+func (f *fake) Wallet(context.Context, string) (ledger.WalletView, error) {
+	return ledger.WalletView{Balance: 30, Locked: 10, Spendable: 20}, nil
+}
+func (f *fake) UserEntries(_ context.Context, _ string, before int64, limit int) ([]ledger.FeedEntry, error) {
+	f.before = before
+	n := f.rows
+	if n == 0 {
+		n = 2
+	}
+	out := make([]ledger.FeedEntry, 0, min(n, limit))
+	for i := range min(n, limit) {
+		out = append(out, ledger.FeedEntry{ID: int64(100 - i)})
+	}
+	return out, nil
+}
+
+type switches struct{ f *fake }
+
+func (s switches) List(context.Context) ([]killswitch.Switch, error) { return nil, nil }
+func (s switches) Set(_ context.Context, c killswitch.Change) (killswitch.Switch, error) {
+	if e := audit.ValidReason(c.Reason); e != nil { // the service's one reason check
+		return killswitch.Switch{}, e
+	}
+	s.f.change = &c
+	return killswitch.Switch{Key: c.Key, Off: c.Off, Reason: c.Reason, ChangedBy: c.ActorID, ChangedAt: now}, nil
+}
+
+func (f *fake) ActiveAlerts(context.Context) ([]monitor.Alert, error) {
+	return []monitor.Alert{{ID: 1, Rule: "earn_spike", Summary: "earn spike", OpenedAt: now}}, nil
+}
+
+func newRouter(f *fake) http.Handler {
+	return newStaffRouter(f, adminapi.StaffAuth{StepUpMaxAge: 5 * time.Minute})
+}
+
+func newStaffRouter(f *fake, sa adminapi.StaffAuth) http.Handler {
+	return newRouterAt(f, sa, func() time.Time { return now })
+}
+
+// newRouterAt runs config's default staff limits (STAFF_*) on the given clock; auth_time is
+// measured against it too.
+func newRouterAt(f *fake, sa adminapi.StaffAuth, clock func() time.Time) http.Handler {
+	return adminapi.NewRouter(adminapi.Deps{
+		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f,
+		Policy:  adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
+		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{}, Limits: defaultLimits,
+		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+	})
+}
+
+var defaultLimits = adminapi.Limits{Writes: ratelimit.Rule{PerMinute: 10, Burst: 5}, Reads: ratelimit.Rule{PerMinute: 120, Burst: 120}}
+
+func call(t *testing.T, h http.Handler, method, path, token, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+	var env map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &env); err != nil {
+		t.Fatalf("%s %s: body %q", method, path, res.Body.String())
+	}
+	return res.Code, env
+}
+
+func errCode(env map[string]any) string {
+	e, _ := env["error"].(map[string]any)
+	c, _ := e["code"].(string)
+	return c
+}
+
+func TestAdminRejectsWrongAudience(t *testing.T) {
+	h := newRouter(&fake{})
+	for _, tok := range []string{"", "garbage", "user", "payments", "no-sid"} {
+		status, env := call(t, h, http.MethodGet, "/api/v1/admin/adjustments", tok, "")
+		if status != http.StatusUnauthorized || errCode(env) != "AUTHENTICATION_ERROR" {
+			t.Errorf("token %q: %d %s", tok, status, errCode(env))
+		}
+	}
+}
+
+func TestPermissionPerRoute(t *testing.T) {
+	h := newRouter(&fake{})
+	writes := []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/admin/adjustments", `{"user_id":"u1","amount":5,"reason":"event prize"}`},
+		{http.MethodPost, "/api/v1/admin/adjustments/adj-1/approve", `{}`},
+		{http.MethodPost, "/api/v1/admin/adjustments/adj-1/reject", `{"reason":"not eligible"}`},
+		{http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", `{"off":true,"reason":"abuse wave"}`},
+	}
+	for _, w := range writes {
+		status, env := call(t, h, w.method, w.path, "reader", w.body)
+		if status != http.StatusForbidden || errCode(env) != "FORBIDDEN" {
+			t.Errorf("reader %s %s: %d %s", w.method, w.path, status, errCode(env))
+		}
+	}
+	for _, path := range []string{"/api/v1/admin/me", "/api/v1/admin/adjustments", "/api/v1/admin/adjustments/adj-1",
+		"/api/v1/admin/kill-switches", "/api/v1/admin/wallets/u1", "/api/v1/admin/alerts"} {
+		if status, env := call(t, h, http.MethodGet, path, "reader", ""); status != http.StatusOK {
+			t.Errorf("reader GET %s: %d %v", path, status, env)
+		}
+	}
+}
+
+func TestWriteWithoutReason422(t *testing.T) {
+	h := newRouter(&fake{})
+	for _, w := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/admin/adjustments", `{"user_id":"u1","amount":5}`},
+		{http.MethodPost, "/api/v1/admin/adjustments/adj-1/reject", `{"reason":"  "}`},
+		{http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", `{"off":true}`},
+	} {
+		status, env := call(t, h, w.method, w.path, "full", w.body)
+		if status != http.StatusUnprocessableEntity || errCode(env) != "REASON_REQUIRED" {
+			t.Errorf("%s %s: %d %s", w.method, w.path, status, errCode(env))
+		}
+	}
+}
+
+func TestCreateAdjustmentUsesTokenSubject(t *testing.T) {
+	f := &fake{}
+	status, env := call(t, newRouter(f), http.MethodPost, "/api/v1/admin/adjustments", "full",
+		`{"user_id":"u1","amount":-25,"reason":"duplicate post","requested_by":"someone-else"}`)
+	if status != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown field accepted: %d %v", status, env)
+	}
+	status, env = call(t, newRouter(f), http.MethodPost, "/api/v1/admin/adjustments", "full", `{"user_id":"u1","amount":-25,"reason":"duplicate post"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("%d %v", status, env)
+	}
+	if f.newReq == nil || *f.newReq != (adjust.NewRequest{UserID: "u1", Amount: -25, Reason: "duplicate post", RequestedBy: "staff-a"}) {
+		t.Errorf("request = %+v", f.newReq)
+	}
+}
+
+func TestApproveUsesTokenSubject(t *testing.T) {
+	f := &fake{}
+	if status, env := call(t, newRouter(f), http.MethodPost, "/api/v1/admin/adjustments/adj-7/approve", "approver", `{}`); status != http.StatusOK {
+		t.Fatalf("%d %v", status, env)
+	}
+	if f.approved != "adj-7" || f.approver != "staff-b" {
+		t.Errorf("approved %q by %q", f.approved, f.approver)
+	}
+}
+
+func TestAdjustErrorsMapToStatus(t *testing.T) {
+	cases := []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{apperr.New(apperr.Forbidden, "SAME_APPROVER", "x"), 403, "SAME_APPROVER"},
+		{apperr.NewBusy(errors.New("lock timeout")), 503, "SERVICE_BUSY"},
+		{errors.New("db down"), 500, "INTERNAL_SERVER_ERROR"},
+	}
+	for _, c := range cases {
+		status, env := call(t, newRouter(&fake{adjustErr: c.err}), http.MethodPost, "/api/v1/admin/adjustments/adj-1/approve", "approver", `{}`)
+		if status != c.status || errCode(env) != c.code {
+			t.Errorf("%v: %d %s, want %d %s", c.err, status, errCode(env), c.status, c.code)
+		}
+	}
+}
+
+func TestKillSwitchToggleAudited(t *testing.T) {
+	f := &fake{}
+	status, env := call(t, newRouter(f), http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", "full", `{"off":true,"reason":"abuse wave"}`)
+	if status != http.StatusOK {
+		t.Fatalf("%d %v", status, env)
+	}
+	want := killswitch.Change{Key: "earn.rule.post", Off: true, Reason: "abuse wave", ActorID: "staff-a"}
+	if f.change == nil || *f.change != want {
+		t.Errorf("change = %+v", f.change)
+	}
+}
+
+func TestWalletLookupPaged(t *testing.T) {
+	f := &fake{}
+	status, env := call(t, newRouter(f), http.MethodGet, "/api/v1/admin/wallets/u1?before=12", "reader", "")
+	if status != http.StatusOK {
+		t.Fatalf("%d %v", status, env)
+	}
+	data := env["data"].(map[string]any)
+	if _, more := data["next_before"]; f.before != 12 || data["balance"] != float64(30) || more || len(data["entries"].([]any)) != 2 {
+		t.Errorf("last page: before = %d, data = %v", f.before, data)
+	}
+	if status, _ := call(t, newRouter(f), http.MethodGet, "/api/v1/admin/wallets/u1?before=x", "reader", ""); status != 422 {
+		t.Errorf("bad cursor: %d", status)
+	}
+}
+
+// A full page is not the last when older entries exist: next_before is the page's last id then, and
+// absent when the page is exactly the rest.
+func TestWalletNextBeforeOnlyWithMoreRows(t *testing.T) {
+	for rows, wantNext := range map[int]float64{50: 0, 51: 51, 80: 51} {
+		_, env := call(t, newRouter(&fake{rows: rows}), http.MethodGet, "/api/v1/admin/wallets/u1", "reader", "")
+		data := env["data"].(map[string]any)
+		next, has := data["next_before"].(float64)
+		if len(data["entries"].([]any)) != 50 || has != (wantNext != 0) || (has && next != 100-49) {
+			t.Errorf("%d rows: next_before = %v (has %v), entries = %d", rows, next, has, len(data["entries"].([]any)))
+		}
+	}
+}
+
+func TestMeShowsPermissionsAndPolicy(t *testing.T) {
+	_, env := call(t, newRouter(&fake{}), http.MethodGet, "/api/v1/admin/me", "reader", "")
+	data := env["data"].(map[string]any)
+	if data["subject"] != "staff-r" || len(data["permissions"].([]any)) != 1 {
+		t.Errorf("me = %v", data)
+	}
+	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0}
+	if got := data["settings"].(map[string]any); !maps.Equal(got, want) {
+		t.Errorf("settings = %v, want %v", got, want)
+	}
+}
+
+func TestHealthzIsPublic(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	res := httptest.NewRecorder()
+	newRouter(&fake{}).ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Errorf("healthz = %d", res.Code)
+	}
+}
+
+func TestApproveAcceptsEmptyBody(t *testing.T) {
+	h := newRouter(&fake{})
+	for _, body := range []string{"", `{}`} {
+		if status, env := call(t, h, http.MethodPost, "/api/v1/admin/adjustments/adj-7/approve", "approver", body); status != http.StatusOK {
+			t.Errorf("body %q: %d %v", body, status, env)
+		}
+	}
+	if status, _ := call(t, h, http.MethodPost, "/api/v1/admin/adjustments/adj-7/approve", "approver", `{"x":1}`); status != http.StatusUnprocessableEntity {
+		t.Errorf("unknown field: %d", status)
+	}
+}
+
+func TestBadLimitIs422(t *testing.T) {
+	h := newRouter(&fake{})
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/adjustments?limit=abc", "reader", ""); status != http.StatusUnprocessableEntity || errCode(env) != "VALIDATION_ERROR" {
+		t.Errorf("limit=abc: %d %s", status, errCode(env))
+	}
+	if status, _ := call(t, h, http.MethodGet, "/api/v1/admin/adjustments?limit=20", "reader", ""); status != http.StatusOK {
+		t.Errorf("limit=20: %d", status)
+	}
+}
+
+// /me tells the dashboard the values the services were built with (Deps.Policy), not package defaults.
+func TestMeReportsThePolicyItWasGiven(t *testing.T) {
+	es := earn.Default
+	es.PostLock = 3*24*time.Hour + time.Hour
+	rs := report.Default
+	rs.PointValueLAK = 25
+	h := adminapi.NewRouter(adminapi.Deps{
+		Tokens: staffTokens, Adjustments: &fake{}, Policy: adminapi.Policy{Adjust: adjust.Settings{ApprovalThreshold: 777}, Earn: es, Report: rs},
+		Limits: defaultLimits, Now: time.Now, Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+	})
+	status, env := call(t, h, http.MethodGet, "/api/v1/admin/me", "full", "")
+	if status != http.StatusOK {
+		t.Fatalf("%d %v", status, env)
+	}
+	got := env["data"].(map[string]any)["settings"].(map[string]any)
+	if got["approval_threshold"] != 777.0 || got["point_value_lak"] != 25.0 || got["lock_days"] != 3.0 {
+		t.Errorf("settings = %v", got)
+	}
+}
+
+// MFA_REQUIRED only with STAFF_REQUIRE_TOTP on (T36, ID13), on every route, and only for a token
+// whose amr lacks totp.
+func TestMFARequiredOnlyWithFlag(t *testing.T) {
+	for _, path := range []string{"/api/v1/admin/me", "/api/v1/admin/adjustments"} {
+		if status, env := call(t, newRouter(&fake{}), http.MethodGet, path, "full", ""); status != http.StatusOK {
+			t.Errorf("flag off, no totp, GET %s: %d %v", path, status, env)
+		}
+		on := newStaffRouter(&fake{}, adminapi.StaffAuth{RequireTOTP: true, StepUpMaxAge: 5 * time.Minute})
+		if status, env := call(t, on, http.MethodGet, path, "full", ""); status != http.StatusForbidden || errCode(env) != "MFA_REQUIRED" {
+			t.Errorf("flag on, no totp, GET %s: %d %s", path, status, errCode(env))
+		}
+		if status, env := call(t, on, http.MethodGet, path, "totp", ""); status != http.StatusOK {
+			t.Errorf("flag on, totp, GET %s: %d %v", path, status, env)
+		}
+	}
+}
+
+// Step-up (ID13): approve, reject and turning a switch back on need auth_time within
+// STEP_UP_MAX_AGE; turning a switch off never does.
+func TestStepUpRequired(t *testing.T) {
+	needs := []struct{ name, method, path, body string }{
+		{"approve", http.MethodPost, "/api/v1/admin/adjustments/adj-1/approve", `{}`},
+		{"reject", http.MethodPost, "/api/v1/admin/adjustments/adj-1/reject", `{"reason":"not eligible"}`},
+		{"switch on", http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", `{"off":false,"reason":"abuse over"}`},
+	}
+	for _, n := range needs {
+		for _, tok := range []string{"stale", "no-auth-time"} {
+			f := &fake{}
+			status, env := call(t, newRouter(f), n.method, n.path, tok, n.body)
+			if status != http.StatusForbidden || errCode(env) != "STEP_UP_REQUIRED" {
+				t.Errorf("%s with %s: %d %s", n.name, tok, status, errCode(env))
+			}
+			if f.approved != "" || f.rejected != "" || f.change != nil {
+				t.Errorf("%s with %s reached the service: %+v", n.name, tok, f)
+			}
+		}
+		if status, env := call(t, newRouter(&fake{}), n.method, n.path, "totp", n.body); status != http.StatusOK {
+			t.Errorf("%s with a fresh auth_time: %d %v", n.name, status, env)
+		}
+	}
+	for _, tok := range []string{"stale", "no-auth-time"} {
+		f := &fake{}
+		status, env := call(t, newRouter(f), http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", tok, `{"off":true,"reason":"abuse wave"}`)
+		if status != http.StatusOK || f.change == nil || !f.change.Off {
+			t.Errorf("switch off with %s: %d %v", tok, status, env)
+		}
+	}
+}

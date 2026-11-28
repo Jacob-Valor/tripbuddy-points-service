@@ -1,0 +1,145 @@
+package db_test
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/paperplanehq/tripbuddy-points-service/db"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+)
+
+// The Go constants that mirror a migration CHECK stay (the database is the backstop), and this file
+// is what makes the copy visible: each test reads the migration text and fails when Go and SQL drift.
+
+func migration(t *testing.T, name string) string {
+	t.Helper()
+	b, err := fs.ReadFile(db.Migrations, "migrations/"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// sqlList is the quoted values of the first `<column> IN ('a', 'b')` in sql.
+func sqlList(t *testing.T, sql, column string) []string {
+	t.Helper()
+	m := regexp.MustCompile(`\b` + column + ` IN \(([^)]*)\)`).FindStringSubmatch(sql)
+	if m == nil {
+		t.Fatalf("no %s IN (...) in the migration", column)
+	}
+	var out []string
+	for _, v := range strings.Split(m[1], ",") {
+		out = append(out, strings.Trim(strings.TrimSpace(v), "'"))
+	}
+	return out
+}
+
+func sameSet(t *testing.T, what string, goVals, sqlVals []string) {
+	t.Helper()
+	g, s := slices.Sorted(slices.Values(goVals)), slices.Sorted(slices.Values(sqlVals))
+	if !slices.Equal(g, s) {
+		t.Errorf("%s: Go has %v, the migration says %v", what, g, s)
+	}
+}
+
+func TestEntryTypesMatchTheCheck(t *testing.T) {
+	sameSet(t, "point_entries.type", ledger.EntryTypes, sqlList(t, migration(t, "00001_ledger.sql"), "type"))
+}
+
+func TestCategoriesMatchTheCheck(t *testing.T) {
+	sameSet(t, "point_entries.category", append([]string{ledger.CategoryAdmin}, earn.Categories...),
+		sqlList(t, migration(t, "00001_ledger.sql"), "category"))
+}
+
+func TestEarnReasonsMatchTheCheck(t *testing.T) {
+	sameSet(t, "earn_eligibility.reason", ledger.EarnReasons, sqlList(t, migration(t, "00016_earn_eligibility.sql"), "reason"))
+}
+
+// The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
+func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
+	b, err := os.ReadFile("queries/report.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`type = 'earn' AND category = '([a-z]+)'`).FindAllStringSubmatch(string(b), -1) {
+		got = append(got, m[1])
+	}
+	sameSet(t, "report.sql earned_<category> lines", earn.Categories, got)
+}
+
+func TestKillSwitchKeyGrammarMatchesTheCheck(t *testing.T) {
+	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00004_kill_switches.sql"))
+	if m == nil {
+		t.Fatal("no key ~ '...' in the migration")
+	}
+	if killswitch.KeyPattern != m[1] {
+		t.Errorf("kill switch key grammar\n go  %s\n sql %s", killswitch.KeyPattern, m[1])
+	}
+}
+
+func TestAuditActionGrammarMatchesTheCheck(t *testing.T) {
+	m := regexp.MustCompile(`action ~ '([^']*)'`).FindStringSubmatch(migration(t, "00008_audit_log.sql"))
+	if m == nil {
+		t.Fatal("no action ~ '...' in the migration")
+	}
+	if audit.ActionPattern != m[1] {
+		t.Errorf("audit action grammar: go %s, sql %s", audit.ActionPattern, m[1])
+	}
+}
+
+// Every reason column (kill switches, adjustments, audit_log) requires the same length.
+func TestReasonLengthMatchesTheChecks(t *testing.T) {
+	re := regexp.MustCompile(`char_length\(btrim\(reason\)\) >= (\d+)`)
+	for _, name := range []string{"00004_kill_switches.sql", "00007_adjustments.sql", "00008_audit_log.sql"} {
+		m := re.FindStringSubmatch(migration(t, name))
+		if m == nil {
+			t.Fatalf("%s: no reason length CHECK", name)
+		}
+		if n, _ := strconv.Atoi(m[1]); n != audit.MinReasonLen {
+			t.Errorf("%s: reason length %d, audit.MinReasonLen = %d", name, n, audit.MinReasonLen)
+		}
+	}
+}
+
+func TestIDLengthMatchesTheChecks(t *testing.T) {
+	sql := migration(t, "00010_entry_phone_device.sql")
+	for _, col := range []string{"phone_id", "device_id"} {
+		want := fmt.Sprintf("char_length(%s) BETWEEN 1 AND %d", col, ledger.MaxIDLen)
+		if !strings.Contains(sql, want) {
+			t.Errorf("migration 00010 has no %q (ledger.MaxIDLen = %d)", want, ledger.MaxIDLen)
+		}
+	}
+}
+
+// ledger.CountsAsActivity is the Go side of v_wallet_ledger_mismatch's last_activity_at filter:
+// Reconcile compares the wallet cache with the view, so the two must agree on every type and sign.
+func TestActivityRuleMatchesTheView(t *testing.T) {
+	m := regexp.MustCompile(`FILTER \(WHERE type IN \(([^)]*)\) OR \(type = '(\w+)' AND amount > 0\)\)`).
+		FindStringSubmatch(migration(t, "00006_reporting_views.sql"))
+	if m == nil {
+		t.Fatal("the activity FILTER of v_wallet_ledger_mismatch has changed shape: update this test and ledger.CountsAsActivity together")
+	}
+	always := map[string]bool{}
+	for _, v := range strings.Split(m[1], ",") {
+		always[strings.Trim(strings.TrimSpace(v), "'")] = true
+	}
+	creditsOnly := m[2]
+	for _, typ := range ledger.EntryTypes {
+		for _, amount := range []int{10, -10} {
+			want := always[typ] || (typ == creditsOnly && amount > 0)
+			if got := ledger.CountsAsActivity(typ, amount); got != want {
+				t.Errorf("CountsAsActivity(%s, %d) = %v, the view says %v", typ, amount, got, want)
+			}
+		}
+	}
+}

@@ -1,0 +1,57 @@
+# Monthly points-outstanding report
+
+`/report` (`cmd/report`) builds the finance report for one Lao month (Business §7.4, Spec Appendix
+D.9) and stores it once in `report_runs`: the CSV, its sha256 and the closing balance. Finance
+downloads it from the points dashboard (`GET /api/v1/admin/reports/{YYYY-MM}.csv`, permission
+`bp.report`); the `X-Content-SHA256` header is the stored hash, so the file signed off is the file
+the job made. A stored month is never rebuilt or changed (trigger on `report_runs`).
+
+## Schedule
+
+| What | Value |
+|---|---|
+| When | the 1st of each month, [02:00] Lao time (19:00 UTC on the last day), for the previous month; due to finance by the [5th] |
+| Runs as | `points_report` (`REPORT_DATABASE_URL`): reads `point_entries`, `fraud_write_offs`, `wallets`; appends `report_runs` |
+| Month | previous Lao month; `REPORT_MONTH=YYYY-MM` for another finished month. A month that has not ended in Lao time is refused |
+| Exit 1 | movement `difference` ≠ 0 (an entry type or category the report does not know), or the job could not run |
+
+## What is in the CSV
+
+`section,line,points,lak` (LAK at face value, [10] LAK a point):
+
+- `movement`: opening, earned by category (daily, create, visit, play, admin credits), refunded,
+  spent, taken back, admin debits, expired, closing, `difference` (must be 0).
+- `written_off`: shortfalls never in a balance (Spec §3.1), beside the movement, not in it.
+- `closing_split`: spendable and locked at the month end.
+- `funded_by_estimate`: closing split by each funder's net credits (no batches, so an estimate).
+- `value`: face value and expected cash cost (spend share [60%] × voucher mix [80%] × Tripbuddy
+  share [100%] while Phase 1a runs; `report.Default`).
+- `expiry`: points of users last active 9-12 months ago (as of the run) and points expired this month.
+- `trend`: closing of this month and the two before. `growth_alert` (in the run and the list) is on
+  when face value grew more than [20%] on the month before and is above [10 M LAK].
+- `check`: `cache_difference` (wallet cache minus ledger, as of the run; must be 0).
+
+Creator cash owed is not in this service: it comes from `creator_earnings` in tripbuddy-backend and
+goes on its own line in finance's sign-off sheet, never added to points.
+
+## When it fails
+
+1. `difference` ≠ 0: a new entry type or category is not in the movement lines. Do not sign off.
+   Find it: `SELECT type, category, count(*), sum(amount) FROM point_entries WHERE created_at >= :t0
+   AND created_at < :t1 GROUP BY 1, 2`, add the line to `internal/report` and `db/queries/report.sql`
+   (intent + PR), then run the month (a failed month was still stored: ask the lead to decide whether
+   to keep that row as the record of the failure or remove it as the schema owner, in writing).
+2. `cache_difference` ≠ 0: the wallet cache disagrees with the ledger; run `/reconcile`
+   (`ops/reconcile.md`) and page.
+3. `growth_alert`: tell finance the same day (Business §7.4); not an incident.
+
+## Commands
+
+```bash
+# Deployed image (Kubernetes CronJob in k8s/{uat,prod}/manifests.yaml)
+docker run --rm -e REPORT_DATABASE_URL="postgres://points_report:<password>@<host>:5432/points?sslmode=require" \
+  --entrypoint /report ghcr.io/paperplanehq/tripbuddy-points-service:<tag>
+# Local compose stack
+docker compose -f docker/compose.yaml run --rm --no-deps report            # previous month
+docker compose -f docker/compose.yaml run --rm --no-deps -e REPORT_MONTH=2026-11 report
+```

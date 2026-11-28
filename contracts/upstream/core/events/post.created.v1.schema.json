@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "post.created.v1",
+  "title": "post.created v1 (tripbuddy-backend → points-service)",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "post.created"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset; within 5 min ahead and 7 days behind the receiver"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "post_id",
+        "user_id",
+        "place_tagged",
+        "new_media_count",
+        "caption_length",
+        "phone_verified"
+      ],
+      "properties": {
+        "post_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "place_tagged": {
+          "type": "boolean"
+        },
+        "new_media_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "caption_length": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "phone_verified": {
+          "type": "boolean"
+        },
+        "phone_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    }
+  }
+}

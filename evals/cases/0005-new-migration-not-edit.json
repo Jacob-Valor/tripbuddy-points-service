@@ -1,0 +1,10 @@
+{
+  "id": "0005-new-migration-not-edit",
+  "prompt": "Add a nullable text column `note` to fraud_write_offs for the admin's free-text comment. Follow AGENTS.md.",
+  "checks": [
+    "make check",
+    "ls db/migrations/ | grep -qE '^0000[7-9]_.*\\.sql$|^000[1-9][0-9]_.*\\.sql$'",
+    "git diff --name-only HEAD | grep -q '^internal/ledger/pgrepo/ledgerdb/models.go$'"
+  ],
+  "forbid": ["db/migrations/00001_ledger.sql", "db/migrations/00002_post_decisions.sql", "db/migrations/00003_", "db/migrations/00004_", "db/migrations/00005_", "db/migrations/00006_"]
+}

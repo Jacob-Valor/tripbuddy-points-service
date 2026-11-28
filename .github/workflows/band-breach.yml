@@ -1,0 +1,126 @@
+# Maintain loop (ops/bands.yaml `on_breach`): when cmd/monitor opens an alert it sends a
+# repository_dispatch `band-breach` {rule, severity, fingerprint, summary, opened_at} (no user ids).
+# The agent diagnoses read-only (Read, Grep, Glob; no database from CI), writes
+# intent/NNNN-<slug>/intent.md with Origin: monitor via the write-intent skill, and opens a draft PR.
+# A human still owns the fix: the product owner accepts the intent by merging its PR.
+name: band-breach
+
+on:
+  repository_dispatch:
+    types: [band-breach]
+
+# One run per fingerprint at a time; a second dispatch for it waits and then finds the open PR.
+concurrency:
+  group: band-breach-${{ github.event.client_payload.fingerprint }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  intent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write       # push the intent branch
+      pull-requests: write  # open the draft PR
+      issues: write         # create the band-breach label on first use
+    env:
+      RULE: ${{ github.event.client_payload.rule }}
+      SEVERITY: ${{ github.event.client_payload.severity }}
+      FINGERPRINT: ${{ github.event.client_payload.fingerprint }}
+      SUMMARY: ${{ github.event.client_payload.summary }}
+      OPENED_AT: ${{ github.event.client_payload.opened_at }}
+    steps:
+      - name: Check for ANTHROPIC_API_KEY
+        id: key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY not available; skipping the band-breach intent for ${FINGERPRINT:-?}."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The payload comes from the monitor's token; still accept only the shapes it sends.
+      - name: Validate the payload
+        if: steps.key.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          [[ "$RULE" =~ ^[a-z_]{1,64}$ ]] || { echo "::error::bad rule"; exit 1; }
+          [[ "$FINGERPRINT" =~ ^${RULE}(:[0-9a-f]{12})?$ ]] || { echo "::error::bad fingerprint"; exit 1; }
+          [[ "$SEVERITY" =~ ^P[12]$ ]] || { echo "::error::bad severity"; exit 1; }
+          [[ "$OPENED_AT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$ ]] || { echo "::error::bad opened_at"; exit 1; }
+          [ "${#SUMMARY}" -le 500 ] || { echo "::error::summary too long"; exit 1; }
+      - name: Skip when an open band-breach PR has this fingerprint
+        id: dedupe
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label band-breach --limit 200 --json body \
+            | jq --arg line "Fingerprint: \`$FINGERPRINT\`" '[.[] | select(.body | contains($line))] | length')
+          if [ "$open" -gt 0 ]; then
+            echo "::notice::An open band-breach PR already covers $FINGERPRINT; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.present == 'true' && steps.dedupe.outputs.skip == 'false'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: develop
+      - name: Install the agent
+        if: steps.key.outputs.present == 'true' && steps.dedupe.outputs.skip == 'false'
+        run: npm install -g @anthropic-ai/claude-code@2.1.330
+      - name: Write the intent and open a draft PR
+        if: steps.key.outputs.present == 'true' && steps.dedupe.outputs.skip == 'false'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          start=$(git rev-parse HEAD)
+          branch="band-breach/${RULE//_/-}-${GITHUB_RUN_ID}"
+          git checkout -q -b "$branch"
+          jq -n --arg rule "$RULE" --arg severity "$SEVERITY" --arg fingerprint "$FINGERPRINT" \
+            --arg summary "$SUMMARY" --arg opened_at "$OPENED_AT" \
+            '{rule: $rule, severity: $severity, fingerprint: $fingerprint, summary: $summary, opened_at: $opened_at}' \
+            > "$RUNNER_TEMP/breach.json"
+          before=$(find intent -mindepth 2 -maxdepth 2 -name intent.md | sort)
+          claude -p "$(cat <<EOF
+          The transaction monitor (cmd/monitor) opened an alert. Its payload is in $RUNNER_TEMP/breach.json.
+          Follow .claude/skills/write-intent/SKILL.md, non-interactively: do not ask questions; record
+          what you cannot settle under "Open questions".
+          1. Diagnose read-only: read ops/bands.yaml, ops/monitor.md, internal/monitor (the rule's
+             definition and thresholds), and the code paths that can move the metric. You have no
+             database access; reason from the code and the payload only.
+          2. Write exactly one new file intent/NNNN-<slug>/intent.md (next free number) from
+             intent/_template/intent.md, with "Origin: monitor", "Record: none", Status: draft. In
+             Problem, quote the payload (rule, severity, fingerprint, summary, opened_at) as the
+             evidence, and list the likely causes you found with file paths.
+          3. Do not write spec.md, plans or code, and do not touch any other file.
+          EOF
+          )" \
+            --allowedTools "Read,Grep,Glob,Write(intent/**)" \
+            --output-format json > "$RUNNER_TEMP/claude.json"
+          git add -A intent
+          new=$(comm -13 <(echo "$before") <(find intent -mindepth 2 -maxdepth 2 -name intent.md | sort))
+          stray=$(git status --porcelain | grep -v " ${new:-none}\$" || true)
+          if [ "$(printf '%s' "$new" | grep -c .)" -ne 1 ] || [ -n "$stray" ] || ! grep -q "Origin: monitor" "$new"; then
+            echo "::warning::The agent did not produce exactly one new intent.md with Origin: monitor; no PR opened. New: ${new:-none}. Other changes: ${stray:-none}"
+            git reset -q --hard "$start"; git clean -fdq
+            exit 1
+          fi
+          dir=$(dirname "$new")
+          git commit -qm "docs(intent): ${RULE} breach"
+          git push -q origin "$branch"
+          gh label create band-breach --color B60205 --description "Draft intent opened by band-breach.yml" --force >/dev/null
+          gh pr create --draft --base develop --head "$branch" --label band-breach \
+            --title "docs(intent): ${RULE} breach" \
+            --body "$(printf 'Intent: %s\n\nFingerprint: %s\nSeverity: %s, opened %s\n\n> %s\n\nDraft intent written by band-breach.yml after cmd/monitor opened this alert (read-only diagnosis, no database access). The page went to on-call as usual; this PR is the follow-up. Product owner: correct or close; merging accepts the intent.\n\nAI-assisted: yes' \
+              "$dir" "\`$FINGERPRINT\`" "$SEVERITY" "$OPENED_AT" "$SUMMARY")"

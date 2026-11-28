@@ -1,0 +1,175 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
+
+	"github.com/paperplanehq/tripbuddy-points-service/db"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
+)
+
+func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }
+
+func adminDB(t *testing.T) string {
+	t.Helper()
+	dsn := testpg.ScratchDB(t, "cmd_admin")
+	conn, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	m, err := db.NewMigrator(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := m.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApplyRoles(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `ALTER ROLE points_admin PASSWORD 'points_admin'`); err != nil {
+		t.Fatal(err)
+	}
+	return testpg.WithUser(dsn, "points_admin", "points_admin")
+}
+
+type staffKey struct {
+	priv ed25519.PrivateKey
+	jwks *httptest.Server
+}
+
+func newStaffKey(t *testing.T) staffKey {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"2026-11-1","x":%q}]}`, base64.RawURLEncoding.EncodeToString(pub))
+	}))
+	t.Cleanup(srv.Close)
+	return staffKey{priv: priv, jwks: srv}
+}
+
+const testIssuer = "https://identity.tripbuddy.test"
+
+// token is a staff token as identity issues it (ID7, ID13), signed in authAge ago.
+func (k staffKey) token(t *testing.T, sub string, authAge time.Duration, perms ...string) string {
+	t.Helper()
+	now := time.Now()
+	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{
+		"iss": testIssuer, "sub": sub, "type": "access", "aud": []string{"points-dashboard"}, "bp": perms,
+		"sid": "sess-" + sub, "amr": []string{"pwd", "totp"}, "auth_time": now.Add(-authAge).Unix(),
+		"iat": now.Unix(), "exp": now.Add(15 * time.Minute).Unix(),
+	})
+	tok.Header["kid"] = "2026-11-1"
+	s, err := tok.SignedString(k.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func testAdminConfig(dsn, jwksURL string) config.Admin {
+	return config.Admin{DatabaseURL: dsn, DBMaxConns: 2, JWKSURL: jwksURL,
+		JWKS:              config.JWKS{Issuer: testIssuer, StaleIfError: 24 * time.Hour},
+		ApprovalThreshold: 1000, StaffRequireTOTP: true, StepUpMaxAge: 5 * time.Minute, ShutdownTimeout: 2 * time.Second,
+		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120}
+}
+
+func do(t *testing.T, base, method, path, token, body string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, _ := io.ReadAll(res.Body)
+	var env map[string]any
+	_ = json.Unmarshal(raw, &env)
+	return res.StatusCode, env
+}
+
+func TestStaffApproveFlowEndToEnd(t *testing.T) {
+	key := newStaffKey(t)
+	cfg := testAdminConfig(adminDB(t), key.jwks.URL)
+	srv, pool, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	a := key.token(t, "staff-a", 0, "bp.read", "bp.adjust", "bp.approve")
+	b := key.token(t, "staff-b", 0, "bp.read", "bp.approve")
+	bStale := key.token(t, "staff-b", 6*time.Minute, "bp.read", "bp.approve")
+
+	status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", a, `{"user_id":"u-e2e","amount":2000,"reason":"event prize"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %v", status, env)
+	}
+	id := env["data"].(map[string]any)["id"].(string)
+
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/approve", a, `{}`); status != http.StatusForbidden {
+		t.Fatalf("self-approve: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/approve", bStale, `{}`); status != http.StatusForbidden ||
+		env["error"].(map[string]any)["code"] != "STEP_UP_REQUIRED" {
+		t.Fatalf("approve with a 6-minute-old sign-in: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/approve", b, `{}`); status != http.StatusOK {
+		t.Fatalf("approve: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/wallets/u-e2e", b, "")
+	data, _ := env["data"].(map[string]any)
+	if status != http.StatusOK || data["balance"] != float64(2000) || len(data["entries"].([]any)) != 1 {
+		t.Fatalf("wallet: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/alerts", b, ""); status != http.StatusOK {
+		t.Fatalf("alerts: %d %v", status, env)
+	}
+	fin := key.token(t, "staff-f", 0, "bp.report")
+	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/reports", fin, ""); status != http.StatusOK {
+		t.Fatalf("reports as points_admin: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", b, `{"off":true,"reason":"abuse wave"}`); status != http.StatusForbidden {
+		t.Fatalf("switch without permission: %d %v", status, env)
+	}
+
+	// The configured write burst reaches the router: a sixth write at once is 429, even if refused.
+	x := key.token(t, "staff-x", 0, "bp.read")
+	for i := range 5 {
+		if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", x, `{"off":true,"reason":"abuse wave"}`); status != http.StatusForbidden {
+			t.Fatalf("write %d: %d %v", i+1, status, env)
+		}
+	}
+	if status, env := do(t, ts.URL, http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", x, `{"off":true,"reason":"abuse wave"}`); status != http.StatusTooManyRequests {
+		t.Fatalf("sixth write: %d %v", status, env)
+	}
+}
+
+func TestAdminFailsWithoutDatabase(t *testing.T) {
+	cfg := testAdminConfig("postgres://nobody@127.0.0.1:1/none?connect_timeout=1", "http://127.0.0.1:1/jwks")
+	cfg.DBMaxConns = 1
+	if _, _, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler)); err == nil {
+		t.Fatal("started without a database")
+	}
+}

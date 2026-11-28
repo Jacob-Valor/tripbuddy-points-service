@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "user.unbanned.v1",
+  "title": "user.unbanned v1 (tripbuddy-backend → points-service)",
+  "description": "Sent when tripbuddy-backend lifts a ban. Later posts earn again; posts refused while banned are never paid. Applied only when data.version is higher than the last version stored for the user (T37); an equal or older version is answered stale_version and changes nothing",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "user.unbanned"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset; within 5 min ahead and 7 days behind the receiver"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "version"
+      ],
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Python users.id (same value as the JWT sub)"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per-user counter shared by every user event, bumped in the same transaction as the change; only goes up (T37)"
+        }
+      }
+    }
+  }
+}

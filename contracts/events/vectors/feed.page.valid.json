@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "id": 7,
+      "type": "points.earned",
+      "user_id": "u_42",
+      "amount": 10,
+      "rule_key": "post:p_123:earn:u_42:1",
+      "source_type": "post",
+      "source_id": "p_123",
+      "created_at": "2026-11-23T03:15:00Z"
+    }
+  ],
+  "next_after": 7
+}

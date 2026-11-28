@@ -1,0 +1,12 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "5e1d9c3b-2a7f-4b8e-9c6d-1f4a8e2b7c90",
+    "type": "user.unbanned",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42",
+      "version": 8.5
+    }
+  }
+}
