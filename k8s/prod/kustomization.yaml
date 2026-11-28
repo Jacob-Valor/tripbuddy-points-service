@@ -1,0 +1,22 @@
+# Deployed by the points deploy workflow (paperplane-engineering unit-deploy.yml, once T3/T14 are
+# decided and the CTO has created the namespace, docr-pull and the sealed secrets; k8s/README.md).
+# The tags below are replaced by the images built from the pushed commit.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tripbuddy-points-prod
+resources:
+- manifests.yaml
+- sealed-secrets.yaml
+configMapGenerator:
+- name: points-config
+  literals:
+  - LOG_LEVEL=info
+  - ENVIRONMENT=prod
+  - BACKEND_URL=https://api.tripbuddy.co
+  - MONITOR_SINK=telegram
+  - RUNBOOK_URL=https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md
+images:
+- name: registry.digitalocean.com/paperplane/tripbuddy-points-service
+  newTag: unreleased
+- name: registry.digitalocean.com/paperplane/tripbuddy-points-dashboard
+  newTag: unreleased

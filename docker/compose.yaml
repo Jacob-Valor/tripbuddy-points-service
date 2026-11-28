@@ -1,0 +1,167 @@
+# Local stack: Postgres → migrate up → roles → app password → API + monitor (as points_app, never the owner).
+# Usage: cp docker/.env.example docker/.env, fill it, then `make up` / `make smoke` / `make down`.
+name: tripbuddy-points
+
+x-pg-image: &pg-image postgres:19-alpine@sha256:8b0ff4cdf221f0c53d7fcda681d3b461be725c492cd881c5ec9c0ad25023f188
+x-owner-url: &owner-url postgres://points_owner:${OWNER_PASSWORD:?set OWNER_PASSWORD in docker/.env}@postgres:5432/points?sslmode=disable
+
+services:
+  postgres:
+    image: *pg-image
+    environment:
+      POSTGRES_USER: points_owner
+      POSTGRES_PASSWORD: ${OWNER_PASSWORD:?set OWNER_PASSWORD in docker/.env}
+      POSTGRES_DB: points
+    ports:
+      - "${PG_PORT:-5434}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "points_owner", "-d", "points"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    # Postgres 18+ images keep data in /var/lib/postgresql/<major>/docker; mount the parent, not .../data.
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+  # One-shot: the only service that builds the image; the others reuse it (pull_policy: never).
+  migrate:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: tripbuddy-points-service:local
+    entrypoint: ["/migrate"]
+    command: ["up"]
+    environment:
+      MIGRATE_DATABASE_URL: *owner-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  roles:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    entrypoint: ["/migrate"]
+    command: ["roles"]
+    environment:
+      MIGRATE_DATABASE_URL: *owner-url
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  app-password:
+    image: *pg-image
+    command:
+      - psql
+      - postgres://points_owner:${OWNER_PASSWORD}@postgres:5432/points?sslmode=disable
+      - -v
+      - ON_ERROR_STOP=1
+      - -c
+      - ALTER ROLE points_app PASSWORD '${APP_PASSWORD:?set APP_PASSWORD in docker/.env}'
+      - -c
+      - ALTER ROLE points_admin PASSWORD '${ADMIN_DB_PASSWORD:?set ADMIN_DB_PASSWORD in docker/.env}'
+      - -c
+      - ALTER ROLE points_report PASSWORD '${REPORT_DB_PASSWORD:?set REPORT_DB_PASSWORD in docker/.env}'
+    depends_on:
+      roles:
+        condition: service_completed_successfully
+
+  api:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in docker/.env}
+      EVENTS_SECRET: ${EVENTS_SECRET:?set EVENTS_SECRET in docker/.env}
+      ADMIN_SECRET: ${ADMIN_SECRET:?set ADMIN_SECRET in docker/.env}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
+  # Dev-only JWKS: serves docker/.test-keys/jwks.json (made by scripts/test-keys.sh, `make up`) in
+  # place of the backend's /.well-known/jwks.json. busybox nc, one request at a time; never deployed.
+  jwks:
+    image: *pg-image
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        while true; do
+        { printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n'; cat /keys/jwks.json; }
+        | nc -l -p 8000 >/dev/null; done
+    volumes:
+      - ./.test-keys:/keys:ro
+
+  # Staff API (cmd/admin) as points_admin; staff tokens: scripts/mint-jwt.sh with JWT_KEY.
+  admin:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    entrypoint: ["/admin"]
+    environment:
+      ADMIN_DATABASE_URL: postgres://points_admin:${ADMIN_DB_PASSWORD}@postgres:5432/points?sslmode=disable
+      JWKS_URL: http://jwks:8000/jwks.json
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${ADMIN_PORT:-8081}:8081"
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+      jwks:
+        condition: service_started
+
+  # Transaction monitor; alerts go to its log locally (MONITOR_SINK=log), never Telegram/SMS.
+  monitor:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    entrypoint: ["/monitor"]
+    environment:
+      DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+      MONITOR_SINK: log
+      MONITOR_INTERVAL: ${MONITOR_INTERVAL:-5m}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
+  # One-shot, read-only wallet-vs-ledger check as points_app (exit 1 on mismatch). Not started by
+  # `up` (profile tools): `docker compose -f docker/compose.yaml run --rm reconcile`.
+  reconcile:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    profiles: [tools]
+    entrypoint: ["/reconcile"]
+    environment:
+      DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
+  # One-shot inbound payload retention as points_app (profile tools):
+  # `docker compose -f docker/compose.yaml run --rm retention`.
+  retention:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    profiles: [tools]
+    entrypoint: ["/retention"]
+    environment:
+      DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
+  # One-shot monthly report as points_report (profile tools); REPORT_MONTH=YYYY-MM picks the month:
+  # `docker compose -f docker/compose.yaml run --rm -e REPORT_MONTH=2026-11 report`.
+  report:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    profiles: [tools]
+    entrypoint: ["/report"]
+    environment:
+      REPORT_DATABASE_URL: postgres://points_report:${REPORT_DB_PASSWORD}@postgres:5432/points?sslmode=disable
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

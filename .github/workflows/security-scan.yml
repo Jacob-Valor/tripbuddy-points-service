@@ -1,0 +1,105 @@
+# Weekly scans: govulncheck on dependencies, and a read-only agent pass over internal/ and db/ using the
+# Money and Security passes of REVIEW.md. Important agent findings open one `security-scan` issue.
+name: security-scan
+
+on:
+  schedule:
+    - cron: '0 21 * * 0' # Monday 04:00 Lao time
+  workflow_dispatch:
+
+concurrency:
+  group: security-scan
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
+
+  agent-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check for ANTHROPIC_API_KEY
+        id: key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY not available; skipping the agent security scan."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the agent
+        if: steps.key.outputs.present == 'true'
+        run: npm install -g @anthropic-ai/claude-code@2.1.330
+      - name: Scan internal/ and db/
+        if: steps.key.outputs.present == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -euo pipefail
+          claude -p "$(cat <<'EOF'
+          Security scan of this repository, read-only. Read REVIEW.md and AGENTS.md, then review every
+          non-generated file under internal/ and db/ (skip the sqlc packages listed in REVIEW.md "Do not
+          report") using only REVIEW.md's Money and Security passes: balances below 0, double payment,
+          ledger rows updated or deleted, missing unique rule_key, writes spanning transactions, missing
+          approval above the threshold, JWT and internal-call HMAC checks (method, path?query, timestamp,
+          single-use nonce and body hash; 300 s window; every /internal route behind requireSigned),
+          secrets, tokens, signatures, raw bodies or phone numbers in logs or errors, SQL built from strings,
+          admin routes without the right permission. Report only findings you can point to in the code.
+          Answer in Markdown: one section per finding with severity (Important or Nit, as REVIEW.md defines
+          them), pass, file:line, the problem, an exploit or failure scenario and the fix.
+          End with a last line exactly `IMPORTANT_COUNT: <n>`.
+          EOF
+          )" \
+            --allowedTools "Read,Grep,Glob" \
+            --disallowedTools "Edit,Write,Bash" \
+            --output-format json > "$RUNNER_TEMP/scan.json"
+          jq -r '.result' "$RUNNER_TEMP/scan.json" > "$RUNNER_TEMP/findings.md"
+          {
+            echo "### Agent security scan (REVIEW.md Money + Security)"
+            echo
+            cat "$RUNNER_TEMP/findings.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open issue for Important findings
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          n=$(sed -nE 's/^[[:space:]`]*IMPORTANT_COUNT:[[:space:]]*([0-9]+).*/\1/p' "$RUNNER_TEMP/findings.md" | tail -1)
+          if [ -z "$n" ]; then
+            echo "::warning::scan output has no IMPORTANT_COUNT line; read the job summary."
+            exit 1
+          fi
+          if [ "$n" -eq 0 ]; then
+            echo "No Important findings."
+            exit 0
+          fi
+          gh label create security-scan --color D93F0B --description "Weekly agent security scan" --force
+          {
+            echo "Weekly agent security scan found $n Important finding(s). Run: $RUN_URL"
+            echo
+            echo "Advisory: verify each finding in the code before acting; fixes follow the normal intent/PR flow."
+            echo
+            cat "$RUNNER_TEMP/findings.md"
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --label security-scan \
+            --title "Security scan: $n Important finding(s) $(date -u +%Y-%m-%d)" \
+            --body-file "$RUNNER_TEMP/issue.md"

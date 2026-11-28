@@ -1,0 +1,12 @@
+# bun installs (bun.lock) and runs everything here.
+[install]
+# Strict node_modules: code can only import what package.json declares.
+linker = "isolated"
+# Supply-chain delay: never install a version published less than a day ago.
+minimumReleaseAge = 86400
+# No install-time network surprises: a missing import is an error, not an auto-install.
+auto = "disable"
+
+# Unit tests live next to the code in src/; Playwright specs in e2e/ are run by `bun run e2e`.
+[test]
+root = "src"

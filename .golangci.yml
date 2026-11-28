@@ -1,0 +1,40 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+  exclusions:
+    generated: strict
+    paths: # sqlc output, one package per area (sqlc.yaml)
+      - internal/ledger/pgrepo/ledgerdb
+      - internal/killswitch/pgrepo/killswitchdb
+      - internal/monitor/pgstore/monitordb
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/paperplanehq/tripbuddy-points-service
+  exclusions:
+    paths:
+      - internal/ledger/pgrepo/ledgerdb
+      - internal/killswitch/pgrepo/killswitchdb
+      - internal/monitor/pgstore/monitordb

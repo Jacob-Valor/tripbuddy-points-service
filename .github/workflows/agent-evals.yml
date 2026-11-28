@@ -1,0 +1,90 @@
+name: agent-evals
+
+on:
+  pull_request:
+    paths: ['CLAUDE.md', 'AGENTS.md', 'REVIEW.md', '.claude/**', 'evals/**']
+  schedule:
+    - cron: '0 19 * * *' # 02:00 Lao time
+
+concurrency:
+  group: agent-evals-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write # nightly regression issue
+    steps:
+      - name: Check for ANTHROPIC_API_KEY
+        id: key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY not available (e.g. fork PR); skipping agent evals."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Go, golangci-lint and sqlc for `make check` come from the nix dev shell (flake.lock).
+      - if: steps.key.outputs.present == 'true'
+        uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3
+      - name: Install the agent
+        if: steps.key.outputs.present == 'true'
+        run: npm install -g @anthropic-ai/claude-code@2.1.330
+      # 3 trials per case; a case passes with >= 2 (evals/run.sh EVAL_PASS default).
+      - name: Run eval suite
+        id: run
+        if: steps.key.outputs.present == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_TRIALS: '3'
+          EVAL_OUT: ${{ runner.temp }}/eval-results.json
+        run: |
+          set -o pipefail
+          nix develop --command evals/run.sh | tee "$RUNNER_TEMP/eval-output.txt"
+      - name: Job summary
+        if: always() && steps.key.outputs.present == 'true'
+        env:
+          EVAL_OUT: ${{ runner.temp }}/eval-results.json
+        run: |
+          if [ ! -s "$EVAL_OUT" ]; then
+            echo "No eval-results.json: the suite did not finish (see the Run eval suite log)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### Agent evals: $(jq '[.[] | select(.pass)] | length' "$EVAL_OUT")/$(jq length "$EVAL_OUT") cases pass"
+            echo
+            echo "| Case | Trials passed | Result |"
+            echo "|---|---|---|"
+            jq -r '.[] | "| `\(.id)` | \(.passed)/\(.trials) | \(if .pass then "PASS" else "FAIL" end) |"' "$EVAL_OUT"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload eval-results.json
+        if: always() && steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-results
+          path: ${{ runner.temp }}/eval-results.json
+          if-no-files-found: warn
+      - name: Open regression issue (nightly)
+        if: failure() && github.event_name == 'schedule' && steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVAL_OUT: ${{ runner.temp }}/eval-results.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          failing=$(jq -r '.[] | select(.pass | not) | "- `\(.id)`: \(.passed)/\(.trials) trials passed"' "$EVAL_OUT" 2>/dev/null || true)
+          [ -n "$failing" ] || failing="- the suite did not finish (no eval-results.json)"
+          gh label create agent-eval-regression --color B60205 \
+            --description "Nightly agent eval failed" --force
+          gh issue create --label agent-eval-regression \
+            --title "Agent eval regression $(date -u +%Y-%m-%d)" \
+            --body "$(printf 'Nightly agent evals failed (%s).\n\n%s\n\nA configuration change (CLAUDE.md, AGENTS.md, REVIEW.md, .claude/**) or a model update lowered the pass rate. See evals/README.md.' "$RUN_URL" "$failing")"

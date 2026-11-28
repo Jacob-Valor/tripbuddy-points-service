@@ -1,0 +1,59 @@
+version: "2"
+# One generated package per area, next to the adapter that uses it. All read the same schema.
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/ledger.sql
+    gen:
+      go:
+        package: ledgerdb
+        out: internal/ledger/pgrepo/ledgerdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/kill_switches.sql
+    gen:
+      go:
+        package: killswitchdb
+        out: internal/killswitch/pgrepo/killswitchdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/monitor.sql
+    gen:
+      go:
+        package: monitordb
+        out: internal/monitor/pgstore/monitordb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/adjust.sql
+    gen:
+      go:
+        package: adjustdb
+        out: internal/adjust/pgrepo/adjustdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/audit.sql
+    gen:
+      go:
+        package: auditdb
+        out: internal/audit/pgrepo/auditdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/report.sql
+    gen:
+      go:
+        package: reportdb
+        out: internal/report/pgstore/reportdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/nonces.sql
+    gen:
+      go:
+        package: noncedb
+        out: internal/platform/authn/pgnonces/noncedb
+        sql_package: pgx/v5

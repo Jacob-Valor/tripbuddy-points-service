@@ -1,0 +1,66 @@
+# Wallet reconcile
+
+`/reconcile` (`cmd/reconcile`) compares every wallet with its ledger in one read-only snapshot,
+through the view `v_wallet_ledger_mismatch` (migration 00006): the balance must equal the sum of
+the user's `point_entries`, and `last_activity_at` must equal the latest `created_at` of an
+activity entry. It takes no arguments, exits 0 when everything matches and 1 on any mismatch (one
+`wallet mismatch` warning line per wallet, then a `reconcile` count line). Any mismatch is a money
+bug: page, don't wait. The monitor runs the same check every 5 minutes (`wallet_ledger_mismatch`,
+P1, `ops/monitor.md`); this job is the daily record and the post-deploy check.
+
+## Command (deployed image)
+
+The image has no Go toolchain; the binary is `/reconcile`. Read-only, so the runtime role is
+enough:
+
+```bash
+docker run --rm \
+  -e DATABASE_URL="postgres://points_app:<password>@<host>:5432/points?sslmode=require" \
+  --entrypoint /reconcile ghcr.io/paperplanehq/tripbuddy-points-service:<tag>
+```
+
+Locally: `docker compose -f docker/compose.yaml run --rm --no-deps --entrypoint /reconcile migrate`
+(also the last step of `make smoke` and CI), or `go run ./cmd/reconcile` from source.
+
+## Schedule
+
+| What | Value |
+|---|---|
+| When | daily [03:00] Lao time (20:00 UTC), and after every deploy |
+| Runs as | `points_app` (`DATABASE_URL`; SELECT on `v_wallet_ledger_mismatch` is all it needs) |
+| On exit 1 | P1 page: Telegram on-call group, SMS after 15 min (Spec §6, `docs/spec-source.md`), and a new `intent.md` |
+| Owner | backend on-call (rota in Spec §6) |
+
+Deployment manifests (`k8s/`) are the CTO's under the org guide, so this repo doesn't ship one. When
+the deploy repo exists, add a CronJob like this one and link it here:
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: points-reconcile }
+spec:
+  schedule: "0 20 * * *"            # 03:00 Asia/Vientiane
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0                # a mismatch is not retried; it pages
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: reconcile
+              image: ghcr.io/paperplanehq/tripbuddy-points-service:<tag>
+              command: ["/reconcile"]
+              envFrom: [{ secretRef: { name: points-reconcile-db } }]   # DATABASE_URL as points_app
+```
+
+Until then, run the command above by hand after every production deploy and paste the count line
+in the release PR.
+
+## When it fails
+
+1. Turn off the earn rules that write points (kill switches, Spec §6) if the count is growing.
+2. Read the warning lines: which wallets, balance vs ledger, last activity vs ledger.
+3. The ledger is the truth; the wallet is a cache. Fix the cause in code, then rebuild the affected
+   wallets from the ledger through a reviewed migration or admin tool. Never edit `point_entries`.
+4. Add a lesson to `docs/lessons.md` and an eval case.

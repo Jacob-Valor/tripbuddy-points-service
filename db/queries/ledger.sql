@@ -1,0 +1,104 @@
+-- name: InsertInboundEvent :execrows
+INSERT INTO inbound_events (event_id, type, payload, payload_sha256)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (event_id) DO NOTHING;
+
+-- name: GetInboundEvent :one
+SELECT result, payload_sha256 FROM inbound_events WHERE event_id = $1;
+
+-- name: CompleteInboundEvent :exec
+UPDATE inbound_events SET result = $2 WHERE event_id = $1;
+
+-- name: PruneInboundPayloads :execrows
+-- One batch of cmd/retention: drop raw bodies received before the cutoff; keeps event_id, type,
+-- payload_sha256, result and received_at, which dedupe replay needs.
+-- ANY(ARRAY(...)), not IN (...): IN plans a seq scan of the whole table per batch; the array is an
+-- InitPlan and the update goes through the primary key.
+UPDATE inbound_events SET payload = NULL
+WHERE event_id = ANY (ARRAY(
+    SELECT k.event_id FROM inbound_events k
+    WHERE k.payload IS NOT NULL AND k.received_at < sqlc.arg(before)::timestamptz
+    ORDER BY k.received_at
+    LIMIT sqlc.arg(row_limit)::int
+    FOR UPDATE SKIP LOCKED
+));
+
+-- name: EnsureWallet :exec
+INSERT INTO wallets (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- name: LockWallet :one
+SELECT user_id, balance, last_activity_at, updated_at
+FROM wallets WHERE user_id = $1
+FOR UPDATE;
+
+-- name: GetWallet :one
+SELECT user_id, balance, last_activity_at, updated_at
+FROM wallets WHERE user_id = $1;
+
+-- name: PostDecidedBefore :one
+SELECT EXISTS (
+    SELECT 1 FROM post_decisions WHERE user_id = $1 AND post_id = $2
+) AS decided;
+
+-- name: CountQualifiedPostsOnDay :one
+SELECT count(*)::int AS posts
+FROM post_decisions
+WHERE user_id = $1 AND action_day = $2 AND qualified;
+
+-- name: InsertPostDecision :exec
+INSERT INTO post_decisions (user_id, post_id, action_day, qualified, outcome, event_id)
+VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: SumCountingEarnOnDay :one
+SELECT COALESCE(sum(amount), 0)::int AS earned
+FROM point_entries
+WHERE user_id = $1 AND action_day = $2 AND type = 'earn'
+  AND category = ANY (sqlc.arg(categories)::text[]);
+
+-- name: InsertEntry :one
+-- created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
+INSERT INTO point_entries (
+    user_id, type, category, amount, rule_key, action_day, funded_by,
+    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+ON CONFLICT (rule_key) DO NOTHING
+RETURNING id;
+
+-- name: ApplyToWallet :exec
+UPDATE wallets
+SET balance = balance + sqlc.arg(amount)::int,
+    last_activity_at = GREATEST(last_activity_at, sqlc.narg(activity_at)::timestamptz),
+    updated_at = now()
+WHERE user_id = $1;
+
+-- name: LockedPoints :one
+-- Earn/refund entries still inside their lock window, minus what was already taken back from each.
+SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)::int AS locked
+FROM point_entries e
+LEFT JOIN LATERAL (
+    SELECT sum(t.amount) AS taken
+    FROM point_entries t
+    WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
+) tb ON true
+WHERE e.user_id = $1 AND e.type IN ('earn', 'refund') AND e.spendable_after > sqlc.arg(now)::timestamptz;
+
+-- name: WalletMismatches :many
+-- Wallets whose cache disagrees with the ledger (view defined in migration 00006).
+SELECT user_id, wallet_balance, ledger_balance, wallet_last_activity_at, ledger_last_activity_at
+FROM v_wallet_ledger_mismatch
+ORDER BY user_id;
+
+-- name: EntriesAfter :many
+SELECT id, user_id, type, amount, rule_key, source_type, source_id, created_at
+FROM point_entries
+WHERE id > sqlc.arg(after)::bigint AND created_at < sqlc.arg(before)::timestamptz
+ORDER BY id
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: UserEntries :many
+SELECT id, user_id, type, COALESCE(category, '')::text AS category, amount, rule_key, reason, source_type, source_id, created_at, spendable_after
+FROM point_entries
+WHERE user_id = sqlc.arg(user_id) AND (sqlc.arg(before)::bigint = 0 OR id < sqlc.arg(before)::bigint)
+ORDER BY id DESC
+LIMIT sqlc.arg(row_limit)::int;

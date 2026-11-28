@@ -1,0 +1,81 @@
+// Command admin serves the staff API behind the points dashboard, as points_admin.
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
+	adjustpg "github.com/paperplanehq/tripbuddy-points-service/internal/adjust/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/adminapi"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
+	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
+	reportpg "github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
+)
+
+func main() {
+	cfg, err := config.LoadAdmin()
+	if err != nil {
+		slog.Error("admin did not start", slog.Any("error", err))
+		os.Exit(1)
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	slog.SetDefault(log)
+
+	ctx, stop := serve.Context()
+	err = run(ctx, cfg, log)
+	stop()
+	if err != nil {
+		log.Error("admin stopped", slog.Any("error", err))
+		os.Exit(1)
+	}
+}
+
+// newServer connects as points_admin and wires the staff API; the caller closes the pool.
+func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.Server, *pgxpool.Pool, error) {
+	pool, err := pgutil.Connect(ctx, cfg.DatabaseURL, pgutil.API(cfg.DBMaxConns))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	repo := killswitchpg.New(pool)
+	switches := killswitch.NewService(repo, nil)
+	earnSettings := earn.Default
+	led := ledger.NewService(ledgerpg.New(pool), repo, earnSettings, nil)
+	settings := adjust.Settings{ApprovalThreshold: cfg.ApprovalThreshold}
+	adj := adjust.NewService(adjustpg.New(pool, led), settings, nil)
+	handler := adminapi.NewRouter(adminapi.Deps{
+		Tokens:       authn.NewKeySet(cfg.JWKSURL, log),
+		Adjustments:  adj,
+		Policy:       adminapi.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
+		Wallets:      led,
+		KillSwitches: switches,
+		Alerts:       monitorpg.New(pool),
+		Reports:      reportpg.New(pool),
+		Ping:         pool.Ping,
+		Log:          log,
+	})
+	return serve.Server(cfg.Port, handler), pool, nil
+}
+
+func run(ctx context.Context, cfg config.Admin, log *slog.Logger) error {
+	srv, pool, err := newServer(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	return serve.Run(ctx, log, srv, cfg.ShutdownTimeout)
+}

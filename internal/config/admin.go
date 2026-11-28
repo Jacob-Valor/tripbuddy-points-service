@@ -1,0 +1,41 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/caarlos0/env/v11"
+)
+
+// Admin is the cmd/admin (staff API) configuration. It runs as points_admin and only accepts
+// EdDSA staff tokens, so JWKS_URL is required and there is no HS256 secret.
+type Admin struct {
+	DatabaseURL       string        `env:"ADMIN_DATABASE_URL,required,notEmpty"`
+	DBMaxConns        int32         `env:"DB_MAX_CONNS" envDefault:"5"`
+	JWKSURL           string        `env:"JWKS_URL,required,notEmpty"`
+	ApprovalThreshold int           `env:"ADJUST_APPROVAL_THRESHOLD" envDefault:"1000"`
+	Port              int           `env:"PORT" envDefault:"8081"`
+	LogLevel          slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
+	ShutdownTimeout   time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`
+}
+
+func LoadAdmin() (Admin, error) {
+	c, err := env.ParseAs[Admin]()
+	if err != nil {
+		return Admin{}, fmt.Errorf("config: %w", err)
+	}
+	var errs []error
+	if c.DBMaxConns < 1 {
+		errs = append(errs, errors.New("DB_MAX_CONNS must be at least 1"))
+	}
+	if c.ApprovalThreshold < 1 {
+		errs = append(errs, errors.New("ADJUST_APPROVAL_THRESHOLD must be at least 1"))
+	}
+	errs = append(errs, checkURL("JWKS_URL", c.JWKSURL))
+	if err := errors.Join(errs...); err != nil {
+		return Admin{}, fmt.Errorf("config: %w", err)
+	}
+	return c, nil
+}

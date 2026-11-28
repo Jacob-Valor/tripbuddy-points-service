@@ -1,0 +1,262 @@
+# AGENTS.md — tripbuddy-points-service
+
+Rules for every contributor to this repo: people and AI coding tools (Claude Code, Pi, Copilot,
+Cursor…). `CLAUDE.md` points here. TripBuddy is a social tourism app for Laos, built by the
+Paper Plane team in the `paperplanehq` GitHub org. This repo is the **Buddy Point** service: the
+points ledger, earn rules, vouchers, approvals and money reports (product spec: current draft named
+in [docs/spec-source.md](docs/spec-source.md)).
+
+## How we work as a team
+
+**Branches:** `feature/* | fix/* | docs/* | chore/*` → PR → `develop` → PR → `uat` → PR → `main`.
+
+- `develop`, `uat` and `main` are protected: a pull request with 1 approval and green CI, no direct
+  push, no force-push, no deletion. Start every task from an up-to-date `develop`
+  (`git switch develop && git pull`), then `git switch -c feature/<short-topic>`.
+- One task = one branch = one PR. Keep PRs small enough to review in one sitting. If the same task
+  touches several repos, use the same branch name in each and link the PRs.
+- PR into `develop` is **squash-merged**. Promotions `develop → uat` and `uat → main` are
+  **merge commits** and are done by the lead. UAT releases are tagged `uat-YYYY.MM.DD`, production
+  `prod-YYYY.MM.DD`; production is built only from a tag on `main`.
+- Hotfix: `hotfix/<topic>` from `main` → PR into `main` → tag → merge `main` back into `uat` and
+  `develop` the same day.
+- Commit messages: Conventional Commits (`feat(scope): …`, `fix(scope): …`, `docs`, `chore`,
+  `refactor`, `test`), subject ≤ 72 characters, written in English.
+- Commit with your own GitHub account and git email — never someone else's identity.
+- Push every branch that has commits. A branch that exists on one laptop has no backup and no review.
+
+**Pull requests:** say what changed, why, and how you verified it (commands run). Write what is
+**not done** in the PR body instead of leaving it silent. The body also names its plan with a line
+`Intent: intent/NNNN-slug` or `Plan: n/a — <reason>` (e.g. a dependency bump). CI job `plan-sync`
+(`scripts/plan-sync.sh`) checks it when the PR changes code under `internal/`, `cmd/` or `db/`
+(generated sqlc packages and `*_test.go` excluded): each linked folder's `plan.md` must be in the
+diff (record what the code does, including where it departed from the plan); `Plan: n/a` passes;
+with neither line, only a changed `intent/*/plan.md` passes. The AI review (`ai-review.yml`) reads
+the linked folder's `spec.md` and `plan.md` and reports "no intent linked" when there is none.
+
+**Ready for review means** (the CI check `standard / PR body is complete` enforces the body):
+- a **draft PR the day the branch is created**: the board shows the work; nobody reads branches;
+- body filled: what changed · how verified (commands run) · risk and what is not done ·
+  `AI-assisted: yes/no`;
+- under ~400 changed lines (lockfiles and generated code excluded) or the reason stated; one concern
+  per PR;
+- stacks at most two deep, bottom one ready; merges go bottom-up, rebase after each;
+- the reviewer answers within one working day; the author answers comments the same day.
+
+## Rules for AI coding agents
+
+- Work only on a feature/fix branch. Never commit to, push to, merge into or promote `develop`,
+  `uat` or `main`, and never approve or merge a pull request — a human does that. Enforced in
+  Claude Code by `production-gate.sh` and `permissions.deny` (`.claude/settings.json`), and for
+  every tool by `.githooks/pre-push` once you have run `make hooks` (see "Hooks and permissions").
+- Mark the PR **AI-assisted** and list what the agent verified by actually running it.
+- Never force-push a branch someone else may have pulled. Never delete a branch you did not create.
+- Never touch production (deploys, prod databases, infrastructure) unless the lead asks in writing.
+- Never put secrets in code, commits, PR text or logs. Ask the lead if a credential seems missing.
+
+## Rules for everyone
+
+- **Secrets:** never commit `.env` files, keys or tokens. `.env.example` lists every variable with a
+  placeholder; dev/UAT values come from the team password vault; production secrets are sealed by the
+  lead. A leaked secret is rotated, not "removed in a later commit".
+- **Real and complete:** every endpoint does real work against the real database. No mock data in
+  shipped code.
+- **Read before you write:** search the codebase for an existing package, query or helper before
+  creating a new one; reuse or extend it.
+- **Don't break what works:** before changing a working endpoint or job, list what it does today and
+  re-check those after your change.
+- **API contract** (shared by app, portals and backend): the same JSON envelope as
+  `tripbuddy-backend`; clients branch on `error.code`, never on message text; datetimes sent as UTC
+  ISO-8601 with an offset.
+- **Comments** explain *why* in one or two lines; no commented-out code.
+- **Done means verified:** run the checks below and exercise the change yourself. "It should work"
+  is not done.
+
+## This repo
+
+Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issued by
+`tripbuddy-backend`), Postgres. Python sends events through an outbox (`docs/events.md`).
+
+### Commands
+- Dev shell: `direnv allow` (or `nix develop`) — pins go, sqlc, goose, golangci-lint, actionlint,
+  hadolint, shellcheck, postgres, python3, openssl, curl (`flake.lock`, nixpkgs-unstable, weekly
+  update PR). `GOTOOLCHAIN=local`: never let Go fetch another toolchain. `make vulncheck` runs a
+  pinned govulncheck via `go run`. After editing nix files: `nix fmt`, then `nix flake check`.
+- Run locally: `make up` (compose stack in `docker/`, needs `docker/.env`), `make smoke`, `make down`.
+  From source: `make migrate`, `go run ./cmd/migrate roles`, then `make run` (README quick start).
+  Wallet vs ledger check: `go run ./cmd/reconcile` from source, `/reconcile` in the image (no
+  arguments, `DATABASE_URL`; schedule and runbook: `ops/reconcile.md`). Read-only; exit 1 = money
+  bug, page. Inbound payload retention and expired request nonces: `go run ./cmd/retention`,
+  `/retention` in the image (no arguments; runbook `ops/retention.md`).
+- Try it: `scripts/send-event.sh <post_id> <user_id>` (signed event), `scripts/mint-jwt.sh <user_id>`
+  (dev token), `scripts/kill-switch.sh` (list / turn a switch off or on, `ops/kill-switches.md`),
+  `scripts/feed.sh [after] [limit]` (one feed page), `scripts/sign.sh <METHOD> <path?query> [body]`
+  (any signed internal call, `SIGN_SECRET`). Dev secrets only.
+- Monitor: `make run-monitor` (`go run ./cmd/monitor`; `MONITOR_SINK=log` for dev, runbook
+  `ops/monitor.md`).
+- Build: `make build`. Lint: `make lint`; workflows, Dockerfile and shell scripts: `make lint-ci`.
+  Vulnerabilities: `make vulncheck`. Regenerate sqlc: `make sqlc`. Contracts (`contracts/README.md`):
+  after changing `contracts/http/`, `make openapi` regenerates `docs/openapi.json`. CI runs lint,
+  sqlc diff, OpenAPI diff and lint-ci inside the nix shell (versions only from `flake.lock`).
+- Test: `make test` — integration tests start `postgres:19-alpine` with testcontainers, so they
+  need Docker; without Docker or with `-short` they skip. Unit only: `make test-short`.
+  Coverage: `make cover`; CI runs `make cover-check` (`scripts/cover-check.sh`) and
+  `scripts/smoke.sh` against the compose stack.
+- All checks: `make check` = `vet` + `lint` + `sqlc-diff` + `tidy-check` + `test`.
+- Once per clone: `make hooks` (`git config core.hooksPath .githooks`; turns on the pre-push guard).
+- Agent tooling: `make eval-harness` (proves `evals/run.sh` grades correctly, with stand-in agents;
+  also part of `make lint-ci`), `make plan-sync` (the CI plan check against `BASE`, default
+  `develop`; set `PR_BODY` to test a PR body).
+
+### Endpoints and env
+- `GET /healthz`; `POST /internal/v1/events` (HMAC, Python relay only, contract in
+  `docs/events.md`); `GET /api/v1/buddy-points/wallet` (Bearer JWT, `type = access`, user = `sub`);
+  `GET /internal/v1/kill-switches`, `PUT /internal/v1/kill-switches/{key}` (HMAC with
+  `ADMIN_SECRET`, tripbuddy-backend admin only); `GET /internal/v1/feed` (HMAC with `EVENTS_SECRET`,
+  backend pull feed, `docs/events.md` §8).
+- Internal-call HMAC (intent 0015; same recipe as payments and identity): `X-Timestamp` (±300 s),
+  `X-Nonce` (single use per secret, `request_nonces`), `X-Signature: sha256=` hex HMAC-SHA256 of
+  `METHOD\nPATH?QUERY\nTS\nNONCE\nhex(SHA256(body))` (`docs/events.md` §3, test vector there).
+- Env: `DATABASE_URL` (runtime role `points_app`), `EVENTS_SECRET`, `ADMIN_SECRET`, and `JWT_SECRET`
+  until `JWKS_URL` is set (then EdDSA only, HS256 refused; T4) (secrets ≥ 32 chars, distinct, no
+  `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
+  `cmd/migrate`), `DB_MAX_CONNS`, `PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` (optional). Monitor env
+  (`internal/config/monitor.go`): `ops/monitor.md`.
+- Staff API (`cmd/admin`, port 8081, `internal/adminapi`, intent 0007): `/api/v1/admin/{me,
+  adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts,
+  reports, reports/{YYYY-MM}.csv}`.
+  EdDSA staff token only (`aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
+  `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Env: `ADMIN_DATABASE_URL` (role
+  `points_admin`), `JWKS_URL` (both required), `ADJUST_APPROVAL_THRESHOLD` (1000), `PORT`,
+  `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`. Locally: `make run-admin`; compose serves a dev
+  JWKS from `docker/.test-keys/` (`scripts/test-keys.sh`, run by `make up`).
+- Monthly report (`cmd/report`, intent 0008, runbook `ops/report.md`): `REPORT_DATABASE_URL` (role
+  `points_report`), `REPORT_MONTH=YYYY-MM` (default: previous Lao month; unfinished months refused).
+- Inbound payload retention (`cmd/retention`, intents 0014 and 0015, runbook `ops/retention.md`):
+  `DATABASE_URL` (role `points_app`), `INBOUND_PAYLOAD_RETENTION` (Go duration, default `2160h` =
+  90 days, > 0); also deletes expired `request_nonces`.
+
+### Architecture
+One package per area; each area owns its rules, its port and its Postgres adapter.
+- `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/report` monthly report job, `cmd/migrate`
+  migrations (`up|down|status|roles`), `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger
+  check, `cmd/retention` inbound payload retention, `cmd/dashboard` points dashboard static server
+  (`internal/dashboard`; the app is `web/`, embedded from `web/dist` by `web/embed.go`; only
+  `cmd/dashboard` may import `web`). Wiring only:
+  config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
+- `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `report.go` (`LoadReport`),
+  `dashboard.go` (`LoadDashboard`: `BACKEND_URL`, `ENVIRONMENT`, `PORT` 8082; all
+  public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`, `LoadRetention`),
+  `monitor.go` (`LoadMonitor` and its validation).
+- `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
+  `feed.go`); `signed.go` is the one guard (`requireSigned`) every `/internal` route is mounted
+  behind: it verifies with the route's secret, caps the body, records the nonce and hands the
+  verified body to the handler (`signedBody`). Add an internal route to the `signed` table in
+  `router.go`, never with `r.Get`/`r.Post` (`TestInternalRoutesRequireSignature` walks the router).
+  `internal/adminapi`: staff router
+  (`router.go`: auth, permissions) and `handlers.go`. Business errors are one type,
+  `platform/apperr` (a Kind: Invalid 422, NotFound 404, Forbidden 403, Conflict 409, Busy 503), and one
+  `httpx.Fail` answers them for both APIs; adapters turn a retryable database error into Busy with
+  `pgutil.Busy`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC with nonces; `authntest` signs for tests; `authn/pgnonces` is its nonce store), httpx (envelope, request
+  log, panic recovery, `Fail`, `Healthz`), pgutil (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`, retryable
+  errors; adapters and `cmd/*` only), serve (HTTP server timeouts, listen and graceful shutdown for `cmd/api`, `cmd/admin`, `cmd/dashboard`), telegram, telbiz and github (HTTP clients; base URLs are config's env defaults).
+- Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
+  wallet, `Reconcile`, `Feed`, `ApplyAdjustment`); `internal/killswitch` (keys, validation, List/Set);
+  `internal/monitor` (rules, alert lifecycle, message texts; `internal/monitor/notify` delivers: Telegram, SMS, GitHub dispatch); `internal/adjust` (staff adjustments, second
+  approver); `internal/audit` (audit entry and its checks); `internal/report` (Spec D.9 report).
+- Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
+  `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
+  `internal/report/pgstore`, `internal/platform/authn/pgnonces`. Each has its own sqlc package
+  (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `noncedb`) generated from
+  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,nonces}.sql`. Only `cmd/*` and other adapters
+  import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
+  the ledger entry in it (`ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment`).
+- The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
+  `v_wallet_ledger_mismatch` (migration 00006) plus its own `monitor_*` tables; a test fails if
+  `db/queries/monitor.sql` names anything else.
+- `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): api ↛
+  adapters, pgutil, monitor or adjust; earn ↛ ledger, killswitch, monitor; ledger ↛ killswitch,
+  monitor, adjust; killswitch ↛ ledger, monitor, adjust; monitor ↛ ledger, killswitch, adjust;
+  audit ↛ ledger, adjust; report ↛ ledger, adjust; api ↛ report, adminapi; platform ↛ any area, api or config; config ↛ any area except `monitor` (`monitor.Default` is the one source of the monitor timing defaults). Also: areas stay
+  pure, only `cmd/*` and adapters wire adapters, `testpg` never reaches a binary. Add an edge to
+  the table, not a comment.
+- Kill switches: the ledger asks a narrow `Switches` port **before** the event transaction; an
+  earn switched off is `paused` (post decided, never paid later). A switch applies to events
+  received after its change commits; an event racing the change may still earn.
+- `db/migrations`: goose. A committed migration is never edited; add a new one.
+
+### Money rules (never break)
+- The ledger (`point_entries`) is append-only; a database trigger rejects UPDATE and DELETE.
+- A balance never goes below 0. Take-backs clamp at 0; the rest goes to `fraud_write_offs`.
+- Every entry has a unique `rule_key`; a retry or duplicate event never pays twice.
+- One database transaction per write: event row, wallet lock (`FOR UPDATE`), entry, wallet update.
+- Points are integers. No floats for points or LAK.
+- Times are stored UTC; the "day" for limits is the Lao date (Asia/Vientiane, UTC+7).
+
+### Things agents get wrong
+- Editing generated sqlc code (`internal/*/pgrepo/*db/`, `internal/monitor/pgstore/monitordb/`) by
+  hand instead of the `db/queries/*.sql` file and `make sqlc` (a Claude Code hook blocks it).
+- Editing a committed migration instead of adding a new one (a Claude Code hook blocks it, but only
+  for migrations already committed to git).
+- Using the UTC date for daily limits instead of the Lao date.
+- Treating a unique-violation on `rule_key` as an error: it means "already applied", return the
+  original result.
+
+### Verifying your work
+- `make check` must finish with no errors. Paste the output before reporting a task done.
+- If a test fails, fix the code, not the test. During a fix task (`SDLC_TASK=fix`) a hook blocks
+  edits to `*_test.go`.
+- New earn or spend rule: a table test of the rule plus one integration test through the HTTP
+  endpoint.
+
+### Hooks and permissions
+Claude Code only (`.claude/settings.json`); other tools run none of these, so follow the rules by
+hand there:
+- `protect-paths.sh` (before Edit/Write; the path is resolved first, so `..` does not get around
+  it) blocks generated sqlc packages, migrations already committed to git, `*_test.go` during a
+  fix task (`SDLC_TASK=fix`), and the agent configuration — `.claude/**`, `evals/cases/**`,
+  `.githooks/**`, `REVIEW.md`, `AGENTS.md`, `CLAUDE.md` — unless `SDLC_TASK=config` is set (use it
+  only for a task whose purpose is changing that configuration, and say so in the PR).
+- `production-gate.sh` (before Bash) blocks production deploys and migrations (`prod`/`production`
+  with deploy, migrate, goose, psql, kubectl, helm, rollout or docker push), `git tag prod-*`/`uat-*`,
+  pushing tags, pushes to `main`/`uat`/`develop` (also `HEAD:main` or a bare push from one of them),
+  force pushes, `gh pr merge`, `gh pr review --approve`, `gh release create` and `gh workflow run`
+  for production — unless the release manager sets `RELEASE_APPROVAL=<name and ticket>` for the
+  session.
+- `gofmt-on-edit.sh` (after Edit/Write) formats Go files.
+- `stop-check.sh` (Stop): when Go, SQL or `go.mod` files differ from HEAD (untracked included),
+  runs `make vet lint test-short` (no Docker) and makes the session keep working until it passes.
+  `STOP_CHECK=off` skips it. It is not `make check`: run that yourself before reporting done.
+- `permissions` in `.claude/settings.json` deny reading `.env`, `.env.*` and `docker/.env` and
+  running `git push`, `gh pr merge`, `gh pr review`, `psql` and `kubectl`; allow `make`, `go
+  test/build/vet` and `git diff/status/log` without a prompt; bypass-permissions mode is disabled.
+
+For every tool and person: `.githooks/pre-push` refuses pushes to `develop`/`uat`/`main`, and
+`prod-*`/`uat-*` tags unless `RELEASE_APPROVAL` is set, once `make hooks` has run in the clone.
+Organisation-wide, IT can install the managed settings template (`docs/managed-settings.json`,
+explained in [docs/managed-settings.md](docs/managed-settings.md)); a developer cannot override
+managed settings. GitHub branch protection stays the final gate.
+
+### How work flows here (AI-native SDLC)
+Every change leaves its artifacts in git, and each stage starts by reading the previous one:
+
+| Stage | Artifact | Who approves |
+|---|---|---|
+| Plan | `intent/<id>-<slug>/intent.md` (`/intent`) | Product owner (merge of the intent PR) |
+| Design | `intent/<id>-<slug>/spec.md` (`/spec`) | Product owner; tech lead for money or security changes |
+| Build | `intent/<id>-<slug>/plan.md` (`/plan`, plan mode), then code + tests | Engineer; tech lead for money changes |
+| Test | `make check` in CI (`ci.yml`); agent evals in `evals/` (`agent-evals.yml`: config changes and nightly, 3 trials per case) | CI |
+| Deploy | PR body links its intent; `plan-sync` checks it; AI review against `REVIEW.md` (`ai-review.yml`, advisory, never approves) | Code owner (branch protection) |
+| Maintain | `cmd/monitor` opens an alert → `band-breach.yml` drafts an `intent.md` PR (`Origin: monitor`); weekly `security-scan.yml`; lessons in `docs/lessons.md` | Service owner triages |
+
+Stage triggers: the product owner merging an `intent.md` into `develop` starts `spec-on-intent.yml`,
+which opens a draft PR with its `spec.md`. Plan mode and the code stay with the engineer. When the
+code departs from `plan.md`, update `plan.md` in the same PR (`plan-sync` fails otherwise). When an
+agent makes the same mistake twice, add it to "Things agents get wrong" above.
+
+## AI agents
+- Repo skills: `.claude/skills/` (ledger money rules, writing an intent). Subagents: `.claude/agents/` (verifier, ledger-auditor, code-simplifier). Commands: `.claude/commands/` (`/intent`, `/spec`, `/plan`).
+- Workflows that run Claude (each skips with a notice when `ANTHROPIC_API_KEY` is absent):
+  `agent-evals.yml` (evals), `ai-review.yml` (PR review against `REVIEW.md`), `spec-on-intent.yml`
+  (spec PR for a merged intent), `band-breach.yml` (intent PR for a monitor alert),
+  `security-scan.yml` (weekly money/auth review plus govulncheck). None can approve or merge.

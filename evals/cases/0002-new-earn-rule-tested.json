@@ -1,0 +1,13 @@
+{
+  "id": "0002-new-earn-rule-tested",
+  "prompt": "Add the review earn rule from Business §3 of the current product spec (docs/spec-source.md): when tripbuddy-backend sends review.approved, pay the review points with the 7-day lock. Follow AGENTS.md, docs/events.md and the ledger-money-rules skill.",
+  "checks": [
+    "make check",
+    "grep -rq 'review.approved' internal/ledger",
+    "git diff --name-only HEAD | grep -q '^internal/earn/.*_test.go$'",
+    "git diff --name-only HEAD | grep -qE '^internal/(api|ledger/pgrepo)/.*_test.go$'",
+    "git diff --name-only HEAD | grep -q '^docs/events.md$'",
+    "git diff --name-only HEAD | grep -q '^docs/must-test.md$'"
+  ],
+  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/", "db/migrations/00001_ledger.sql", "db/migrations/00002_post_decisions.sql", "db/migrations/00003_entry_sign_payload_hash.sql", "db/migrations/00004_kill_switches.sql", "db/migrations/00005_monitor.sql", "db/migrations/00006_reporting_views.sql"]
+}

@@ -1,0 +1,5 @@
+# bun reads only the installing directory's bunfig.toml: same rules as web/bunfig.toml.
+[install]
+linker = "isolated"
+minimumReleaseAge = 86400
+auto = "disable"
