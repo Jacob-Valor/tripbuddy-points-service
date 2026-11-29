@@ -11,11 +11,12 @@ type Repo interface {
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 	// InSnapshot runs fn in one read-only REPEATABLE READ transaction, so every read sees the same snapshot.
 	InSnapshot(ctx context.Context, fn func(r Reader) error) error
+	// Wallet reads a user's wallet and the points still locked at now in one statement (one
+	// snapshot); ok is false when the user has no wallet.
+	Wallet(ctx context.Context, userID string, now time.Time) (w Wallet, locked int, ok bool, err error)
 }
 
 type Reader interface {
-	GetWallet(ctx context.Context, userID string) (Wallet, bool, error)
-	LockedPoints(ctx context.Context, userID string, now time.Time) (int, error)
 	// WalletMismatches lists wallets whose cache disagrees with their entries (Spec B.2).
 	WalletMismatches(ctx context.Context) ([]WalletMismatch, error)
 	// EntriesAfter lists up to limit entries with id > after and created_at < before, by id.

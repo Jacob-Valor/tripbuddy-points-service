@@ -392,19 +392,7 @@ func (s *Service) complete(ctx context.Context, tx Tx, res EventResult) error {
 // Wallet returns the B.2 balance view for a user; a user with no wallet has all zeros.
 // Balance and locked points are read in one snapshot so a concurrent earn cannot split them.
 func (s *Service) Wallet(ctx context.Context, userID string) (WalletView, error) {
-	var (
-		w         Wallet
-		ok        bool
-		lockedRaw int
-	)
-	err := s.repo.InSnapshot(ctx, func(r Reader) error {
-		var err error
-		if w, ok, err = r.GetWallet(ctx, userID); err != nil || !ok {
-			return err
-		}
-		lockedRaw, err = r.LockedPoints(ctx, userID, s.now())
-		return err
-	})
+	w, lockedRaw, ok, err := s.repo.Wallet(ctx, userID, s.now())
 	if err != nil || !ok {
 		return WalletView{}, err
 	}

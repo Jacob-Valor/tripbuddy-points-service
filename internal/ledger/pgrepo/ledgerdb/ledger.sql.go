@@ -142,23 +142,6 @@ func (q *Queries) GetInboundEvent(ctx context.Context, eventID string) (GetInbou
 	return i, err
 }
 
-const getWallet = `-- name: GetWallet :one
-SELECT user_id, balance, last_activity_at, updated_at
-FROM wallets WHERE user_id = $1
-`
-
-func (q *Queries) GetWallet(ctx context.Context, userID string) (Wallet, error) {
-	row := q.db.QueryRow(ctx, getWallet, userID)
-	var i Wallet
-	err := row.Scan(
-		&i.UserID,
-		&i.Balance,
-		&i.LastActivityAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
@@ -278,30 +261,6 @@ func (q *Queries) LockWallet(ctx context.Context, userID string) (Wallet, error)
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const lockedPoints = `-- name: LockedPoints :one
-SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)::int AS locked
-FROM point_entries e
-LEFT JOIN LATERAL (
-    SELECT sum(t.amount) AS taken
-    FROM point_entries t
-    WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
-) tb ON true
-WHERE e.user_id = $1 AND e.type IN ('earn', 'refund') AND e.spendable_after > $2::timestamptz
-`
-
-type LockedPointsParams struct {
-	UserID string
-	Now    pgtype.Timestamptz
-}
-
-// Earn/refund entries still inside their lock window, minus what was already taken back from each.
-func (q *Queries) LockedPoints(ctx context.Context, arg LockedPointsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, lockedPoints, arg.UserID, arg.Now)
-	var locked int32
-	err := row.Scan(&locked)
-	return locked, err
 }
 
 const postDecidedBefore = `-- name: PostDecidedBefore :one
@@ -551,4 +510,40 @@ func (q *Queries) WalletMismatches(ctx context.Context) ([]VWalletLedgerMismatch
 		return nil, err
 	}
 	return items, nil
+}
+
+const walletWithLocked = `-- name: WalletWithLocked :one
+SELECT w.balance, w.last_activity_at,
+       (SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)
+        FROM point_entries e
+        LEFT JOIN LATERAL (
+            SELECT sum(t.amount) AS taken
+            FROM point_entries t
+            WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
+        ) tb ON true
+        WHERE e.user_id = w.user_id AND e.type IN ('earn', 'refund')
+          AND e.spendable_after > $1::timestamptz)::int AS locked
+FROM wallets w
+WHERE w.user_id = $2
+`
+
+type WalletWithLockedParams struct {
+	Now    pgtype.Timestamptz
+	UserID string
+}
+
+type WalletWithLockedRow struct {
+	Balance        int32
+	LastActivityAt pgtype.Timestamptz
+	Locked         int32
+}
+
+// GET /wallet in one statement: a statement reads one snapshot, so a concurrent earn cannot split
+// the balance from the locked points. Locked = earn/refund entries still inside their lock window,
+// minus what was already taken back from each.
+func (q *Queries) WalletWithLocked(ctx context.Context, arg WalletWithLockedParams) (WalletWithLockedRow, error) {
+	row := q.db.QueryRow(ctx, walletWithLocked, arg.Now, arg.UserID)
+	var i WalletWithLockedRow
+	err := row.Scan(&i.Balance, &i.LastActivityAt, &i.Locked)
+	return i, err
 }

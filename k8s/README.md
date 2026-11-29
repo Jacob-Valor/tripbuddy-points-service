@@ -6,7 +6,7 @@ TechStack draft 13 §6 and §8.2.
 
 | Object | What | Notes |
 |---|---|---|
-| `points-api` | Deployment, prod 2 / uat 1, `/api` | `points_app`; HS256 (`JWT_SECRET`) until app tokens move to EdDSA (T4) |
+| `points-api` | Deployment, prod 2 / uat 1, `/api` | `points_app`, `DB_MAX_CONNS=4`; HS256 (`JWT_SECRET`) until app tokens move to EdDSA (T4) |
 | `points-admin` | Deployment, 1, `/admin` | `points_admin`, `DB_MAX_CONNS=2`, `JWKS_URL` = backend in-cluster JWKS, `JWT_ISSUER`, `STAFF_REQUIRE_TOTP` (off until before 1a) |
 | `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` |
 | `points-monitor` | Deployment, 1, `Recreate`, `/monitor` | Telegram + Telbiz secrets |

@@ -32,9 +32,22 @@ SELECT user_id, balance, last_activity_at, updated_at
 FROM wallets WHERE user_id = $1
 FOR UPDATE;
 
--- name: GetWallet :one
-SELECT user_id, balance, last_activity_at, updated_at
-FROM wallets WHERE user_id = $1;
+-- name: WalletWithLocked :one
+-- GET /wallet in one statement: a statement reads one snapshot, so a concurrent earn cannot split
+-- the balance from the locked points. Locked = earn/refund entries still inside their lock window,
+-- minus what was already taken back from each.
+SELECT w.balance, w.last_activity_at,
+       (SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)
+        FROM point_entries e
+        LEFT JOIN LATERAL (
+            SELECT sum(t.amount) AS taken
+            FROM point_entries t
+            WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
+        ) tb ON true
+        WHERE e.user_id = w.user_id AND e.type IN ('earn', 'refund')
+          AND e.spendable_after > sqlc.arg(now)::timestamptz)::int AS locked
+FROM wallets w
+WHERE w.user_id = sqlc.arg(user_id);
 
 -- name: PostDecidedBefore :one
 SELECT EXISTS (
@@ -101,17 +114,6 @@ SET balance = balance + sqlc.arg(amount)::int,
     last_activity_at = GREATEST(last_activity_at, sqlc.narg(activity_at)::timestamptz),
     updated_at = now()
 WHERE user_id = $1;
-
--- name: LockedPoints :one
--- Earn/refund entries still inside their lock window, minus what was already taken back from each.
-SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)::int AS locked
-FROM point_entries e
-LEFT JOIN LATERAL (
-    SELECT sum(t.amount) AS taken
-    FROM point_entries t
-    WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
-) tb ON true
-WHERE e.user_id = $1 AND e.type IN ('earn', 'refund') AND e.spendable_after > sqlc.arg(now)::timestamptz;
 
 -- name: WalletMismatches :many
 -- Wallets whose cache disagrees with the ledger (view defined in migration 00006).
