@@ -19,7 +19,8 @@ transaction). Not taken: logical decoding / `pg_snapshot_xmin` cursors (too much
   an older `created_at` and move the cursor past a younger lower id for good (`created_at` is taken
   before the insert, ids at the insert, and two replicas have two clocks). Now `EntriesAfter` reads
   by id only and `Feed` cuts the page at the first row inside the horizon
-  (`TestFeedStopsAtFirstFreshRow`).
+  (`TestFeedStopsAtFirstFreshRow`). The horizon is read before the snapshot, so a slow read cannot
+  let in rows younger than the ones still committing (`TestFeedHorizonIsTakenBeforeTheRead`).
 - Each API/admin session also gets `transaction_timeout` (10 s), so the whole write transaction,
   not just one statement, ends inside `FeedHorizon` (`TestAPIProfileBoundsTransaction`).
 

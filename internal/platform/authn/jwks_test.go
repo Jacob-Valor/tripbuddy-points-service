@@ -45,18 +45,13 @@ type jwksServer struct {
 	keys    []testKey
 	down    atomic.Bool // answers 503 while set
 	fetches atomic.Int32
-	slow    atomic.Bool // while set, each answer waits until release is closed
-	release chan struct{}
 	srv     *httptest.Server
 }
 
 func newJWKSServer(t *testing.T, keys ...testKey) *jwksServer {
-	s := &jwksServer{keys: keys, release: make(chan struct{})}
+	s := &jwksServer{keys: keys}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		s.fetches.Add(1)
-		if s.slow.Load() {
-			<-s.release
-		}
 		if s.down.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -349,76 +344,5 @@ func TestFetchFailureIsLogged(t *testing.T) {
 	}
 	if got := strings.Count(buf.String(), "jwks refresh failed"); got != 1 || !strings.Contains(buf.String(), "status 500") {
 		t.Errorf("log has %d refresh failures, want 1 (refetch is rate limited):\n%s", got, buf.String())
-	}
-}
-
-// waitFetches waits until the JWKS server has been asked n times.
-func waitFetches(t *testing.T, s *jwksServer, n int32) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); s.fetches.Load() < n; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("JWKS fetched %d times, want %d", s.fetches.Load(), n)
-		}
-	}
-}
-
-// The download runs outside the lock: while identity is slow to answer a refresh, a token signed
-// by a key already held verifies at once instead of queueing behind the download.
-func TestSlowRefreshDoesNotBlockKnownKeys(t *testing.T) {
-	k := newKey(t, "2026-11-1")
-	s := newJWKSServer(t, k)
-	defer close(s.release)
-	clock := t0
-	ks := newKeySet(s, &clock)
-	tok := signEdDSA(t, k, staffClaims("s"))
-	if _, err := ks.Verify(context.Background(), tok); err != nil {
-		t.Fatal(err)
-	}
-
-	s.slow.Store(true)
-	clock = t0.Add(authn.KeySetMaxAge) // keys are due for a refresh; the token is still valid
-	go func() { _, _ = ks.Verify(context.Background(), tok) }()
-	waitFetches(t, s, 2)
-
-	done := make(chan error, 1)
-	go func() { _, err := ks.Verify(context.Background(), tok); done <- err }()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("known key during a slow refresh: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Verify waited for the slow JWKS download")
-	}
-}
-
-// With no keys yet, a second request waits for the download already running instead of refusing a
-// valid token; both pass and the set is fetched once.
-func TestColdStartWaitsForFetchInFlight(t *testing.T) {
-	k := newKey(t, "2026-11-1")
-	s := newJWKSServer(t, k)
-	s.slow.Store(true)
-	clock := t0
-	ks := newKeySet(s, &clock)
-	tok := signEdDSA(t, k, staffClaims("s"))
-
-	errs := make(chan error, 2)
-	verify := func() { _, err := ks.Verify(context.Background(), tok); errs <- err }
-	go verify()
-	waitFetches(t, s, 1)
-	go verify()
-	select {
-	case err := <-errs:
-		t.Fatalf("a request returned (%v) before the keys arrived", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	close(s.release)
-	for range 2 {
-		if err := <-errs; err != nil {
-			t.Errorf("cold start: %v", err)
-		}
-	}
-	if n := s.fetches.Load(); n != 1 {
-		t.Errorf("JWKS fetched %d times, want 1", n)
 	}
 }

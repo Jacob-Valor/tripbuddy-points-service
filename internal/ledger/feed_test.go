@@ -101,6 +101,22 @@ func TestFeedStopsAtFirstFreshRow(t *testing.T) {
 	}
 }
 
+// The horizon is taken before the read: a row still committing when the snapshot is taken is not in
+// the page, so only the horizon keeps the cursor before it. A clock read after a slow read would let
+// younger rows through.
+func TestFeedHorizonIsTakenBeforeTheRead(t *testing.T) {
+	repo := newMemRepo()
+	written := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
+	seedEntries(repo, written, "earn")
+	clock := written.Add(ledger.FeedHorizon - time.Millisecond) // still fresh when the read starts
+	repo.onRead = func() { clock = clock.Add(5 * time.Second) } // the read itself takes 5 s
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return clock })
+
+	if items, _ := svc.Feed(context.Background(), 0, 10); len(items) != 0 {
+		t.Fatalf("row fresh at the start of the read was served: %+v", items)
+	}
+}
+
 // The staff wallet view pages a user's entries; a missing or out-of-range limit gets the default page.
 func TestUserEntriesPageSize(t *testing.T) {
 	repo := newMemRepo()
