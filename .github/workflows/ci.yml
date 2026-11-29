@@ -41,7 +41,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - run: make vet
+      # No `make vet` here: golangci-lint's govet (nix job) runs the same
+      # analyzers, and go test vets each package it builds.
       # = make test, plus a profile for cover-check and the artifact.
       - run: go test -race -count=1 -coverprofile=coverage.out ./...
       - run: scripts/cover-check.sh coverage.out

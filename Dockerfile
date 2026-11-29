@@ -9,13 +9,9 @@ RUN go mod download
 
 FROM go-base AS build-core
 COPY . .
-RUN go build -trimpath -ldflags='-s -w' -o /out/api ./cmd/api \
- && go build -trimpath -ldflags='-s -w' -o /out/admin ./cmd/admin \
- && go build -trimpath -ldflags='-s -w' -o /out/migrate ./cmd/migrate \
- && go build -trimpath -ldflags='-s -w' -o /out/monitor ./cmd/monitor \
- && go build -trimpath -ldflags='-s -w' -o /out/reconcile ./cmd/reconcile \
- && go build -trimpath -ldflags='-s -w' -o /out/retention ./cmd/retention \
- && go build -trimpath -ldflags='-s -w' -o /out/report ./cmd/report
+# One go build for all seven: shared packages compile once and the binaries link in parallel.
+RUN go build -trimpath -ldflags='-s -w' -o /out/ \
+    ./cmd/api ./cmd/admin ./cmd/migrate ./cmd/monitor ./cmd/reconcile ./cmd/retention ./cmd/report
 
 # The dashboard app: bun installs from the lockfile and runs the scripts; Node runs Vite.
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun
