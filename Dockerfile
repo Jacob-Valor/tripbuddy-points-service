@@ -7,10 +7,15 @@ ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
 RUN go mod download
 
+# Only the Go sources: a change to docs, workflows or web/ keeps this stage cached. The go-build
+# cache mount keeps compiled packages between builds (CI restores it with buildkit-cache-dance).
 FROM go-base AS build-core
-COPY . .
+COPY cmd cmd
+COPY internal internal
+COPY db db
 # One go build for all seven: shared packages compile once and the binaries link in parallel.
-RUN go build -trimpath -ldflags='-s -w' -o /out/ \
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags='-s -w' -o /out/ \
     ./cmd/api ./cmd/admin ./cmd/migrate ./cmd/monitor ./cmd/reconcile ./cmd/retention ./cmd/report
 
 # The dashboard app: bun installs from the lockfile and runs the scripts; Node runs Vite.
@@ -26,9 +31,12 @@ RUN bun run build
 
 # web/dist is embedded at compile time (web/embed.go).
 FROM go-base AS build-dashboard
-COPY . .
+COPY cmd cmd
+COPY internal internal
+COPY web/embed.go web/embed.go
 COPY --from=web /src/web/dist web/dist
-RUN go build -trimpath -ldflags='-s -w' -o /out/dashboard ./cmd/dashboard
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags='-s -w' -o /out/dashboard ./cmd/dashboard
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS dashboard
 COPY --from=build-dashboard /out/dashboard /dashboard
