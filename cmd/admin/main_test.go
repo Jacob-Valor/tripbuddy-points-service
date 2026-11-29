@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -171,5 +172,41 @@ func TestAdminFailsWithoutDatabase(t *testing.T) {
 	cfg.DBMaxConns = 1
 	if _, _, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler)); err == nil {
 		t.Fatal("started without a database")
+	}
+}
+
+// run serves the staff API until its context ends (SIGTERM), then stops cleanly and closes the pool.
+func TestRunServesUntilCancel(t *testing.T) {
+	cfg := testAdminConfig(adminDB(t), "http://127.0.0.1:1/jwks")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Port = ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, cfg, slog.New(slog.DiscardHandler)) }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port)); err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("admin never answered /healthz")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run after cancel: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not stop after cancel")
 	}
 }

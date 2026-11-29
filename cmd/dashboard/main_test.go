@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 )
@@ -47,5 +52,39 @@ func TestEmbeddedDistLoads(t *testing.T) {
 	srv.Handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if res.Code != http.StatusOK && res.Code != http.StatusServiceUnavailable {
 		t.Errorf("healthz = %d", res.Code)
+	}
+}
+
+// run serves the embedded app until its context ends (SIGTERM), then stops cleanly.
+func TestRunServesUntilCancel(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Dashboard{BackendURL: "http://localhost:8000", Environment: "dev", Port: ln.Addr().(*net.TCPAddr).Port, ShutdownTimeout: time.Second}
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, cfg, slog.New(slog.DiscardHandler)) }()
+	// healthz is 200 with a built app and 503 with only .gitkeep: any answer means it serves.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port)); err == nil {
+			_ = res.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("dashboard never answered /healthz")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run after cancel: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not stop after cancel")
 	}
 }
