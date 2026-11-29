@@ -93,7 +93,8 @@ spec:
               name: points-secrets
               key: ADMIN_SECRET
         - {name: PORT, value: "8080"}
-        # A pod needs ~1 connection at peak (measured); 4 keeps a rollout (3 pods) far below max_connections.
+        # ~1 connection used per pod at peak (measured); 4 keeps a
+        # rollout (3 pods) far below the database's max_connections.
         - {name: DB_MAX_CONNS, value: "4"}
         ports:
           - containerPort: 8080
