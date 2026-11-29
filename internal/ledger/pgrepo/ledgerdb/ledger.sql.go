@@ -75,14 +75,13 @@ func (q *Queries) EnsureWallet(ctx context.Context, userID string) error {
 const entriesAfter = `-- name: EntriesAfter :many
 SELECT id, user_id, type, amount, rule_key, source_type, source_id, created_at
 FROM point_entries
-WHERE id > $1::bigint AND created_at < $2::timestamptz
+WHERE id > $1::bigint
 ORDER BY id
-LIMIT $3::int
+LIMIT $2::int
 `
 
 type EntriesAfterParams struct {
 	After    int64
-	Before   pgtype.Timestamptz
 	RowLimit int32
 }
 
@@ -97,8 +96,10 @@ type EntriesAfterRow struct {
 	CreatedAt  pgtype.Timestamptz
 }
 
+// No created_at filter here: ledger.Feed cuts the page at the first row inside FeedHorizon, so a
+// younger row with a lower id is never jumped over.
 func (q *Queries) EntriesAfter(ctx context.Context, arg EntriesAfterParams) ([]EntriesAfterRow, error) {
-	rows, err := q.db.Query(ctx, entriesAfter, arg.After, arg.Before, arg.RowLimit)
+	rows, err := q.db.Query(ctx, entriesAfter, arg.After, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

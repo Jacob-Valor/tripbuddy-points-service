@@ -22,6 +22,7 @@ type memRepo struct {
 	mismatches []ledger.WalletMismatch
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
+	onRead     func() // runs inside EntriesAfter: a feed read that takes time
 }
 
 var errFail = errors.New("injected repo failure")
@@ -233,11 +234,14 @@ func (m *memRepo) WalletMismatches(context.Context) ([]ledger.WalletMismatch, er
 	return m.mismatches, m.fail("WalletMismatches")
 }
 
-func (m *memRepo) EntriesAfter(_ context.Context, after int64, limit int, before time.Time) ([]ledger.FeedEntry, error) {
+func (m *memRepo) EntriesAfter(_ context.Context, after int64, limit int) ([]ledger.FeedEntry, error) {
+	if m.onRead != nil {
+		m.onRead()
+	}
 	var out []ledger.FeedEntry
 	for i, e := range m.entries {
 		id := int64(i + 1)
-		if id <= after || !e.CreatedAt.Before(before) || len(out) == limit {
+		if id <= after || len(out) == limit {
 			continue
 		}
 		out = append(out, ledger.FeedEntry{ID: id, UserID: e.UserID, Type: e.Type, Amount: e.Amount,

@@ -231,12 +231,12 @@ func int4(v int) (int32, error) {
 	return int32(v), nil
 }
 
-func (r reader) EntriesAfter(ctx context.Context, after int64, limit int, before time.Time) ([]ledger.FeedEntry, error) {
+func (r reader) EntriesAfter(ctx context.Context, after int64, limit int) ([]ledger.FeedEntry, error) {
 	n, err := int4(limit)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.EntriesAfter(ctx, ledgerdb.EntriesAfterParams{After: after, Before: ts(before), RowLimit: n})
+	rows, err := r.q.EntriesAfter(ctx, ledgerdb.EntriesAfterParams{After: after, RowLimit: n})
 	if err != nil {
 		return nil, err
 	}

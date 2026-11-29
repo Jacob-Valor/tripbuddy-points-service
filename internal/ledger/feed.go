@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
@@ -90,14 +91,22 @@ func (s *Service) Feed(ctx context.Context, after int64, limit int) ([]FeedItem,
 	if limit < 0 || limit > MaxFeedLimit {
 		return nil, apperr.Validation("limit must be between 1 and 500")
 	}
+	// Taken before the snapshot: a row still committing then is not in the page, and only a horizon
+	// from before the read keeps rows younger than it out.
+	horizon := s.now().Add(-FeedHorizon)
 	var rows []FeedEntry
 	err := s.repo.InSnapshot(ctx, func(r Reader) error {
 		var err error
-		rows, err = r.EntriesAfter(ctx, after, limit, s.now().Add(-FeedHorizon))
+		rows, err = r.EntriesAfter(ctx, after, limit)
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	// Stop at the first fresh row, never skip it: created_at is taken before the id, so a later id
+	// can be older, and serving it would move the reader's cursor past the fresh one.
+	if i := slices.IndexFunc(rows, func(e FeedEntry) bool { return !e.CreatedAt.Before(horizon) }); i >= 0 {
+		rows = rows[:i]
 	}
 	items := make([]FeedItem, len(rows))
 	for i, e := range rows {

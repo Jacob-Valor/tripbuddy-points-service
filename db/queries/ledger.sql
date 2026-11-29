@@ -120,9 +120,11 @@ FROM v_wallet_ledger_mismatch
 ORDER BY user_id;
 
 -- name: EntriesAfter :many
+-- No created_at filter here: ledger.Feed cuts the page at the first row inside FeedHorizon, so a
+-- younger row with a lower id is never jumped over.
 SELECT id, user_id, type, amount, rule_key, source_type, source_id, created_at
 FROM point_entries
-WHERE id > sqlc.arg(after)::bigint AND created_at < sqlc.arg(before)::timestamptz
+WHERE id > sqlc.arg(after)::bigint
 ORDER BY id
 LIMIT sqlc.arg(row_limit)::int;
 

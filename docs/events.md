@@ -355,7 +355,8 @@ the empty body (`scripts/feed.sh`). The query is part of the signed target: sign
 - `type`: `points.earned` (earn), `points.taken_back`, `points.spent`, `points.expired`,
   `points.refunded`, `points.adjusted` (staff adjustment).
 - Entries appear **15 seconds** after they are written: ids are taken before commit, so a lower id
-  can commit after a higher one; the delay (longer than the service's 10 s statement timeout, with
-  `created_at` taken after the wallet lock) keeps a reader's cursor from passing it.
+  can commit after a higher one; the delay (longer than the service's 10 s transaction timeout, with
+  `created_at` taken after the wallet lock) keeps a reader's cursor from passing it. A page ends at
+  the first entry still inside the delay, even when later ids are older.
 - The reader stores `next_after` in the same transaction as what it does with the items, and treats
   `id` as the dedupe key (a crash between the two re-reads the page).

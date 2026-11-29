@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
@@ -127,16 +128,24 @@ func TestGrowthAlert(t *testing.T) {
 	}
 }
 
-type memStore struct{ runs map[time.Time]report.Run }
+// memStore answers Movement with the closing stored under the month's first instant (t0) and
+// counts the runs it saves.
+type memStore struct {
+	runs     map[time.Time]report.Run
+	closings map[time.Time]int64
+	saves    int
+}
 
-func (m *memStore) Movement(context.Context, time.Time, time.Time) (report.Movement, error) {
-	return report.Movement{}, nil
+func (m *memStore) Movement(_ context.Context, t0, _ time.Time) (report.Movement, error) {
+	c := m.closings[t0]
+	return report.Movement{Opening: c, Closing: c}, nil
 }
 func (m *memStore) Funders(context.Context, time.Time) ([]report.Funder, error) { return nil, nil }
 func (m *memStore) CacheAndExpiry(context.Context, time.Time) (int64, int64, error) {
 	return 0, 0, nil
 }
 func (m *memStore) Save(_ context.Context, r report.Run) (report.Run, error) {
+	m.saves++
 	m.runs[r.Month] = r
 	return r, nil
 }
@@ -153,5 +162,36 @@ func TestMonthlyRefusesUnfinishedMonth(t *testing.T) {
 	svc := report.NewService(st, report.Default, func() time.Time { return lastHour })
 	if _, err := svc.Monthly(context.Background(), nov, "report-job"); err == nil || len(st.runs) != 0 {
 		t.Fatalf("unfinished month stored: %v, runs = %d", err, len(st.runs))
+	}
+}
+
+// Monthly reads each month on its Lao bounds, puts the two months before it on the trend oldest
+// first, stores the run once, and hands back the stored run afterwards without building again.
+func TestMonthlyBuildsOnceWithTrend(t *testing.T) {
+	start := func(m time.Month) time.Time {
+		s, _ := earn.LaoMonthBounds(time.Date(2026, m, 1, 0, 0, 0, 0, time.UTC))
+		return s
+	}
+	st := &memStore{runs: map[time.Time]report.Run{}, closings: map[time.Time]int64{
+		start(time.September): 900, start(time.October): 1000, start(time.November): 1100,
+	}}
+	svc := report.NewService(st, report.Default, func() time.Time { return runAt })
+
+	run, err := svc.Monthly(context.Background(), nov, "report-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Closing != 1100 || run.CreatedBy != "report-job" || st.saves != 1 {
+		t.Fatalf("run = closing %d by %q, saves %d", run.Closing, run.CreatedBy, st.saves)
+	}
+	for _, line := range []string{"trend,2026-09,900,", "trend,2026-10,1000,", "trend,2026-11,1100,"} {
+		if !strings.Contains(string(run.CSV), line) {
+			t.Errorf("csv lacks %q:\n%s", line, run.CSV)
+		}
+	}
+
+	again, err := svc.Monthly(context.Background(), nov, "someone-else")
+	if err != nil || st.saves != 1 || again.CreatedBy != "report-job" {
+		t.Errorf("second call: by %q, saves %d, %v; want the stored run", again.CreatedBy, st.saves, err)
 	}
 }

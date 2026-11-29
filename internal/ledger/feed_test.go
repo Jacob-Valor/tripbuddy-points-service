@@ -80,6 +80,43 @@ func TestFeedHidesFreshRows(t *testing.T) {
 	}
 }
 
+// created_at is taken before the insert, so a later id can carry an earlier created_at. A row that
+// is still too new hides every row after it, or the reader's cursor would jump over it for good.
+func TestFeedStopsAtFirstFreshRow(t *testing.T) {
+	repo := newMemRepo()
+	written := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
+	seedEntries(repo, written, "earn")                         // id 1
+	seedEntries(repo, written.Add(2*time.Millisecond), "earn") // id 2: took its time last, inserted first
+	seedEntries(repo, written, "earn")                         // id 3
+	clock := written.Add(ledger.FeedHorizon + time.Millisecond)
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return clock })
+
+	items, err := svc.Feed(context.Background(), 0, 10)
+	if err != nil || len(items) != 1 || items[0].ID != 1 {
+		t.Fatalf("items = %+v, %v; want only id 1 until id 2 is old enough", items, err)
+	}
+	clock = written.Add(ledger.FeedHorizon + 3*time.Millisecond)
+	if items, _ := svc.Feed(context.Background(), 1, 10); len(items) != 2 || items[0].ID != 2 {
+		t.Fatalf("after the horizon: %+v, want ids 2 and 3", items)
+	}
+}
+
+// The horizon is taken before the read: a row still committing when the snapshot is taken is not in
+// the page, so only the horizon keeps the cursor before it. A clock read after a slow read would let
+// younger rows through.
+func TestFeedHorizonIsTakenBeforeTheRead(t *testing.T) {
+	repo := newMemRepo()
+	written := time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
+	seedEntries(repo, written, "earn")
+	clock := written.Add(ledger.FeedHorizon - time.Millisecond) // still fresh when the read starts
+	repo.onRead = func() { clock = clock.Add(5 * time.Second) } // the read itself takes 5 s
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return clock })
+
+	if items, _ := svc.Feed(context.Background(), 0, 10); len(items) != 0 {
+		t.Fatalf("row fresh at the start of the read was served: %+v", items)
+	}
+}
+
 // The staff wallet view pages a user's entries; a missing or out-of-range limit gets the default page.
 func TestUserEntriesPageSize(t *testing.T) {
 	repo := newMemRepo()
