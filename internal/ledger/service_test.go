@@ -206,11 +206,9 @@ func TestWallet(t *testing.T) {
 	if v, _ := svc.Wallet(ctx, "u1"); v.Locked != 4 || v.Spendable != 0 {
 		t.Errorf("clamped wallet = %+v", v)
 	}
-	for _, method := range []string{"InSnapshot", "GetWallet", "LockedPoints"} {
-		repo.failOn = method
-		if _, err := svc.Wallet(ctx, "u1"); !errors.Is(err, errFail) {
-			t.Errorf("%s failure: err = %v", method, err)
-		}
+	repo.failOn = "Wallet"
+	if _, err := svc.Wallet(ctx, "u1"); !errors.Is(err, errFail) {
+		t.Errorf("Wallet failure: err = %v", err)
 	}
 }
 

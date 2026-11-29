@@ -55,20 +55,17 @@ func (r *Repo) InSnapshot(ctx context.Context, fn func(ledger.Reader) error) err
 
 type reader struct{ q *ledgerdb.Queries }
 
-func (r reader) GetWallet(ctx context.Context, userID string) (ledger.Wallet, bool, error) {
-	w, err := r.q.GetWallet(ctx, userID)
+// Wallet is one statement on the pool (no transaction): its snapshot covers balance and locked.
+func (r *Repo) Wallet(ctx context.Context, userID string, now time.Time) (ledger.Wallet, int, bool, error) {
+	row, err := r.q.WalletWithLocked(ctx, ledgerdb.WalletWithLockedParams{UserID: userID, Now: ts(now)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ledger.Wallet{}, false, nil
+		return ledger.Wallet{}, 0, false, nil
 	}
 	if err != nil {
-		return ledger.Wallet{}, false, err
+		return ledger.Wallet{}, 0, false, pgutil.Busy(ctx, err)
 	}
-	return toWallet(w), true, nil
-}
-
-func (r reader) LockedPoints(ctx context.Context, userID string, now time.Time) (int, error) {
-	n, err := r.q.LockedPoints(ctx, ledgerdb.LockedPointsParams{UserID: userID, Now: ts(now)})
-	return int(n), err
+	w := ledger.Wallet{UserID: userID, Balance: int(row.Balance), LastActivityAt: optTime(row.LastActivityAt)}
+	return w, int(row.Locked), true, nil
 }
 
 func (r reader) WalletMismatches(ctx context.Context) ([]ledger.WalletMismatch, error) {

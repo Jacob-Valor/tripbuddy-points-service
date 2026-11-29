@@ -115,19 +115,18 @@ func (m *memRepo) InSnapshot(_ context.Context, fn func(ledger.Reader) error) er
 	return fn(m)
 }
 
-func (m *memRepo) GetWallet(_ context.Context, userID string) (ledger.Wallet, bool, error) {
+func (m *memRepo) Wallet(_ context.Context, userID string, now time.Time) (ledger.Wallet, int, bool, error) {
+	if err := m.fail("Wallet"); err != nil {
+		return ledger.Wallet{}, 0, false, err
+	}
 	w, ok := m.wallets[userID]
-	return w, ok, m.fail("GetWallet")
-}
-
-func (m *memRepo) LockedPoints(_ context.Context, userID string, now time.Time) (int, error) {
 	locked := 0
 	for _, e := range m.entries {
 		if e.UserID == userID && e.SpendableAfter != nil && e.SpendableAfter.After(now) {
 			locked += e.Amount
 		}
 	}
-	return locked, m.fail("LockedPoints")
+	return w, locked, ok, nil
 }
 
 func (m *memRepo) InsertInboundEvent(_ context.Context, e ledger.InboundEvent) (bool, error) {

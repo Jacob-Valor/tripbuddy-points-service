@@ -164,7 +164,7 @@ func TestReportRoleCannotChangeTheLedger(t *testing.T) {
 }
 
 // The wallet view and the report each compute locked points in their own SQL (ledger.sql
-// LockedPoints, report.sql locked_user). They are two queries on purpose (one reads "now", the other
+// WalletWithLocked, report.sql locked_user). They are two queries on purpose (one reads "now", the other
 // a month end), so this ties them: on the same ledger, at the same instant, they must agree.
 func TestLockedPointsAgreeWithTheWalletView(t *testing.T) {
 	scratch(t)
