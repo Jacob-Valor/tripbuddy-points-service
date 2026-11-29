@@ -111,6 +111,7 @@ type KeySet struct {
 	keys        map[string]ed25519.PublicKey
 	fetchedAt   time.Time
 	attemptedAt time.Time
+	inflight    chan struct{} // closed when the running download ends; nil when none runs
 }
 
 // NewKeySet returns a verifier for tokens with iss = issuer, signed by a key in the JWKS at url.
@@ -141,20 +142,37 @@ func (k *KeySet) key(ctx context.Context, kid string) (ed25519.PublicKey, error)
 		return nil, ErrInvalid
 	}
 	k.mu.Lock()
-	defer k.mu.Unlock()
 	now := k.Now()
 	_, known := k.keys[kid]
 	stale := now.Sub(k.fetchedAt) >= KeySetMaxAge
-	if (stale || !known) && (k.attemptedAt.IsZero() || now.Sub(k.attemptedAt) >= KeySetMinRefetch) {
+	switch {
+	case (stale || !known) && (k.attemptedAt.IsZero() || now.Sub(k.attemptedAt) >= KeySetMinRefetch):
+		// Download without the lock, so a slow identity does not stall tokens whose key is held.
 		k.attemptedAt = now
+		done := make(chan struct{})
+		k.inflight = done
+		k.mu.Unlock()
 		keys, err := k.fetch(ctx)
+		k.mu.Lock()
 		if err != nil {
 			k.log.Error("jwks refresh failed", slog.String("url", k.url), slog.Any("error", err),
 				slog.Duration("keys_age", now.Sub(k.fetchedAt)))
 		} else {
 			k.keys, k.fetchedAt = keys, now
 		}
+		k.inflight = nil
+		close(done)
+	case !known && k.inflight != nil:
+		// The running download may bring this kid (cold start, rotation): wait for it, not refuse.
+		done := k.inflight
+		k.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		k.mu.Lock()
 	}
+	defer k.mu.Unlock()
 	// Stale-if-error (ID6): a successful fetch replaces the whole set, so a removed key is dropped at
 	// once; while fetches fail, the last good set is trusted up to staleIfError, then nothing is.
 	if now.Sub(k.fetchedAt) >= k.staleIfError {

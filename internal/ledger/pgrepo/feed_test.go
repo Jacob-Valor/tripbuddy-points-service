@@ -71,11 +71,12 @@ func TestUserEntriesOnPostgres(t *testing.T) {
 	}
 }
 
-// Between created_at and commit a transaction runs statements that Postgres may hold for up to
-// statement_timeout; the feed must hide rows at least that long, or a reader can pass a lower id
-// that is still committing.
+// Between created_at and commit a transaction may run for up to the API transaction_timeout (the
+// same value as statement_timeout); the feed must hide rows at least that long, or a reader can
+// pass a lower id that is still committing.
 func TestFeedHorizonExceedsStatementTimeout(t *testing.T) {
-	if ledger.FeedHorizon <= pgutil.APIStatementTimeout {
-		t.Errorf("FeedHorizon %v must exceed the API statement_timeout %v", ledger.FeedHorizon, pgutil.APIStatementTimeout)
+	p := pgutil.API(1)
+	if ledger.FeedHorizon <= p.StatementTimeout || ledger.FeedHorizon <= p.TransactionTimeout {
+		t.Errorf("FeedHorizon %v must exceed the API statement and transaction timeouts %+v", ledger.FeedHorizon, p)
 	}
 }

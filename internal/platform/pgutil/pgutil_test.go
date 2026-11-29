@@ -35,6 +35,17 @@ func TestAPIProfile(t *testing.T) {
 	}
 }
 
+// The feed horizon relies on a whole API transaction ending in time, not just each statement.
+func TestAPIProfileBoundsTransaction(t *testing.T) {
+	rp, _ := params(t, pgutil.API(1))
+	if got := timeout(t, rp, "transaction_timeout"); got != pgutil.APIStatementTimeout {
+		t.Errorf("transaction_timeout = %s, want %s", got, pgutil.APIStatementTimeout)
+	}
+	if rp, _ := params(t, pgutil.Report); rp["transaction_timeout"] != "" {
+		t.Errorf("report profile got transaction_timeout %q; its scans run for minutes", rp["transaction_timeout"])
+	}
+}
+
 // D.9 scans the whole ledger: the API's 10 s statement_timeout would kill the job on a real ledger.
 func TestReportProfileAllowsLongQueries(t *testing.T) {
 	rp, _ := params(t, pgutil.Report)

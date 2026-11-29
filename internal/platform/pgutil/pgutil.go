@@ -13,8 +13,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// APIStatementTimeout is the statement_timeout of the API and admin sessions. ledger.FeedHorizon
-// must exceed it: a feed page cannot still be in flight once the horizon has passed.
+// APIStatementTimeout is the statement_timeout of the API and admin sessions, and also their
+// transaction_timeout (Postgres 17+): a whole write transaction ends within it, so a row commits
+// before ledger.FeedHorizon passes and a feed reader cannot step over it.
 const APIStatementTimeout = 10 * time.Second
 
 // Every session bounds lock waits and idle transactions, so a stuck transaction or a hot wallet row
@@ -32,11 +33,13 @@ type Profile struct {
 	ApplicationName  string
 	MaxConns         int32
 	StatementTimeout time.Duration
+	// TransactionTimeout bounds a whole transaction; 0 leaves the server default (none).
+	TransactionTimeout time.Duration
 }
 
 // API is the profile of cmd/api and cmd/admin; maxConns comes from DB_MAX_CONNS.
 func API(maxConns int32) Profile {
-	return Profile{MaxConns: maxConns, StatementTimeout: APIStatementTimeout}
+	return Profile{MaxConns: maxConns, StatementTimeout: APIStatementTimeout, TransactionTimeout: APIStatementTimeout}
 }
 
 var (
@@ -66,6 +69,9 @@ func (p Profile) Config(dsn string) (*pgxpool.Config, error) {
 	rp["lock_timeout"] = seconds(lockTimeout)
 	rp["statement_timeout"] = seconds(p.StatementTimeout)
 	rp["idle_in_transaction_session_timeout"] = seconds(idleInTransactionTimeout)
+	if p.TransactionTimeout > 0 {
+		rp["transaction_timeout"] = seconds(p.TransactionTimeout)
+	}
 	return cfg, nil
 }
 

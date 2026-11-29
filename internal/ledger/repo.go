@@ -18,8 +18,8 @@ type Reader interface {
 	LockedPoints(ctx context.Context, userID string, now time.Time) (int, error)
 	// WalletMismatches lists wallets whose cache disagrees with their entries (Spec B.2).
 	WalletMismatches(ctx context.Context) ([]WalletMismatch, error)
-	// EntriesAfter lists up to limit entries with id > after and created_at < before, by id.
-	EntriesAfter(ctx context.Context, after int64, limit int, before time.Time) ([]FeedEntry, error)
+	// EntriesAfter lists up to limit entries with id > after, by id.
+	EntriesAfter(ctx context.Context, after int64, limit int) ([]FeedEntry, error)
 	// UserEntries lists up to limit of a user's entries newest first, id < before when before > 0.
 	UserEntries(ctx context.Context, userID string, before int64, limit int) ([]FeedEntry, error)
 }
