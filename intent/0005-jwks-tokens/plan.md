@@ -12,5 +12,14 @@ Status: done. Accepted by: zhang, 2026-11-24.
 ## Risks
 Departed from the plan: `VerifyAccess` removed (not kept) — `authn.HS256` covers it with the same cases.
 
+## Departures (2026-11-29, fix/jwks-fetch-outside-lock)
+- `KeySet` downloaded the JWKS while holding its mutex (up to the 5 s fetch timeout), so every
+  token verify on the pod waited while identity was slow, even with the key already held. The
+  download now runs outside the lock (`TestSlowRefreshDoesNotBlockKnownKeys`). A request whose
+  `kid` is unknown while a download runs waits for it instead of being refused
+  (`TestColdStartWaitsForFetchInFlight`), and the download ignores the starting caller's
+  cancellation, since the waiters share it (`TestCancelledStarterDoesNotFailWaiters`). Refetch
+  limits (`KeySetMinRefetch`, `KeySetMaxAge`) and stale-if-error (ID6) are unchanged.
+
 ## Proof
 `go test -short ./internal/platform/authn/ ./internal/config/ ./cmd/api/ ./internal/api/`, `make check`.
