@@ -5,8 +5,11 @@
 package monitor
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
@@ -20,11 +23,13 @@ const (
 )
 
 const (
-	RulePointsSpike          = "points_spike"
-	RuleWalletLedgerMismatch = "wallet_ledger_mismatch"
-	RulePointsDayHigh        = "points_day_high"
-	RuleCapStreak            = "cap_streak"
-	RuleEventsStalled        = "events_stalled"
+	RulePointsSpike           = "points_spike"
+	RuleWalletLedgerMismatch  = "wallet_ledger_mismatch"
+	RulePointsDayHigh         = "points_day_high"
+	RuleCapStreak             = "cap_streak"
+	RuleEventsStalled         = "events_stalled"
+	RuleUnapprovedAdminChange = "unapproved_admin_change"
+	RuleAdminAdjustDayHigh    = "admin_adjust_day_high"
 )
 
 // Settings holds the bracketed values of spec requirement 6 and the timing of 5, 8 and 9.
@@ -60,9 +65,20 @@ type Settings struct {
 	// P2 messages go out Monday–Friday from P2FromHour to P2ToHour Lao time.
 	P2FromHour int
 	P2ToHour   int
+
+	// unapproved_admin_change: an admin entry whose |amount| > ApprovalThreshold has no second
+	// person's approval. The staff API's ADJUST_APPROVAL_THRESHOLD (config.LoadMonitor reads it too).
+	ApprovalThreshold int64
+	// admin_adjust_day_high: one requesting admin's applied adjustments on a Lao day, summed by
+	// |amount|, > AdminDayHighPoints.
+	AdminDayHighPoints int64
+	// Both admin rules read the entries of today and the previous AdminLookbackDays Lao days: the
+	// ledger is append-only, so an alert resolves only when its entry or day leaves this window, and
+	// a P2 opened on a Friday evening is still open when the P2 window opens on Monday.
+	AdminLookbackDays int
 }
 
-// Default is spec 0002.
+// Default is spec 0002; the admin rules' values are spec 0023 (Spec App. A).
 var Default = Settings{
 	Interval:           5 * time.Minute,
 	AckTimeout:         15 * time.Minute,
@@ -82,6 +98,9 @@ var Default = Settings{
 	StallToHour:        23,
 	P2FromHour:         8,
 	P2ToHour:           18,
+	ApprovalThreshold:  1000,
+	AdminDayHighPoints: 3000,
+	AdminLookbackDays:  7,
 }
 
 // Window is the half-open time range [From, To).
@@ -112,6 +131,11 @@ func (s Settings) StallSince(now time.Time) time.Time {
 	return now.AddDate(0, 0, -s.StallActivityDays)
 }
 
+// AdminSince is the first instant the admin rules read: a Lao midnight, so every day summed is whole.
+func (s Settings) AdminSince(now time.Time) time.Time {
+	return earn.LaoMidnight(now).AddDate(0, 0, -s.AdminLookbackDays)
+}
+
 func (s Settings) InP2Window(now time.Time) bool {
 	t := now.In(earn.Lao)
 	if t.Weekday() == time.Saturday || t.Weekday() == time.Sunday {
@@ -132,6 +156,20 @@ type Metrics struct {
 	CappedDays map[string][]time.Time
 	// LastEventAt is the latest event received since StallSince; zero when none.
 	LastEventAt time.Time
+	// AdminEntries are the admin-initiated ledger entries created since AdminSince.
+	AdminEntries []AdminEntry
+}
+
+// AdminEntry is one admin-initiated ledger entry (v_admin_entries).
+type AdminEntry struct {
+	EntryID   int64
+	Amount    int64 // signed: credits and debits both count by |amount|
+	CreatedAt time.Time
+	// RequestedBy is the staff member whose adjustment request applied the entry; "" when none did.
+	RequestedBy string
+	// Problem says why no second person approved the entry (v_admin_entries.approval_problem, e.g.
+	// no_approval_id); "" when one did.
+	Problem string
 }
 
 // Breach is one rule found breached; Fingerprint is the rule plus its subject (if any).
@@ -162,6 +200,8 @@ var Rules = []Rule{
 	{RulePointsDayHigh, "ops/monitor.md points_day_high"},
 	{RuleCapStreak, "ops/monitor.md cap_streak"},
 	{RuleEventsStalled, "§4.3 events_stalled"},
+	{RuleUnapprovedAdminChange, "ops/monitor.md unapproved_admin_change"},
+	{RuleAdminAdjustDayHigh, "ops/monitor.md admin_adjust_day_high"},
 }
 
 // Playbook is the playbook reference of rule; "" for a rule the monitor no longer has.
@@ -223,6 +263,41 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 		}
 	}
 
+	for _, e := range m.AdminEntries {
+		if e.Problem != "" && abs(e.Amount) > s.ApprovalThreshold {
+			add(RuleUnapprovedAdminChange, P1, strconv.FormatInt(e.EntryID, 10),
+				fmt.Sprintf("Admin entry %d: %+d points, above the %d second-approver threshold, has no second person's approval (%s).",
+					e.EntryID, e.Amount, s.ApprovalThreshold, e.Problem),
+				fmt.Sprintf("An admin entry of %+d points, above the %d second-approver threshold, has no second person's approval (%s; entry id withheld, see monitor_alerts).",
+					e.Amount, s.ApprovalThreshold, e.Problem))
+		}
+	}
+
+	type adminDay struct {
+		admin string
+		day   time.Time
+	}
+	sums := map[adminDay]int64{}
+	for _, e := range m.AdminEntries {
+		if e.RequestedBy != "" {
+			sums[adminDay{e.RequestedBy, earn.LaoDay(e.CreatedAt)}] += abs(e.Amount)
+		}
+	}
+	keys := make([]adminDay, 0, len(sums))
+	for k := range sums {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b adminDay) int { return cmp.Or(strings.Compare(a.admin, b.admin), a.day.Compare(b.day)) })
+	for _, k := range keys {
+		if sum := sums[k]; sum > s.AdminDayHighPoints {
+			day := k.day.Format(time.DateOnly)
+			add(RuleAdminAdjustDayHigh, P2, k.admin+":"+day,
+				fmt.Sprintf("Admin %s applied %d points of manual adjustments (both directions) on %s (Lao), above %d.", k.admin, sum, day, s.AdminDayHighPoints),
+				fmt.Sprintf("One admin applied %d points of manual adjustments (both directions) on %s (Lao), above %d (admin id withheld; see monitor_alerts).",
+					sum, day, s.AdminDayHighPoints))
+		}
+	}
+
 	if h := now.In(earn.Lao).Hour(); h < s.StallFromHour || h >= s.StallToHour {
 		r.Skipped[RuleEventsStalled] = true
 	} else if !m.LastEventAt.IsZero() && now.Sub(m.LastEventAt) > s.StallAfter {
@@ -247,4 +322,11 @@ func longestRun(days []time.Time) int {
 		best = max(best, run)
 	}
 	return best
+}
+
+func abs(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

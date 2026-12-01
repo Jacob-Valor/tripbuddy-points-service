@@ -196,6 +196,20 @@ type UserStatus struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type VAdminEntry struct {
+	EntryID         int64
+	UserID          string
+	Amount          int32
+	SourceType      string
+	ApprovalID      pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	RequestID       pgtype.UUID
+	RequestedBy     string
+	DecidedBy       pgtype.Text
+	NeedsApproval   bool
+	ApprovalProblem interface{}
+}
+
 type VEarnEntry struct {
 	UserID    string
 	Category  pgtype.Text

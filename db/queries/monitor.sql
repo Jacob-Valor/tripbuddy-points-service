@@ -1,5 +1,5 @@
--- The monitor reads the ledger only through the v_* views of migration 00006, plus its own
--- monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+-- The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018),
+-- plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
 -- Earn points created in [from_at, to_at).
@@ -28,6 +28,18 @@ WHERE received_at >= sqlc.arg(since)::timestamptz;
 
 -- name: MonitorMismatchedWallets :one
 SELECT count(*)::int AS mismatched FROM v_wallet_ledger_mismatch;
+
+-- name: MonitorAdminEntriesSince :many
+-- Admin-initiated entries created at or after since, with the requester of the adjustment that
+-- applied them (empty when none) and why no second person approved them (empty when one did).
+SELECT entry_id,
+       amount,
+       created_at,
+       COALESCE(requested_by, '')::text     AS requested_by,
+       COALESCE(approval_problem, '')::text AS approval_problem
+FROM v_admin_entries
+WHERE created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;
 
 -- name: InsertMonitorAlert :one
 -- No row when an alert with this fingerprint is already open.

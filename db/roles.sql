@@ -25,8 +25,8 @@ GRANT SELECT, INSERT, UPDATE ON kill_switches TO points_app;
 GRANT SELECT, INSERT ON kill_switch_changes TO points_app;
 -- Monitor (00005): cmd/monitor also runs as points_app; it reads the ledger only through the views.
 GRANT SELECT, INSERT, UPDATE ON monitor_alerts, monitor_state TO points_app;
--- Reporting views (00006), read by cmd/monitor and cmd/reconcile.
-GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch TO points_app;
+-- Reporting views (00006), read by cmd/monitor and cmd/reconcile; admin entries (00018), cmd/monitor.
+GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch, v_admin_entries TO points_app;
 -- Request nonces (00012): the API records each signed call's nonce; cmd/retention deletes expired
 -- ones (DELETE … WHERE expires_at needs SELECT). No UPDATE: a used nonce never changes.
 GRANT SELECT, INSERT, DELETE ON request_nonces TO points_app;

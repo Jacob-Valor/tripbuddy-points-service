@@ -9,7 +9,7 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 (safe to run two for failover). It runs as `points_app` and writes only `monitor_alerts` and
 `monitor_state`.
 
-It reads the ledger only through read-only views (migration 00006, `SELECT` granted in
+It reads the ledger only through read-only views (migrations 00006 and 00018, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
@@ -17,6 +17,7 @@ It reads the ledger only through read-only views (migration 00006, `SELECT` gran
 | `v_earn_entries` | `user_id`, `category`, `amount`, `action_day`, `created_at` (`type = 'earn'` only) | `points_spike`, `points_day_high`, `cap_streak` |
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
+| `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
 
 `db/queries/monitor.sql` may name only `v_*` views and `monitor_*` tables; a test in
 `internal/monitor/pgrepo` fails otherwise.
@@ -33,9 +34,16 @@ are Lao time (Asia/Vientiane, UTC+7).
 | `points_day_high` | P2 | earn points so far today > [150%] of the 7-day daily average **and** > [1,000] | — |
 | `cap_streak` | P2 | a user reached the [150]/day counting cap (`earn.Default`) on [3] Lao days in a row | user id (one alert per user) |
 | `events_stalled` | P2 | events arrived in the last 7 days but none in the last [2 h], checked 07:00–23:00 (an open stall stays open overnight) | — |
+| `unapproved_admin_change` | P1 | an admin entry above `ADJUST_APPROVAL_THRESHOLD` [1,000] points (either direction) whose `approval_id` is not a second person's approved request for that entry, created today or in the previous [7] Lao days | ledger entry id (one alert per entry) |
+| `admin_adjust_day_high` | P2 | one admin's applied manual adjustments (as requester, both directions, with or without a second approver) > [3,000] points in a Lao day, today or the previous [7] Lao days | admin id and Lao date (one alert per admin and day) |
 
-Later, when the data exists: vendor redemption spike, unapproved admin change, payout total
-mismatch, dead-letter age (lives in tripbuddy-backend).
+Both admin rules cover manual adjustments only: write-offs and manual refunds do not go through
+`adjustment_requests` yet (Spec App. B `approval_id`), and refunds today cannot be told apart from
+automatic ones. The ledger is append-only, so their alerts resolve only when the entry's Lao day
+leaves the [7]-day window (`AdminLookbackDays`); a reversing adjustment does not resolve them.
+
+Later, when the data exists: vendor redemption spike, payout total mismatch, dead-letter age (lives
+in tripbuddy-backend).
 
 ## Playbook per alert (T38)
 
@@ -59,6 +67,8 @@ does not list. A new rule ships with its playbook, or CI stays red.
 | `points_day_high` | ops/monitor.md points_day_high |
 | `cap_streak` | ops/monitor.md cap_streak |
 | `events_stalled` | §4.3 events_stalled |
+| `unapproved_admin_change` | ops/monitor.md unapproved_admin_change |
+| `admin_adjust_day_high` | ops/monitor.md admin_adjust_day_high |
 | `/reconcile` exit 1 (`cmd/reconcile`) | §4.4 reconcile exit 1 |
 
 Kill switch on / off is §4.5. When the later rules above ship, their playbooks exist already:
@@ -96,6 +106,38 @@ while this alert is about one user and has no kill switch (`ops/kill-switches.md
 | Who to tell | Incident channel; support if the account is suspended; finance if points were taken back |
 | After | Farming: a lesson in `docs/lessons.md`. Many real users at the cap: the product owner reviews the cap or `CapStreakDays` (P4) |
 
+### unapproved_admin_change
+
+Playbooks has no section for this rule yet (Spec §6 lists it; none of §4.1–4.9 is about staff
+changes). There is no kill switch for staff adjustments: containment is taking the permission away.
+
+| Step | What |
+|---|---|
+| Trigger | An admin entry (`type = 'admin'`: manual adjustments today) above `ADJUST_APPROVAL_THRESHOLD` [1,000] points in either direction, created today or in the previous [7] Lao days, without a second person's approval. One alert per entry; the Telegram message names the entry id and the cause, the band-breach dispatch withholds the id. Causes (`approval_problem`): `no_request` (no adjustment request applied it: written outside the staff API, or `approval_id` forged), `approval_not_required` (its request applied at once although above the threshold), `same_person` (decided by its requester), `no_approval_id`, `approval_id_mismatch` (names another request), `request_mismatch` (request's user or amount differ from the entry) |
+| Impact | Points moved by staff without the second person Spec §6 requires: insider fraud, a stolen staff account or a broken approval check. The points are already in, or out of, the wallet |
+| First 5 minutes | Acknowledge in Telegram. The entry and its request: `SELECT * FROM v_admin_entries WHERE entry_id = <entry id>;` then `SELECT * FROM adjustment_requests WHERE entry_id = <entry id> OR id::text = (SELECT approval_id FROM point_entries WHERE id = <entry id>);`. Several alerts at once, `no_request`, or an account you don't trust: tell the tech lead to take `bp.adjust` and `bp.approve` away from the staff member in identity; if the staff API itself is the hole, the tech lead stops it: `kubectl -n tripbuddy-points-prod scale deploy/points-admin --replicas=0` (adjustments stop; the app is unaffected) |
+| Diagnose | Who and when: `SELECT actor, action, reason, created_at FROM audit_log WHERE subject_type = 'adjustment' AND subject_id = '<request id>' ORDER BY created_at;` (no rows with `no_request`: the entry did not come through the staff API; compare its `created_at` with deploys and database sessions). `approval_not_required` just above 1,000: is `ADJUST_APPROVAL_THRESHOLD` the same for `cmd/admin` and `cmd/monitor`? Run `/reconcile` (`ops/reconcile.md`): the wallet must still match the ledger. Other entries by the same requester: `SELECT * FROM v_admin_entries WHERE requested_by = '<requested_by>' ORDER BY created_at DESC LIMIT 20;` |
+| Fix | Never edit `point_entries`. A wrong change: reverse it with the opposite adjustment through the two-person flow (dashboard → Adjustments, reason "reverses entry <entry id>, unapproved"); a debit that left too few points to reverse is a write-off (finance). A bug: forward fix with a test, deploy. A threshold mismatch: set the same value on both, redeploy |
+| Switch back | Give the permission back, or scale `points-admin` to 1, once the cause is closed. The alert stays open (append-only ledger) until the entry's Lao day leaves the [7]-day window; acknowledged, it pages no more |
+| Who to tell | Incident channel, tech lead (every P1), finance (any reversal), product owner; CTO if a staff account or the database was misused |
+| After | A lesson in `docs/lessons.md`. A new legitimate writer of admin entries (write-offs, manual refunds) joins `v_admin_entries` with its approval, never an exception in the rule |
+
+### admin_adjust_day_high
+
+Playbooks has no section for this rule yet (Spec §6, App. A: one admin's manual adjustments above
+3,000 points a day). Each request may be within the rules; the day's total is what is unusual.
+
+| Step | What |
+|---|---|
+| Trigger | One admin's applied manual adjustments (as requester; both directions, with or without a second approver) sum above [3,000] points in a Lao day, for today or one of the previous [7] Lao days. One alert per admin and day; the Telegram message names the admin, the band-breach dispatch withholds the id |
+| Impact | Large manual movement by one person: a planned clean-up or prize run, or abuse (alone or with the same approver) |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it. That day's entries: `SELECT e.entry_id, e.user_id, e.amount, e.created_at, e.decided_by, e.approval_problem, r.reason FROM v_admin_entries e JOIN adjustment_requests r ON r.id = e.request_id WHERE e.requested_by = '<admin id>' AND (e.created_at AT TIME ZONE 'Asia/Vientiane')::date = '<Lao date>' ORDER BY e.created_at;` |
+| Diagnose | Ask the admin and their lead whether it was planned (incident clean-up, campaign prizes). Same approver every time? Same users again and again, or users linked to a vendor or creator? Any `unapproved_admin_change` open for the same entries (follow that first) |
+| Fix | Planned: nothing; note it in the incident channel. Not planned: reverse wrong entries with opposite adjustments (two-person flow) and have the tech lead take `bp.adjust` away in identity |
+| Switch back | None (no switch); give the permission back once cleared. The alert resolves when that Lao day leaves the [7]-day window |
+| Who to tell | Incident channel; the admin's lead; finance if entries were reversed |
+| After | Frequent planned runs: the product owner reviews the [3,000] limit (`AdminDayHighPoints` in `monitor.Settings`, P4) |
+
 ## Lifecycle and routing
 
 - A breach opens one alert per `fingerprint` (rule + subject). While it stays breached only
@@ -117,8 +159,9 @@ while this alert is about one user and has no kill switch (`ops/kill-switches.md
 - **Band breach → intent:** when an alert **opens** (not on repeats or resolves) and
   `GITHUB_DISPATCH_TOKEN` and `GITHUB_REPOSITORY` are set, the monitor sends a `band-breach`
   repository dispatch with `rule`, `severity`, `fingerprint`, `summary` and `opened_at`. Nothing
-  identifying leaves the service: for per-user rules (`cap_streak`) the fingerprint is the rule plus
-  a 12-hex hash of the full fingerprint and the summary omits the subject. A failed dispatch logs a
+  identifying leaves the service: for rules with a subject (`cap_streak`, `unapproved_admin_change`,
+  `admin_adjust_day_high`) the fingerprint is the rule plus a 12-hex hash of the full fingerprint
+  and the summary omits the user, entry or admin id. A failed dispatch logs a
   warning (`breach dispatch failed`) and never delays the page. Unset (dev, log sink): no dispatch.
   `.github/workflows/band-breach.yml` then diagnoses it read-only (no database access from CI) with
   the `write-intent` skill and opens a draft PR (label `band-breach`, body with `Intent:` and
@@ -138,6 +181,7 @@ FROM monitor_alerts ORDER BY opened_at DESC LIMIT 20;
 | `MONITOR_SINK` | no | `telegram` | `log` writes alerts to the log (dev, compose); `telegram` needs everything below |
 | `MONITOR_INTERVAL` | no | `5m` | time between rule runs |
 | `ACK_TIMEOUT` | no | `15m` | P1 unacknowledged → SMS |
+| `ADJUST_APPROVAL_THRESHOLD` | no | `1000` | second-approver threshold for `unapproved_admin_change`; set it to the staff API's (`cmd/admin`) value, at least 1 |
 | `TELEGRAM_BOT_TOKEN` | telegram sink | — | bot token (never logged) |
 | `TELEGRAM_ONCALL_CHAT_ID` | telegram sink | — | P1 group |
 | `TELEGRAM_P2_CHAT_ID` | telegram sink | — | P2 group |

@@ -48,7 +48,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Module | What it does | Tables it owns | Uses (other modules' public entry) |
 |---|---|---|---|
 | `earn` | Earn rules and limits (pure) | none | none |
-| `ledger` | Posting, wallet, feed, reconcile, adjustments applied, retention; events, feed, wallet routes | `point_entries`, `wallets`, `post_decisions`, `inbound_events`, `user_status`, `earn_eligibility`, `fraud_write_offs`; views `v_earn_entries`, `v_inbound_events`, `v_wallet_ledger_mismatch` | `earn` |
+| `ledger` | Posting, wallet, feed, reconcile, adjustments applied, retention; events, feed, wallet routes | `point_entries`, `wallets`, `post_decisions`, `inbound_events`, `user_status`, `earn_eligibility`, `fraud_write_offs`; views `v_earn_entries`, `v_inbound_events`, `v_wallet_ledger_mismatch`, `v_admin_entries` (admin entries with `adjust`'s request that applied them) | `earn` |
 | `killswitch` | Switch keys, list and set; signed internal and staff routes | `kill_switches`, `kill_switch_changes` | `earn`, `audit` |
 | `adjust` | Staff adjustments with a second approver; staff routes | `adjustment_requests` | `ledger`, `audit`, `earn` |
 | `audit` | Audit entry and its checks | `audit_log` | none |
@@ -89,7 +89,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Query | Modules | Why it is not a call to the owner |
 |---|---|---|
 | `db/queries/report.sql` reads `point_entries`, `wallets`, `fraud_write_offs` (read-only) | report → ledger | One consistent month-end snapshot in one statement; the report must not change the ledger |
-| `db/queries/monitor.sql` reads the `v_*` views (read-only) | monitor → ledger | Views are the ledger's published read model (migration 00006); a test fails if the monitor names a table |
+| `db/queries/monitor.sql` reads the `v_*` views (read-only) | monitor → ledger (and adjust through `v_admin_entries`) | Views are the published read model (migrations 00006, 00018); a test fails if the monitor names a table |
 | `adjust/pgrepo` writes the ledger entry inside the staff transaction via `ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment` | adjust → ledger | One staff action is one transaction: request, audit row and ledger entry commit together; the ledger's own code writes its tables |
 
 ## Where we depart from the standard
