@@ -83,7 +83,9 @@ var forbidden = []struct {
 	why      string
 	unless   string
 }{
-	{"internal/server/public", "internal/monitor", "the public API does not run the monitor", ""},
+	// The public API records alerts other services report (POST /internal/v1/alerts); only
+	// cmd/monitor delivers them.
+	{"internal/server/public", "internal/monitor/notify", "the public API does not run the monitor's delivery", ""},
 	{"internal/server/public", "internal/adjust", "the public API does no staff work (cmd/admin does)", ""},
 	{"internal/server/public", "internal/report", "reports are staff-only (cmd/admin)", ""},
 	{"internal/server/public", "internal/server/staff", "the public API and the staff API are separate processes", ""},

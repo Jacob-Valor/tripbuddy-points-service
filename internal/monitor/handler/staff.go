@@ -1,5 +1,5 @@
-// Package handler is the monitor's staff route: the open alerts the dashboard shows (cmd/admin,
-// behind auth.StaffGuard).
+// Package handler is the monitor's routes: the open alerts the dashboard shows (Staff, cmd/admin,
+// behind auth.StaffGuard) and the signed route other services report alerts on (Internal, cmd/api).
 package handler
 
 import (

@@ -17,7 +17,7 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-Signature",
-        "description": "sha256=<hex HMAC-SHA256(secret, METHOD + '\\n' + PATH?QUERY as sent + '\\n' + X-Timestamp + '\\n' + X-Nonce + '\\n' + hex(SHA256(body)))>, as payments and identity; X-Timestamp within 300 s; X-Nonce (1-128 chars) single-use per secret. Every /internal route. Events and feed: EVENTS_SECRET; kill switches: ADMIN_SECRET. docs/events.md §3"
+        "description": "sha256=<hex HMAC-SHA256(secret, METHOD + '\\n' + PATH?QUERY as sent + '\\n' + X-Timestamp + '\\n' + X-Nonce + '\\n' + hex(SHA256(body)))>, as payments and identity; X-Timestamp within 300 s; X-Nonce (1-128 chars) single-use per secret. Every /internal route. Events and feed: EVENTS_SECRET; kill switches and alerts: ADMIN_SECRET. docs/events.md §3"
       }
     },
     "schemas": {
@@ -222,6 +222,48 @@
           "changed_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "AlertReport": {
+        "type": "object",
+        "required": [
+          "rule",
+          "fingerprint",
+          "severity",
+          "playbook",
+          "outcome"
+        ],
+        "properties": {
+          "alert_id": {
+            "type": "integer",
+            "description": "monitor_alerts id; absent when outcome is not_open"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "rule, or rule:subject"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2"
+            ]
+          },
+          "playbook": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "updated",
+              "resolved",
+              "not_open"
+            ]
           }
         }
       }
@@ -637,6 +679,111 @@
           },
           "422": {
             "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/alerts": {
+      "post": {
+        "operationId": "postAlert",
+        "description": "tripbuddy-backend reports an alert it detected (Tech stack §9.3, T15); points sets severity and playbook and cmd/monitor delivers it. Contract: docs/events.md §9",
+        "security": [
+          {
+            "Signed": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rule",
+                  "state"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "rule": {
+                    "type": "string",
+                    "enum": [
+                      "dead_letter"
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "firing",
+                      "resolved"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$",
+                    "description": "optional id within the rule (one alert per subject); never a user id or phone number"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "required when firing; printable, no control characters; counts and ages only, never user ids or phone numbers"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AlertReport"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "INVALID_SIGNATURE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR or UNKNOWN_ALERT_RULE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
             "content": {
               "application/json": {
                 "schema": {

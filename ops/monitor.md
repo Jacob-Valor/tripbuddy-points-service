@@ -7,7 +7,8 @@ alerts on Telegram, escalating unacknowledged P1s by SMS (Telbiz). Design:
 
 Only one instance is active: it holds a Postgres advisory lock; a second instance waits for it
 (safe to run two for failover). It runs as `points_app` and writes only `monitor_alerts` and
-`monitor_state`.
+`monitor_state`. `cmd/api` (also `points_app`) writes `monitor_alerts` too, for alerts other
+systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
 It reads the ledger only through read-only views (migrations 00006 and 00018, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
@@ -36,14 +37,14 @@ are Lao time (Asia/Vientiane, UTC+7).
 | `events_stalled` | P2 | events arrived in the last 7 days but none in the last [2 h], checked 07:00–23:00 (an open stall stays open overnight) | — |
 | `unapproved_admin_change` | P1 | an admin entry above `ADJUST_APPROVAL_THRESHOLD` [1,000] points (either direction) whose `approval_id` is not a second person's approved request for that entry, created today or in the previous [7] Lao days | ledger entry id (one alert per entry) |
 | `admin_adjust_day_high` | P2 | one admin's applied manual adjustments (as requester, both directions, with or without a second approver) > [3,000] points in a Lao day, today or the previous [7] Lao days | admin id and Lao date (one alert per admin and day) |
+| `dead_letter` (external) | P1 | tripbuddy-backend has an outbox item dead-lettered more than [1 h] ago (Spec §6 P1); reported on `POST /internal/v1/alerts` | caller's optional `subject` |
 
 Both admin rules cover manual adjustments only: write-offs and manual refunds do not go through
 `adjustment_requests` yet (Spec App. B `approval_id`), and refunds today cannot be told apart from
 automatic ones. The ledger is append-only, so their alerts resolve only when the entry's Lao day
 leaves the [7]-day window (`AdminLookbackDays`); a reversing adjustment does not resolve them.
 
-Later, when the data exists: vendor redemption spike, payout total mismatch, dead-letter age (lives
-in tripbuddy-backend).
+Later, when the data exists: vendor redemption spike, payout total mismatch.
 
 ## Playbook per alert (T38)
 
@@ -69,10 +70,11 @@ does not list. A new rule ships with its playbook, or CI stays red.
 | `events_stalled` | §4.3 events_stalled |
 | `unapproved_admin_change` | ops/monitor.md unapproved_admin_change |
 | `admin_adjust_day_high` | ops/monitor.md admin_adjust_day_high |
+| `dead_letter` | §4.6 dead_letter |
 | `/reconcile` exit 1 (`cmd/reconcile`) | §4.4 reconcile exit 1 |
 
 Kill switch on / off is §4.5. When the later rules above ship, their playbooks exist already:
-dead-letter item §4.6, vendor redemption spike §4.7.
+vendor redemption spike §4.7.
 
 ### points_day_high
 
@@ -137,6 +139,32 @@ Playbooks has no section for this rule yet (Spec §6, App. A: one admin's manual
 | Switch back | None (no switch); give the permission back once cleared. The alert resolves when that Lao day leaves the [7]-day window |
 | Who to tell | Incident channel; the admin's lead; finance if entries were reversed |
 | After | Frequent planned runs: the product owner reviews the [3,000] limit (`AdminDayHighPoints` in `monitor.Settings`, P4) |
+## External alerts (POST /internal/v1/alerts)
+
+Some alerts are detected by another system, which has no Telegram or SMS secrets (Tech stack §9.3,
+decision T15 still open). It reports them to `cmd/api` on `POST /internal/v1/alerts`, signed with
+`ADMIN_SECRET` (contract: `docs/events.md` §9); `cmd/monitor` then delivers them like its own
+(opening message on the next tick, SMS after `ACK_TIMEOUT` for a P1, "resolved" message).
+
+- Only rules in `monitor.External` are accepted (today `dead_letter` from tripbuddy-backend); any
+  other is 422 `UNKNOWN_ALERT_RULE`. This service, not the caller, sets the severity and playbook.
+- One alert per fingerprint (`rule`, or `rule:subject`). A repeated `firing` only moves
+  `last_seen_at` and the summary: no second message. `resolved` closes it.
+- The caller re-sends `firing` every [10 min] while the condition holds. An external alert not
+  re-sent for `ExternalStaleAfter` ([30 min], `monitor.Settings`) is resolved by the monitor, and
+  its "resolved" message adds `Not re-sent since …: check that tripbuddy-backend still reports it.`
+  That message means the **reporter** may be down, not that the dead letters are gone: check the
+  backend's detector and its dead-letter list.
+- No band-breach dispatch for external alerts (the dispatch covers rules the monitor opens itself).
+
+`dead_letter`: follow **Playbooks §4.6** (dead-letter item). The summary carries counts and ages
+only; the items and their `rule_key`s are in the backend's dead-letter list (admin portal), never
+in the alert.
+
+```sql
+SELECT id, fingerprint, summary, opened_at, last_seen_at, resolved_at
+FROM monitor_alerts WHERE rule = 'dead_letter' ORDER BY id DESC LIMIT 10;
+```
 
 ## Lifecycle and routing
 

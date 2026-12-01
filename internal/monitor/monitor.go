@@ -24,6 +24,9 @@ type Store interface {
 	OpenAlert(ctx context.Context, b Breach, now time.Time) (bool, error)
 	TouchAlert(ctx context.Context, t Touch, now time.Time) error
 	ResolveAlert(ctx context.Context, id int64, now time.Time) error
+	// ResolveStaleAlert resolves an open alert only if it was last seen before seenBefore (a report
+	// may have touched it since ActiveAlerts) and reports whether it did.
+	ResolveStaleAlert(ctx context.Context, id int64, seenBefore, now time.Time) (bool, error)
 	MarkNotified(ctx context.Context, id int64, now time.Time, msg MessageRef) error
 	MarkResolveNotified(ctx context.Context, id int64, now time.Time) error
 	MarkEscalated(ctx context.Context, id int64, now time.Time) error
@@ -87,7 +90,8 @@ func (m *Monitor) Tick(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("active alerts: %w", err)
 	}
-	changes := Sync(result, active)
+	staleBefore := now.Add(-m.Settings.ExternalStaleAfter)
+	changes := Sync(result, active, staleBefore)
 	var opened []Breach
 	for _, b := range changes.Open {
 		ok, err := m.Store.OpenAlert(ctx, b, now)
@@ -109,6 +113,15 @@ func (m *Monitor) Tick(ctx context.Context) error {
 			return fmt.Errorf("resolve alert %d: %w", id, err)
 		}
 		m.Log.Info("alert resolved", slog.Int64("alert_id", id))
+	}
+	for _, id := range changes.Stale {
+		ok, err := m.Store.ResolveStaleAlert(ctx, id, staleBefore, now)
+		if err != nil {
+			return fmt.Errorf("resolve stale alert %d: %w", id, err)
+		}
+		if ok {
+			m.Log.Warn("alert resolved: no longer reported", slog.Int64("alert_id", id))
+		}
 	}
 
 	if active, err = m.Store.ActiveAlerts(ctx); err != nil {

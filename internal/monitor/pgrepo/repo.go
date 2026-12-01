@@ -1,5 +1,6 @@
-// Package pgrepo implements monitor.Store and notify.Store with pgx and sqlc (monitordb, from db/queries/monitor.sql),
-// plus the single-instance advisory lock. It reads the ledger only through the v_* views.
+// Package pgrepo implements monitor.Store, monitor.ReportStore and notify.Store with pgx and sqlc
+// (monitordb, from db/queries/monitor.sql), plus the single-instance advisory lock. It reads the
+// ledger only through the v_* views.
 package pgrepo
 
 import (
@@ -22,8 +23,9 @@ import (
 type Store struct{ q *monitordb.Queries }
 
 var (
-	_ monitor.Store = (*Store)(nil)
-	_ notify.Store  = (*Store)(nil)
+	_ monitor.Store       = (*Store)(nil)
+	_ monitor.ReportStore = (*Store)(nil)
+	_ notify.Store        = (*Store)(nil)
 )
 
 func New(pool *pgxpool.Pool) *Store { return &Store{q: monitordb.New(pool)} }
@@ -133,6 +135,35 @@ func (s *Store) TouchAlert(ctx context.Context, t monitor.Touch, now time.Time) 
 
 func (s *Store) ResolveAlert(ctx context.Context, id int64, now time.Time) error {
 	return pgutil.Busy(ctx, s.q.ResolveMonitorAlert(ctx, monitordb.ResolveMonitorAlertParams{At: ts(now), ID: id}))
+}
+
+func (s *Store) ResolveStaleAlert(ctx context.Context, id int64, seenBefore, now time.Time) (bool, error) {
+	_, err := s.q.ResolveStaleMonitorAlert(ctx, monitordb.ResolveStaleMonitorAlertParams{At: ts(now), ID: id, SeenBefore: ts(seenBefore)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // touched since, or already resolved
+	}
+	return err == nil, pgutil.Busy(ctx, err)
+}
+
+func (s *Store) FireExternal(ctx context.Context, b monitor.Breach, now time.Time) (int64, bool, error) {
+	row, err := s.q.FireExternalMonitorAlert(ctx, monitordb.FireExternalMonitorAlertParams{
+		Fingerprint: b.Fingerprint, Rule: b.Rule, Severity: string(b.Severity), Summary: b.Summary, At: ts(now),
+	})
+	if err != nil {
+		return 0, false, pgutil.Busy(ctx, err)
+	}
+	return row.ID, row.Opened, nil
+}
+
+func (s *Store) ResolveExternal(ctx context.Context, rule, fingerprint string, now time.Time) (int64, bool, error) {
+	id, err := s.q.ResolveExternalMonitorAlert(ctx, monitordb.ResolveExternalMonitorAlertParams{At: ts(now), Fingerprint: fingerprint, Rule: rule})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, pgutil.Busy(ctx, err)
+	}
+	return id, true, nil
 }
 
 func (s *Store) MarkNotified(ctx context.Context, id int64, now time.Time, msg monitor.MessageRef) error {

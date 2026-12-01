@@ -5,6 +5,9 @@
 # every MONITOR_INTERVAL (5 min). Its rules:
 #   points_spike (P1), wallet_ledger_mismatch (P1), unapproved_admin_change (P1),
 #   points_day_high (P2), cap_streak (P2), events_stalled (P2), admin_adjust_day_high (P2).
+# External rules (monitor.External): another system detects and reports them on cmd/api
+# `POST /internal/v1/alerts` (docs/events.md §9); cmd/monitor delivers them like its own:
+#   dead_letter (P1, from tripbuddy-backend).
 # Each metric marked `live_in: cmd/monitor` names its rule in `rule:` and the rule's on-call playbook
 # in `playbook:` (no alert without a playbook, T38): "§n.n" is a section of Playbooks
 # (docs/spec-source.md), "ops/monitor.md <heading>" a runbook there while Playbooks has none.
@@ -88,5 +91,10 @@ metrics:
     query: "SELECT created_at::date, sum(amount) FROM fraud_write_offs GROUP BY 1"
   - metric: outbox_dead_letter_items
     from: tripbuddy-backend               # points_outbox rows with dead_at set; see docs/events.md
+    source: "detected by tripbuddy-backend, reported through POST /internal/v1/alerts (docs/events.md §9); no band-breach dispatch"
+    threshold: "any item dead-lettered more than 1 h ago"
+    live_in: cmd/monitor
+    rule: dead_letter                     # P1, external
+    playbook: "§4.6 dead_letter"
   - metric: ci_test_failure_rate
     from: GitHub Actions API

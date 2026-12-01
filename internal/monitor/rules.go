@@ -76,6 +76,11 @@ type Settings struct {
 	// ledger is append-only, so an alert resolves only when its entry or day leaves this window, and
 	// a P2 opened on a Friday evening is still open when the P2 window opens on Monday.
 	AdminLookbackDays int
+
+	// An open alert of an External rule not re-sent for ExternalStaleAfter resolves (3× the
+	// [10 min] re-send interval the reporting service keeps while the rule fires), so a sender that
+	// died cannot leave it open forever.
+	ExternalStaleAfter time.Duration
 }
 
 // Default is spec 0002; the admin rules' values are spec 0023 (Spec App. A).
@@ -101,6 +106,7 @@ var Default = Settings{
 	ApprovalThreshold:  1000,
 	AdminDayHighPoints: 3000,
 	AdminLookbackDays:  7,
+	ExternalStaleAfter: 30 * time.Minute,
 }
 
 // Window is the half-open time range [From, To).
@@ -184,16 +190,17 @@ type Breach struct {
 	PublicSummary string
 }
 
-// Rule is one rule Evaluate can raise and its on-call playbook: "§n.n <name>" in Playbooks
-// (docs/spec-source.md), or "ops/monitor.md <heading>" while Playbooks has no section for it.
-// No alert without a playbook (Tech stack §9.3, T38): bands_test.go fails on an empty one.
+// Rule is one rule the monitor can alert on (Evaluate's own, and External ones) and its on-call
+// playbook: "§n.n <name>" in Playbooks (docs/spec-source.md), or "ops/monitor.md <heading>" while
+// Playbooks has no section for it. No alert without a playbook (Tech stack §9.3, T38):
+// bands_test.go fails on an empty one.
 type Rule struct {
 	ID       string
 	Playbook string
 }
 
-// Rules lists every rule Evaluate can raise; ops/bands.yaml names each one with its playbook
-// (bands_test.go).
+// Rules lists every rule Evaluate can raise and every External rule; ops/bands.yaml names each one
+// with its playbook (bands_test.go).
 var Rules = []Rule{
 	{RulePointsSpike, "§4.1 points_spike"},
 	{RuleWalletLedgerMismatch, "§4.2 wallet_ledger_mismatch"},
@@ -202,6 +209,7 @@ var Rules = []Rule{
 	{RuleEventsStalled, "§4.3 events_stalled"},
 	{RuleUnapprovedAdminChange, "ops/monitor.md unapproved_admin_change"},
 	{RuleAdminAdjustDayHigh, "ops/monitor.md admin_adjust_day_high"},
+	{RuleDeadLetter, "§4.6 dead_letter"},
 }
 
 // Playbook is the playbook reference of rule; "" for a rule the monitor no longer has.

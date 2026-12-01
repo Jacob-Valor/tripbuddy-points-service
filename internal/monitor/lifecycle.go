@@ -38,9 +38,13 @@ type Changes struct {
 	Open    []Breach
 	Touch   []Touch
 	Resolve []int64
+	// Stale lists open External alerts last seen before the stale cutoff Sync was given.
+	Stale []int64
 }
 
-func Sync(r Result, active []Alert) Changes {
+// Sync turns one evaluation into alert changes. External rules are not Evaluate's: their alerts
+// are resolved by the reporting service, or here once last seen before staleBefore.
+func Sync(r Result, active []Alert, staleBefore time.Time) Changes {
 	open := map[string]Alert{}
 	for _, a := range active {
 		if a.open() {
@@ -58,7 +62,13 @@ func Sync(r Result, active []Alert) Changes {
 		}
 	}
 	for _, a := range active {
-		if a.open() && !breached[a.Fingerprint] && !r.Skipped[a.Rule] {
+		switch {
+		case !a.open():
+		case IsExternal(a.Rule):
+			if a.LastSeenAt.Before(staleBefore) {
+				c.Stale = append(c.Stale, a.ID)
+			}
+		case !breached[a.Fingerprint] && !r.Skipped[a.Rule]:
 			c.Resolve = append(c.Resolve, a.ID)
 		}
 	}
@@ -131,8 +141,14 @@ func AckedText(a Alert, runbook string) string {
 	return OpenedText(a, runbook) + fmt.Sprintf("\n\nAcknowledged by %s at %s", a.AckedBy, laoClock(a.AckedAt))
 }
 
+// ResolvedText is the "resolved" message. An External alert resolved after its last report went
+// stale says so: the sender may have stopped, not the problem.
 func ResolvedText(a Alert) string {
-	return fmt.Sprintf("Resolved: %s alert %s\nOpened %s, resolved %s", a.Severity, a.Rule, laoClock(a.OpenedAt), laoClock(a.ResolvedAt))
+	s := fmt.Sprintf("Resolved: %s alert %s\nOpened %s, resolved %s", a.Severity, a.Rule, laoClock(a.OpenedAt), laoClock(a.ResolvedAt))
+	if r, ok := externalRule(a.Rule); ok && a.ResolvedAt.After(a.LastSeenAt) {
+		s += fmt.Sprintf("\nNot re-sent since %s: check that %s still reports it.", laoClock(a.LastSeenAt), r.Source)
+	}
+	return s
 }
 
 // SMSText is the escalation SMS; short enough for one or two SMS parts.

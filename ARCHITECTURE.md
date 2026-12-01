@@ -52,7 +52,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | `killswitch` | Switch keys, list and set; signed internal and staff routes | `kill_switches`, `kill_switch_changes` | `earn`, `audit` |
 | `adjust` | Staff adjustments with a second approver; staff routes | `adjustment_requests` | `ledger`, `audit`, `earn` |
 | `audit` | Audit entry and its checks | `audit_log` | none |
-| `monitor` | Alert rules, lifecycle, messages (`notify`); staff alerts route | `monitor_alerts`, `monitor_state` | `earn` |
+| `monitor` | Alert rules, lifecycle, messages (`notify`); alerts other services report (`Ingest`); staff alerts route, signed internal alerts route | `monitor_alerts`, `monitor_state` | `earn` |
 | `report` | Spec D.9 monthly report; staff list and CSV routes | `report_runs` | `earn` |
 | `auth` (shared) | Single-use nonces for signed calls | `request_nonces` | none |
 | not built yet | Phase 1a spend and creator cash (schema only, migration 00014) | `vouchers`, `voucher_scans`, `vendor_staff`, `reward_snapshots`, `creator_earnings` | owner named when the code lands |
@@ -75,7 +75,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Telbiz SMS | `internal/clients/telbiz` | 15 s | If every SMS fails, the next monitor run retries; one sent = escalated |
 | GitHub `repository_dispatch` | `internal/clients/github` | 10 s | Warning logged (`breach dispatch failed`); never delays the page |
 | Identity JWKS | `internal/auth/jwks.go` | 5 s | Last good keys kept for `JWKS_STALE_IF_ERROR` (24 h), then staff tokens refused |
-| tripbuddy-backend | none: it calls us (signed events, feed, admin switches) | n/a | Events wait in its outbox and are retried |
+| tripbuddy-backend | none: it calls us (signed events, feed, admin switches, reported alerts) | n/a | Events wait in its outbox and are retried; an alert it stops re-sending resolves after [30 min] |
 
 ## Public routes (no guard)
 
