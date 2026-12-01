@@ -257,8 +257,9 @@ Organisation-wide, IT can install the managed settings template (`docs/managed-s
 explained in [docs/managed-settings.md](docs/managed-settings.md)); a developer cannot override
 managed settings. GitHub branch protection stays the final gate.
 
-### How work flows here (AI-native SDLC)
-Every change leaves its artifacts in git, and each stage starts by reading the previous one:
+### How work flows here (ADLC: agentic development lifecycle)
+Every change leaves its artifacts in git, and each stage starts by reading the previous one. AI agents
+do the work at each stage; people approve at the gates in the last column:
 
 | Stage | Artifact | Who approves |
 |---|---|---|
