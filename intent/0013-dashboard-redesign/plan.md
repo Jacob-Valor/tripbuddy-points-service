@@ -1,5 +1,5 @@
 # Plan: Points dashboard redesign (from spec.md 2026-11-24)
-Status: draft. Accepted by: <name>, <date>.
+Status: built; merged to develop in #6 (2026-11-28). Departure: the badge primitive is `web/src/components/ui/pill.tsx`. Accepted by: <name>, <date>.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development (recommended)
 > or superpowers:executing-plans. Steps use `- [ ]` for tracking.

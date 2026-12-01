@@ -1,5 +1,6 @@
 # Intent: Per-staff-user rate limit in the staff API
-Author: backend (Paper Plane). Origin: ticket (draft 16, T35). Record: none. Status: draft.
+Author: backend (Paper Plane). Origin: ticket (draft 16, T35). Record: none. Status: built (#8, 2026-11-28).
+Numbered 0018 until 2026-12-01 (it clashed with 0018-earn-eligibility); PR #8 links the old number.
 
 ## Problem
 Points has no rate limit in code (TechStack draft 16 §5 "No rate limit in points code"; FACTS

@@ -1,5 +1,5 @@
 # Plan: Kill switches and transaction monitor (from spec.md 2026-11-23)
-Status: draft, written before the code. Accepted by: pending tech lead (money change). Code written after spec (2026-11-23).
+Status: built; merged to develop in #6 (2026-11-28). Written before the code (2026-11-23). Accepted by: pending tech lead (money change).
 
 ## Files that change
 Updated after 0003 (paths only).
