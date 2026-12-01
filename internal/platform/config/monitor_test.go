@@ -23,13 +23,19 @@ func setTelegramEnv(t *testing.T) {
 	}
 }
 
-func TestLoadMonitor(t *testing.T) {
+// unsetMonitorEnv clears what LoadMonitor reads; GitHub Actions sets GITHUB_REPOSITORY in CI.
+func unsetMonitorEnv(t *testing.T) {
+	t.Helper()
 	for _, k := range []string{"MONITOR_INTERVAL", "ACK_TIMEOUT", "TELEGRAM_API_URL", "TELBIZ_API_URL", "LOG_LEVEL",
 		"TELEGRAM_BOT_TOKEN", "TELEGRAM_ONCALL_CHAT_ID", "TELEGRAM_P2_CHAT_ID", "ONCALL_PHONES", "TELBIZ_CLIENT_ID", "TELBIZ_SECRET", "RUNBOOK_URL",
 		"GITHUB_DISPATCH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_API_URL"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
 	}
+}
+
+func TestLoadMonitor(t *testing.T) {
+	unsetMonitorEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://x")
 	t.Setenv("MONITOR_SINK", "log")
 	cfg, err := config.LoadMonitor()
@@ -101,6 +107,7 @@ func TestLoadMonitor(t *testing.T) {
 // second person, so both read ADJUST_APPROVAL_THRESHOLD with the same default and the same check.
 func TestMonitorApprovalThresholdMatchesAdmin(t *testing.T) {
 	setAdmin(t)
+	unsetMonitorEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://x")
 	t.Setenv("MONITOR_SINK", "log")
 	for _, v := range []string{"", "2500"} {
