@@ -40,7 +40,7 @@ const (
 	longPoll = 30 * time.Second
 )
 
-// Store is the Telegram side of the monitor database (internal/monitor/pgstore).
+// Store is the Telegram side of the monitor database (internal/monitor/pgrepo).
 type Store interface {
 	// AckAlert sets acked_at/acked_by unless already set. It returns the alert as stored and
 	// whether this call acknowledged it; monitor.ErrNotFound for an unknown id.

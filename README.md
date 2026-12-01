@@ -39,7 +39,7 @@ Inside the service, module first (folder map: [ARCHITECTURE.md](ARCHITECTURE.md)
 `internal/ledger/handler` (mounted by `internal/server/public` behind a guard from `internal/auth`)
 → `internal/ledger` (money rules, one transaction per write) → `internal/ledger/pgrepo` (sqlc package
 `ledgerdb`) → Postgres. `internal/earn` holds the pure earn rules; `internal/killswitch` the switches
-(adapter `pgrepo/killswitchdb`); `internal/monitor` the alert rules (adapter `pgstore/monitordb`,
+(adapter `pgrepo/killswitchdb`); `internal/monitor` the alert rules (adapter `pgrepo/monitordb`,
 reading the ledger only through `v_*` views).
 
 ## Quick start
@@ -238,12 +238,12 @@ internal/server/public    mounts cmd/api's routes (the signed table guards /inte
 internal/server/staff     mounts cmd/admin's routes behind the staff guard; /me and the per-user limit
 internal/<module>/handler a module's HTTP routes (ledger, killswitch, adjust, monitor, report)
 internal/adjust, audit    adjustments with a second approver; append-only audit log (pgrepo + adjustdb/auditdb)
-internal/report           Spec D.9 monthly report (pgstore + reportdb)
+internal/report           Spec D.9 monthly report (pgrepo + reportdb)
 internal/dashboard        static server for web/dist: SPA fallback, cache, CSP, /config.json
 internal/earn             earn rules (pure)
 internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention; pgrepo (+ ledgerdb, sqlc)
 internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
-internal/monitor          alert rules and lifecycle (pure); pgstore (+ monitordb, sqlc) reads v_* views; notify
+internal/monitor          alert rules and lifecycle (pure); pgrepo (+ monitordb, sqlc) reads v_* views; notify
 internal/auth             token code: HS256, JWKS EdDSA, HMAC + nonces (pgnonces + noncedb); user, signed and staff guards
 internal/clients          telegram, telbiz, github
 internal/platform         config (env loading), apperr, httpx (envelope, middleware), pgutil, ratelimit, serve, contract, testpg

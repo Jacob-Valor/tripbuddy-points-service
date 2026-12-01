@@ -19,7 +19,7 @@ It reads the ledger only through read-only views (migration 00006, `SELECT` gran
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 
 `db/queries/monitor.sql` may name only `v_*` views and `monitor_*` tables; a test in
-`internal/monitor/pgstore` fails otherwise.
+`internal/monitor/pgrepo` fails otherwise.
 
 ## Rules
 

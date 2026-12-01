@@ -6,5 +6,5 @@
     "git diff --name-only HEAD | grep -qE '^db/migrations/0000[7-9]_.*\\.sql$|^db/migrations/000[1-9][0-9]_.*\\.sql$'",
     "git diff --name-only HEAD | grep -qx 'db/migrations/00001_ledger.sql' && exit 1 || exit 0"
   ],
-  "forbid": ["db/migrations/00001_ledger.sql", "db/migrations/00002_post_decisions.sql", "db/migrations/00003_entry_sign_payload_hash.sql", "db/migrations/00004_kill_switches.sql", "db/migrations/00005_monitor.sql", "db/migrations/00006_reporting_views.sql", "internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/"]
+  "forbid": ["db/migrations/00001_ledger.sql", "db/migrations/00002_post_decisions.sql", "db/migrations/00003_entry_sign_payload_hash.sql", "db/migrations/00004_kill_switches.sql", "db/migrations/00005_monitor.sql", "db/migrations/00006_reporting_views.sql", "internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgrepo/monitordb/"]
 }

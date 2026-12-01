@@ -1,4 +1,4 @@
-package pgstore_test
+package pgrepo_test
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgrepo"
 )
 
 var owner, pool *pgxpool.Pool
@@ -108,7 +108,7 @@ func TestReportFactsOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc := report.NewService(pgstore.New(pool), report.Default, func() time.Time { return lao(2026, 12, 2, 9) })
+	svc := report.NewService(pgrepo.New(pool), report.Default, func() time.Time { return lao(2026, 12, 2, 9) })
 	nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	run, err := svc.Monthly(ctx, nov, "report-job")
 	if err != nil {
@@ -211,7 +211,7 @@ func TestLockedPointsAgreeWithTheWalletView(t *testing.T) {
 		}
 		walletLocked += w.Locked
 	}
-	m, err := pgstore.New(pool).Movement(ctx, lao(2026, 11, 1, 0), t1)
+	m, err := pgrepo.New(pool).Movement(ctx, lao(2026, 11, 1, 0), t1)
 	if err != nil {
 		t.Fatal(err)
 	}

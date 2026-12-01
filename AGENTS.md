@@ -156,7 +156,7 @@ Postgres adapter.
   `cmd/dashboard` may import `web`). Wiring only:
   config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
 - Modules (`internal/<module>`): the package itself is the service, pure rules (no `net/http`, SQL or
-  pgx); `handler/` its HTTP routes; `pgrepo/` or `pgstore/` its repository with its sqlc package.
+  pgx); `handler/` its HTTP routes; `pgrepo/` its repository with its sqlc package.
   `earn` (rules only); `ledger` (posting, wallet, `Reconcile`, `Feed`, `ApplyAdjustment`; routes:
   events, feed, wallet, staff wallet); `killswitch` (keys, validation, List/Set; routes: signed
   internal and staff); `monitor` (rules, alert lifecycle, message texts; `notify` delivers through
@@ -183,8 +183,8 @@ Postgres adapter.
   retryable database error into Busy with `pgutil.Busy`; adapters and `cmd/*` only), `serve` (HTTP
   server timeouts, listen and graceful shutdown), `contract`, `testpg` (tests only).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
-  `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
-  `internal/report/pgstore`, `internal/auth/pgnonces`. Each has its own sqlc package
+  `internal/monitor/pgrepo`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
+  `internal/report/pgrepo`, `internal/auth/pgnonces`. Each has its own sqlc package
   (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `noncedb`) generated from
   `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,nonces}.sql`. Only `cmd/*` and other adapters
   import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
@@ -214,7 +214,7 @@ Postgres adapter.
 - Times are stored UTC; the "day" for limits is the Lao date (Asia/Vientiane, UTC+7).
 
 ### Things agents get wrong
-- Editing generated sqlc code (`internal/*/pgrepo/*db/`, `internal/monitor/pgstore/monitordb/`) by
+- Editing generated sqlc code (`internal/*/pgrepo/*db/`, `internal/monitor/pgrepo/monitordb/`) by
   hand instead of the `db/queries/*.sql` file and `make sqlc` (a Claude Code hook blocks it).
 - Editing a committed migration instead of adding a new one (a Claude Code hook blocks it, but only
   for migrations already committed to git).

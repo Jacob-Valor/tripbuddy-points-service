@@ -19,7 +19,7 @@ Telbiz SMS, GitHub (monitor) and the identity JWKS.
 
 ```
 cmd/<binary>/             wiring only: api, admin, dashboard, migrate, monitor, reconcile, report, retention
-internal/<module>/        rules (pure Go) · handler/ (routes) · pgrepo/ or pgstore/ (repository + sqlc package)
+internal/<module>/        rules (pure Go) · handler/ (routes) · pgrepo/ (repository + sqlc package)
 internal/server/public    mounts cmd/api's routes behind the guards; no route logic
 internal/server/staff     mounts cmd/admin's routes behind the staff guard; /me, per-user rate limit
 internal/auth/            token code and the three guards; pgnonces (nonce store), authtest (tests)
@@ -41,7 +41,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | `clients/` (outside systems) | `internal/clients`; the JWKS fetch lives in `internal/auth/jwks.go` (token code) |
 | Jobs and the worker entry | one binary per job: `cmd/monitor`, `cmd/reconcile`, `cmd/report`, `cmd/retention` (Kubernetes CronJobs and a Deployment) |
 | Where table definitions live | `db/migrations` (goose); owners in the Modules table |
-| Route / service / repository / schema | `handler/` / the module package (`Service`) / `pgrepo/` or `pgstore/` / request and response structs in `handler/`, domain types in the module |
+| Route / service / repository / schema | `handler/` / the module package (`Service`) / `pgrepo/` / request and response structs in `handler/`, domain types in the module |
 
 ## Modules
 

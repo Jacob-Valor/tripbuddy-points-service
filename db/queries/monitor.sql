@@ -1,5 +1,5 @@
 -- The monitor reads the ledger only through the v_* views of migration 00006, plus its own
--- monitor_* tables (checked by internal/monitor/pgstore TestQueriesUseViewsOnly).
+-- monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
 -- Earn points created in [from_at, to_at).

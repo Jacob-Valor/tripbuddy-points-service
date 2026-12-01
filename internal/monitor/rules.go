@@ -1,6 +1,6 @@
 // Package monitor watches the ledger and raises alerts (Spec §6, docs/spec-source.md; intent 0002).
 // Pure rules and lifecycle decisions: no net/http, no SQL. Storage goes through Store
-// (internal/monitor/pgstore, reading the ledger's v_* views only); delivery through Sink (LogSink,
+// (internal/monitor/pgrepo, reading the ledger's v_* views only); delivery through Sink (LogSink,
 // or internal/monitor/notify: Telegram + Telbiz SMS).
 package monitor
 

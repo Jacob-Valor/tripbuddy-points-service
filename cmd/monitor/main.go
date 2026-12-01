@@ -17,7 +17,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/clients/telegram"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/notify"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
@@ -62,7 +62,7 @@ func run(ctx context.Context, cfg config.Monitor, log *slog.Logger, d deps) erro
 	}
 	defer pool.Close()
 
-	st := pgstore.New(pool)
+	st := pgrepo.New(pool)
 	settings := cfg.Settings()
 	m := &monitor.Monitor{Settings: settings, Store: st, Sink: monitor.LogSink{Log: log}, Now: d.now, Log: log}
 	if cfg.Dispatches() {
@@ -85,7 +85,7 @@ func run(ctx context.Context, cfg config.Monitor, log *slog.Logger, d deps) erro
 		m.Sink = tg
 	}
 
-	lock, err := pgstore.WaitLock(ctx, pool, d.lockRetry, func() {
+	lock, err := pgrepo.WaitLock(ctx, pool, d.lockRetry, func() {
 		log.Info("another monitor holds the lock; waiting")
 	})
 	if err != nil {

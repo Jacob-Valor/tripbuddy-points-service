@@ -15,7 +15,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgrepo"
 )
 
 // createdBy marks runs made by the job (staff downloads never create runs).
@@ -48,7 +48,7 @@ func run(ctx context.Context, cfg config.Report, log *slog.Logger, now time.Time
 	if month.IsZero() {
 		month = earn.PreviousLaoMonth(now)
 	}
-	r, err := report.NewService(pgstore.New(pool), report.Default, func() time.Time { return now }).Monthly(ctx, month, createdBy)
+	r, err := report.NewService(pgrepo.New(pool), report.Default, func() time.Time { return now }).Monthly(ctx, month, createdBy)
 	if err != nil {
 		return err
 	}

@@ -288,7 +288,7 @@ type MonitorEarnBetweenParams struct {
 }
 
 // The monitor reads the ledger only through the v_* views of migration 00006, plus its own
-// monitor_* tables (checked by internal/monitor/pgstore TestQueriesUseViewsOnly).
+// monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
 	row := q.db.QueryRow(ctx, monitorEarnBetween, arg.FromAt, arg.ToAt)

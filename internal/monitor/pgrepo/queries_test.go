@@ -1,4 +1,4 @@
-package pgstore_test
+package pgrepo_test
 
 import (
 	"os"
