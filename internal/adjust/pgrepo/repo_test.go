@@ -215,6 +215,34 @@ func TestDatabaseGuards(t *testing.T) {
 	}
 }
 
+// Decide writes only a pending row: a decision that arrives for a row already decided (the lock was
+// skipped or lost) is refused and leaves the stored decision as it was.
+func TestDecideRefusesDecidedRow(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	svc := services()
+	r, err := svc.Request(ctx, adjust.NewRequest{UserID: user(), Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := svc.Approve(ctx, r.ID, "staff-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := approved
+	late.Status, late.DecidedBy, late.DecisionReason, late.EntryID = adjust.StatusRejected, "staff-c", "not eligible", nil
+	err = newRepo().InTx(ctx, func(tx adjust.Tx) error {
+		_, err := tx.Decide(ctx, late)
+		return err
+	})
+	if err == nil {
+		t.Fatal("deciding an approved row again succeeded")
+	}
+	if n := count(t, `SELECT count(*) FROM adjustment_requests WHERE id = $1 AND status = 'approved' AND decided_by = 'staff-b' AND entry_id IS NOT NULL`, r.ID); n != 1 {
+		t.Errorf("stored decision changed")
+	}
+}
+
 // Two 600-point requests for one user at the same moment: the advisory lock makes the second see
 // the first, so exactly one applies at once and the other waits for a second person (Spec §6 sums).
 func TestConcurrentSmallRequestsRespectUserSum(t *testing.T) {
