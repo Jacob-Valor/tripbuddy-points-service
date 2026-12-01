@@ -43,6 +43,7 @@ type fakeLedger struct {
 	pingErr   error
 	eventErr  error
 	switchErr error
+	walletErr error
 	gotEvent  ledger.Event
 	gotUserID string
 	gotChange *killswitch.Change
@@ -58,7 +59,7 @@ func (f *fakeLedger) HandleEvent(_ context.Context, ev ledger.Event, _ []byte) (
 
 func (f *fakeLedger) Wallet(_ context.Context, userID string) (ledger.WalletView, error) {
 	f.gotUserID = userID
-	return ledger.WalletView{Balance: 10, Locked: 10}, nil
+	return ledger.WalletView{Balance: 10, Locked: 10}, f.walletErr
 }
 
 func (f *fakeLedger) Ping(context.Context) error { return f.pingErr }
@@ -399,6 +400,7 @@ func TestNotFoundIsEnveloped(t *testing.T) {
 	assertError(t, res, body, http.StatusNotFound, "NOT_FOUND")
 }
 
+// The same mapping holds on the event write path and on the app's wallet read.
 func TestLedgerErrorMapping(t *testing.T) {
 	busy := apperr.NewBusy(errors.New("lock timeout"))
 	tests := []struct {
@@ -411,12 +413,21 @@ func TestLedgerErrorMapping(t *testing.T) {
 		{"busy", busy, 503, "SERVICE_BUSY"},
 		{"unknown", errors.New("connection reset by peer"), 500, "INTERNAL_SERVER_ERROR"},
 	}
+	walletTok := token(t, jwtSecret, jwt.MapClaims{"sub": "user-42", "type": "access", "exp": time.Now().Add(time.Hour).Unix()})
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			res, body := serve(newServer(&fakeLedger{eventErr: tc.err}), eventRequest(validEvent, now, eventsSecret))
-			assertError(t, res, body, tc.status, tc.code)
-			if (tc.status == 503) != (res.Header().Get("Retry-After") != "") {
-				t.Errorf("Retry-After = %q", res.Header().Get("Retry-After"))
+			for route, c := range map[string]struct {
+				ledger *fakeLedger
+				req    *http.Request
+			}{
+				"event":  {&fakeLedger{eventErr: tc.err}, eventRequest(validEvent, now, eventsSecret)},
+				"wallet": {&fakeLedger{walletErr: tc.err}, walletRequest(walletTok)},
+			} {
+				res, body := serve(newServer(c.ledger), c.req)
+				assertError(t, res, body, tc.status, tc.code)
+				if (tc.status == 503) != (res.Header().Get("Retry-After") != "") {
+					t.Errorf("%s: Retry-After = %q", route, res.Header().Get("Retry-After"))
+				}
 			}
 		})
 	}

@@ -446,3 +446,69 @@ func TestCancelledStarterDoesNotFailWaiters(t *testing.T) {
 		t.Fatalf("waiter after the starter hung up: %v", err)
 	}
 }
+
+// An unreachable identity or a body that is not a key set refuses the token (logged), never panics
+// or trusts an empty set as valid.
+func TestFetchErrorsRefuse(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	garbage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) }))
+	defer garbage.Close()
+	k := newKey(t, "2026-11-1")
+	for url, wantLog := range map[string]string{closed.URL: "jwks fetch:", garbage.URL: "jwks decode:"} {
+		var buf bytes.Buffer
+		ks := auth.NewKeySet(url, issuer, 24*time.Hour, slog.New(slog.NewTextHandler(&buf, nil)))
+		ks.Now = func() time.Time { return t0 }
+		if _, err := ks.Verify(context.Background(), signEdDSA(t, k, staffClaims("s"))); !errors.Is(err, auth.ErrInvalid) {
+			t.Errorf("%s: err = %v", wantLog, err)
+		}
+		if !strings.Contains(buf.String(), wantLog) {
+			t.Errorf("log lacks %q:\n%s", wantLog, buf.String())
+		}
+	}
+}
+
+// Keys of another type, curve or size in the set are skipped, even when their x holds a real Ed25519
+// key; the EdDSA key beside them still verifies.
+func TestOtherKeyTypesSkipped(t *testing.T) {
+	good, rsa, x25519, short, noKid := newKey(t, "2026-11-1"), newKey(t, "2026-11-2"), newKey(t, "2026-11-3"), newKey(t, "2026-11-4"), newKey(t, "2026-11-5")
+	x := func(k testKey) string { return base64.RawURLEncoding.EncodeToString(k.pub) }
+	doc := `{"keys":[
+		{"kty":"RSA","kid":"2026-11-2","n":"AQAB","e":"AQAB","x":"` + x(rsa) + `"},
+		{"kty":"OKP","crv":"X25519","kid":"2026-11-3","x":"` + x(x25519) + `"},
+		{"kty":"OKP","crv":"Ed25519","kid":"2026-11-4","x":"` + x(short)[:20] + `"},
+		{"kty":"OKP","crv":"Ed25519","kid":"2026-11-6","x":"not base64!"},
+		{"kty":"OKP","crv":"Ed25519","x":"` + x(noKid) + `"},
+		{"kty":"OKP","crv":"Ed25519","kid":"2026-11-1","x":"` + x(good) + `"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(doc)) }))
+	defer srv.Close()
+	ks := auth.NewKeySet(srv.URL, issuer, 24*time.Hour, slog.New(slog.DiscardHandler))
+	ks.Now = func() time.Time { return t0 }
+	if _, err := ks.Verify(context.Background(), signEdDSA(t, good, staffClaims("s"))); err != nil {
+		t.Fatalf("Ed25519 key beside others: %v", err)
+	}
+	for _, k := range []testKey{rsa, x25519, short} {
+		if _, err := ks.Verify(context.Background(), signEdDSA(t, k, staffClaims("s"))); !errors.Is(err, auth.ErrInvalid) {
+			t.Errorf("kid %s accepted: %v", k.kid, err)
+		}
+	}
+}
+
+// A request whose caller has gone while it waits for the download in flight returns at once,
+// refused, instead of holding on until identity answers.
+func TestCancelledWaiterReturnsBeforeFetch(t *testing.T) {
+	k := newKey(t, "2026-11-1")
+	s := newJWKSServer(t, k)
+	s.slow.Store(true)
+	defer close(s.release)
+	clock := t0
+	ks := newKeySet(s, &clock)
+	tok := signEdDSA(t, k, staffClaims("s"))
+	go func() { _, _ = ks.Verify(context.Background(), tok) }()
+	waitFetches(t, s, 1)
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := ks.Verify(gone, tok); !errors.Is(err, auth.ErrInvalid) {
+		t.Errorf("cancelled waiter: %v", err)
+	}
+}
