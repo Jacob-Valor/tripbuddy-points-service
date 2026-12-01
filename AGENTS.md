@@ -131,7 +131,7 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Staff MFA (intent 0016): with
   `STAFF_REQUIRE_TOTP` (false) every call needs `totp` in `amr` (403 `MFA_REQUIRED`); approve,
   reject and turning a kill switch on need `auth_time` within `STEP_UP_MAX_AGE` (5m) (403
-  `STEP_UP_REQUIRED`); turning one off never does. Per staff user (`sub`, per pod, intent 0018),
+  `STEP_UP_REQUIRED`); turning one off never does. Per staff user (`sub`, per pod, intent 0021),
   checked after the token and before permissions and step-up: writes `STAFF_WRITES_PER_MINUTE`
   [10] with burst `STAFF_WRITE_BURST` [5], reads `STAFF_READS_PER_MINUTE` [120]; over it → 429
   `RATE_LIMIT_EXCEEDED` + `Retry-After`. Env: `ADMIN_DATABASE_URL` (role `points_admin`),
