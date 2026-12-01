@@ -237,7 +237,7 @@ export interface components {
             meta: Record<string, never>;
         };
         /**
-         * @description A permission in the staff token's bp claim; the route table in internal/adminapi/router.go.
+         * @description A permission in the staff token's bp claim; the route table in internal/server/staff/router.go.
          * @enum {unknown}
          */
         Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report";

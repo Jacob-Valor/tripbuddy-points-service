@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
 )
 
 func adminCall(method, path, body, secret string) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	authntest.SignRequest(r, secret, time.Now().Unix(), []byte(body))
+	authtest.SignRequest(r, secret, time.Now().Unix(), []byte(body))
 	return r
 }
 

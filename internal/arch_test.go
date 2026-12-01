@@ -56,13 +56,14 @@ func isPgx(path string) bool {
 	return path == "github.com/jackc/pgx/v5" || strings.HasPrefix(path, "github.com/jackc/pgx/v5/")
 }
 
-// Areas and their Postgres adapters. Generated sqlc packages sit inside the adapter that owns them.
+// Modules (areas) and their Postgres adapters. Generated sqlc packages sit inside the adapter that
+// owns them. A module's routes are its handler subpackage; internal/server only mounts them.
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
 		"internal/report"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgstore", "internal/platform/pgutil",
 		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgstore", "internal/monitor/notify",
-		"internal/platform/authn/pgnonces"}
+		"internal/auth/pgnonces"}
 )
 
 func isAdapter(path string) bool {
@@ -75,74 +76,105 @@ func isAdapter(path string) bool {
 }
 
 // forbidden is the table of import edges that must not exist, checked transitively (Deps): the
-// importer tree must not reach the imported tree by any path.
+// importer tree must not reach the imported tree by any path. unless names one importer tree the
+// row does not apply to (an agreed departure, ARCHITECTURE.md).
 var forbidden = []struct {
 	from, to string
 	why      string
+	unless   string
 }{
-	{"internal/api", "internal/monitor", "the API does not run the monitor"},
-	{"internal/earn", "internal/ledger", "earn rules are below the ledger"},
-	{"internal/earn", "internal/killswitch", "earn rules are pure"},
-	{"internal/earn", "internal/monitor", "earn rules are pure"},
-	{"internal/ledger", "internal/killswitch", "the ledger reads switches through its Switches port"},
-	{"internal/ledger", "internal/monitor", "the monitor watches the ledger, not the other way round"},
-	{"internal/killswitch", "internal/ledger", "kill switches are their own area"},
-	{"internal/killswitch", "internal/monitor", "kill switches are their own area"},
-	{"internal/monitor", "internal/ledger", "the monitor reads the ledger's views, not its code"},
-	{"internal/monitor", "internal/killswitch", "the monitor is its own area"},
-	{"internal/platform", "internal/earn", "platform code knows no domain"},
-	{"internal/platform", "internal/ledger", "platform code knows no domain"},
-	{"internal/platform", "internal/killswitch", "platform code knows no domain"},
-	{"internal/platform", "internal/monitor", "platform code knows no domain"},
-	{"internal/platform", "internal/api", "platform code knows no domain"},
-	{"internal/platform", "internal/config", "platform code knows no domain"},
-	{"internal/config", "internal/ledger", "config only reads the environment"},
-	{"internal/config", "internal/killswitch", "config only reads the environment"},
-	{"internal/api", "internal/adjust", "the public API does no staff work (cmd/admin does)"},
-	{"internal/ledger", "internal/adjust", "adjustments sit above the ledger"},
-	{"internal/killswitch", "internal/adjust", "kill switches are their own area"},
-	{"internal/monitor", "internal/adjust", "the monitor is its own area"},
-	{"internal/audit", "internal/ledger", "the audit log records, it knows no area"},
-	{"internal/audit", "internal/adjust", "the audit log records, it knows no area"},
-	{"internal/platform", "internal/adjust", "platform code knows no domain"},
-	{"internal/platform", "internal/audit", "platform code knows no domain"},
-	{"internal/config", "internal/adjust", "config only reads the environment"},
-	{"internal/api", "internal/adminapi", "the public API and the staff API are separate processes"},
-	{"internal/adminapi", "internal/api", "the public API and the staff API are separate processes"},
-	{"internal/platform", "internal/adminapi", "platform code knows no domain"},
-	{"internal/config", "internal/adminapi", "config only reads the environment"},
-	{"internal/report", "internal/ledger", "the report reads the ledger tables through its own queries"},
-	{"internal/report", "internal/adjust", "the report is its own area"},
-	{"internal/api", "internal/report", "reports are staff-only (cmd/admin)"},
-	{"internal/platform", "internal/report", "platform code knows no domain"},
-	{"internal/config", "internal/report", "config only reads the environment"},
-	{"internal/dashboard", "internal/ledger", "the dashboard server only serves files"},
-	{"internal/dashboard", "internal/adjust", "the dashboard server only serves files"},
-	{"internal/dashboard", "internal/killswitch", "the dashboard server only serves files"},
-	{"internal/dashboard", "internal/report", "the dashboard server only serves files"},
-	{"internal/dashboard", "internal/adminapi", "the staff API is its own process"},
-	{"internal/platform", "internal/dashboard", "platform code knows no domain"},
-	// Domains are siblings: none reaches another except through the edges the code needs (adjust →
+	{"internal/server/public", "internal/monitor", "the public API does not run the monitor", ""},
+	{"internal/server/public", "internal/adjust", "the public API does no staff work (cmd/admin does)", ""},
+	{"internal/server/public", "internal/report", "reports are staff-only (cmd/admin)", ""},
+	{"internal/server/public", "internal/server/staff", "the public API and the staff API are separate processes", ""},
+	{"internal/server/staff", "internal/server/public", "the public API and the staff API are separate processes", ""},
+	// Modules are siblings: none reaches another except through the edges the code needs (adjust →
 	// ledger/audit/earn, killswitch → audit/earn, ledger → earn, report → earn). The rest are denied
 	// in both directions.
-	{"internal/audit", "internal/killswitch", "the audit log records, it knows no area"},
-	{"internal/audit", "internal/report", "the audit log records, it knows no area"},
-	{"internal/audit", "internal/monitor", "the audit log records, it knows no area"},
-	{"internal/audit", "internal/earn", "the audit log records, it knows no area"},
-	{"internal/report", "internal/killswitch", "the report is its own area"},
-	{"internal/report", "internal/monitor", "the report is its own area"},
-	{"internal/report", "internal/audit", "the report is its own area"},
-	{"internal/adjust", "internal/monitor", "adjustments are their own area"},
-	{"internal/adjust", "internal/killswitch", "adjustments are their own area"},
-	{"internal/adjust", "internal/report", "adjustments are their own area"},
-	{"internal/ledger", "internal/audit", "the ledger knows no staff audit"},
-	{"internal/ledger", "internal/report", "the ledger knows no report"},
-	{"internal/killswitch", "internal/report", "kill switches are their own area"},
-	{"internal/monitor", "internal/audit", "the monitor is its own area"},
-	{"internal/monitor", "internal/report", "the monitor is its own area"},
-	{"internal/earn", "internal/audit", "earn rules are pure"},
-	{"internal/earn", "internal/adjust", "earn rules are pure"},
-	{"internal/earn", "internal/report", "earn rules are pure"},
+	{"internal/earn", "internal/ledger", "earn rules are below the ledger", ""},
+	{"internal/earn", "internal/killswitch", "earn rules are pure", ""},
+	{"internal/earn", "internal/monitor", "earn rules are pure", ""},
+	{"internal/earn", "internal/audit", "earn rules are pure", ""},
+	{"internal/earn", "internal/adjust", "earn rules are pure", ""},
+	{"internal/earn", "internal/report", "earn rules are pure", ""},
+	{"internal/ledger", "internal/killswitch", "the ledger reads switches through its Switches port", ""},
+	{"internal/ledger", "internal/monitor", "the monitor watches the ledger, not the other way round", ""},
+	{"internal/ledger", "internal/adjust", "adjustments sit above the ledger", ""},
+	{"internal/ledger", "internal/audit", "the ledger knows no staff audit", ""},
+	{"internal/ledger", "internal/report", "the ledger knows no report", ""},
+	{"internal/killswitch", "internal/ledger", "kill switches are their own area", ""},
+	{"internal/killswitch", "internal/monitor", "kill switches are their own area", ""},
+	{"internal/killswitch", "internal/adjust", "kill switches are their own area", ""},
+	{"internal/killswitch", "internal/report", "kill switches are their own area", ""},
+	{"internal/monitor", "internal/ledger", "the monitor reads the ledger's views, not its code", ""},
+	{"internal/monitor", "internal/killswitch", "the monitor is its own area", ""},
+	{"internal/monitor", "internal/adjust", "the monitor is its own area", ""},
+	{"internal/monitor", "internal/audit", "the monitor is its own area", ""},
+	{"internal/monitor", "internal/report", "the monitor is its own area", ""},
+	{"internal/audit", "internal/ledger", "the audit log records, it knows no area", ""},
+	{"internal/audit", "internal/adjust", "the audit log records, it knows no area", ""},
+	{"internal/audit", "internal/killswitch", "the audit log records, it knows no area", ""},
+	{"internal/audit", "internal/report", "the audit log records, it knows no area", ""},
+	{"internal/audit", "internal/monitor", "the audit log records, it knows no area", ""},
+	{"internal/audit", "internal/earn", "the audit log records, it knows no area", ""},
+	{"internal/report", "internal/ledger", "the report reads the ledger tables through its own queries", ""},
+	{"internal/report", "internal/adjust", "the report is its own area", ""},
+	{"internal/report", "internal/killswitch", "the report is its own area", ""},
+	{"internal/report", "internal/monitor", "the report is its own area", ""},
+	{"internal/report", "internal/audit", "the report is its own area", ""},
+	{"internal/adjust", "internal/monitor", "adjustments are their own area", ""},
+	{"internal/adjust", "internal/killswitch", "adjustments are their own area", ""},
+	{"internal/adjust", "internal/report", "adjustments are their own area", ""},
+	// A module never mounts its own routes: internal/server does.
+	{"internal/earn", "internal/server", "modules do not mount routes", ""},
+	{"internal/ledger", "internal/server", "modules do not mount routes", ""},
+	{"internal/killswitch", "internal/server", "modules do not mount routes", ""},
+	{"internal/monitor", "internal/server", "modules do not mount routes", ""},
+	{"internal/adjust", "internal/server", "modules do not mount routes", ""},
+	{"internal/audit", "internal/server", "modules do not mount routes", ""},
+	{"internal/report", "internal/server", "modules do not mount routes", ""},
+	// Shared layers (platform, auth, clients) know no module. platform/config reads the environment and
+	// checks values with monitor.Default, auth.KeySetMaxAge and two client validators: a listed departure.
+	{"internal/platform", "internal/earn", "platform code knows no module", "internal/platform/config"}, // through monitor.Default
+	{"internal/platform", "internal/ledger", "platform code knows no module", ""},
+	{"internal/platform", "internal/killswitch", "platform code knows no module", ""},
+	{"internal/platform", "internal/monitor", "platform code knows no module", "internal/platform/config"},
+	{"internal/platform", "internal/adjust", "platform code knows no module", ""},
+	{"internal/platform", "internal/audit", "platform code knows no module", ""},
+	{"internal/platform", "internal/report", "platform code knows no module", ""},
+	{"internal/platform", "internal/server", "platform code knows no module", ""},
+	{"internal/platform", "internal/dashboard", "platform code knows no module", ""},
+	{"internal/platform", "internal/auth", "platform is below auth", "internal/platform/config"},
+	{"internal/platform", "internal/clients", "platform is below the clients", "internal/platform/config"},
+	{"internal/auth", "internal/earn", "token code knows no module", ""},
+	{"internal/auth", "internal/ledger", "token code knows no module", ""},
+	{"internal/auth", "internal/killswitch", "token code knows no module", ""},
+	{"internal/auth", "internal/monitor", "token code knows no module", ""},
+	{"internal/auth", "internal/adjust", "token code knows no module", ""},
+	{"internal/auth", "internal/audit", "token code knows no module", ""},
+	{"internal/auth", "internal/report", "token code knows no module", ""},
+	{"internal/auth", "internal/server", "token code knows no module", ""},
+	{"internal/auth", "internal/clients", "token code calls no outside system", ""},
+	{"internal/auth", "internal/platform/config", "config is read in cmd/* and passed in", ""},
+	{"internal/clients", "internal/earn", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/ledger", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/killswitch", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/monitor", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/adjust", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/audit", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/report", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/server", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/auth", "a client wraps one outside system", ""},
+	{"internal/clients", "internal/platform/config", "config is read in cmd/* and passed in", ""},
+	{"internal/platform/config", "internal/ledger", "config only reads the environment", ""},
+	{"internal/platform/config", "internal/killswitch", "config only reads the environment", ""},
+	{"internal/platform/config", "internal/adjust", "config only reads the environment", ""},
+	{"internal/platform/config", "internal/report", "config only reads the environment", ""},
+	{"internal/dashboard", "internal/ledger", "the dashboard server only serves files", ""},
+	{"internal/dashboard", "internal/adjust", "the dashboard server only serves files", ""},
+	{"internal/dashboard", "internal/killswitch", "the dashboard server only serves files", ""},
+	{"internal/dashboard", "internal/report", "the dashboard server only serves files", ""},
+	{"internal/dashboard", "internal/server", "the dashboard server only serves files", ""},
 }
 
 // TestOnlyDashboardEmbedsWeb: the built app (package web) goes into cmd/dashboard only, so the
@@ -165,7 +197,7 @@ func TestForbiddenEdges(t *testing.T) {
 	for _, e := range forbidden {
 		found := false
 		for name, p := range pkgs {
-			if !under(name, e.from) {
+			if !under(name, e.from) || (e.unless != "" && under(name, e.unless)) {
 				continue
 			}
 			found = true
@@ -222,11 +254,11 @@ func TestOnlyCmdWiresAdapters(t *testing.T) {
 // TestNoTestHelpersInBinaries: testpg (and testcontainers) never reach non-test code.
 func TestNoTestHelpersInBinaries(t *testing.T) {
 	for name, p := range listPackages(t) {
-		if under(name, "internal/testpg") {
+		if under(name, "internal/platform/testpg") {
 			continue
 		}
 		for _, dep := range p.Deps {
-			if under(dep, "internal/testpg") || strings.HasPrefix(dep, "github.com/testcontainers/") {
+			if under(dep, "internal/platform/testpg") || strings.HasPrefix(dep, "github.com/testcontainers/") {
 				t.Errorf("%s depends on %s", name, dep)
 			}
 		}

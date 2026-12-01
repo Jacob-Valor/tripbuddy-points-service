@@ -15,7 +15,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }

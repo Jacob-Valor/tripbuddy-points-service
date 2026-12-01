@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/clients/github"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/clients/telegram"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telegram"
 )
 
-// Bot is the slice of platform/telegram.Client the monitor uses.
+// Bot is the slice of clients/telegram.Client the monitor uses.
 type Bot interface {
 	SendMessage(ctx context.Context, m telegram.SendMessage) (telegram.Message, error)
 	EditMessageText(ctx context.Context, chatID, messageID int64, text string) error
@@ -26,7 +26,7 @@ type Bot interface {
 	GetUpdates(ctx context.Context, offset int64, wait time.Duration) ([]telegram.Update, error)
 }
 
-// SMS is the slice of platform/telbiz.Client the monitor uses.
+// SMS is the slice of clients/telbiz.Client the monitor uses.
 type SMS interface {
 	SendSMS(ctx context.Context, phone, message string) error
 }

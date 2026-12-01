@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 )
 
 const (

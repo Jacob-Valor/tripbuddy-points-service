@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }

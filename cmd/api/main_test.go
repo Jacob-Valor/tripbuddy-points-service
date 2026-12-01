@@ -15,13 +15,14 @@ import (
 	"testing"
 	"time"
 
+	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
+
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }
@@ -171,8 +172,8 @@ func TestShutdownDrainsInFlightRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set(api.HeaderEventID, "e1")
-	authntest.SignRequest(req, cfg.EventsSecret, ts, []byte(body))
+	req.Header.Set(ledgerhttp.HeaderEventID, "e1")
+	authtest.SignRequest(req, cfg.EventsSecret, ts, []byte(body))
 	type result struct {
 		status int
 		err    error

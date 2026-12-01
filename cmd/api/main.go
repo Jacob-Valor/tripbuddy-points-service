@@ -9,17 +9,17 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/pgnonces"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/pgnonces"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/server/public"
 )
 
 func main() {
@@ -51,7 +51,7 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	repo := killswitchpg.New(pool)
 	switches := killswitch.NewService(repo, nil)
 	svc := ledger.NewService(ledgerpg.New(pool), repo, earn.Default, nil)
-	handler := api.NewRouter(api.Deps{
+	handler := public.NewRouter(public.Deps{
 		Ledger: svc, KillSwitches: switches, Ping: pool.Ping, Log: log,
 		Tokens: tokenVerifier(cfg, log), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
 		Nonces: pgnonces.New(pool),
@@ -61,11 +61,11 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 
 // tokenVerifier follows config.Config.UsesJWKS: EdDSA via the JWKS for one issuer, else the HS256
 // secret (TechStack T4 transition: once JWKS_URL is set, HS256 tokens are refused).
-func tokenVerifier(cfg config.Config, log *slog.Logger) api.TokenVerifier {
+func tokenVerifier(cfg config.Config, log *slog.Logger) auth.Tokens {
 	if cfg.UsesJWKS() {
-		return authn.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log)
+		return auth.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log)
 	}
-	return authn.HS256(cfg.JWTSecret)
+	return auth.HS256(cfg.JWTSecret)
 }
 
 func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {

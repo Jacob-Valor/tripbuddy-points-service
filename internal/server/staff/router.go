@@ -1,0 +1,159 @@
+// Package staff mounts the staff API behind the points dashboard (cmd/admin): each module's staff
+// handlers behind auth.StaffGuard. Every route needs a backend staff token (EdDSA, aud
+// points-dashboard) with the route's bp.* permission; the actor is always the token's subject, and
+// each subject has its own read and write budget (Limits). /me is served here: it reports the
+// policy of several modules at once.
+package staff
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
+	adjusthttp "github.com/paperplanehq/tripbuddy-points-service/internal/adjust/handler"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	killswitchhttp "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/handler"
+	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
+	monitorhttp "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/handler"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
+	reporthttp "github.com/paperplanehq/tripbuddy-points-service/internal/report/handler"
+)
+
+// Policy is the settings the services behind Deps were built with; cmd/admin passes the same values
+// to both, and /me tells the dashboard exactly these.
+type Policy struct {
+	Adjust adjust.Settings
+	Earn   earn.Settings // what the ledger runs with
+	Report report.Settings
+}
+
+// Limits are the per-staff-user budgets, keyed by the verified token's sub: one for writes
+// (anything but GET and HEAD), one for reads, on the Deps.Now clock. The buckets live in this
+// process, so with 2 replicas a user gets up to twice each budget; accepted, as the staff ingress
+// also caps 5 rps. Unauthenticated calls never reach them (the ingress limits those).
+type Limits struct {
+	Writes ratelimit.Rule
+	Reads  ratelimit.Rule
+}
+
+// StaffAuth is how strongly staff must have proved who they are (T36, ID13).
+type StaffAuth struct {
+	// RequireTOTP refuses every staff token whose amr lacks totp (STAFF_REQUIRE_TOTP).
+	RequireTOTP bool
+	// StepUpMaxAge is the oldest auth_time accepted for a step-up action (STEP_UP_MAX_AGE).
+	StepUpMaxAge time.Duration
+}
+
+type Deps struct {
+	Tokens       auth.Tokens
+	Staff        StaffAuth
+	Now          func() time.Time // the clock auth_time is measured against
+	Adjustments  adjusthttp.Adjustments
+	Policy       Policy
+	Wallets      ledgerhttp.Wallets
+	KillSwitches killswitchhttp.Switches
+	Alerts       monitorhttp.Alerts
+	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
+	Limits       Limits
+	Ping         func(ctx context.Context) error
+	Log          *slog.Logger
+}
+
+func NewRouter(d Deps) http.Handler {
+	g := &auth.StaffGuard{Tokens: d.Tokens, RequireTOTP: d.Staff.RequireTOTP, StepUpMaxAge: d.Staff.StepUpMaxAge, Now: d.Now, Log: d.Log}
+	l := limiter{writes: ratelimit.New(d.Limits.Writes, d.Now), reads: ratelimit.New(d.Limits.Reads, d.Now), log: d.Log}
+	adjustments := adjusthttp.Staff{Adjustments: d.Adjustments, Log: d.Log}
+	switches := killswitchhttp.Staff{Switches: d.KillSwitches, Guard: g, Log: d.Log}
+	wallets := ledgerhttp.Staff{Wallets: d.Wallets, Log: d.Log}
+	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
+	reports := reporthttp.Staff{Reports: d.Reports, Log: d.Log}
+
+	r := chi.NewRouter()
+	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
+	r.NotFound(httpx.NotFound)
+	r.MethodNotAllowed(httpx.MethodNotAllowed)
+	r.Get("/healthz", httpx.Healthz(d.Log, d.Ping))
+
+	r.Route("/api/v1/admin", func(r chi.Router) {
+		r.Use(g.Require, l.limit)
+		r.With(g.Need(auth.PermRead)).Get("/me", me(d.Policy))
+		r.With(g.Need(auth.PermRead)).Get("/adjustments", adjustments.List)
+		r.With(g.Need(auth.PermRead)).Get("/adjustments/{id}", adjustments.Get)
+		r.With(g.Need(auth.PermAdjust)).Post("/adjustments", adjustments.Create)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/approve", adjustments.Approve)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/reject", adjustments.Reject)
+		r.With(g.Need(auth.PermRead)).Get("/kill-switches", switches.List)
+		r.With(g.Need(auth.PermKillSwitch)).Put("/kill-switches/{key}", switches.Put)
+		r.With(g.Need(auth.PermRead)).Get("/wallets/{userID}", wallets.GetWallet)
+		r.With(g.Need(auth.PermRead)).Get("/alerts", alerts.List)
+		r.With(g.Need(auth.PermReport)).Get("/reports", reports.List)
+		r.With(g.Need(auth.PermReport)).Get("/reports/{month}.csv", reports.Download)
+	})
+	return r
+}
+
+type limiter struct {
+	writes, reads *ratelimit.Limiter
+	log           *slog.Logger
+}
+
+// limit spends one token of the caller's read or write budget; it runs after the staff guard, so
+// the key is a verified subject. A request refused for permission or step-up still spends its token.
+func (l limiter) limit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lim, budget := l.writes, "write"
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			lim, budget = l.reads, "read"
+		}
+		sub := auth.Staff(r.Context()).Subject
+		if ok, wait := lim.Allow(sub); !ok {
+			l.log.WarnContext(r.Context(), "staff rate limited", slog.String("staff", sub), slog.String("budget", budget),
+				slog.Duration("retry_after", wait), slog.String("request_id", httpx.RequestID(r.Context())))
+			httpx.TooManyRequests(w, r, wait)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// settingsView is the policy the dashboard shows staff before the server enforces it. Each value is
+// the one the services run with (Deps.Policy), or the adjust and audit constants.
+type settingsView struct {
+	ApprovalThreshold int   `json:"approval_threshold"`
+	MaxAmount         int   `json:"max_amount"`
+	MinReasonLen      int   `json:"min_reason_len"`
+	PointValueLAK     int64 `json:"point_value_lak"`
+	LockDays          int   `json:"lock_days"`
+}
+
+type meView struct {
+	Subject     string       `json:"subject"`
+	Permissions []string     `json:"permissions"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+	Settings    settingsView `json:"settings"`
+}
+
+func me(p Policy) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := auth.Staff(r.Context())
+		perms := c.Permissions
+		if perms == nil {
+			perms = []string{}
+		}
+		httpx.WriteSuccess(w, r, http.StatusOK, meView{Subject: c.Subject, Permissions: perms, ExpiresAt: c.ExpiresAt, Settings: settingsView{
+			ApprovalThreshold: p.Adjust.ApprovalThreshold,
+			MaxAmount:         adjust.MaxAmount,
+			MinReasonLen:      audit.MinReasonLen,
+			PointValueLAK:     p.Report.PointValueLAK,
+			LockDays:          int(p.Earn.PostLock / (24 * time.Hour)),
+		}}, "Staff session")
+	}
+}

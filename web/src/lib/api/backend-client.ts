@@ -4,7 +4,7 @@ import { readEnvelope } from "./errors";
 // tripbuddy-backend auth (existing: /auth/login, /auth/refresh) and the T4 staff-token exchange
 // [proposal, backend work]: a backend access token becomes a short-lived EdDSA token for this
 // dashboard (`expires_in` says how long). AUDIENCE is what the exchange asks for and what claimsOf
-// requires in the token (the staff API's own is internal/adminapi.Audience).
+// requires in the token (the staff API's own is internal/auth.StaffAudience).
 export const AUDIENCE = "points-dashboard";
 
 export type BackendTokens = { access_token: string; refresh_token: string; expires_in: number };

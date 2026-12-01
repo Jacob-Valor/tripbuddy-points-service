@@ -35,11 +35,12 @@ flowchart LR
     svc --> pg[(Postgres: point_entries, wallets, post_decisions, inbound_events, user_status, earn_eligibility, fraud_write_offs)]
 ```
 
-Inside the service, one package per area: `internal/api` (HTTP) → `internal/ledger` (money rules,
-one transaction per write) → `internal/ledger/pgrepo` (sqlc package `ledgerdb`) → Postgres.
-`internal/earn` holds the pure earn rules; `internal/killswitch` the switches (adapter
-`pgrepo/killswitchdb`); `internal/monitor` the alert rules (adapter `pgstore/monitordb`, reading the
-ledger only through `v_*` views).
+Inside the service, module first (folder map: [ARCHITECTURE.md](ARCHITECTURE.md)): a route in
+`internal/ledger/handler` (mounted by `internal/server/public` behind a guard from `internal/auth`)
+→ `internal/ledger` (money rules, one transaction per write) → `internal/ledger/pgrepo` (sqlc package
+`ledgerdb`) → Postgres. `internal/earn` holds the pure earn rules; `internal/killswitch` the switches
+(adapter `pgrepo/killswitchdb`); `internal/monitor` the alert rules (adapter `pgstore/monitordb`,
+reading the ledger only through `v_*` views).
 
 ## Quick start
 
@@ -105,7 +106,7 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 The API refuses to start if a secret is shorter than 32 characters, still contains `change-me`, or
 if both secrets are equal. Generate one with `openssl rand -hex 32`.
 
-Staff API (`cmd/admin`, `make run-admin`) reads its own set (`internal/config/admin.go`):
+Staff API (`cmd/admin`, `make run-admin`) reads its own set (`internal/platform/config/admin.go`):
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
@@ -182,7 +183,7 @@ govulncheck). How agents are gated (hooks, permissions, pre-push, managed settin
 
 ## Endpoints
 
-Every `/internal/*` route sits behind one signature guard (`internal/api/signed.go`): HMAC over
+Every `/internal/*` route sits behind one signature guard (`internal/auth/signed_guard.go`): HMAC over
 method, path and query, `X-Timestamp` (±300 s), single-use `X-Nonce` and the body hash, the same
 recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/sign.sh`).
 
@@ -233,18 +234,19 @@ cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcil
 cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
-internal/api              router; one file per feature (events, wallet, feed, admin_switches); signed.go guards /internal
-internal/adminapi         staff API: auth (aud points-dashboard, bp.*), adjustments, switches, wallets, alerts, reports
+internal/server/public    mounts cmd/api's routes (the signed table guards /internal); no route logic
+internal/server/staff     mounts cmd/admin's routes behind the staff guard; /me and the per-user limit
+internal/<module>/handler a module's HTTP routes (ledger, killswitch, adjust, monitor, report)
 internal/adjust, audit    adjustments with a second approver; append-only audit log (pgrepo + adjustdb/auditdb)
 internal/report           Spec D.9 monthly report (pgstore + reportdb)
 internal/dashboard        static server for web/dist: SPA fallback, cache, CSP, /config.json
-internal/config           env loading: api, admin, report, dashboard, migrate + reconcile + retention, monitor
 internal/earn             earn rules (pure)
 internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention; pgrepo (+ ledgerdb, sqlc)
 internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
-internal/monitor          alert rules and lifecycle (pure); pgstore (+ monitordb, sqlc) reads v_* views
-internal/platform         authn (HS256, JWKS EdDSA, HMAC + nonces; pgnonces + noncedb), httpx (envelope, middleware), pgutil, contract, telegram, telbiz
-internal/testpg           testcontainers Postgres for integration tests
+internal/monitor          alert rules and lifecycle (pure); pgstore (+ monitordb, sqlc) reads v_* views; notify
+internal/auth             token code: HS256, JWKS EdDSA, HMAC + nonces (pgnonces + noncedb); user, signed and staff guards
+internal/clients          telegram, telbiz, github
+internal/platform         config (env loading), apperr, httpx (envelope, middleware), pgutil, ratelimit, serve, contract, testpg
 internal/arch_test.go     forbidden import edges between packages
 …/*db                     sqlc output (generated, never edit)
 contracts/                OpenAPI for both processes, event schemas, pinned upstream (backend) copy

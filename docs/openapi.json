@@ -357,7 +357,7 @@
         "type": "object"
       },
       "Permission": {
-        "description": "A permission in the staff token's bp claim; the route table in internal/adminapi/router.go.",
+        "description": "A permission in the staff token's bp claim; the route table in internal/server/staff/router.go.",
         "enum": [
           "bp.read",
           "bp.adjust",

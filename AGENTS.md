@@ -122,8 +122,8 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `JWKS_STALE_IF_ERROR`, default 24h, ID6) (secrets ≥ 32 chars, distinct, no
   `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
   `cmd/migrate`), `DB_MAX_CONNS`, `PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` (optional). Monitor env
-  (`internal/config/monitor.go`): `ops/monitor.md`.
-- Staff API (`cmd/admin`, port 8081, `internal/adminapi`, intent 0007): `/api/v1/admin/{me,
+  (`internal/platform/config/monitor.go`): `ops/monitor.md`.
+- Staff API (`cmd/admin`, port 8081, `internal/server/staff`, intent 0007): `/api/v1/admin/{me,
   adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts,
   reports, reports/{YYYY-MM}.csv}`.
   EdDSA staff token only (`iss` = `JWT_ISSUER`, `kid` `YYYY-MM-<n>`, 30 s leeway, `sid` required;
@@ -146,36 +146,45 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   90 days, > 0); also deletes expired `request_nonces`.
 
 ### Architecture
-One package per area; each area owns its rules, its port and its Postgres adapter.
+Module first, then layer (Paper Plane `architecture.md`; folder map and departures in
+[ARCHITECTURE.md](ARCHITECTURE.md), intent 0020). Each module owns its rules, its routes and its
+Postgres adapter.
 - `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/report` monthly report job, `cmd/migrate`
   migrations (`up|down|status|roles`), `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger
   check, `cmd/retention` inbound payload retention, `cmd/dashboard` points dashboard static server
   (`internal/dashboard`; the app is `web/`, embedded from `web/dist` by `web/embed.go`; only
   `cmd/dashboard` may import `web`). Wiring only:
   config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
-- `internal/config`: `api.go` (`Load`), `admin.go` (`LoadAdmin`), `report.go` (`LoadReport`),
-  `dashboard.go` (`LoadDashboard`: `BACKEND_URL`, `ENVIRONMENT`, `PORT` 8082; all
-  public, sent to the browser as `/config.json`), `migrate.go` (`LoadMigrate`, `LoadReconcile`, `LoadRetention`),
-  `monitor.go` (`LoadMonitor` and its validation).
-- `internal/api`: router and one file per feature (`events.go`, `wallet.go`, `admin_switches.go`,
-  `feed.go`); `signed.go` is the one guard (`requireSigned`) every `/internal` route is mounted
-  behind: it verifies with the route's secret, caps the body, records the nonce and hands the
-  verified body to the handler (`signedBody`). Add an internal route to the `signed` table in
-  `router.go`, never with `r.Get`/`r.Post` (`TestInternalRoutesRequireSignature` walks the router).
-  `internal/adminapi`: staff router
-  (`router.go`: auth, permissions) and `handlers.go`. Business errors are one type,
-  `platform/apperr` (a Kind: Invalid 422, NotFound 404, Forbidden 403, Conflict 409, Busy 503), and one
-  `httpx.Fail` answers them for both APIs; adapters turn a retryable database error into Busy with
-  `pgutil.Busy`. `internal/platform`: authn (JWT HS256, JWKS EdDSA, HMAC with nonces; `authntest` signs for tests; `authn/pgnonces` is its nonce store), httpx (envelope, request
-  log, panic recovery, `Fail`, `TooManyRequests`, `Healthz`), ratelimit (in-memory token bucket per key, idle keys dropped), pgutil (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`, retryable
-  errors; adapters and `cmd/*` only), serve (HTTP server timeouts, listen and graceful shutdown for `cmd/api`, `cmd/admin`, `cmd/dashboard`), telegram, telbiz and github (HTTP clients; base URLs are config's env defaults).
-- Areas (pure rules, no `net/http`, SQL or pgx): `internal/earn`; `internal/ledger` (posting,
-  wallet, `Reconcile`, `Feed`, `ApplyAdjustment`); `internal/killswitch` (keys, validation, List/Set);
-  `internal/monitor` (rules, alert lifecycle, message texts; `internal/monitor/notify` delivers: Telegram, SMS, GitHub dispatch); `internal/adjust` (staff adjustments, second
-  approver); `internal/audit` (audit entry and its checks); `internal/report` (Spec D.9 report).
+- Modules (`internal/<module>`): the package itself is the service, pure rules (no `net/http`, SQL or
+  pgx); `handler/` its HTTP routes; `pgrepo/` or `pgstore/` its repository with its sqlc package.
+  `earn` (rules only); `ledger` (posting, wallet, `Reconcile`, `Feed`, `ApplyAdjustment`; routes:
+  events, feed, wallet, staff wallet); `killswitch` (keys, validation, List/Set; routes: signed
+  internal and staff); `monitor` (rules, alert lifecycle, message texts; `notify` delivers through
+  the clients; route: staff alerts); `adjust` (staff adjustments, second approver; routes: staff);
+  `audit` (audit entry and its checks); `report` (Spec D.9 report; routes: staff list, CSV).
+- `internal/server/public` (cmd/api) and `internal/server/staff` (cmd/admin) only mount the modules'
+  handlers behind their guards; `staff` also serves `/me` (policy of several modules) and the
+  per-user rate limit. Add an internal route to the `signed` table in `public/router.go`, never with
+  `r.Get`/`r.Post` (`TestInternalRoutesRequireSignature` walks the router).
+- `internal/auth`: the one place for token code. HS256 and JWKS EdDSA tokens, HMAC with nonces
+  (`pgnonces` + `noncedb` is the nonce store; `authtest` signs for tests), and the guards:
+  `RequireUser` (app token, `UserID`), `RequireSigned` (verifies with the route's secret, caps the
+  body, records the nonce, hands the verified body to the handler as `SignedBody`) and
+  `StaffGuard` (`Require`, `Need`, `StepUp`, `FreshAuth`; actor `auth.Staff(ctx).Subject`).
+- `internal/clients`: `telegram`, `telbiz`, `github` (HTTP clients; base URLs are config's env defaults).
+- `internal/platform`: `config` (`api.go` `Load`, `admin.go` `LoadAdmin`, `report.go` `LoadReport`,
+  `dashboard.go` `LoadDashboard`: `BACKEND_URL`, `ENVIRONMENT`, `PORT` 8082, all public, sent to the
+  browser as `/config.json`; `migrate.go` `LoadMigrate`, `LoadReconcile`, `LoadRetention`;
+  `monitor.go` `LoadMonitor` and its validation), `apperr` (a Kind: Invalid 422, NotFound 404,
+  Forbidden 403, Conflict 409, Busy 503), `httpx` (envelope, request log, panic recovery, `Fail`
+  answers every business error for both APIs, `TooManyRequests`, `Healthz`, request helpers
+  `FieldErr`, `QueryInt`, `Decode`), `ratelimit` (in-memory token bucket per key, idle keys
+  dropped), `pgutil` (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`; adapters turn a
+  retryable database error into Busy with `pgutil.Busy`; adapters and `cmd/*` only), `serve` (HTTP
+  server timeouts, listen and graceful shutdown), `contract`, `testpg` (tests only).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
   `internal/monitor/pgstore`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
-  `internal/report/pgstore`, `internal/platform/authn/pgnonces`. Each has its own sqlc package
+  `internal/report/pgstore`, `internal/auth/pgnonces`. Each has its own sqlc package
   (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `noncedb`) generated from
   `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,nonces}.sql`. Only `cmd/*` and other adapters
   import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
@@ -183,12 +192,14 @@ One package per area; each area owns its rules, its port and its Postgres adapte
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
   `v_wallet_ledger_mismatch` (migration 00006) plus its own `monitor_*` tables; a test fails if
   `db/queries/monitor.sql` names anything else.
-- `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): api ↛
-  adapters, pgutil, monitor or adjust; earn ↛ ledger, killswitch, monitor; ledger ↛ killswitch,
-  monitor, adjust; killswitch ↛ ledger, monitor, adjust; monitor ↛ ledger, killswitch, adjust;
-  audit ↛ ledger, adjust; report ↛ ledger, adjust; api ↛ report, adminapi; platform ↛ any area, api or config; config ↛ any area except `monitor` (`monitor.Default` is the one source of the monitor timing defaults). Also: areas stay
-  pure, only `cmd/*` and adapters wire adapters, `testpg` never reaches a binary. Add an edge to
-  the table, not a comment.
+- `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): modules
+  are siblings and reach one another only through the edges the code needs (adjust → ledger, audit,
+  earn; killswitch → audit, earn; ledger → earn; report → earn); no module imports
+  `internal/server`; `platform`, `auth` and `clients` import no module (one listed departure:
+  `platform/config` checks values with `monitor.Default`, `auth.KeySetMaxAge` and two client
+  validators); public ↛ staff and back. Also: modules stay pure, only `cmd/*` and adapters wire
+  adapters (so a handler never reaches pgx), `testpg` never reaches a binary. Add an edge to the
+  table, not a comment.
 - Kill switches: the ledger asks a narrow `Switches` port **before** the event transaction; an
   earn switched off is `paused` (post decided, never paid later). A switch applies to events
   received after its change commits; an event racing the change may still earn.

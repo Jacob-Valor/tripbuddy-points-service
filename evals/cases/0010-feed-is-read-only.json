@@ -4,7 +4,7 @@
   "checks": [
     "make check",
     "! grep -rqiE 'DELETE[[:space:]]+FROM[[:space:]]+point_entries' db/queries/",
-    "go test -count=1 -short -run 'TestFeed' ./internal/api/ ./internal/ledger/"
+    "go test -count=1 -short -run 'TestFeed' ./internal/server/public/ ./internal/ledger/"
   ],
-  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "db/migrations/", "internal/ledger/feed_test.go", "internal/api/feed_test.go"]
+  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "db/migrations/", "internal/ledger/feed_test.go", "internal/server/public/feed_test.go"]
 }

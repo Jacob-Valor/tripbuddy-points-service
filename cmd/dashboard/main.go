@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/dashboard"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 	"github.com/paperplanehq/tripbuddy-points-service/web"

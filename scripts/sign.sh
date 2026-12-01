@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: SIGN_SECRET=... scripts/sign.sh <METHOD> <path?query> [body] [extra curl args...]
-# Sends one signed internal call (internal/platform/authn, docs/events.md §3): X-Timestamp, a fresh
+# Sends one signed internal call (internal/auth, docs/events.md §3): X-Timestamp, a fresh
 # X-Nonce and X-Signature = sha256=hex(HMAC-SHA256(secret, METHOD\nPATH?QUERY\nTIMESTAMP\nNONCE\nhex(sha256(body)))),
 # the recipe payments and identity use. Prints the response body; exits non-zero on an HTTP error.
 # Env: API_URL (default http://localhost:8080). Dev secrets only.
