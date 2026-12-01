@@ -55,5 +55,5 @@ sql:
     gen:
       go:
         package: noncedb
-        out: internal/platform/authn/pgnonces/noncedb
+        out: internal/auth/pgnonces/noncedb
         sql_package: pgx/v5

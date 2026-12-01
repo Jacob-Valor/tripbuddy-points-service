@@ -26,7 +26,7 @@ const (
 // Settings: one admin is enough up to and including ApprovalThreshold points. A request needs a
 // second person when it, or the sum it makes per user over a rolling 24 h or per requester per Lao
 // day, goes above the threshold (Spec §6; amounts counted in both directions, rejected requests
-// excluded). The value comes from ADJUST_APPROVAL_THRESHOLD (internal/config), the one default.
+// excluded). The value comes from ADJUST_APPROVAL_THRESHOLD (internal/platform/config), the one default.
 type Settings struct {
 	ApprovalThreshold int
 }

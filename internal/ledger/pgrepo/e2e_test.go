@@ -13,23 +13,25 @@ import (
 	"testing"
 	"time"
 
+	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
+
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/api"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/pgnonces"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/authntest"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn/pgnonces"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/server/public"
 )
 
 // Test-only keys.
@@ -44,12 +46,12 @@ func switches(p *pgxpool.Pool) *killswitchpg.Repo { return killswitchpg.New(p) }
 
 func router(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
-	return api.NewRouter(api.Deps{
+	return public.NewRouter(public.Deps{
 		Ledger:       ledger.NewService(pgrepo.New(p), ks, earn.Default, nil),
 		KillSwitches: killswitch.NewService(ks, nil),
 		Ping:         p.Ping,
 		Log:          slog.New(slog.DiscardHandler),
-		Tokens:       authn.HS256(e2eJWTSecret),
+		Tokens:       auth.HS256(e2eJWTSecret),
 		EventsSecret: e2eEventsSecret,
 		AdminSecret:  e2eAdminSecret,
 		Nonces:       pgnonces.New(p),
@@ -89,15 +91,15 @@ func signedPost(userID, eventID, postID string, occurred time.Time) *http.Reques
 func signedBody(eventID, body string) *http.Request {
 	ts := time.Now().Unix()
 	r := httptest.NewRequest(http.MethodPost, "/internal/v1/events", bytes.NewBufferString(body))
-	r.Header.Set(api.HeaderEventID, eventID)
-	authntest.SignRequest(r, e2eEventsSecret, ts, []byte(body))
+	r.Header.Set(ledgerhttp.HeaderEventID, eventID)
+	authtest.SignRequest(r, e2eEventsSecret, ts, []byte(body))
 	return r
 }
 
 func walletGet(t *testing.T, userID string) *http.Request {
 	t.Helper()
 	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub": userID, "type": authn.TypeAccess, "exp": time.Now().Add(time.Hour).Unix(),
+		"sub": userID, "type": auth.TypeAccess, "exp": time.Now().Add(time.Hour).Unix(),
 	}).SignedString([]byte(e2eJWTSecret))
 	if err != nil {
 		t.Fatal(err)

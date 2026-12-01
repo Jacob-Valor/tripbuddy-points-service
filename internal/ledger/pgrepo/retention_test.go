@@ -11,7 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/db"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
 // Old rows sit years before anything other tests write (received_at defaults to now()).

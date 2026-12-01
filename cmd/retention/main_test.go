@@ -11,7 +11,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }

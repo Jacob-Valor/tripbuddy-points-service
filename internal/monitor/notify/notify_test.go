@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/clients/telegram"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telegram"
 )
 
 const (

@@ -12,15 +12,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/clients/github"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/clients/telbiz"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/clients/telegram"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/notify"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/github"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telbiz"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/telegram"
 )
 
 func main() {

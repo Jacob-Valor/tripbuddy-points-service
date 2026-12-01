@@ -19,9 +19,9 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/testpg"
 )
 
 var owner, pool *pgxpool.Pool

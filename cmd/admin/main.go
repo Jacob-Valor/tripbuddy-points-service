@@ -12,20 +12,20 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	adjustpg "github.com/paperplanehq/tripbuddy-points-service/internal/adjust/pgrepo"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/adminapi"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	reportpg "github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/server/staff"
 )
 
 func main() {
@@ -59,16 +59,16 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 	led := ledger.NewService(ledgerpg.New(pool), repo, earnSettings, nil)
 	settings := adjust.Settings{ApprovalThreshold: cfg.ApprovalThreshold}
 	adj := adjust.NewService(adjustpg.New(pool, led), settings, nil)
-	limits := adminapi.Limits{
+	limits := staff.Limits{
 		Writes: ratelimit.Rule{PerMinute: cfg.StaffWritesPerMinute, Burst: cfg.StaffWriteBurst},
 		Reads:  ratelimit.Rule{PerMinute: cfg.StaffReadsPerMinute, Burst: cfg.StaffReadsPerMinute},
 	}
-	handler := adminapi.NewRouter(adminapi.Deps{
-		Tokens:       authn.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log),
-		Staff:        adminapi.StaffAuth{RequireTOTP: cfg.StaffRequireTOTP, StepUpMaxAge: cfg.StepUpMaxAge},
+	handler := staff.NewRouter(staff.Deps{
+		Tokens:       auth.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log),
+		Staff:        staff.StaffAuth{RequireTOTP: cfg.StaffRequireTOTP, StepUpMaxAge: cfg.StepUpMaxAge},
 		Now:          time.Now,
 		Adjustments:  adj,
-		Policy:       adminapi.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
+		Policy:       staff.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
 		Wallets:      led,
 		KillSwitches: switches,
 		Alerts:       monitorpg.New(pool),

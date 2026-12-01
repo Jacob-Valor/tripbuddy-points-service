@@ -1,0 +1,102 @@
+# Architecture of tripbuddy-points-service
+
+<!-- From paperplanehq/paperplane-engineering templates/ARCHITECTURE.md. Keep it to one page and update it
+     in the same PR as any change it describes. -->
+
+## What this is
+
+The Buddy Point ledger: tripbuddy-backend sends signed events and reads a signed feed, the app reads a
+user's wallet, staff use the points dashboard (`cmd/admin` + `cmd/dashboard`). It calls Telegram,
+Telbiz SMS, GitHub (monitor) and the identity JWKS.
+
+- Stack: Go (chi, pgx + sqlc, goose)
+- Shape: module-first
+- Issuer (sign-in service): not live yet: app tokens are HS256 from tripbuddy-backend until `JWKS_URL`
+  is set; staff tokens are EdDSA from the identity JWKS · This service's audience name: `points-dashboard` (staff)
+- Adoption level: L1 (boundaries checked by `internal/arch_test.go`, see departures) · Last checked: 2026-12-01
+
+## Folder map
+
+```
+cmd/<binary>/             wiring only: api, admin, dashboard, migrate, monitor, reconcile, report, retention
+internal/<module>/        rules (pure Go) · handler/ (routes) · pgrepo/ or pgstore/ (repository + sqlc package)
+internal/server/public    mounts cmd/api's routes behind the guards; no route logic
+internal/server/staff     mounts cmd/admin's routes behind the staff guard; /me, per-user rate limit
+internal/auth/            token code and the three guards; pgnonces (nonce store), authtest (tests)
+internal/clients/         telegram, telbiz, github
+internal/platform/        config, apperr, httpx, pgutil, ratelimit, serve, contract, testpg
+internal/dashboard/       static server for the built dashboard (web/dist)
+db/migrations, db/queries goose migrations; SQL for sqlc
+contracts/                OpenAPI for both APIs, event schemas, pinned upstream copies
+web/                      points dashboard (React); embedded only into cmd/dashboard
+```
+
+## Our names for the standard's roles
+
+| Standard | In this repo |
+|---|---|
+| `platform/` (config, database, logging, errors, health) | `internal/platform` (`config`, `pgutil`, `apperr`, `httpx` incl. `Healthz`, `serve`) |
+| The one place for token code | `internal/auth` (`RequireUser`, `RequireSigned`, `StaffGuard`; `auth.UserID`, `auth.Staff` give the caller) |
+| Sign-in screens or module | none: this is not the issuer |
+| `clients/` (outside systems) | `internal/clients`; the JWKS fetch lives in `internal/auth/jwks.go` (token code) |
+| Jobs and the worker entry | one binary per job: `cmd/monitor`, `cmd/reconcile`, `cmd/report`, `cmd/retention` (Kubernetes CronJobs and a Deployment) |
+| Where table definitions live | `db/migrations` (goose); owners in the Modules table |
+| Route / service / repository / schema | `handler/` / the module package (`Service`) / `pgrepo/` or `pgstore/` / request and response structs in `handler/`, domain types in the module |
+
+## Modules
+
+| Module | What it does | Tables it owns | Uses (other modules' public entry) |
+|---|---|---|---|
+| `earn` | Earn rules and limits (pure) | none | none |
+| `ledger` | Posting, wallet, feed, reconcile, adjustments applied, retention; events, feed, wallet routes | `point_entries`, `wallets`, `post_decisions`, `inbound_events`, `user_status`, `earn_eligibility`, `fraud_write_offs`; views `v_earn_entries`, `v_inbound_events`, `v_wallet_ledger_mismatch` | `earn` |
+| `killswitch` | Switch keys, list and set; signed internal and staff routes | `kill_switches`, `kill_switch_changes` | `earn`, `audit` |
+| `adjust` | Staff adjustments with a second approver; staff routes | `adjustment_requests` | `ledger`, `audit`, `earn` |
+| `audit` | Audit entry and its checks | `audit_log` | none |
+| `monitor` | Alert rules, lifecycle, messages (`notify`); staff alerts route | `monitor_alerts`, `monitor_state` | `earn` |
+| `report` | Spec D.9 monthly report; staff list and CSV routes | `report_runs` | `earn` |
+| `auth` (shared) | Single-use nonces for signed calls | `request_nonces` | none |
+| not built yet | Phase 1a spend and creator cash (schema only, migration 00014) | `vouchers`, `voucher_scans`, `vendor_staff`, `reward_snapshots`, `creator_earnings` | owner named when the code lands |
+
+## One request, traced
+
+`POST /internal/v1/events` (the backend relay sends a post):
+
+1. `internal/server/public/router.go`: the `signed` table mounts the route with the `EVENTS_SECRET` verifier.
+2. `internal/auth/signed_guard.go` `RequireSigned`: caps the body, checks the HMAC and timestamp, records the nonce (`internal/auth/pgnonces`).
+3. `internal/ledger/handler/events.go` `PostEvent`: decodes the event, checks `X-Event-Id`.
+4. `internal/ledger/service.go` `HandleEvent`: kill-switch port, earn rules (`internal/earn`), one transaction.
+5. `internal/ledger/pgrepo/repo.go` (sqlc `ledgerdb`): event row, wallet lock, entry, wallet update; back to `httpx.WriteSuccess`.
+
+## Outside systems
+
+| System | Wrapper | Timeout | What happens when it is down |
+|---|---|---|---|
+| Telegram Bot API | `internal/clients/telegram` | 15 s per call (long poll adds its wait) | Alert message not sent; escalation still counts from `opened_at`, so the SMS goes out; polling retries |
+| Telbiz SMS | `internal/clients/telbiz` | 15 s | If every SMS fails, the next monitor run retries; one sent = escalated |
+| GitHub `repository_dispatch` | `internal/clients/github` | 10 s | Warning logged (`breach dispatch failed`); never delays the page |
+| Identity JWKS | `internal/auth/jwks.go` | 5 s | Last good keys kept for `JWKS_STALE_IF_ERROR` (24 h), then staff tokens refused |
+| tripbuddy-backend | none: it calls us (signed events, feed, admin switches) | n/a | Events wait in its outbox and are retried |
+
+## Public routes (no guard)
+
+| Route | Why it is public |
+|---|---|
+| `GET /healthz` (cmd/api, cmd/admin) | Kubernetes probes; answers only up or down |
+| `cmd/dashboard`: static files and `/config.json` | The built dashboard and its public settings (backend URL, environment); every API call it makes is guarded |
+
+## Joins across modules
+
+| Query | Modules | Why it is not a call to the owner |
+|---|---|---|
+| `db/queries/report.sql` reads `point_entries`, `wallets`, `fraud_write_offs` (read-only) | report → ledger | One consistent month-end snapshot in one statement; the report must not change the ledger |
+| `db/queries/monitor.sql` reads the `v_*` views (read-only) | monitor → ledger | Views are the ledger's published read model (migration 00006); a test fails if the monitor names a table |
+| `adjust/pgrepo` writes the ledger entry inside the staff transaction via `ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment` | adjust → ledger | One staff action is one transaction: request, audit row and ledger entry commit together; the ledger's own code writes its tables |
+
+## Where we depart from the standard
+
+| What | Why | Ends when | Agreed with (name, date) |
+|---|---|---|---|
+| `internal/platform/config` imports `monitor` (`monitor.Default`), `auth` (`KeySetMaxAge`) and two client validators (`telbiz.NormalisePhone`, `github.ValidRepository`) | Config refuses a bad value at start-up with the same rule the code uses; one definition of each default | The checks move into each module's `Settings` validation, called from `cmd/*` | pending: Pay |
+| Boundaries are a Go test (`internal/arch_test.go`, transitive import-edge table), not `depguard` in `golangci-lint` | It was here before the standard and checks transitive edges | The CTO accepts the test as this repo's L3 check, or `depguard` rules replace it | pending: Pay |
+| `internal/ledger/service.go` is 406 lines (standard: split near 300) | Splitting rules is a behaviour-sensitive change, not part of a move | The ledger is next changed heavily | pending: Pay |
+| App user tokens are HS256 from tripbuddy-backend, not the issuer's EdDSA | The issuer is not live for app users | `JWKS_URL` is set for `cmd/api` (HS256 then refused, T4) | pending: Pay |

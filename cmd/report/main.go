@@ -11,8 +11,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"

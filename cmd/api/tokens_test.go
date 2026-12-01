@@ -15,8 +15,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/paperplanehq/tripbuddy-points-service/internal/config"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/authn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 )
 
 func TestRejectsHS256WhenJWKSConfigured(t *testing.T) {
@@ -34,7 +34,7 @@ func TestRejectsHS256WhenJWKSConfigured(t *testing.T) {
 	v := tokenVerifier(cfg, quiet)
 
 	hs, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(cfg.JWTSecret))
-	if _, err := v.Verify(context.Background(), hs); !errors.Is(err, authn.ErrInvalid) {
+	if _, err := v.Verify(context.Background(), hs); !errors.Is(err, auth.ErrInvalid) {
 		t.Errorf("HS256 token with JWKS configured: err = %v", err)
 	}
 	ed := func(iss string) string {
@@ -48,7 +48,7 @@ func TestRejectsHS256WhenJWKSConfigured(t *testing.T) {
 	if c, err := v.Verify(context.Background(), ed(cfg.JWKS.Issuer)); err != nil || c.Subject != "u1" {
 		t.Errorf("EdDSA token: %+v %v", c, err)
 	}
-	if _, err := v.Verify(context.Background(), ed("https://evil.example")); !errors.Is(err, authn.ErrInvalid) {
+	if _, err := v.Verify(context.Background(), ed("https://evil.example")); !errors.Is(err, auth.ErrInvalid) {
 		t.Errorf("EdDSA token from another issuer: err = %v", err)
 	}
 

@@ -74,7 +74,7 @@ hex(SHA256(raw body))     lowercase; the empty body hashes to e3b0c442…b855
   secret: it is remembered for 10 minutes (twice the window; `cmd/retention` deletes expired ones
   daily), so a replayed call is refused. Re-sign each retry with a new timestamp and a new nonce.
 - Body at most **64 KiB**.
-- Test vector (`TestSignatureVectors`, `internal/platform/authn`): secret
+- Test vector (`TestSignatureVectors`, `internal/auth`): secret
   `points-vector-secret-0123456789abcdef`, `PUT`, `/internal/v1/kill-switches/earn.rule.post`,
   timestamp `1800000000`, nonce `nonce-0001`, body
   `{"off":true,"reason":"abuse wave","actor_id":"admin-1"}` →
