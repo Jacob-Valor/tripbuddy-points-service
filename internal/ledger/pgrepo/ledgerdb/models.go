@@ -282,3 +282,16 @@ type Wallet struct {
 	LastActivityAt pgtype.Timestamptz
 	UpdatedAt      pgtype.Timestamptz
 }
+
+type WalletMigration struct {
+	UserID            string
+	OldBalance        int64
+	CreatorPoints     int64
+	CreatorLak        int64
+	NewPoints         int32
+	Shortfall         int64
+	CreatorLakCarried int64
+	EntryID           pgtype.Int8
+	CreatorEarningID  pgtype.Int8
+	MigratedAt        pgtype.Timestamptz
+}

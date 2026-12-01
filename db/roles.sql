@@ -36,6 +36,9 @@ GRANT SELECT, INSERT, UPDATE ON user_status TO points_app;
 -- Earn eligibility (00016): user.earning_changed upserts a row (version guard); the post earn rule
 -- reads it. No DELETE: a state is replaced by a newer version, never removed.
 GRANT SELECT, INSERT, UPDATE ON earn_eligibility TO points_app;
+-- Old wallet migration (00019): cmd/import-wallets runs as points_app and appends one record per
+-- user (append-only: no UPDATE or DELETE); its entry and creator row use the grants above and below.
+GRANT SELECT, INSERT ON wallet_migrations TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts

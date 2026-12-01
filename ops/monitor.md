@@ -15,7 +15,7 @@ It reads the ledger only through read-only views (migrations 00006 and 00018, `S
 
 | View | Columns | Used by |
 |---|---|---|
-| `v_earn_entries` | `user_id`, `category`, `amount`, `action_day`, `created_at` (`type = 'earn'` only) | `points_spike`, `points_day_high`, `cap_streak` |
+| `v_earn_entries` | `user_id`, `category`, `amount`, `action_day`, `created_at` (`type = 'earn'` only; without `source_type = 'migration'` since 00019, Spec §6, so the one-off wallet migration never pages) | `points_spike`, `points_day_high`, `cap_streak` |
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
