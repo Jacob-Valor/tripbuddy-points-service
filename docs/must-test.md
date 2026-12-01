@@ -4,7 +4,7 @@ Each path below must keep a test that fails if the rule breaks. Removing or weak
 tests needs the tech lead's approval in the PR. A new write path adds its row here in the same PR.
 
 Integration tests (`internal/ledger/pgrepo`, `internal/killswitch/pgrepo`, `internal/monitor/pgrepo`,
-`cmd/api`, `cmd/monitor`, `cmd/reconcile`, `cmd/retention`) run on
+`cmd/api`, `cmd/monitor`, `cmd/reconcile`, `cmd/retention`, `cmd/import-wallets`) run on
 testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `make test` runs them.
 
 ## Ledger and earn (integration, `internal/ledger/pgrepo`)
@@ -40,6 +40,11 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Wallet vs ledger (`v_wallet_ledger_mismatch`): clean database passes, corrupted wallet cache is reported | `TestReconcileWallets` |
 | `/reconcile` as `points_app`: clean → exit 0, corrupted wallet → exit 1; arguments, missing or unreachable `DATABASE_URL` → error; the `reconcile failed` line names Playbooks §4.4 (T38) | `TestReconcile`, `TestUsageErrors`, `TestFailureNamesPlaybook` (`cmd/reconcile`) |
 | `/retention` as `points_app`: old payload nulled, new kept, expired nonces deleted, live kept, rerun no-op; arguments, retention ≤ 0, missing or unreachable `DATABASE_URL` → error | `TestRetention`, `TestUsageErrors` (`cmd/retention`) |
+| Old wallet migration (Spec B.0, intent 0025): entry (earn, admin, `migration`, no lock, Lao day), wallet with activity, creator row and record in one transaction; checks (a)(b)(c) pass from the database; re-run no-op; other values refused; a stray creator row fails check (b); `v_earn_entries` skips migration entries | `TestWalletMigrationApply` |
+| Old wallet migration: a failure late in a user's transaction leaves nothing of that user; concurrent runs pay once (rule 3); a migration `rule_key` without a record is refused, nothing written | `TestWalletMigrationFailureRollsBackUser`, `TestWalletMigrationConcurrentRuns`, `TestWalletMigrationRuleKeyTaken`, `TestMigratorApplyRollsBack`, `TestMigratorApplyExistingKeys` (`internal/ledger`, unit) |
+| Old wallet migration arithmetic and file: shortfall, cash used up, int4 cap, no int64 overflow; strict CSV (header, integers, ≥ 0, unique non-empty `user_id`), one bad row refuses the file | `TestPlanMigration`, `TestCheckMigrationCatchesWrongValues`, `TestParseOldWallets`, `TestSumMigrations` (`internal/ledger`, unit) |
+| `wallet_migrations` CHECKs and guard repeat B.0 and tie the record to its own entry and creator row; append-only; `points_app` may only append | `TestWalletMigrationRules`, `TestWalletMigrationGrants` (`db`) |
+| `/import-wallets` as `points_app`: dry run writes nothing, `-apply` writes, re-run (stdin) no-op, changed file → exit 1 with nothing written; usage, bad row, missing or unreachable `DATABASE_URL` → error | `TestImportWallets`, `TestUsageErrors` (`cmd/import-wallets`) |
 | `ledger.Reconcile`: summary of balance and last-activity mismatches, reader errors returned | `TestReconcile` (`internal/ledger`, unit) |
 | `occurred_at` > 5 min ahead or > 7 days old → 422, nothing stored, corrected re-send with the same `event_id` books | `TestHTTPOccurredAtOutOfWindow` |
 | Shutdown drains an in-flight request (blocked on a wallet lock) and refuses new connections | `TestShutdownDrainsInFlightRequest` (`cmd/api`) |

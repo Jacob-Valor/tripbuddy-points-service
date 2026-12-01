@@ -53,6 +53,8 @@ var (
 	Reconcile = Profile{MaxConns: 2, StatementTimeout: reconcileStatementTimeout}
 	// Retention is the daily inbound payload prune (cmd/retention): one connection, one batch per statement.
 	Retention = Profile{ApplicationName: "points-retention", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
+	// ImportWallets is the one-off old wallet migration (cmd/import-wallets): one transaction per user.
+	ImportWallets = Profile{ApplicationName: "points-import-wallets", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 )
 
 func (p Profile) Config(dsn string) (*pgxpool.Config, error) {
