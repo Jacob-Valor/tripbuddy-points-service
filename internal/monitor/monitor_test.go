@@ -79,6 +79,53 @@ func (s *memStore) ResolveAlert(_ context.Context, id int64, now time.Time) erro
 	return s.fail["ResolveAlert"]
 }
 
+func (s *memStore) ResolveStaleAlert(_ context.Context, id int64, seenBefore, now time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.find(id)
+	if !a.ResolvedAt.IsZero() || !a.LastSeenAt.Before(seenBefore) {
+		return false, nil
+	}
+	a.ResolvedAt = now
+	return true, nil
+}
+
+func (s *memStore) openByFingerprint(fp string) *Alert {
+	for i := range s.alerts {
+		if s.alerts[i].Fingerprint == fp && s.alerts[i].ResolvedAt.IsZero() {
+			return &s.alerts[i]
+		}
+	}
+	return nil
+}
+
+func (s *memStore) FireExternal(_ context.Context, b Breach, now time.Time) (int64, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fail["FireExternal"]; err != nil {
+		return 0, false, err
+	}
+	if a := s.openByFingerprint(b.Fingerprint); a != nil {
+		a.LastSeenAt, a.Summary = now, b.Summary
+		return a.ID, false, nil
+	}
+	id := int64(len(s.alerts) + 1)
+	s.alerts = append(s.alerts, Alert{ID: id, Fingerprint: b.Fingerprint, Rule: b.Rule,
+		Severity: b.Severity, Summary: b.Summary, OpenedAt: now, LastSeenAt: now})
+	return id, true, nil
+}
+
+func (s *memStore) ResolveExternal(_ context.Context, rule, fp string, now time.Time) (int64, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.openByFingerprint(fp)
+	if a == nil || a.Rule != rule {
+		return 0, false, nil
+	}
+	a.ResolvedAt, a.LastSeenAt = now, now
+	return a.ID, true, nil
+}
+
 func (s *memStore) MarkNotified(_ context.Context, id int64, now time.Time, m MessageRef) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

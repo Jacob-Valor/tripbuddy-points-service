@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -16,6 +17,8 @@ import (
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
@@ -51,8 +54,10 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	repo := killswitchpg.New(pool)
 	switches := killswitch.NewService(repo, nil)
 	svc := ledger.NewService(ledgerpg.New(pool), repo, earn.Default, nil)
+	// Reported alerts land in monitor_alerts (points_app may write it); cmd/monitor delivers them.
+	alerts := monitor.Ingest{Store: monitorpg.New(pool), Now: time.Now}
 	handler := public.NewRouter(public.Deps{
-		Ledger: svc, KillSwitches: switches, Ping: pool.Ping, Log: log,
+		Ledger: svc, KillSwitches: switches, Alerts: alerts, Ping: pool.Ping, Log: log,
 		Tokens: tokenVerifier(cfg, log), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
 		Nonces: pgnonces.New(pool),
 	})

@@ -5,7 +5,7 @@ a contract change: same PR pair rules as `docs/events.md`, and the tests below f
 
 | Path | Owner | Kept honest by |
 |---|---|---|
-| `http/api.openapi.json` | this service (`cmd/api`: wallet, events, feed, kill switches) | `TestRoutesMatchContract` (`internal/server/public`) |
+| `http/api.openapi.json` | this service (`cmd/api`: wallet, events, feed, kill switches, reported alerts) | `TestRoutesMatchContract` (`internal/server/public`) |
 | `http/admin.openapi.json` | this service (`cmd/admin`: staff API) | `TestRoutesMatchContract` (`internal/server/staff`) |
 | `events/points.feed-item.v1.schema.json` | this service (pull feed item, `docs/events.md` §8) | `TestFeedItemMatchesSchema` (`internal/ledger`) |
 | `events/user.banned.v1.schema.json`, `events/user.unbanned.v1.schema.json` | this service, as the consumer (T4, T37); tripbuddy-backend's `events` module (T6) adopts them as its producer contract | `TestUserEventSchemasMatchPayload`, `TestUserEventVectors` (`internal/ledger`) run every `user.*` vector through the real validation |

@@ -47,6 +47,7 @@ type fakeLedger struct {
 	gotEvent  ledger.Event
 	gotUserID string
 	gotChange *killswitch.Change
+	alerts    alertStore
 }
 
 func (f *fakeLedger) HandleEvent(_ context.Context, ev ledger.Event, _ []byte) (ledger.EventResult, error) {
@@ -105,12 +106,13 @@ func newServer(l public.Ledger) http.Handler { return newServerWith(l, &nonces{}
 
 func newServerWith(l public.Ledger, n auth.Nonces) http.Handler {
 	ks, _ := l.(public.KillSwitches)
+	al, _ := l.(public.Alerts)
 	ping := func(context.Context) error { return nil }
 	if p, ok := l.(interface{ Ping(context.Context) error }); ok {
 		ping = p.Ping
 	}
 	return public.NewRouter(public.Deps{
-		Ledger: l, KillSwitches: ks, Ping: ping, Log: slog.New(slog.DiscardHandler),
+		Ledger: l, KillSwitches: ks, Alerts: al, Ping: ping, Log: slog.New(slog.DiscardHandler),
 		Tokens: auth.HS256(jwtSecret), EventsSecret: eventsSecret, AdminSecret: adminSecret,
 		Nonces: n, Now: func() time.Time { return now },
 	})

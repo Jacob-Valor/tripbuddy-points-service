@@ -98,7 +98,7 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 | `JWT_ISSUER` | with `JWKS_URL` | — | The one `iss` accepted, identity's `https://identity.<domain>` (ID7) |
 | `JWKS_STALE_IF_ERROR` | no | `24h` | While JWKS fetches fail, keep the last good keys this long (≥ 10m; ID6) |
 | `EVENTS_SECRET` | yes | — | HMAC secret shared with the Python relay; ≥ 32 chars, ≠ `JWT_SECRET` |
-| `ADMIN_SECRET` | yes | — | HMAC secret for the admin kill-switch routes (tripbuddy-backend admin); ≥ 32 chars, ≠ the other two |
+| `ADMIN_SECRET` | yes | — | HMAC secret for the admin kill-switch routes and reported alerts (tripbuddy-backend); ≥ 32 chars, ≠ the other two |
 | `PORT` | no | `8080` | HTTP port |
 | `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
 | `SHUTDOWN_TIMEOUT` | no | `10s` | graceful shutdown wait |
@@ -195,6 +195,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
 | `PUT /internal/v1/kill-switches/{key}` | HMAC with `ADMIN_SECRET` | body `{off, reason (≥ 5 chars), actor_id}`; upserts the switch + audit row; returns the row |
+| `POST /internal/v1/alerts` | HMAC with `ADMIN_SECRET` | backend reports an alert (`dead_letter`) for `cmd/monitor` to deliver; body `{rule, state, subject?, summary}`, docs/events.md §9 |
 
 Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
 
@@ -202,6 +203,7 @@ Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
 |---|---|---|
 | `VALIDATION_ERROR` | 422 | bad body, header/body `event_id` mismatch, `event_id` reused with a different body, `occurred_at` > 5 min in the future or > 7 days old |
 | `UNKNOWN_EVENT_TYPE` | 422 | event type not handled yet |
+| `UNKNOWN_ALERT_RULE` | 422 | `POST /internal/v1/alerts` with a rule that is not in `monitor.External` |
 | `INVALID_SIGNATURE` | 401 | missing/bad HMAC, timestamp outside 300 s, nonce already used |
 | `PAYLOAD_TOO_LARGE` | 413 | event body over 64 KiB |
 | `AUTHENTICATION_ERROR` | 401 | missing, invalid or expired JWT |

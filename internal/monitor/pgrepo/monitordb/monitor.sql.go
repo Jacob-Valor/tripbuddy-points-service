@@ -90,6 +90,42 @@ func (q *Queries) ActiveMonitorAlerts(ctx context.Context) ([]MonitorAlert, erro
 	return items, nil
 }
 
+const fireExternalMonitorAlert = `-- name: FireExternalMonitorAlert :one
+INSERT INTO monitor_alerts (fingerprint, rule, severity, summary, opened_at, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $5)
+ON CONFLICT (fingerprint) WHERE resolved_at IS NULL
+DO UPDATE SET last_seen_at = GREATEST(monitor_alerts.last_seen_at, EXCLUDED.last_seen_at), summary = EXCLUDED.summary
+RETURNING id, (xmax = 0)::boolean AS opened
+`
+
+type FireExternalMonitorAlertParams struct {
+	Fingerprint string
+	Rule        string
+	Severity    string
+	Summary     string
+	At          pgtype.Timestamptz
+}
+
+type FireExternalMonitorAlertRow struct {
+	ID     int64
+	Opened bool
+}
+
+// An alert another service reports (POST /internal/v1/alerts): opens one, or moves last_seen_at and
+// the summary of the open one with this fingerprint; opened is false then.
+func (q *Queries) FireExternalMonitorAlert(ctx context.Context, arg FireExternalMonitorAlertParams) (FireExternalMonitorAlertRow, error) {
+	row := q.db.QueryRow(ctx, fireExternalMonitorAlert,
+		arg.Fingerprint,
+		arg.Rule,
+		arg.Severity,
+		arg.Summary,
+		arg.At,
+	)
+	var i FireExternalMonitorAlertRow
+	err := row.Scan(&i.ID, &i.Opened)
+	return i, err
+}
+
 const getMonitorAlert = `-- name: GetMonitorAlert :one
 SELECT id, fingerprint, rule, severity, summary, opened_at, last_seen_at, notified_at, chat_id, message_id, acked_at, acked_by, escalated_at, resolved_at, resolve_notified_at FROM monitor_alerts WHERE id = $1
 `
@@ -395,6 +431,27 @@ func (q *Queries) ReleaseMonitorLock(ctx context.Context, key int64) (bool, erro
 	return released, err
 }
 
+const resolveExternalMonitorAlert = `-- name: ResolveExternalMonitorAlert :one
+UPDATE monitor_alerts SET resolved_at = $1, last_seen_at = GREATEST(last_seen_at, $1)
+WHERE fingerprint = $2 AND rule = $3 AND resolved_at IS NULL
+RETURNING id
+`
+
+type ResolveExternalMonitorAlertParams struct {
+	At          pgtype.Timestamptz
+	Fingerprint string
+	Rule        string
+}
+
+// Closes the open alert with this rule and fingerprint; last_seen_at moves too, which tells a
+// report's "resolved" from a stale one. No row when none is open.
+func (q *Queries) ResolveExternalMonitorAlert(ctx context.Context, arg ResolveExternalMonitorAlertParams) (int64, error) {
+	row := q.db.QueryRow(ctx, resolveExternalMonitorAlert, arg.At, arg.Fingerprint, arg.Rule)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const resolveMonitorAlert = `-- name: ResolveMonitorAlert :exec
 UPDATE monitor_alerts SET resolved_at = $1
 WHERE id = $2 AND resolved_at IS NULL
@@ -408,6 +465,27 @@ type ResolveMonitorAlertParams struct {
 func (q *Queries) ResolveMonitorAlert(ctx context.Context, arg ResolveMonitorAlertParams) error {
 	_, err := q.db.Exec(ctx, resolveMonitorAlert, arg.At, arg.ID)
 	return err
+}
+
+const resolveStaleMonitorAlert = `-- name: ResolveStaleMonitorAlert :one
+UPDATE monitor_alerts SET resolved_at = $1
+WHERE id = $2 AND resolved_at IS NULL AND last_seen_at < $3
+RETURNING id
+`
+
+type ResolveStaleMonitorAlertParams struct {
+	At         pgtype.Timestamptz
+	ID         int64
+	SeenBefore pgtype.Timestamptz
+}
+
+// Resolves an open alert only if it was last seen before seen_before, so a report that touched it
+// after the monitor read it keeps it open. No row when it was not resolved.
+func (q *Queries) ResolveStaleMonitorAlert(ctx context.Context, arg ResolveStaleMonitorAlertParams) (int64, error) {
+	row := q.db.QueryRow(ctx, resolveStaleMonitorAlert, arg.At, arg.ID, arg.SeenBefore)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const setMonitorState = `-- name: SetMonitorState :exec

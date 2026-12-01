@@ -15,6 +15,8 @@ import (
 	killswitchhttp "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	monitorhttp "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
@@ -29,9 +31,15 @@ type KillSwitches interface {
 	Set(ctx context.Context, c killswitch.Change) (killswitch.Switch, error)
 }
 
+// Alerts records alerts other services report (monitor.Ingest); cmd/monitor delivers them.
+type Alerts interface {
+	Report(ctx context.Context, r monitor.Report) (monitor.ReportResult, error)
+}
+
 type Deps struct {
 	Ledger       Ledger
 	KillSwitches KillSwitches
+	Alerts       Alerts
 	Ping         func(ctx context.Context) error // the database, for /healthz
 	Log          *slog.Logger
 	Tokens       auth.Tokens // user access tokens: auth.HS256 today, auth.KeySet once JWKS_URL is set
@@ -53,6 +61,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 	ledgerRoutes := ledgerhttp.Public{Ledger: d.Ledger, Log: d.Log}
 	switchRoutes := killswitchhttp.Internal{Switches: d.KillSwitches, Log: d.Log}
+	alertRoutes := monitorhttp.Internal{Reports: d.Alerts, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -73,6 +82,7 @@ func NewRouter(d Deps) http.Handler {
 		{http.MethodGet, "/internal/v1/feed", events, ledgerRoutes.GetFeed},
 		{http.MethodGet, "/internal/v1/kill-switches", admin, switchRoutes.List},
 		{http.MethodPut, "/internal/v1/kill-switches/{key}", admin, switchRoutes.Put},
+		{http.MethodPost, "/internal/v1/alerts", admin, alertRoutes.Post},
 	}
 	verifiers := map[string]*auth.Verifier{}
 	// Every /internal route is registered here, behind RequireSigned (TestInternalRoutesRequireSignature).

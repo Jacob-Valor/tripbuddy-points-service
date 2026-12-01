@@ -97,7 +97,8 @@ func TestBandsMatchRules(t *testing.T) {
 	}
 }
 
-// TestRulesListsEveryRule: Rules (what bands.yaml is checked against) covers every rule Evaluate raises.
+// TestRulesListsEveryRule: Rules (what bands.yaml is checked against) covers every rule Evaluate
+// raises; its other entries are the External rules.
 func TestRulesListsEveryRule(t *testing.T) {
 	all := Metrics{
 		EarnSpikeWindow: 5000, MismatchedWallets: 1, EarnToday: 5000, LastEventAt: monday10.AddDate(0, 0, -1),
@@ -111,7 +112,9 @@ func TestRulesListsEveryRule(t *testing.T) {
 	slices.Sort(raised)
 	var want []string
 	for _, r := range Rules {
-		want = append(want, r.ID)
+		if !IsExternal(r.ID) {
+			want = append(want, r.ID)
+		}
 	}
 	slices.Sort(want)
 	if !slices.Equal(raised, want) {
@@ -159,6 +162,8 @@ func bandThresholds(s Settings) map[string]string {
 		RuleUnapprovedAdminChange: fmt.Sprintf("an admin entry above %d points (either direction) without a second person's approval, read over today and the previous %d Lao days",
 			s.ApprovalThreshold, s.AdminLookbackDays),
 		RuleAdminAdjustDayHigh: fmt.Sprintf("> %d points (either direction) of one admin's applied adjustments in a Lao day", s.AdminDayHighPoints),
+		// Detected by tripbuddy-backend (Spec §6 P1, Appendix A "P1 dead-letter age"), not a Settings value.
+		RuleDeadLetter: "any item dead-lettered more than 1 h ago",
 	}
 }
 

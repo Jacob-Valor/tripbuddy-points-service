@@ -100,6 +100,48 @@
         ],
         "type": "object"
       },
+      "AlertReport": {
+        "properties": {
+          "alert_id": {
+            "description": "monitor_alerts id; absent when outcome is not_open",
+            "type": "integer"
+          },
+          "fingerprint": {
+            "description": "rule, or rule:subject",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "opened",
+              "updated",
+              "resolved",
+              "not_open"
+            ],
+            "type": "string"
+          },
+          "playbook": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "P1",
+              "P2"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "fingerprint",
+          "severity",
+          "playbook",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "AlertSeverity": {
         "enum": [
           "P1",
@@ -530,7 +572,7 @@
     },
     "securitySchemes": {
       "Signed": {
-        "description": "sha256=<hex HMAC-SHA256(secret, METHOD + '\\n' + PATH?QUERY as sent + '\\n' + X-Timestamp + '\\n' + X-Nonce + '\\n' + hex(SHA256(body)))>, as payments and identity; X-Timestamp within 300 s; X-Nonce (1-128 chars) single-use per secret. Every /internal route. Events and feed: EVENTS_SECRET; kill switches: ADMIN_SECRET. docs/events.md §3",
+        "description": "sha256=<hex HMAC-SHA256(secret, METHOD + '\\n' + PATH?QUERY as sent + '\\n' + X-Timestamp + '\\n' + X-Nonce + '\\n' + hex(SHA256(body)))>, as payments and identity; X-Timestamp within 300 s; X-Nonce (1-128 chars) single-use per secret. Every /internal route. Events and feed: EVENTS_SECRET; kill switches and alerts: ADMIN_SECRET. docs/events.md §3",
         "in": "header",
         "name": "X-Signature",
         "type": "apiKey"
@@ -1812,6 +1854,111 @@
             "description": "Database unreachable"
           }
         }
+      }
+    },
+    "/internal/v1/alerts": {
+      "post": {
+        "description": "tripbuddy-backend reports an alert it detected (Tech stack §9.3, T15); points sets severity and playbook and cmd/monitor delivers it. Contract: docs/events.md §9",
+        "operationId": "postAlert",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "rule": {
+                    "enum": [
+                      "dead_letter"
+                    ],
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "firing",
+                      "resolved"
+                    ],
+                    "type": "string"
+                  },
+                  "subject": {
+                    "description": "optional id within the rule (one alert per subject); never a user id or phone number",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$",
+                    "type": "string"
+                  },
+                  "summary": {
+                    "description": "required when firing; printable, no control characters; counts and ages only, never user ids or phone numbers",
+                    "maxLength": 500,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "rule",
+                  "state"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AlertReport"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INVALID_SIGNATURE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR or UNKNOWN_ALERT_RULE"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "Signed": []
+          }
+        ]
       }
     },
     "/internal/v1/events": {

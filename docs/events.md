@@ -41,7 +41,8 @@ post insert). If the post commits, the event exists; if it rolls back, there is 
 - **Not retryable** (any 4xx except 429) → dead-letter at once; it is a bug on one side.
 - After [12] attempts (≈ a day) → dead-letter.
 - **Dead-letter** lives in Python (`dead_at` set, row kept). The admin portal lists and re-queues
-  dead items (clear `dead_at`, reset `attempts`). This service keeps no dead-letter.
+  dead items (clear `dead_at`, reset `attempts`). This service keeps no dead-letter; the backend
+  reports dead items older than [1 h] to it as an alert (§9).
 
 Ordering is not guaranteed; the service handles events in any order.
 
@@ -360,3 +361,58 @@ the empty body (`scripts/feed.sh`). The query is part of the signed target: sign
   the first entry still inside the delay, even when later ids are older.
 - The reader stores `next_after` in the same transaction as what it does with the items, and treats
   `id` as the dedupe key (a crash between the two re-reads the page).
+
+## 9. Alerts (tripbuddy-backend → points-service)
+
+The backend detects some alerts but holds no Telegram or SMS secrets: it reports them here, and the
+points monitor (`cmd/monitor`) pages on-call (Tech stack §9.3; decision T15, open). Today one
+rule: `dead_letter`, any outbox item dead-lettered more than [1 h] ago (Spec §6 P1; Playbooks §4.6).
+Runbook: `ops/monitor.md` "External alerts".
+
+`POST /internal/v1/alerts`, signed as in §3 but with **`ADMIN_SECRET`** (no `X-Event-Id`):
+
+```json
+{"rule": "dead_letter", "state": "firing", "summary": "3 outbox items dead-lettered over 1 h ago; oldest 2 h 10 min"}
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `rule` | yes | a rule this service accepts (`monitor.External`): `dead_letter`. Any other → 422 `UNKNOWN_ALERT_RULE` |
+| `state` | yes | `firing` or `resolved` |
+| `subject` | no | 1–128 characters of `A-Z a-z 0-9 . _ : -`: one alert per rule and subject. Leave it out for `dead_letter` (one alert for the whole dead-letter list). Never a user id, phone number or `rule_key` (it carries the user id) |
+| `summary` | when firing | at most 500 characters, no control characters (one line). Shown as is in Telegram and the staff dashboard: counts and ages only, **never user ids, phone numbers, `rule_key`s, payloads or secrets**. Ignored when resolved |
+
+Any other field (e.g. `severity`) → 422 `VALIDATION_ERROR`: this service sets severity and playbook
+(`dead_letter` → P1, `§4.6 dead_letter`).
+
+- **`firing`** opens one alert per fingerprint (`rule`, or `rule:subject`); the monitor sends the
+  opening message on its next run (≤ [5 min]) and an SMS when a P1 stays unacknowledged [15 min].
+  `firing` while it is open updates the summary and `last_seen_at`: no second message.
+- **`resolved`** closes the open alert; the monitor sends the "resolved" message. Nothing open →
+  200 with `outcome: "not_open"`.
+- **Re-send `firing` every [10 min] while the condition holds.** An alert not re-sent for [30 min]
+  (`monitor.Settings.ExternalStaleAfter`) is resolved by the monitor with "Not re-sent since …", so
+  a detector that died cannot hold an alert open, and on-call learns it stopped reporting.
+- Every call is idempotent: retry a network error, 5xx or 503 with a new timestamp and nonce. A
+  lost `resolved` is closed by the stale rule.
+
+Detector (backend lane, not built): every [5 min], count `points_outbox` rows with
+`dead_at < now() - interval '1 hour'`; above 0 → `firing` with the count and the oldest age, else
+`resolved` (a repeated `resolved` is a harmless `not_open`).
+
+200 `data`: `alert_id` (absent for `not_open`), `rule`, `fingerprint`, `severity`, `playbook`,
+`outcome` (`opened`, `updated`, `resolved`, `not_open`).
+
+| Status | `error.code` | Meaning | Caller |
+|---|---|---|---|
+| 200 | — | Recorded (`message: "Alert recorded"`) | done |
+| 401 | `INVALID_SIGNATURE` | Bad signature (e.g. signed with `EVENTS_SECRET`), timestamp outside 300 s, nonce reused | fix secret or clock; log locally |
+| 413 | `PAYLOAD_TOO_LARGE` | Body over 64 KiB | bug |
+| 422 | `VALIDATION_ERROR` | Bad JSON, unknown field, bad `state`, `subject` or `summary` | bug |
+| 422 | `UNKNOWN_ALERT_RULE` | `rule` not accepted here | bug, or this service not yet deployed with the rule |
+| 503 | `SERVICE_BUSY` | Database busy, nothing written; `Retry-After: 1` | retry |
+
+```bash
+SIGN_SECRET="$ADMIN_SECRET" scripts/sign.sh POST /internal/v1/alerts \
+  '{"rule":"dead_letter","state":"firing","summary":"1 outbox item dead-lettered over 1 h ago; oldest 1 h 5 min"}'
+```

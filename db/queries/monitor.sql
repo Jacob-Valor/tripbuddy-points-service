@@ -56,6 +56,29 @@ WHERE id = sqlc.arg(id) AND resolved_at IS NULL;
 UPDATE monitor_alerts SET resolved_at = sqlc.arg(at)
 WHERE id = sqlc.arg(id) AND resolved_at IS NULL;
 
+-- name: ResolveStaleMonitorAlert :one
+-- Resolves an open alert only if it was last seen before seen_before, so a report that touched it
+-- after the monitor read it keeps it open. No row when it was not resolved.
+UPDATE monitor_alerts SET resolved_at = sqlc.arg(at)
+WHERE id = sqlc.arg(id) AND resolved_at IS NULL AND last_seen_at < sqlc.arg(seen_before)
+RETURNING id;
+
+-- name: FireExternalMonitorAlert :one
+-- An alert another service reports (POST /internal/v1/alerts): opens one, or moves last_seen_at and
+-- the summary of the open one with this fingerprint; opened is false then.
+INSERT INTO monitor_alerts (fingerprint, rule, severity, summary, opened_at, last_seen_at)
+VALUES (sqlc.arg(fingerprint), sqlc.arg(rule), sqlc.arg(severity), sqlc.arg(summary), sqlc.arg(at), sqlc.arg(at))
+ON CONFLICT (fingerprint) WHERE resolved_at IS NULL
+DO UPDATE SET last_seen_at = GREATEST(monitor_alerts.last_seen_at, EXCLUDED.last_seen_at), summary = EXCLUDED.summary
+RETURNING id, (xmax = 0)::boolean AS opened;
+
+-- name: ResolveExternalMonitorAlert :one
+-- Closes the open alert with this rule and fingerprint; last_seen_at moves too, which tells a
+-- report's "resolved" from a stale one. No row when none is open.
+UPDATE monitor_alerts SET resolved_at = sqlc.arg(at), last_seen_at = GREATEST(last_seen_at, sqlc.arg(at))
+WHERE fingerprint = sqlc.arg(fingerprint) AND rule = sqlc.arg(rule) AND resolved_at IS NULL
+RETURNING id;
+
 -- name: ActiveMonitorAlerts :many
 -- Alerts with work left: open, or resolved after being announced with the "resolved" message unsent.
 SELECT * FROM monitor_alerts
