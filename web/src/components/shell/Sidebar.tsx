@@ -1,38 +1,19 @@
 import { Link } from "@tanstack/react-router";
-import {
-  ArrowUpDown,
-  Bell,
-  BookOpen,
-  ExternalLink,
-  FileText,
-  LayoutGrid,
-  type LucideIcon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Power,
-  Wallet,
-} from "lucide-react";
+import { BookOpen, ExternalLink, PanelLeftClose, PanelLeftOpen, Wallet } from "lucide-react";
 import { Tooltip } from "radix-ui";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth, useCan } from "../../features/auth/SessionProvider";
 import { useRecentWallets } from "../../features/wallets/recent";
-import { agoParts } from "../../lib/ago";
 import { cn } from "../../lib/cn";
 import { config, nonProdEnv } from "../../lib/config";
-import { type Translate, useI18n } from "../../lib/i18n";
-import { type NavCount, type NavIcon, type NavItem, visibleNav } from "./nav";
-import { type CountState, countText, type SidebarStatus, sidebarStatus } from "./status";
+import { useI18n } from "../../lib/i18n";
+import { visibleNav } from "./nav";
+import { NavLink } from "./SidebarNavLink";
+import { StatusLine } from "./SidebarStatusLine";
+import { Tip } from "./SidebarTip";
+import { sidebarStatus } from "./status";
 import { useNavCounts } from "./useNavCounts";
 import type { SidebarMode } from "./useSidebarMode";
-
-const icons: Record<NavIcon, LucideIcon> = {
-  overview: LayoutGrid,
-  alerts: Bell,
-  adjustments: ArrowUpDown,
-  wallets: Wallet,
-  reports: FileText,
-  switches: Power,
-};
 
 type Props = {
   mode: SidebarMode;
@@ -239,181 +220,5 @@ export function Sidebar({ mode, open, onNavigate, canCollapse, collapsed, onTogg
         )}
       </div>
     </aside>
-  );
-}
-
-function NavLink({
-  item,
-  rail,
-  drawer,
-  count,
-  onNavigate,
-}: {
-  item: NavItem;
-  rail: boolean;
-  drawer: boolean;
-  count: CountState | undefined;
-  onNavigate: () => void;
-}) {
-  const { t } = useI18n();
-  const Icon = icons[item.icon];
-  const label = t(item.key);
-  const n = count?.n ?? 0;
-  const failed = count?.failed ?? false;
-  // Until its count answers, a badge says so: the nav agrees with "Checking…" in the status line.
-  const loading = count !== undefined && count.n === undefined && !failed;
-  const shown = count ? countText(count) : "0";
-  // A count that could not load shows "?" rather than vanishing, which would read as "none".
-  const badge = loading || failed || n > 0;
-  const tone =
-    loading || failed
-      ? "bg-hover text-muted"
-      : item.count === "alerts"
-        ? "bg-red text-on-red"
-        : item.count === "off"
-          ? "bg-red-bg text-red"
-          : "bg-orange-bg text-orange";
-  const badgeText = loading ? "…" : failed ? "?" : item.count === "off" && !rail ? t("ks.offCount", { n: shown }) : shown;
-  const detail = loading
-    ? t("sidebar.countLoading")
-    : failed
-      ? t("sidebar.countFailed")
-      : n > 0
-        ? countDetail(t, item.count, shown)
-        : undefined;
-  const hint = t("sidebar.goto", { k: item.goto.toUpperCase() });
-  // The shortcut is the link's description, so it is announced on keyboard focus, not only shown
-  // on mouse hover.
-  const hintId = useId();
-  return (
-    <Tip label={label} details={[detail, hint]} show={rail}>
-      <Link
-        to={item.to}
-        activeOptions={{ exact: item.to === "/" }}
-        onClick={onNavigate}
-        aria-label={rail ? [label, detail].filter(Boolean).join(", ") : undefined}
-        title={!rail ? hint : undefined}
-        aria-describedby={hint ? hintId : undefined}
-        className={cn(
-          "relative flex items-center gap-3 rounded-control text-base text-ink-2 hover:bg-hover hover:text-ink",
-          "data-[status=active]:bg-active-nav data-[status=active]:font-semibold data-[status=active]:text-ink",
-          // The tint alone is 1.1:1; a 3px ink bar marks the current page at well over 3:1.
-          "data-[status=active]:before:absolute data-[status=active]:before:inset-y-2 data-[status=active]:before:w-[3px] data-[status=active]:before:rounded-pill data-[status=active]:before:bg-ink data-[status=active]:before:content-['']",
-          rail
-            ? "size-10 justify-center data-[status=active]:before:left-0"
-            : cn("px-2 data-[status=active]:before:left-0", drawer ? "min-h-11" : "h-9 [@media(max-height:620px)]:h-8"),
-        )}
-      >
-        <Icon aria-hidden className="size-[18px] shrink-0" />
-        {!rail && <span>{label}</span>}
-        {!rail && detail && <span className="sr-only">, {detail}</span>}
-        {badge && (
-          <span
-            aria-hidden
-            className={cn(
-              "num grid place-items-center rounded-pill font-bold",
-              tone,
-              rail
-                ? "absolute -top-1 -right-1 h-4 min-w-4 px-1 text-2xs"
-                : "ml-auto h-5 min-w-5 px-1.5 text-2xs whitespace-nowrap",
-            )}
-          >
-            {badgeText}
-          </span>
-        )}
-        {hint && (
-          <span id={hintId} hidden>
-            {hint}
-          </span>
-        )}
-      </Link>
-    </Tip>
-  );
-}
-
-function countDetail(t: Translate, kind: NavCount | undefined, n: string): string {
-  if (kind === "alerts") return t("sidebar.tip.alerts", { n });
-  if (kind === "off") return t("sidebar.tip.off", { n });
-  return t("sidebar.tip.pending", { n });
-}
-
-// "1 alert open / checked 20 s ago", "All clear", "Checking…" or "Can't check alerts". The "checked"
-// age is the oldest of the sidebar's counts; it refreshes every 10 s.
-function StatusLine({ rail, status }: { rail: boolean; status: SidebarStatus }) {
-  const { t } = useI18n();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 10_000);
-    return () => clearInterval(id);
-  }, []);
-  // "checked" only beside a verdict: never next to "Checking…" or "Can't check alerts".
-  const at = "at" in status ? status.at : 0;
-  const ago = agoParts(now - at);
-  const checked = at ? t("sidebar.checked", { ago: t(`time.ago.${ago.unit}`, { n: ago.n }) }) : undefined;
-  const tone = status.state === "open" ? "bg-red" : status.state === "clear" ? "bg-green" : "bg-muted";
-  const text =
-    status.state === "checking"
-      ? t("sidebar.checking")
-      : status.state === "unknown"
-        ? t("sidebar.statusUnknown")
-        : status.state === "clear"
-          ? t("overview.allClearTitle")
-          : status.open === 1
-            ? t("sidebar.alertsOpenOne")
-            : t("sidebar.alertsOpenMany", { n: status.open });
-  return (
-    <Tip label={text} details={[checked]} show={rail}>
-      <Link
-        to="/alerts"
-        aria-label={rail ? [text, checked].filter(Boolean).join(". ") : undefined}
-        className={cn(
-          "flex items-center gap-2 rounded-control border border-line bg-raised text-xs text-ink-2 hover:bg-hover",
-          rail ? "size-10 justify-center" : "min-h-9 px-2.5 py-2",
-        )}
-      >
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-pill", tone)} />
-        {!rail && (
-          // Two lines, so neither phrase is ever broken across them (Lao especially).
-          <span className="grid min-w-0">
-            <b className="font-semibold text-ink">{text}</b>
-            {checked && <span>{checked}</span>}
-          </span>
-        )}
-      </Link>
-    </Tip>
-  );
-}
-
-// A tooltip only in the rail, where names are hidden; elsewhere the child shows its own name.
-function Tip({
-  label,
-  details = [],
-  show,
-  children,
-}: {
-  label: string;
-  details?: (string | undefined)[];
-  show: boolean;
-  children: ReactNode;
-}) {
-  if (!show) return <>{children}</>;
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Content
-          side="right"
-          sideOffset={8}
-          className="z-50 grid max-w-60 rounded-nested bg-ink px-2.5 py-1.5 text-xs font-semibold text-surface shadow-pop"
-        >
-          {label}
-          {details.filter(Boolean).map((d) => (
-            <span key={d} className="font-normal opacity-75">
-              {d}
-            </span>
-          ))}
-        </Tooltip.Content>
-      </Tooltip.Portal>
-    </Tooltip.Root>
   );
 }
