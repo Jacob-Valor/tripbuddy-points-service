@@ -113,7 +113,9 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `docs/events.md`); `GET /api/v1/buddy-points/wallet` (Bearer JWT, `type = access`, user = `sub`);
   `GET /internal/v1/kill-switches`, `PUT /internal/v1/kill-switches/{key}` (HMAC with
   `ADMIN_SECRET`, tripbuddy-backend admin only); `GET /internal/v1/feed` (HMAC with `EVENTS_SECRET`,
-  backend pull feed, `docs/events.md` §8).
+  backend pull feed, `docs/events.md` §8); `POST /internal/v1/alerts` (HMAC with `ADMIN_SECRET`,
+  intent 0024: tripbuddy-backend reports an alert such as `dead_letter`; points sets severity and
+  playbook, `cmd/monitor` delivers it; `docs/events.md` §9).
 - Internal-call HMAC (intent 0015; same recipe as payments and identity): `X-Timestamp` (±300 s),
   `X-Nonce` (single use per secret, `request_nonces`), `X-Signature: sha256=` hex HMAC-SHA256 of
   `METHOD\nPATH?QUERY\nTS\nNONCE\nhex(SHA256(body))` (`docs/events.md` §3, test vector there).
@@ -122,10 +124,13 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `JWKS_STALE_IF_ERROR`, default 24h, ID6) (secrets ≥ 32 chars, distinct, no
   `change-me`); `MIGRATE_DATABASE_URL` (schema owner,
   `cmd/migrate`), `DB_MAX_CONNS`, `PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` (optional). Monitor env
-  (`internal/platform/config/monitor.go`): `ops/monitor.md`.
+  (`internal/platform/config/monitor.go`): `ops/monitor.md`; it also reads `ADJUST_APPROVAL_THRESHOLD`
+  (same default and check as the staff API) for `unapproved_admin_change` (intent 0023).
 - Staff API (`cmd/admin`, port 8081, `internal/server/staff`, intent 0007): `/api/v1/admin/{me,
   adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts,
-  reports, reports/{YYYY-MM}.csv}`.
+  reports, reports/{YYYY-MM}.csv}`. Intent 0022: a request still pending 72 h after it was made
+  expires (`decided_by = system`; approve/reject → 409 `ADJUSTMENT_EXPIRED`); reject by its own
+  requester is a withdrawal (status `withdrawn`, T23 option (a)).
   EdDSA staff token only (`iss` = `JWT_ISSUER`, `kid` `YYYY-MM-<n>`, 30 s leeway, `sid` required;
   `aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
   `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Staff MFA (intent 0016): with
@@ -160,7 +165,7 @@ Postgres adapter.
   `earn` (rules only); `ledger` (posting, wallet, `Reconcile`, `Feed`, `ApplyAdjustment`; routes:
   events, feed, wallet, staff wallet); `killswitch` (keys, validation, List/Set; routes: signed
   internal and staff); `monitor` (rules, alert lifecycle, message texts; `notify` delivers through
-  the clients; route: staff alerts); `adjust` (staff adjustments, second approver; routes: staff);
+  the clients; routes: staff alerts, signed internal alerts); `adjust` (staff adjustments, second approver; routes: staff);
   `audit` (audit entry and its checks); `report` (Spec D.9 report; routes: staff list, CSV).
 - `internal/server/public` (cmd/api) and `internal/server/staff` (cmd/admin) only mount the modules'
   handlers behind their guards; `staff` also serves `/me` (policy of several modules) and the
@@ -190,8 +195,8 @@ Postgres adapter.
   import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
   the ledger entry in it (`ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment`).
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
-  `v_wallet_ledger_mismatch` (migration 00006) plus its own `monitor_*` tables; a test fails if
-  `db/queries/monitor.sql` names anything else.
+  `v_wallet_ledger_mismatch` (migration 00006), `v_admin_entries` (00018) plus its own `monitor_*`
+  tables; a test fails if `db/queries/monitor.sql` names anything else.
 - `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): modules
   are siblings and reach one another only through the edges the code needs (adjust → ledger, audit,
   earn; killswitch → audit, earn; ledger → earn; report → earn); no module imports
