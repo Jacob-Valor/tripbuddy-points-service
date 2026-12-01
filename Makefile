@@ -92,9 +92,11 @@ docker:
 COMPOSE = docker compose -f docker/compose.yaml
 
 # `up` first makes the dev staff signing key and JWKS (scripts/test-keys.sh, docker/.test-keys/).
+# CI builds the image first with a layer cache and passes COMPOSE_UP_FLAGS=--no-build.
+COMPOSE_UP_FLAGS ?= --build
 up:
 	scripts/test-keys.sh >/dev/null
-	$(COMPOSE) up -d --build
+	$(COMPOSE) up -d $(COMPOSE_UP_FLAGS)
 
 down:
 	$(COMPOSE) down
