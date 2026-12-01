@@ -132,3 +132,77 @@ func TestInP2Window(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateAdminRules(t *testing.T) {
+	s := Default
+	laoMidnight := time.Date(2026, 11, 22, 17, 0, 0, 0, time.UTC) // 00:00 Lao on Monday 23 Nov
+	unapproved := func(id, amount int64) AdminEntry {
+		return AdminEntry{EntryID: id, Amount: amount, CreatedAt: monday10, Problem: "no_approval_id"}
+	}
+	by := func(admin string, amount int64, at time.Time) AdminEntry {
+		return AdminEntry{EntryID: 5, Amount: amount, CreatedAt: at, RequestedBy: admin}
+	}
+	const unapprovedFP, dayFP = RuleUnapprovedAdminChange + ":", RuleAdminAdjustDayHigh + ":"
+	tests := []struct {
+		name    string
+		entries []AdminEntry
+		want    []string
+	}{
+		// unapproved_admin_change: |amount| > 1000 without a second person, one alert per entry.
+		{"unapproved at the threshold", []AdminEntry{unapproved(987654, 1000)}, nil},
+		{"unapproved above the threshold", []AdminEntry{unapproved(987654, 1001)}, []string{unapprovedFP + "987654"}},
+		{"unapproved debit at the threshold", []AdminEntry{unapproved(987654, -1000)}, nil},
+		{"unapproved debit above the threshold", []AdminEntry{unapproved(987654, -1001)}, []string{unapprovedFP + "987654"}},
+		{"second person approved", []AdminEntry{{EntryID: 987654, Amount: 50000, CreatedAt: monday10}}, nil},
+		{"one alert per entry", []AdminEntry{unapproved(987655, 2000), unapproved(987656, -5000)},
+			[]string{unapprovedFP + "987655", unapprovedFP + "987656"}},
+		// admin_adjust_day_high: one requester's |amount| on a Lao day > 3000.
+		{"admin day at 3000", []AdminEntry{by("staff-a", 2000, monday10), by("staff-a", -1000, monday10)}, nil},
+		{"admin day at 3001, both directions", []AdminEntry{by("staff-a", 2001, monday10), by("staff-a", -1000, monday10)},
+			[]string{dayFP + "staff-a:2026-11-23"}},
+		{"admin day split at Lao midnight", []AdminEntry{by("staff-a", 2000, laoMidnight.Add(-time.Second)), by("staff-a", 1001, laoMidnight)}, nil},
+		{"Lao day starts at 17:00 UTC", []AdminEntry{by("staff-a", 2000, laoMidnight), by("staff-a", 1001, laoMidnight.Add(time.Hour))},
+			[]string{dayFP + "staff-a:2026-11-23"}},
+		{"16:59:59 UTC is the previous Lao day", []AdminEntry{by("staff-a", -3001, laoMidnight.Add(-time.Second))},
+			[]string{dayFP + "staff-a:2026-11-22"}},
+		{"per admin", []AdminEntry{by("staff-a", 2000, monday10), by("staff-b", 2000, monday10)}, nil},
+		{"one alert per admin and day", []AdminEntry{by("staff-b", 3001, monday10), by("staff-a", 3001, monday10), by("staff-a", 3001, laoMidnight.Add(-time.Hour))},
+			[]string{dayFP + "staff-a:2026-11-22", dayFP + "staff-a:2026-11-23", dayFP + "staff-b:2026-11-23"}},
+		{"entries no request applied count for nobody", []AdminEntry{{Amount: 900, CreatedAt: monday10}, {Amount: 900, CreatedAt: monday10},
+			{Amount: 900, CreatedAt: monday10}, {Amount: 900, CreatedAt: monday10}}, nil},
+		{"both rules", []AdminEntry{{EntryID: 987654, Amount: 3001, CreatedAt: monday10, RequestedBy: "staff-a", Problem: "approval_not_required"}},
+			[]string{unapprovedFP + "987654", dayFP + "staff-a:2026-11-23"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := s.Evaluate(monday10, Metrics{LastEventAt: monday10, AdminEntries: tt.entries})
+			if got := fingerprints(r); strings.Join(got, ",") != strings.Join(tt.want, ",") {
+				t.Fatalf("breaches = %v, want %v", got, tt.want)
+			}
+			for _, b := range r.Breaches {
+				// The id the alert is about: the entry, or the admin (the Lao date is not an id).
+				id, _, _ := strings.Cut(b.Subject, ":")
+				sev := P1
+				if b.Rule == RuleAdminAdjustDayHigh {
+					sev = P2
+				}
+				e := b.Event(monday10)
+				switch {
+				case b.Severity != sev:
+					t.Errorf("%s: severity %s, want %s", b.Fingerprint, b.Severity, sev)
+				case !strings.Contains(b.Summary, id):
+					t.Errorf("%s: on-call summary %q lacks %q", b.Fingerprint, b.Summary, id)
+				case strings.Contains(b.PublicSummary, id) || strings.Contains(e.Summary+e.Fingerprint, id):
+					t.Errorf("%s: %q leaves the service in %+v", b.Fingerprint, id, e)
+				}
+			}
+		})
+	}
+}
+
+func TestAdminSince(t *testing.T) {
+	// 00:30 Lao on the 23rd: today and the 7 Lao days before it, from 00:00 Lao on the 16th.
+	if got, want := Default.AdminSince(lao(2026, 11, 23, 0, 30)), lao(2026, 11, 16, 0, 0); !got.Equal(want) {
+		t.Errorf("AdminSince = %v, want %v", got, want)
+	}
+}

@@ -1,9 +1,10 @@
 # Control bands: deterministic detection, Claude only after a breach (ADLC, Stage 6: Maintain).
 #
 # Detection today: cmd/monitor, fixed thresholds (spec 0002 §6, values in internal/monitor
-# monitor.Default), every MONITOR_INTERVAL (5 min). Its rules:
-#   points_spike (P1), wallet_ledger_mismatch (P1), points_day_high (P2), cap_streak (P2),
-#   events_stalled (P2).
+# monitor.Default; the second-approver threshold from ADJUST_APPROVAL_THRESHOLD, as the staff API),
+# every MONITOR_INTERVAL (5 min). Its rules:
+#   points_spike (P1), wallet_ledger_mismatch (P1), unapproved_admin_change (P1),
+#   points_day_high (P2), cap_streak (P2), events_stalled (P2), admin_adjust_day_high (P2).
 # Each metric marked `live_in: cmd/monitor` names its rule in `rule:` and the rule's on-call playbook
 # in `playbook:` (no alert without a playbook, T38): "§n.n" is a section of Playbooks
 # (docs/spec-source.md), "ops/monitor.md <heading>" a runbook there while Playbooks has none.
@@ -63,6 +64,19 @@ metrics:
     live_in: cmd/monitor
     rule: events_stalled                  # P2
     playbook: "§4.3 events_stalled"
+  - metric: unapproved_admin_entries      # per ledger entry; manual adjustments only today
+    source: "v_admin_entries (point_entries type admin + the adjustment request that applied it)"
+    threshold: "an admin entry above 1000 points (either direction) without a second person's approval, read over today and the previous 7 Lao days"
+    live_in: cmd/monitor
+    rule: unapproved_admin_change         # P1, one alert per entry
+    playbook: "ops/monitor.md unapproved_admin_change"
+  - metric: admin_adjustments_per_lao_day # per requesting admin
+    source: "v_admin_entries"
+    query: "SELECT requested_by, (created_at AT TIME ZONE 'Asia/Vientiane')::date, sum(abs(amount)) FROM v_admin_entries WHERE requested_by IS NOT NULL GROUP BY 1, 2"
+    threshold: "> 3000 points (either direction) of one admin's applied adjustments in a Lao day"
+    live_in: cmd/monitor
+    rule: admin_adjust_day_high           # P2, one alert per admin and Lao day
+    playbook: "ops/monitor.md admin_adjust_day_high"
   - metric: earn_outcomes_per_hour        # awarded vs each refusal reason
     source: post_decisions
     query: "SELECT date_trunc('hour', created_at), outcome, count(*) FROM post_decisions GROUP BY 1, 2"

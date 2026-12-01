@@ -224,6 +224,53 @@ func (q *Queries) MarkMonitorAlertResolveNotified(ctx context.Context, arg MarkM
 	return err
 }
 
+const monitorAdminEntriesSince = `-- name: MonitorAdminEntriesSince :many
+SELECT entry_id,
+       amount,
+       created_at,
+       COALESCE(requested_by, '')::text     AS requested_by,
+       COALESCE(approval_problem, '')::text AS approval_problem
+FROM v_admin_entries
+WHERE created_at >= $1::timestamptz
+ORDER BY entry_id
+`
+
+type MonitorAdminEntriesSinceRow struct {
+	EntryID         int64
+	Amount          int32
+	CreatedAt       pgtype.Timestamptz
+	RequestedBy     string
+	ApprovalProblem string
+}
+
+// Admin-initiated entries created at or after since, with the requester of the adjustment that
+// applied them (empty when none) and why no second person approved them (empty when one did).
+func (q *Queries) MonitorAdminEntriesSince(ctx context.Context, since pgtype.Timestamptz) ([]MonitorAdminEntriesSinceRow, error) {
+	rows, err := q.db.Query(ctx, monitorAdminEntriesSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitorAdminEntriesSinceRow
+	for rows.Next() {
+		var i MonitorAdminEntriesSinceRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.Amount,
+			&i.CreatedAt,
+			&i.RequestedBy,
+			&i.ApprovalProblem,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const monitorCappedUserDays = `-- name: MonitorCappedUserDays :many
 SELECT user_id, action_day
 FROM v_earn_entries
@@ -287,8 +334,8 @@ type MonitorEarnBetweenParams struct {
 	ToAt   pgtype.Timestamptz
 }
 
-// The monitor reads the ledger only through the v_* views of migration 00006, plus its own
-// monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+// The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018),
+// plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
 	row := q.db.QueryRow(ctx, monitorEarnBetween, arg.FromAt, arg.ToAt)

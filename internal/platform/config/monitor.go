@@ -40,6 +40,9 @@ type Monitor struct {
 	GitHubDispatchToken string `env:"GITHUB_DISPATCH_TOKEN"`
 	GitHubRepository    string `env:"GITHUB_REPOSITORY"`
 	GitHubAPIURL        string `env:"GITHUB_API_URL" envDefault:"https://api.github.com"`
+	// ApprovalThreshold is the staff API's second-approver threshold (LoadAdmin): the
+	// unapproved_admin_change rule must flag exactly what the staff API lets through without one.
+	ApprovalThreshold int `env:"ADJUST_APPROVAL_THRESHOLD"`
 }
 
 func (c Monitor) Dispatches() bool {
@@ -48,15 +51,16 @@ func (c Monitor) Dispatches() bool {
 
 func (c Monitor) Settings() monitor.Settings {
 	s := monitor.Default
-	s.Interval, s.AckTimeout = c.Interval, c.AckTimeout
+	s.Interval, s.AckTimeout, s.ApprovalThreshold = c.Interval, c.AckTimeout, int64(c.ApprovalThreshold)
 	return s
 }
 
-// LoadMonitor reads and validates Monitor from the environment. MONITOR_INTERVAL and ACK_TIMEOUT
-// default to monitor.Default; the envDefault URLs on Monitor are the one definition of the
-// third-party base URLs.
+// LoadMonitor reads and validates Monitor from the environment. MONITOR_INTERVAL, ACK_TIMEOUT and
+// ADJUST_APPROVAL_THRESHOLD default to monitor.Default; the envDefault URLs on Monitor are the one
+// definition of the third-party base URLs.
 func LoadMonitor() (Monitor, error) {
-	c := Monitor{Interval: monitor.Default.Interval, AckTimeout: monitor.Default.AckTimeout}
+	c := Monitor{Interval: monitor.Default.Interval, AckTimeout: monitor.Default.AckTimeout,
+		ApprovalThreshold: int(monitor.Default.ApprovalThreshold)}
 	if err := env.Parse(&c); err != nil {
 		return Monitor{}, fmt.Errorf("config: %w", err)
 	}
@@ -73,6 +77,9 @@ func (c Monitor) validate() error {
 	}
 	if c.AckTimeout <= 0 {
 		errs = append(errs, errors.New("ACK_TIMEOUT must be positive"))
+	}
+	if c.ApprovalThreshold < 1 {
+		errs = append(errs, errors.New("ADJUST_APPROVAL_THRESHOLD must be at least 1"))
 	}
 	switch c.Sink {
 	case SinkLog:

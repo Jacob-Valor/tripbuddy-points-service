@@ -114,7 +114,7 @@ Staff API (`cmd/admin`, `make run-admin`) reads its own set (`internal/platform/
 | `JWKS_URL` | yes | — | Backend JWKS; EdDSA staff tokens with `aud` `points-dashboard` only |
 | `JWT_ISSUER` | yes | — | expected `iss` of staff tokens |
 | `JWKS_STALE_IF_ERROR` | no | `24h` | how long the last good keys are kept when a JWKS fetch fails |
-| `ADJUST_APPROVAL_THRESHOLD` | no | `1000` | adjustments above it need a second person |
+| `ADJUST_APPROVAL_THRESHOLD` | no | `1000` | adjustments above it need a second person; `cmd/monitor` needs the same value |
 | `STAFF_REQUIRE_TOTP` | no | `false` | When `true`, refuse staff tokens whose `amr` lacks `totp` (403 `MFA_REQUIRED`); off through 0a, on before 1a (T36, ID13) |
 | `STEP_UP_MAX_AGE` | no | `5m` | Oldest `auth_time` accepted for approve, reject and turning a kill switch back on (403 `STEP_UP_REQUIRED`; ID13) |
 | `STAFF_WRITES_PER_MINUTE` | no | `10` [proposal] | writes (POST/PUT/DELETE) per staff user per minute, sustained (≥ 1) |
@@ -220,7 +220,8 @@ the stored one is a 200 with outcome `stale_version` and changes nothing.
 
 `cmd/monitor` (`/monitor` in the image) runs the alert rules every `MONITOR_INTERVAL` as
 `points_app`, one active instance (advisory lock). Rules, routing, acks, SMS escalation, setup and
-its environment (`MONITOR_SINK`, `MONITOR_INTERVAL`, `ACK_TIMEOUT`, `TELEGRAM_BOT_TOKEN`,
+its environment (`MONITOR_SINK`, `MONITOR_INTERVAL`, `ACK_TIMEOUT`, `ADJUST_APPROVAL_THRESHOLD` (same
+value as `cmd/admin`), `TELEGRAM_BOT_TOKEN`,
 `TELEGRAM_ONCALL_CHAT_ID`, `TELEGRAM_P2_CHAT_ID`, `ONCALL_PHONES`, `TELBIZ_CLIENT_ID`,
 `TELBIZ_SECRET`, `RUNBOOK_URL`, optional `TELEGRAM_API_URL`, `TELBIZ_API_URL`):
 [ops/monitor.md](ops/monitor.md). Dev: `MONITOR_SINK=log make run-monitor` needs only

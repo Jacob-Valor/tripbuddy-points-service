@@ -31,6 +31,8 @@ Alerts come from the monitor ([ops/monitor.md](monitor.md)); each names its full
 | `points_day_high` (P2) | Check whether a campaign or holiday explains it; if not, as `points_spike` | `earn.rule.post` off if abuse |
 | `cap_streak` (P2) | Review the user(s) named in the alert; suspend the account in tripbuddy-backend | none (per-user, not a switch) |
 | `events_stalled` (P2) | Check the Python relay and `points_outbox` dead letters in tripbuddy-backend | none |
+| `unapproved_admin_change` (P1) | Look at the entry and its request; if the staff member or the staff API is not trusted, the tech lead takes `bp.adjust` / `bp.approve` away or scales `points-admin` to 0 | none (no switch for staff adjustments) |
+| `admin_adjust_day_high` (P2) | Ask the admin whether it was planned | none |
 
 ## What the user sees
 

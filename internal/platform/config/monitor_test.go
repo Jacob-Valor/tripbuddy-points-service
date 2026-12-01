@@ -23,13 +23,19 @@ func setTelegramEnv(t *testing.T) {
 	}
 }
 
-func TestLoadMonitor(t *testing.T) {
+// unsetMonitorEnv clears what LoadMonitor reads; GitHub Actions sets GITHUB_REPOSITORY in CI.
+func unsetMonitorEnv(t *testing.T) {
+	t.Helper()
 	for _, k := range []string{"MONITOR_INTERVAL", "ACK_TIMEOUT", "TELEGRAM_API_URL", "TELBIZ_API_URL", "LOG_LEVEL",
 		"TELEGRAM_BOT_TOKEN", "TELEGRAM_ONCALL_CHAT_ID", "TELEGRAM_P2_CHAT_ID", "ONCALL_PHONES", "TELBIZ_CLIENT_ID", "TELBIZ_SECRET", "RUNBOOK_URL",
 		"GITHUB_DISPATCH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_API_URL"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
 	}
+}
+
+func TestLoadMonitor(t *testing.T) {
+	unsetMonitorEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://x")
 	t.Setenv("MONITOR_SINK", "log")
 	cfg, err := config.LoadMonitor()
@@ -94,6 +100,33 @@ func TestLoadMonitor(t *testing.T) {
 				t.Errorf("%s: %v", env, err)
 			}
 		})
+	}
+}
+
+// TestMonitorApprovalThresholdMatchesAdmin: cmd/monitor flags what cmd/admin let through without a
+// second person, so both read ADJUST_APPROVAL_THRESHOLD with the same default and the same check.
+func TestMonitorApprovalThresholdMatchesAdmin(t *testing.T) {
+	setAdmin(t)
+	unsetMonitorEnv(t)
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("MONITOR_SINK", "log")
+	for _, v := range []string{"", "2500"} {
+		t.Setenv("ADJUST_APPROVAL_THRESHOLD", v)
+		admin, err := config.LoadAdmin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		mon, err := config.LoadMonitor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mon.Settings().ApprovalThreshold; got != int64(admin.ApprovalThreshold) {
+			t.Errorf("ADJUST_APPROVAL_THRESHOLD=%q: monitor %d, staff API %d", v, got, admin.ApprovalThreshold)
+		}
+	}
+	t.Setenv("ADJUST_APPROVAL_THRESHOLD", "0")
+	if _, err := config.LoadMonitor(); err == nil || !strings.Contains(err.Error(), "ADJUST_APPROVAL_THRESHOLD must be at least 1") {
+		t.Errorf("threshold 0: %v", err)
 	}
 }
 

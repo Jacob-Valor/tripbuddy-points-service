@@ -92,6 +92,16 @@ func (s *Store) metrics(ctx context.Context, set monitor.Settings, now time.Time
 	if last.Valid {
 		m.LastEventAt = last.Time
 	}
+
+	admin, err := s.q.MonitorAdminEntriesSince(ctx, ts(set.AdminSince(now)))
+	if err != nil {
+		return m, fmt.Errorf("admin entries: %w", err)
+	}
+	m.AdminEntries = make([]monitor.AdminEntry, len(admin))
+	for i, r := range admin {
+		m.AdminEntries[i] = monitor.AdminEntry{EntryID: r.EntryID, Amount: int64(r.Amount), CreatedAt: r.CreatedAt.Time,
+			RequestedBy: r.RequestedBy, Problem: r.ApprovalProblem}
+	}
 	return m, nil
 }
 

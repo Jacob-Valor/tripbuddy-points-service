@@ -101,7 +101,8 @@ func TestBandsMatchRules(t *testing.T) {
 func TestRulesListsEveryRule(t *testing.T) {
 	all := Metrics{
 		EarnSpikeWindow: 5000, MismatchedWallets: 1, EarnToday: 5000, LastEventAt: monday10.AddDate(0, 0, -1),
-		CappedDays: map[string][]time.Time{"u": {date(2026, 11, 21), date(2026, 11, 22), date(2026, 11, 23)}},
+		CappedDays:   map[string][]time.Time{"u": {date(2026, 11, 21), date(2026, 11, 22), date(2026, 11, 23)}},
+		AdminEntries: []AdminEntry{{EntryID: 1, Amount: 5000, CreatedAt: monday10, RequestedBy: "staff", Problem: "no_approval_id"}},
 	}
 	var raised []string
 	for _, b := range Default.Evaluate(monday10, all).Breaches {
@@ -155,6 +156,9 @@ func bandThresholds(s Settings) map[string]string {
 		RuleCapStreak:            fmt.Sprintf("the %d/day counting cap on %d Lao days in a row", s.DailyCap, s.CapStreakDays),
 		RuleEventsStalled: fmt.Sprintf("none for %d h (%02d:00-%02d:00 Lao) after events in the last %d days",
 			int(s.StallAfter.Hours()), s.StallFromHour, s.StallToHour, s.StallActivityDays),
+		RuleUnapprovedAdminChange: fmt.Sprintf("an admin entry above %d points (either direction) without a second person's approval, read over today and the previous %d Lao days",
+			s.ApprovalThreshold, s.AdminLookbackDays),
+		RuleAdminAdjustDayHigh: fmt.Sprintf("> %d points (either direction) of one admin's applied adjustments in a Lao day", s.AdminDayHighPoints),
 	}
 }
 
