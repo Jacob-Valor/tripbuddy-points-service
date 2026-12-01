@@ -139,6 +139,23 @@ func TestRequestRejectsBadAmount(t *testing.T) {
 	}
 }
 
+// Every adjustment names the user it moves points for and the staff member who asked: the audit log
+// and the second-person rule both need them.
+func TestRequestNeedsUserAndRequester(t *testing.T) {
+	w := newWorld()
+	for _, n := range []adjust.NewRequest{
+		{UserID: "", Amount: 10, Reason: "event prize", RequestedBy: "a"},
+		{UserID: "u1", Amount: 10, Reason: "event prize", RequestedBy: ""},
+	} {
+		if _, err := newSvc(w).Request(context.Background(), n); code(err) != "VALIDATION_ERROR" {
+			t.Errorf("%+v: err = %v", n, err)
+		}
+	}
+	if len(w.requests) != 0 || len(w.audits) != 0 || len(w.entries) != 0 {
+		t.Errorf("rows written: %v %v %v", w.requests, w.audits, w.entries)
+	}
+}
+
 // Spec §6: one admin is enough up to [1,000] points; only a request that goes above it waits.
 func TestSmallAdjustmentAppliesAtOnce(t *testing.T) {
 	w := newWorld()
@@ -301,6 +318,26 @@ func TestRejectNeedsReasonAndPending(t *testing.T) {
 	}
 	if last := w.audits[len(w.audits)-1]; last.Action != "adjustment.rejected" || last.Reason != "not eligible" {
 		t.Errorf("audit = %+v", last)
+	}
+}
+
+// An approved request has moved points; rejecting it afterwards must be refused, not reported as a
+// rejection the ledger never reverses.
+func TestRejectAfterApproveRefused(t *testing.T) {
+	w := newWorld()
+	r := pending(t, w)
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b"); err != nil {
+		t.Fatal(err)
+	}
+	audits := len(w.audits)
+	if _, err := newSvc(w).Reject(context.Background(), r.ID, "staff-c", "not eligible"); code(err) != "ALREADY_DECIDED" {
+		t.Fatalf("reject after approve: %v", err)
+	}
+	if got := w.requests[r.ID]; got.Status != adjust.StatusApproved || got.DecidedBy != "staff-b" {
+		t.Errorf("request changed: %+v", got)
+	}
+	if len(w.audits) != audits || w.balance["u1"] != 2000 {
+		t.Errorf("audit rows %d → %d, balance %d", audits, len(w.audits), w.balance["u1"])
 	}
 }
 
