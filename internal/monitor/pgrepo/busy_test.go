@@ -1,4 +1,4 @@
-package pgstore_test
+package pgrepo_test
 
 import (
 	"context"
@@ -9,14 +9,14 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/notify"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
 // A lock timeout on any store method is apperr.Busy (a 503 at the staff edge), never a raw error.
 func TestLockTimeoutIsBusy(t *testing.T) {
-	d := setup(t, "pgstore_busy")
+	d := setup(t, "pgrepo_busy")
 	ctx := context.Background()
 	cfg, err := pgutil.Monitor.Config(d.appDSN)
 	if err != nil {
@@ -28,7 +28,7 @@ func TestLockTimeoutIsBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fast.Close()
-	st := pgstore.New(fast)
+	st := pgrepo.New(fast)
 
 	holder, err := d.owner.Begin(ctx)
 	if err != nil {

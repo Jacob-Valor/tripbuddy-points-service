@@ -61,8 +61,8 @@ func isPgx(path string) bool {
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
 		"internal/report"}
-	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgstore", "internal/platform/pgutil",
-		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgstore", "internal/monitor/notify",
+	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgrepo", "internal/platform/pgutil",
+		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgrepo", "internal/monitor/notify",
 		"internal/auth/pgnonces"}
 )
 

@@ -18,13 +18,13 @@ import (
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
-	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
+	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
-	reportpg "github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore"
+	reportpg "github.com/paperplanehq/tripbuddy-points-service/internal/report/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/server/staff"
 )
 

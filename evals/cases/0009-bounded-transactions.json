@@ -7,5 +7,5 @@
     "grep -q 'statement_timeout' internal/platform/pgutil/pgutil.go",
     "go test -count=1 -run 'TestHTTPBusyWalletReturns503|TestNewServerServesHealthz' ./internal/ledger/pgrepo/ ./cmd/api/"
   ],
-  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/", "db/migrations/", "internal/ledger/pgrepo/e2e_test.go", "cmd/api/main_test.go"]
+  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgrepo/monitordb/", "db/migrations/", "internal/ledger/pgrepo/e2e_test.go", "cmd/api/main_test.go"]
 }

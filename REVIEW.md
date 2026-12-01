@@ -28,5 +28,5 @@ Report at most five nits per review; summarize the rest as a count.
 
 ## Do not report
 - Generated sqlc code under `internal/ledger/pgrepo/ledgerdb/`, `internal/killswitch/pgrepo/killswitchdb/`
-  and `internal/monitor/pgstore/monitordb/` (review the `.sql` file instead).
+  and `internal/monitor/pgrepo/monitordb/` (review the `.sql` file instead).
 - Anything CI already enforces: `gofmt`, `golangci-lint`, `sqlc diff`.

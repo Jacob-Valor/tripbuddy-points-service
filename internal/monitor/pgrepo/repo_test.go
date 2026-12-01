@@ -1,4 +1,4 @@
-package pgstore_test
+package pgrepo_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
@@ -82,7 +82,7 @@ func earnEntry(t *testing.T, owner *pgxpool.Pool, user, category string, amount 
 }
 
 func TestMetrics(t *testing.T) {
-	d := setup(t, "pgstore_metrics")
+	d := setup(t, "pgrepo_metrics")
 	owner, app := d.owner, d.app
 	ctx := context.Background()
 	now := lao(2026, 11, 23, 10, 0) // Monday
@@ -125,7 +125,7 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 
-	m, err := pgstore.New(app).Metrics(ctx, monitor.Default, now)
+	m, err := pgrepo.New(app).Metrics(ctx, monitor.Default, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,17 +151,17 @@ func TestMetrics(t *testing.T) {
 	}
 
 	// No events this week: zero LastEventAt.
-	m, err = pgstore.New(app).Metrics(ctx, monitor.Default, now.AddDate(0, 1, 0))
+	m, err = pgrepo.New(app).Metrics(ctx, monitor.Default, now.AddDate(0, 1, 0))
 	if err != nil || !m.LastEventAt.IsZero() {
 		t.Errorf("a month later: last event %v, %v", m.LastEventAt, err)
 	}
 }
 
 func TestAlertRows(t *testing.T) {
-	d := setup(t, "pgstore_alerts")
+	d := setup(t, "pgrepo_alerts")
 	owner, app := d.owner, d.app
 	ctx := context.Background()
-	s := pgstore.New(app)
+	s := pgrepo.New(app)
 	t0 := lao(2026, 11, 23, 10, 0)
 	b := monitor.Breach{Fingerprint: "rows:test", Rule: monitor.RuleWalletLedgerMismatch, Severity: monitor.P1, Summary: "2 wallets"}
 
@@ -231,7 +231,7 @@ func TestAlertRows(t *testing.T) {
 	}
 }
 
-func activeByFingerprint(t *testing.T, s *pgstore.Store, fp string) []monitor.Alert {
+func activeByFingerprint(t *testing.T, s *pgrepo.Store, fp string) []monitor.Alert {
 	t.Helper()
 	all, err := s.ActiveAlerts(context.Background())
 	if err != nil {
@@ -253,7 +253,7 @@ func must(t *testing.T, err error) {
 	}
 }
 
-func mustOpen(t *testing.T, s *pgstore.Store, b monitor.Breach, at time.Time) {
+func mustOpen(t *testing.T, s *pgrepo.Store, b monitor.Breach, at time.Time) {
 	t.Helper()
 	if opened, err := s.OpenAlert(context.Background(), b, at); err != nil || !opened {
 		t.Fatalf("open %s: opened %v, err %v", b.Fingerprint, opened, err)
@@ -261,9 +261,9 @@ func mustOpen(t *testing.T, s *pgstore.Store, b monitor.Breach, at time.Time) {
 }
 
 func TestState(t *testing.T) {
-	d := setup(t, "pgstore_state")
+	d := setup(t, "pgrepo_state")
 	ctx := context.Background()
-	s := pgstore.New(d.app)
+	s := pgrepo.New(d.app)
 	if _, ok, err := s.State(ctx, "test.missing"); ok || err != nil {
 		t.Fatalf("missing key: %v %v", ok, err)
 	}
@@ -275,31 +275,31 @@ func TestState(t *testing.T) {
 }
 
 func TestLock(t *testing.T) {
-	d := setup(t, "pgstore_lock")
+	d := setup(t, "pgrepo_lock")
 	owner, app, appDS := d.owner, d.app, d.appDSN
 	ctx := context.Background()
 	other, err := pgxpool.New(ctx, appDS)
 	must(t, err)
 	defer other.Close()
 
-	first, err := pgstore.TryLock(ctx, app)
+	first, err := pgrepo.TryLock(ctx, app)
 	if err != nil || first == nil {
 		t.Fatalf("first lock: %v %v", first, err)
 	}
 	must(t, first.Check(ctx))
-	if l, err := pgstore.TryLock(ctx, other); l != nil || err != nil {
+	if l, err := pgrepo.TryLock(ctx, other); l != nil || err != nil {
 		t.Fatalf("second instance got the lock: %v %v", l, err)
 	}
 	waits := 0
 	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	_, err = pgstore.WaitLock(short, other, 10*time.Millisecond, func() { waits++ })
+	_, err = pgrepo.WaitLock(short, other, 10*time.Millisecond, func() { waits++ })
 	cancel()
 	if !errors.Is(err, context.DeadlineExceeded) || waits != 1 {
 		t.Fatalf("WaitLock while held: %v, waiting called %d times", err, waits)
 	}
 
 	first.Release(ctx)
-	second, err := pgstore.WaitLock(ctx, other, 10*time.Millisecond, func() {})
+	second, err := pgrepo.WaitLock(ctx, other, 10*time.Millisecond, func() {})
 	if err != nil || second == nil {
 		t.Fatalf("lock after release: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestLock(t *testing.T) {
 	dead, err := pgxpool.New(ctx, appDS)
 	must(t, err)
 	dead.Close()
-	if _, err := pgstore.TryLock(ctx, dead); err == nil {
+	if _, err := pgrepo.TryLock(ctx, dead); err == nil {
 		t.Error("TryLock on a closed pool succeeded")
 	}
 }

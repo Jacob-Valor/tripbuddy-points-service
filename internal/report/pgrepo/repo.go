@@ -1,5 +1,5 @@
-// Package pgstore implements report.Store with pgx and sqlc (reportdb, from db/queries/report.sql).
-package pgstore
+// Package pgrepo implements report.Store with pgx and sqlc (reportdb, from db/queries/report.sql).
+package pgrepo
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgstore/reportdb"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report/pgrepo/reportdb"
 )
 
 type Store struct{ q *reportdb.Queries }

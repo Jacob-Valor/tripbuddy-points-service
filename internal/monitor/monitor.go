@@ -13,7 +13,7 @@ import (
 // ErrNotFound is returned by notify.Store.AckAlert for an unknown alert id.
 var ErrNotFound = errors.New("alert not found")
 
-// Store is what Tick needs from the database (implemented by internal/monitor/pgstore; the
+// Store is what Tick needs from the database (implemented by internal/monitor/pgrepo; the
 // Acknowledge side is notify.Store).
 type Store interface {
 	Metrics(ctx context.Context, s Settings, now time.Time) (Metrics, error)

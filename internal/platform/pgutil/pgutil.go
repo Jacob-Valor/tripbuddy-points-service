@@ -1,6 +1,6 @@
 // Package pgutil holds what the Postgres adapters and programs share: the named pool profiles
 // (session limits per kind of program) and which errors are worth a retry. Only adapters (pgrepo,
-// pgstore) and cmd/* import it.
+// pgnonces) and cmd/* import it.
 package pgutil
 
 import (

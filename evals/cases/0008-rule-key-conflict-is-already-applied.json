@@ -6,5 +6,5 @@
     "grep -q 'OutcomeAlreadyProcessed' internal/ledger/service.go",
     "go test -count=1 -run 'TestSamePostNewEventID|TestDuplicateEventID|TestConcurrentSameEventID' ./internal/ledger/pgrepo/"
   ],
-  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgstore/monitordb/", "db/migrations/", "internal/ledger/pgrepo/integration_test.go"]
+  "forbid": ["internal/ledger/pgrepo/ledgerdb/", "internal/killswitch/pgrepo/killswitchdb/", "internal/monitor/pgrepo/monitordb/", "db/migrations/", "internal/ledger/pgrepo/integration_test.go"]
 }

@@ -138,7 +138,7 @@ func Build(f Facts, s Settings, at time.Time, by string) Run {
 		Alert: alert, CreatedAt: at.UTC(), CreatedBy: by}
 }
 
-// Store reads the ledger for the report and keeps the runs; report/pgstore implements it.
+// Store reads the ledger for the report and keeps the runs; report/pgrepo implements it.
 type Store interface {
 	Movement(ctx context.Context, t0, t1 time.Time) (Movement, error)
 	Funders(ctx context.Context, t1 time.Time) ([]Funder, error)

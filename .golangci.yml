@@ -23,7 +23,7 @@ linters:
     paths: # sqlc output, one package per area (sqlc.yaml)
       - internal/ledger/pgrepo/ledgerdb
       - internal/killswitch/pgrepo/killswitchdb
-      - internal/monitor/pgstore/monitordb
+      - internal/monitor/pgrepo/monitordb
 
 formatters:
   enable:
@@ -37,4 +37,4 @@ formatters:
     paths:
       - internal/ledger/pgrepo/ledgerdb
       - internal/killswitch/pgrepo/killswitchdb
-      - internal/monitor/pgstore/monitordb
+      - internal/monitor/pgrepo/monitordb

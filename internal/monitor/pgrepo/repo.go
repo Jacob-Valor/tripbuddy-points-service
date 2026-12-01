@@ -1,6 +1,6 @@
-// Package pgstore implements monitor.Store and notify.Store with pgx and sqlc (monitordb, from db/queries/monitor.sql),
+// Package pgrepo implements monitor.Store and notify.Store with pgx and sqlc (monitordb, from db/queries/monitor.sql),
 // plus the single-instance advisory lock. It reads the ledger only through the v_* views.
-package pgstore
+package pgrepo
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/notify"
-	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgstore/monitordb"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo/monitordb"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
