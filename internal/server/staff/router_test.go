@@ -311,7 +311,8 @@ func TestMeShowsPermissionsAndPolicy(t *testing.T) {
 	if data["subject"] != "staff-r" || len(data["permissions"].([]any)) != 1 {
 		t.Errorf("me = %v", data)
 	}
-	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0}
+	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0,
+		"approval_expiry_hours": 72.0}
 	if got := data["settings"].(map[string]any); !maps.Equal(got, want) {
 		t.Errorf("settings = %v, want %v", got, want)
 	}

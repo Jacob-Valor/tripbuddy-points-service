@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -212,6 +213,157 @@ func TestDatabaseGuards(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, `SELECT 1 FROM inbound_events LIMIT 1`); pgCode(err) != "42501" {
 		t.Errorf("points_admin reads events: err = %v, want insufficient_privilege", err)
+	}
+}
+
+// Migration 00017's CHECKs: a requester closes their own request only as withdrawn, only the
+// requester withdraws, only the system expires, and an expired request has no ledger entry.
+func TestStatusChecksOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	small, err := services().Request(ctx, adjust.NewRequest{UserID: user(), Amount: 100, Reason: "event prize", RequestedBy: "staff-z"})
+	if err != nil || small.EntryID == nil {
+		t.Fatalf("small request: %+v %v", small, err)
+	}
+	for _, c := range []struct {
+		name, set string
+		ok        bool
+	}{
+		{"requester rejects", `status = 'rejected', decided_by = requested_by`, false},
+		{"requester withdraws", `status = 'withdrawn', decided_by = requested_by, decision_reason = 'typo in amount'`, true},
+		{"another person withdraws", `status = 'withdrawn', decided_by = 'staff-b'`, false},
+		{"system expires", `status = 'expired', decided_by = 'system'`, true},
+		{"staff expires", `status = 'expired', decided_by = 'staff-b'`, false},
+		{"expired with an entry", `status = 'expired', decided_by = 'system', entry_id = $2`, false},
+	} {
+		r, err := services().Request(ctx, adjust.NewRequest{UserID: user(), Amount: 3000, Reason: "event prize", RequestedBy: "staff-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := []any{r.ID}
+		if strings.Contains(c.set, "$2") {
+			args = append(args, *small.EntryID)
+		}
+		_, err = pool.Exec(ctx, `UPDATE adjustment_requests SET `+c.set+`, decided_at = now() WHERE id = $1`, args...)
+		if c.ok && err != nil || !c.ok && pgCode(err) != "23514" {
+			t.Errorf("%s: err = %v, want ok = %v (else check_violation)", c.name, err, c.ok)
+		}
+	}
+}
+
+func servicesAt(d time.Duration) *adjust.Service {
+	return adjust.NewService(newRepo(), adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return at.Add(d) })
+}
+
+// A read 72 h after the request expires it in one transaction with its audit row: the row says
+// expired by system at requested_at + 72 h, the ledger has nothing for it, and a second read
+// writes nothing more. With the audit write failing, the expiry rolls back with it.
+func TestReadExpiresStaleOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	u := user()
+	r, err := services().Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := adjust.NewService(failingAudit{newRepo()}, adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return at.Add(adjust.RequestTTL) })
+	if _, err := broken.List(ctx, adjust.Filter{UserID: u}); err == nil {
+		t.Fatal("list with a failing audit succeeded")
+	}
+	if n := count(t, `SELECT count(*) FROM adjustment_requests WHERE id = $1 AND status = 'pending'`, r.ID); n != 1 {
+		t.Fatal("expiry kept without its audit row")
+	}
+
+	svc := servicesAt(adjust.RequestTTL)
+	listed, err := svc.List(ctx, adjust.Filter{UserID: u})
+	if err != nil || len(listed) != 1 || listed[0].Status != adjust.StatusExpired {
+		t.Fatalf("list = %+v %v", listed, err)
+	}
+	if n := count(t, `SELECT count(*) FROM adjustment_requests WHERE id = $1 AND decided_by = 'system' AND entry_id IS NULL
+		AND decided_at = requested_at + interval '72 hours' AND decision_reason = $2`, r.ID, adjust.ExpiredReason); n != 1 {
+		t.Error("stored expiry is not system at requested_at + 72 h without an entry")
+	}
+	if _, err := svc.Get(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, `SELECT count(*) FROM audit_log WHERE subject_id = $1 AND action = 'adjustment.expired' AND actor = 'system'`, r.ID); n != 1 {
+		t.Errorf("expiry audit rows = %d, want 1", n)
+	}
+	if n := count(t, `SELECT count(*) FROM point_entries WHERE user_id = $1`, u); n != 0 {
+		t.Errorf("entries for an expired request = %d", n)
+	}
+}
+
+// A decision at 72 h is refused, yet the expiry it found is committed (the refusal is returned
+// after the transaction, not from it). A withdrawal writes no entry either.
+func TestDecisionsOnClosedRequestsOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	u := user()
+	old, err := services().Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = servicesAt(adjust.RequestTTL).Approve(ctx, old.ID, "staff-b")
+	if ae, ok := apperr.As(err); !ok || ae.Code != "ADJUSTMENT_EXPIRED" {
+		t.Fatalf("approve at 72 h: %v", err)
+	}
+	if n := count(t, `SELECT count(*) FROM adjustment_requests WHERE id = $1 AND status = 'expired'`, old.ID); n != 1 {
+		t.Error("expiry rolled back with the refusal")
+	}
+	if n := count(t, `SELECT count(*) FROM audit_log WHERE subject_id = $1 AND action = 'adjustment.expired'`, old.ID); n != 1 {
+		t.Errorf("expiry audit rows = %d", n)
+	}
+
+	r, err := services().Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := services().Reject(ctx, r.ID, "staff-a", "typo in amount")
+	if err != nil || got.Status != adjust.StatusWithdrawn {
+		t.Fatalf("withdraw: %+v %v", got, err)
+	}
+	if _, err := services().Approve(ctx, r.ID, "staff-b"); err == nil {
+		t.Error("approving a withdrawn request succeeded")
+	}
+	if n := count(t, `SELECT count(*) FROM point_entries WHERE user_id = $1`, u); n != 0 {
+		t.Errorf("entries = %d, want 0", n)
+	}
+}
+
+// AdjustTotals counts only pending and approved requests: rejected, withdrawn and expired ones moved
+// no points and leave the threshold sums.
+func TestTotalsCountOnlyOpenAndApprovedOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	for status, set := range map[string]string{
+		adjust.StatusPending:   ``,
+		adjust.StatusRejected:  `, decided_by = 'staff-b'`,
+		adjust.StatusWithdrawn: `, decided_by = requested_by`,
+		adjust.StatusExpired:   `, decided_by = 'system'`,
+	} {
+		u := user()
+		r, err := services().Request(ctx, adjust.NewRequest{UserID: u, Amount: 1500, Reason: "event prize", RequestedBy: u + "-staff"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status != adjust.StatusPending {
+			if _, err := owner.Exec(ctx, `UPDATE adjustment_requests SET status = $2, decided_at = requested_at`+set+` WHERE id = $1`, r.ID, status); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var userSum, mine int
+		err = newRepo().InTx(ctx, func(tx adjust.Tx) (err error) {
+			userSum, mine, err = tx.Totals(ctx, u, u+"-staff", at.Add(-24*time.Hour), earn.LaoMidnight(at))
+			return err
+		})
+		want := 0
+		if status == adjust.StatusPending {
+			want = 1500
+		}
+		if err != nil || userSum != want || mine != want {
+			t.Errorf("%s: totals %d and %d, want %d (%v)", status, userSum, mine, want, err)
+		}
 	}
 }
 

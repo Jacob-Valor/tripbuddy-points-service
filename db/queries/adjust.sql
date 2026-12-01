@@ -15,6 +15,15 @@ SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, entry_i
 WHERE id = $1 AND status = 'pending'
 RETURNING *;
 
+-- name: ExpireAdjustments :many
+-- A request still pending ttl after requested_at expires at that instant (decided_at), whenever this
+-- runs; a row locked by a decision in flight is re-checked after it commits, so it is never both.
+UPDATE adjustment_requests
+SET status = 'expired', decided_by = 'system', decided_at = requested_at + sqlc.arg(ttl)::interval,
+    decision_reason = sqlc.arg(reason)::text
+WHERE status = 'pending' AND requested_at <= sqlc.arg(cutoff)::timestamptz
+RETURNING *;
+
 -- name: ListAdjustments :many
 SELECT * FROM adjustment_requests
 WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
@@ -30,6 +39,6 @@ SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(key)::text, 0));
 SELECT COALESCE(sum(abs(amount::bigint)) FILTER (WHERE user_id = sqlc.arg(user_id) AND requested_at >= sqlc.arg(user_since)::timestamptz), 0)::bigint AS user_total,
        COALESCE(sum(abs(amount::bigint)) FILTER (WHERE requested_by = sqlc.arg(requester) AND requested_at >= sqlc.arg(requester_since)::timestamptz), 0)::bigint AS requester_total
 FROM adjustment_requests
-WHERE status <> 'rejected'
+WHERE status IN ('pending', 'approved')
   AND (user_id = sqlc.arg(user_id) OR requested_by = sqlc.arg(requester))
   AND requested_at >= LEAST(sqlc.arg(user_since)::timestamptz, sqlc.arg(requester_since)::timestamptz);

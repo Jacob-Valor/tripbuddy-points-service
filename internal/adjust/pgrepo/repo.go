@@ -103,6 +103,20 @@ func (t tx) Decide(ctx context.Context, r adjust.Request) (adjust.Request, error
 	return toRequest(row), nil
 }
 
+func (t tx) Expire(ctx context.Context, now time.Time, ttl time.Duration, reason string) ([]adjust.Request, error) {
+	rows, err := t.q.ExpireAdjustments(ctx, adjustdb.ExpireAdjustmentsParams{
+		Ttl: pgtype.Interval{Microseconds: ttl.Microseconds(), Valid: true}, Reason: reason, Cutoff: ts(now.Add(-ttl)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]adjust.Request, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toRequest(row))
+	}
+	return out, nil
+}
+
 func (t tx) Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (int, int, error) {
 	for _, key := range []string{"adjust:user:" + userID, "adjust:requester:" + requester} {
 		if err := t.q.LockAdjustKey(ctx, key); err != nil {

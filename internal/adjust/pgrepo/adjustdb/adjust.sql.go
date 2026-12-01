@@ -15,7 +15,7 @@ const adjustTotals = `-- name: AdjustTotals :one
 SELECT COALESCE(sum(abs(amount::bigint)) FILTER (WHERE user_id = $1 AND requested_at >= $2::timestamptz), 0)::bigint AS user_total,
        COALESCE(sum(abs(amount::bigint)) FILTER (WHERE requested_by = $3 AND requested_at >= $4::timestamptz), 0)::bigint AS requester_total
 FROM adjustment_requests
-WHERE status <> 'rejected'
+WHERE status IN ('pending', 'approved')
   AND (user_id = $1 OR requested_by = $3)
   AND requested_at >= LEAST($2::timestamptz, $4::timestamptz)
 `
@@ -85,6 +85,55 @@ func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentPara
 		&i.EntryID,
 	)
 	return i, err
+}
+
+const expireAdjustments = `-- name: ExpireAdjustments :many
+UPDATE adjustment_requests
+SET status = 'expired', decided_by = 'system', decided_at = requested_at + $1::interval,
+    decision_reason = $2::text
+WHERE status = 'pending' AND requested_at <= $3::timestamptz
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id
+`
+
+type ExpireAdjustmentsParams struct {
+	Ttl    pgtype.Interval
+	Reason string
+	Cutoff pgtype.Timestamptz
+}
+
+// A request still pending ttl after requested_at expires at that instant (decided_at), whenever this
+// runs; a row locked by a decision in flight is re-checked after it commits, so it is never both.
+func (q *Queries) ExpireAdjustments(ctx context.Context, arg ExpireAdjustmentsParams) ([]AdjustmentRequest, error) {
+	rows, err := q.db.Query(ctx, expireAdjustments, arg.Ttl, arg.Reason, arg.Cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdjustmentRequest
+	for rows.Next() {
+		var i AdjustmentRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Amount,
+			&i.Reason,
+			&i.RequestedBy,
+			&i.RequestedAt,
+			&i.NeedsApproval,
+			&i.Status,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DecisionReason,
+			&i.EntryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getAdjustment = `-- name: GetAdjustment :one

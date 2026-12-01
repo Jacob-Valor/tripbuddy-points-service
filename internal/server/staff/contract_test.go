@@ -36,7 +36,7 @@ func TestEnumsMatchGo(t *testing.T) {
 	}
 	want := map[string][]string{
 		"Permission":       {auth.PermRead, auth.PermAdjust, auth.PermApprove, auth.PermKillSwitch, auth.PermReport},
-		"AdjustmentStatus": {adjust.StatusPending, adjust.StatusApproved, adjust.StatusRejected},
+		"AdjustmentStatus": {adjust.StatusPending, adjust.StatusApproved, adjust.StatusRejected, adjust.StatusExpired, adjust.StatusWithdrawn},
 		"EntryType":        ledger.EntryTypes,
 		"EntryCategory":    append(slices.Clone(earn.Categories), ledger.CategoryAdmin),
 		"AlertSeverity":    {string(monitor.P1), string(monitor.P2)},

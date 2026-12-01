@@ -44,7 +44,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. */
+        /** @description Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending. */
         get: operations["listAdjustments"];
         put?: never;
         /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. At most `settings.max_amount` in either direction. */
@@ -62,7 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. */
+        /** @description Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired. */
         get: operations["getAdjustment"];
         put?: never;
         post?: never;
@@ -81,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. */
+        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. */
         post: operations["approveAdjustment"];
         delete?: never;
         options?: never;
@@ -98,7 +98,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). */
+        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Called by the request's requester it withdraws it (status `withdrawn`, the dashboard's Withdraw); by anyone else it rejects it. Neither writes the ledger. A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. */
         post: operations["rejectAdjustment"];
         delete?: never;
         options?: never;
@@ -241,8 +241,11 @@ export interface components {
          * @enum {unknown}
          */
         Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report";
-        /** @enum {unknown} */
-        AdjustmentStatus: "pending" | "approved" | "rejected";
+        /**
+         * @description pending until decided. approved wrote the ledger entry; rejected (by a second person), withdrawn (by its requester) and expired (still pending settings.approval_expiry_hours after requested_at; decided_by `system`, decided_at = requested_at + that time) wrote nothing.
+         * @enum {unknown}
+         */
+        AdjustmentStatus: "pending" | "approved" | "rejected" | "expired" | "withdrawn";
         /**
          * @description point_entries.type
          * @enum {unknown}
@@ -267,6 +270,8 @@ export interface components {
             point_value_lak: number;
             /** @description The earn lock in whole days, rounded down (an entry becomes spendable at created_at plus the lock, which may be a fraction of a day longer than this). */
             lock_days: number;
+            /** @description A request still pending this many hours after requested_at expires: it can no longer be approved, rejected or withdrawn. */
+            approval_expiry_hours: number;
         };
         Me: {
             subject: string;
@@ -682,7 +687,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ALREADY_DECIDED */
+            /** @description ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -768,7 +773,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ALREADY_DECIDED */
+            /** @description ALREADY_DECIDED (approved, rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1165,7 +1170,7 @@ type ReadonlyArray<T> = [
     unknown[]
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"];
-export const adjustmentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentStatus"]> = ["pending", "approved", "rejected"];
+export const adjustmentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentStatus"]> = ["pending", "approved", "rejected", "expired", "withdrawn"];
 export const entryTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryType"]> = ["earn", "spend", "take_back", "expiry", "refund", "admin"];
 export const entryCategoryValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryCategory"]> = ["daily", "create", "visit", "play", "admin"];
 export const alertSeverityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AlertSeverity"]> = ["P1", "P2"];

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { adjustmentStatusValues } from "../../lib/api/generated/admin";
+import en from "../../locales/en.json";
+import lo from "../../locales/lo.json";
 import type { Adjustment } from "./api";
-import { adjustmentsQuery, filterAdjustments } from "./status";
+import { adjustmentsQuery, expiresAt, filterAdjustments, STATUS_TONES } from "./status";
 
 const adj = (id: string, user_id: string, reason: string): Adjustment => ({
   id,
@@ -67,5 +70,28 @@ describe("filterAdjustments", () => {
 
   test("text matches the user id, trimmed", () => {
     expect(ids("  u_dave ")).toEqual(["4"]);
+  });
+});
+
+describe("statuses", () => {
+  // The tabs and badges come from the contract's enum: a status without a label would show its key.
+  test("every contract status has a tone and a label in both languages", () => {
+    for (const s of adjustmentStatusValues) {
+      expect([s, STATUS_TONES[s]]).toEqual([s, expect.any(String)]);
+      expect([s, (en as Record<string, string>)[`adj.status.${s}`]]).toEqual([s, expect.any(String)]);
+      expect([s, (lo as Record<string, string>)[`adj.status.${s}`]]).toEqual([s, expect.any(String)]);
+    }
+  });
+
+  test("expired and withdrawn requests are shown as closed, not as refused", () => {
+    expect(STATUS_TONES.expired).toBe("neutral");
+    expect(STATUS_TONES.withdrawn).toBe("neutral");
+  });
+});
+
+describe("expiresAt", () => {
+  test("a request expires the server's hours after it was requested, as a UTC instant", () => {
+    expect(expiresAt({ requested_at: "2026-11-24T02:00:00Z" }, 72)).toBe("2026-11-27T02:00:00.000Z");
+    expect(expiresAt({ requested_at: "2026-11-24T09:00:00+07:00" }, 72)).toBe("2026-11-27T02:00:00.000Z");
   });
 });

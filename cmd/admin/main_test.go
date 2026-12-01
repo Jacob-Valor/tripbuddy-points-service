@@ -167,6 +167,60 @@ func TestStaffApproveFlowEndToEnd(t *testing.T) {
 	}
 }
 
+// Through the real router, service and database (intent 0022): the requester's Reject of their own
+// request is a withdrawal, and a request pending for 72 h answers ADJUSTMENT_EXPIRED and reads as expired.
+func TestStaffWithdrawAndExpiryEndToEnd(t *testing.T) {
+	key := newStaffKey(t)
+	dsn := adminDB(t)
+	srv, pool, err := newServer(context.Background(), testAdminConfig(dsn, key.jwks.URL), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+	a := key.token(t, "staff-a", 0, "bp.read", "bp.adjust", "bp.approve")
+	b := key.token(t, "staff-b", 0, "bp.read", "bp.approve")
+
+	status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", a, `{"user_id":"u-e2e","amount":2000,"reason":"event prize"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %v", status, env)
+	}
+	id := env["data"].(map[string]any)["id"].(string)
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/reject", a, `{"reason":"typo in amount"}`)
+	if data, _ := env["data"].(map[string]any); status != http.StatusOK || data["status"] != "withdrawn" || data["decided_by"] != "staff-a" ||
+		env["message"] != "Adjustment withdrawn" {
+		t.Fatalf("withdraw: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+id+"/approve", b, `{}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "ALREADY_DECIDED" {
+		t.Fatalf("approve a withdrawn request: %d %v", status, env)
+	}
+
+	conn, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	var old string
+	if err := conn.QueryRowContext(context.Background(), `INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status)
+		VALUES ('u-e2e', 3000, 'event prize', 'staff-a', now() - interval '73 hours', true, 'pending') RETURNING id`).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+old+"/approve", b, `{}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "ADJUSTMENT_EXPIRED" {
+		t.Fatalf("approve after 72 h: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/adjustments/"+old, b, "")
+	if data, _ := env["data"].(map[string]any); status != http.StatusOK || data["status"] != "expired" || data["decided_by"] != "system" {
+		t.Fatalf("expired request: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/wallets/u-e2e", b, "")
+	if data, _ := env["data"].(map[string]any); status != http.StatusOK || data["balance"] != float64(0) {
+		t.Fatalf("wallet moved: %d %v", status, env)
+	}
+}
+
 func TestAdminFailsWithoutDatabase(t *testing.T) {
 	cfg := testAdminConfig("postgres://nobody@127.0.0.1:1/none?connect_timeout=1", "http://127.0.0.1:1/jwks")
 	cfg.DBMaxConns = 1

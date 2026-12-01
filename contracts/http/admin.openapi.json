@@ -101,10 +101,13 @@
         ]
       },
       "AdjustmentStatus": {
+        "description": "pending until decided. approved wrote the ledger entry; rejected (by a second person), withdrawn (by its requester) and expired (still pending settings.approval_expiry_hours after requested_at; decided_by `system`, decided_at = requested_at + that time) wrote nothing.",
         "enum": [
           "pending",
           "approved",
-          "rejected"
+          "rejected",
+          "expired",
+          "withdrawn"
         ]
       },
       "EntryType": {
@@ -142,7 +145,8 @@
           "max_amount",
           "min_reason_len",
           "point_value_lak",
-          "lock_days"
+          "lock_days",
+          "approval_expiry_hours"
         ],
         "properties": {
           "approval_threshold": {
@@ -164,6 +168,10 @@
           "lock_days": {
             "type": "integer",
             "description": "The earn lock in whole days, rounded down (an entry becomes spendable at created_at plus the lock, which may be a fraction of a day longer than this)."
+          },
+          "approval_expiry_hours": {
+            "type": "integer",
+            "description": "A request still pending this many hours after requested_at expires: it can no longer be approved, rejected or withdrawn."
           }
         }
       },
@@ -525,7 +533,7 @@
     "/api/v1/admin/adjustments": {
       "get": {
         "operationId": "listAdjustments",
-        "description": "Needs `bp.read` in the token's bp claim.",
+        "description": "Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending.",
         "parameters": [
           {
             "name": "status",
@@ -739,7 +747,7 @@
     "/api/v1/admin/adjustments/{id}": {
       "get": {
         "operationId": "getAdjustment",
-        "description": "Needs `bp.read` in the token's bp claim.",
+        "description": "Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired.",
         "parameters": [
           {
             "name": "id",
@@ -827,7 +835,7 @@
     "/api/v1/admin/adjustments/{id}/approve": {
       "post": {
         "operationId": "approveAdjustment",
-        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request.",
+        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED.",
         "parameters": [
           {
             "name": "id",
@@ -901,7 +909,7 @@
             }
           },
           "409": {
-            "description": "ALREADY_DECIDED",
+            "description": "ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired)",
             "content": {
               "application/json": {
                 "schema": {
@@ -946,7 +954,7 @@
     "/api/v1/admin/adjustments/{id}/reject": {
       "post": {
         "operationId": "rejectAdjustment",
-        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE).",
+        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Called by the request's requester it withdraws it (status `withdrawn`, the dashboard's Withdraw); by anyone else it rejects it. Neither writes the ledger. A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED.",
         "parameters": [
           {
             "name": "id",
@@ -1029,7 +1037,7 @@
             }
           },
           "409": {
-            "description": "ALREADY_DECIDED",
+            "description": "ALREADY_DECIDED (approved, rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired)",
             "content": {
               "application/json": {
                 "schema": {

@@ -127,11 +127,12 @@ func (l limiter) limit(next http.Handler) http.Handler {
 // settingsView is the policy the dashboard shows staff before the server enforces it. Each value is
 // the one the services run with (Deps.Policy), or the adjust and audit constants.
 type settingsView struct {
-	ApprovalThreshold int   `json:"approval_threshold"`
-	MaxAmount         int   `json:"max_amount"`
-	MinReasonLen      int   `json:"min_reason_len"`
-	PointValueLAK     int64 `json:"point_value_lak"`
-	LockDays          int   `json:"lock_days"`
+	ApprovalThreshold   int   `json:"approval_threshold"`
+	MaxAmount           int   `json:"max_amount"`
+	MinReasonLen        int   `json:"min_reason_len"`
+	PointValueLAK       int64 `json:"point_value_lak"`
+	LockDays            int   `json:"lock_days"`
+	ApprovalExpiryHours int   `json:"approval_expiry_hours"`
 }
 
 type meView struct {
@@ -149,11 +150,12 @@ func me(p Policy) http.HandlerFunc {
 			perms = []string{}
 		}
 		httpx.WriteSuccess(w, r, http.StatusOK, meView{Subject: c.Subject, Permissions: perms, ExpiresAt: c.ExpiresAt, Settings: settingsView{
-			ApprovalThreshold: p.Adjust.ApprovalThreshold,
-			MaxAmount:         adjust.MaxAmount,
-			MinReasonLen:      audit.MinReasonLen,
-			PointValueLAK:     p.Report.PointValueLAK,
-			LockDays:          int(p.Earn.PostLock / (24 * time.Hour)),
+			ApprovalThreshold:   p.Adjust.ApprovalThreshold,
+			MaxAmount:           adjust.MaxAmount,
+			MinReasonLen:        audit.MinReasonLen,
+			PointValueLAK:       p.Report.PointValueLAK,
+			LockDays:            int(p.Earn.PostLock / (24 * time.Hour)),
+			ApprovalExpiryHours: int(adjust.RequestTTL / time.Hour),
 		}}, "Staff session")
 	}
 }
