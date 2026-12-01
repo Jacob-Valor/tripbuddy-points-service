@@ -1,4 +1,4 @@
-# Control bands: deterministic detection, Claude only after a breach (AI-native SDLC, Stage 6).
+# Control bands: deterministic detection, Claude only after a breach (ADLC, Stage 6: Maintain).
 #
 # Detection today: cmd/monitor, fixed thresholds (spec 0002 §6, values in internal/monitor
 # monitor.Default), every MONITOR_INTERVAL (5 min). Its rules:
