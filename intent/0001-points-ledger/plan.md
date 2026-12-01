@@ -1,6 +1,6 @@
 # Plan: Buddy Point ledger and first earn path (from spec.md 2026-11-23)
-Status: written by the author after the code (zhang, 2026-11-23) to describe it; not yet accepted —
-pending product-owner and tech-lead sign-off (money change) through the merge of its PR.
+Status: built; merged to develop in #6 (2026-11-28). Written by the author after the code (zhang,
+2026-11-23) to describe it. Accepted by: pending product owner and tech lead (money change).
 
 > Process exception: written after the code, to describe it (see `docs/lessons.md`).
 

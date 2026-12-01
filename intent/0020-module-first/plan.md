@@ -1,6 +1,6 @@
 # Plan: Module-first layout (from intent.md 2026-12-01)
-Status: built 2026-12-01, draft PR. No spec.md: no behaviour changes; this plan is the design.
-Accepted by: <CTO, date>.
+Status: built; merged to develop in #23 (2026-12-01). No spec.md: no behaviour changes; this plan is
+the design. Accepted by: Pay (CTO), 2026-12-01, as reported by zhang.
 
 ## Target tree
 ```

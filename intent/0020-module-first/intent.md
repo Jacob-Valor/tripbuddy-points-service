@@ -1,5 +1,5 @@
 # Intent: Module-first layout (Paper Plane architecture standard)
-Author: zhang (TripBuddy). Origin: idea (Paper Plane `architecture.md`, standard v2.3/v2.4, survey 2026-11-30). Record: none. Status: draft; needs the CTO's (Pay) yes before Ready.
+Author: zhang (TripBuddy). Origin: idea (Paper Plane `architecture.md`, standard v2.3/v2.4, survey 2026-11-30). Record: none. Status: built (#23); CTO (Pay) yes on 2026-12-01.
 
 ## Problem
 The org standard puts each module's routes, rules and repository in its own folder, token code in one

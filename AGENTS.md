@@ -131,7 +131,7 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   `bp.approve`, `bp.kill_switch`, `bp.report`); actor = `sub`. Staff MFA (intent 0016): with
   `STAFF_REQUIRE_TOTP` (false) every call needs `totp` in `amr` (403 `MFA_REQUIRED`); approve,
   reject and turning a kill switch on need `auth_time` within `STEP_UP_MAX_AGE` (5m) (403
-  `STEP_UP_REQUIRED`); turning one off never does. Per staff user (`sub`, per pod, intent 0018),
+  `STEP_UP_REQUIRED`); turning one off never does. Per staff user (`sub`, per pod, intent 0021),
   checked after the token and before permissions and step-up: writes `STAFF_WRITES_PER_MINUTE`
   [10] with burst `STAFF_WRITE_BURST` [5], reads `STAFF_READS_PER_MINUTE` [120]; over it → 429
   `RATE_LIMIT_EXCEEDED` + `Retry-After`. Env: `ADMIN_DATABASE_URL` (role `points_admin`),
@@ -257,8 +257,9 @@ Organisation-wide, IT can install the managed settings template (`docs/managed-s
 explained in [docs/managed-settings.md](docs/managed-settings.md)); a developer cannot override
 managed settings. GitHub branch protection stays the final gate.
 
-### How work flows here (AI-native SDLC)
-Every change leaves its artifacts in git, and each stage starts by reading the previous one:
+### How work flows here (ADLC: agentic development lifecycle)
+Every change leaves its artifacts in git, and each stage starts by reading the previous one. AI agents
+do the work at each stage; people approve at the gates in the last column:
 
 | Stage | Artifact | Who approves |
 |---|---|---|

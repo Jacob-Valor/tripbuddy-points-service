@@ -1,6 +1,6 @@
 # Plan: Package per area (from intent.md 2026-11-23)
-Status: draft, written before the code. No spec.md: no behaviour changes; this plan is the design.
-Code written after plan (2026-11-23).
+Status: built; merged to develop in #6 (2026-11-28); its layout was replaced by intent 0020. No
+spec.md: no behaviour changes; this plan is the design. Written before the code (2026-11-23).
 
 ## Target tree
 ```
