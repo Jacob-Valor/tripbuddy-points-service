@@ -37,7 +37,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 |---|---|
 | `platform/` (config, database, logging, errors, health) | `internal/platform` (`config`, `pgutil`, `apperr`, `httpx` incl. `Healthz`, `serve`) |
 | The one place for token code | `internal/auth` (`RequireUser`, `RequireSigned`, `StaffGuard`; `auth.UserID`, `auth.Staff` give the caller) |
-| Sign-in screens or module | none: this is not the issuer |
+| Sign-in screens or module | service: none, this is not the issuer · dashboard: sign-in page in `web/src/features/auth`, its token handling only in `web/src/features/auth/session.ts` |
 | `clients/` (outside systems) | `internal/clients`; the JWKS fetch lives in `internal/auth/jwks.go` (token code) |
 | Jobs and the worker entry | one binary per job: `cmd/monitor`, `cmd/reconcile`, `cmd/report`, `cmd/retention` (Kubernetes CronJobs and a Deployment) |
 | Where table definitions live | `db/migrations` (goose); owners in the Modules table |
@@ -100,3 +100,4 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Boundaries are a Go test (`internal/arch_test.go`, transitive import-edge table), not `depguard` in `golangci-lint` | It was here before the standard and checks transitive edges | The CTO accepts the test as this repo's L3 check, or `depguard` rules replace it | pending: Pay |
 | `internal/ledger/service.go` is 406 lines (standard: split near 300) | Splitting rules is a behaviour-sensitive change, not part of a move | The ledger is next changed heavily | pending: Pay |
 | App user tokens are HS256 from tripbuddy-backend, not the issuer's EdDSA | The issuer is not live for app users | `JWKS_URL` is set for `cmd/api` (HS256 then refused, T4) | pending: Pay |
+| The dashboard keeps its staff token in `sessionStorage` (`web/src/features/auth/session.ts`); the standard wants no browser-readable token storage in a new web app | The backend issues the dashboard token today (T4) and there is no server session to hold it; `sessionStorage` at least ends with the tab | The dashboard signs in through the identity issuer's session (identity stage 1) | pending: Pay |
