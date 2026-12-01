@@ -71,6 +71,20 @@ func (w *world) Decide(_ context.Context, r adjust.Request) (adjust.Request, err
 	return r, nil
 }
 
+func (w *world) Expire(_ context.Context, now time.Time, ttl time.Duration, reason string) ([]adjust.Request, error) {
+	var out []adjust.Request
+	for id, r := range w.requests {
+		if r.Status != adjust.StatusPending || r.RequestedAt.After(now.Add(-ttl)) {
+			continue
+		}
+		at := r.RequestedAt.Add(ttl)
+		r.Status, r.DecidedBy, r.DecidedAt, r.DecisionReason = adjust.StatusExpired, adjust.SystemActor, &at, reason
+		w.requests[id] = r
+		out = append(out, r)
+	}
+	return out, nil
+}
+
 func (w *world) Audit(_ context.Context, e audit.Entry) error {
 	w.audits = append(w.audits, e)
 	return nil
@@ -79,7 +93,7 @@ func (w *world) Audit(_ context.Context, e audit.Entry) error {
 func (w *world) Totals(_ context.Context, userID, requester string, userSince, requesterSince time.Time) (int, int, error) {
 	var user, mine int
 	for _, r := range w.requests {
-		if r.Status == adjust.StatusRejected {
+		if r.Status != adjust.StatusPending && r.Status != adjust.StatusApproved {
 			continue
 		}
 		if r.UserID == userID && !r.RequestedAt.Before(userSince) {
@@ -397,17 +411,173 @@ func TestRequestRejectsOutOfRangeAmount(t *testing.T) {
 	}
 }
 
-// The adjustment_second_person CHECK covers any decision: the requester of a request that needs a
-// second person may not reject it either, and that is a business error, not a database one.
-func TestRejectBySameStaffRefused(t *testing.T) {
+// svcAt is the service on a clock d after the requests were made.
+func svcAt(w *world, d time.Duration) *adjust.Service {
+	return adjust.NewService(w, adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return at.Add(d) })
+}
+
+// Spec Appendix A: a request still pending 72 h after requested_at expires at that instant. Any
+// decision from then on is refused with ADJUSTMENT_EXPIRED, and the expiry is stored, not rolled
+// back with the refusal: status expired, decided by system at requested_at + 72 h, no ledger entry.
+func TestDecisionAfterRequestTTLExpiresIt(t *testing.T) {
+	decisions := map[string]func(*adjust.Service, string) error{
+		"approve by a second person": func(s *adjust.Service, id string) error {
+			_, err := s.Approve(context.Background(), id, "staff-b")
+			return err
+		},
+		"approve by the requester": func(s *adjust.Service, id string) error {
+			_, err := s.Approve(context.Background(), id, "staff-a")
+			return err
+		},
+		"reject": func(s *adjust.Service, id string) error {
+			_, err := s.Reject(context.Background(), id, "staff-b", "not eligible")
+			return err
+		},
+		"withdraw": func(s *adjust.Service, id string) error {
+			_, err := s.Reject(context.Background(), id, "staff-a", "typo in amount")
+			return err
+		},
+	}
+	for name, decide := range decisions {
+		for _, age := range []time.Duration{adjust.RequestTTL, adjust.RequestTTL + time.Hour, 30 * 24 * time.Hour} {
+			w := newWorld()
+			r := pending(t, w)
+			if err := decide(svcAt(w, age), r.ID); code(err) != "ADJUSTMENT_EXPIRED" {
+				t.Fatalf("%s after %s: err = %v", name, age, err)
+			}
+			got := w.requests[r.ID]
+			wantAt := at.Add(adjust.RequestTTL)
+			if got.Status != adjust.StatusExpired || got.DecidedBy != adjust.SystemActor || got.DecidedAt == nil || !got.DecidedAt.Equal(wantAt) ||
+				got.EntryID != nil || got.DecisionReason != adjust.ExpiredReason {
+				t.Errorf("%s after %s: stored %+v", name, age, got)
+			}
+			last := w.audits[len(w.audits)-1]
+			if last.Action != "adjustment.expired" || last.Actor != adjust.SystemActor || !last.At.Equal(at.Add(age)) ||
+				last.Before.(adjust.Request).Status != adjust.StatusPending || last.Validate() != nil {
+				t.Errorf("%s after %s: audit %+v", name, age, last)
+			}
+			if len(w.entries) != 0 || w.balance["u1"] != 0 {
+				t.Errorf("%s after %s: ledger moved %+v", name, age, w.entries)
+			}
+			audits := len(w.audits)
+			if err := decide(svcAt(w, age), r.ID); code(err) != "ADJUSTMENT_EXPIRED" || len(w.audits) != audits {
+				t.Errorf("%s again: err = %v, audit rows %d → %d", name, err, audits, len(w.audits))
+			}
+		}
+	}
+}
+
+// One microsecond before the 72 h boundary the request is still open.
+func TestDecisionJustBeforeRequestTTL(t *testing.T) {
 	w := newWorld()
 	r := pending(t, w)
-	_, err := newSvc(w).Reject(context.Background(), r.ID, "staff-a", "changed my mind")
-	if code(err) != "SAME_APPROVER" {
-		t.Fatalf("err = %v", err)
+	got, err := svcAt(w, adjust.RequestTTL-time.Microsecond).Approve(context.Background(), r.ID, "staff-b")
+	if err != nil || got.Status != adjust.StatusApproved || w.balance["u1"] != 2000 {
+		t.Fatalf("approve at 72 h - 1 µs: %+v %v", got, err)
 	}
-	if w.requests[r.ID].Status != adjust.StatusPending {
-		t.Errorf("status = %s", w.requests[r.ID].Status)
+}
+
+// List and Get never show a stale request as pending: each read first expires every request past
+// 72 h (one audit row each, once), and leaves younger ones alone.
+func TestReadsExpireStaleRequests(t *testing.T) {
+	reads := map[string]func(*adjust.Service, string) (adjust.Request, error){
+		"get": func(s *adjust.Service, id string) (adjust.Request, error) { return s.Get(context.Background(), id) },
+		"list": func(s *adjust.Service, id string) (adjust.Request, error) {
+			list, err := s.List(context.Background(), adjust.Filter{})
+			for _, r := range list {
+				if r.ID == id {
+					return r, err
+				}
+			}
+			return adjust.Request{}, err
+		},
+	}
+	for name, read := range reads {
+		w := newWorld()
+		old := pending(t, w)
+		young, err := svcAt(w, time.Hour).Request(context.Background(), adjust.NewRequest{UserID: "u2", Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := svcAt(w, adjust.RequestTTL)
+		got, err := read(svc, old.ID)
+		if err != nil || got.Status != adjust.StatusExpired || !got.DecidedAt.Equal(at.Add(adjust.RequestTTL)) {
+			t.Errorf("%s: old request %+v %v", name, got, err)
+		}
+		if got, err := read(svc, young.ID); err != nil || got.Status != adjust.StatusPending {
+			t.Errorf("%s: request 71 h old %+v %v", name, got, err)
+		}
+		if got := actions(w.audits); got != "adjustment.requested,adjustment.requested,adjustment.expired" {
+			t.Errorf("%s: audit = %s", name, got)
+		}
+	}
+}
+
+// T23 option (a): the requester's Reject of their own request is a withdrawal. It needs a reason,
+// writes no ledger entry and is audited as adjustment.withdrawn; it is not SAME_APPROVER.
+func TestRequesterRejectIsWithdrawal(t *testing.T) {
+	w := newWorld()
+	r := pending(t, w)
+	got, err := newSvc(w).Reject(context.Background(), r.ID, "staff-a", " typo in amount ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != adjust.StatusWithdrawn || got.DecidedBy != "staff-a" || got.DecisionReason != "typo in amount" || got.EntryID != nil ||
+		!got.DecidedAt.Equal(at) {
+		t.Errorf("withdrawn = %+v", got)
+	}
+	if last := w.audits[len(w.audits)-1]; last.Action != "adjustment.withdrawn" || last.Actor != "staff-a" || last.Reason != "typo in amount" {
+		t.Errorf("audit = %+v", last)
+	}
+	if len(w.entries) != 0 {
+		t.Errorf("ledger moved: %+v", w.entries)
+	}
+	for _, actor := range []string{"staff-a", "staff-b"} {
+		if _, err := newSvc(w).Approve(context.Background(), r.ID, actor); code(err) != "ALREADY_DECIDED" {
+			t.Errorf("approve by %s after withdrawal: %v", actor, err)
+		}
+		if _, err := newSvc(w).Reject(context.Background(), r.ID, actor, "not eligible"); code(err) != "ALREADY_DECIDED" {
+			t.Errorf("reject by %s after withdrawal: %v", actor, err)
+		}
+	}
+}
+
+// A request decided by someone else can no longer be withdrawn.
+func TestDecidedRequestCannotBeWithdrawn(t *testing.T) {
+	for name, decide := range map[string]func(*adjust.Service, string) error{
+		"approved": func(s *adjust.Service, id string) error {
+			_, err := s.Approve(context.Background(), id, "staff-b")
+			return err
+		},
+		"rejected": func(s *adjust.Service, id string) error {
+			_, err := s.Reject(context.Background(), id, "staff-b", "not eligible")
+			return err
+		},
+	} {
+		w := newWorld()
+		r := pending(t, w)
+		if err := decide(newSvc(w), r.ID); err != nil {
+			t.Fatal(err)
+		}
+		before := w.requests[r.ID]
+		if _, err := newSvc(w).Reject(context.Background(), r.ID, "staff-a", "typo in amount"); code(err) != "ALREADY_DECIDED" {
+			t.Errorf("withdraw a %s request: %v", name, err)
+		}
+		if got := w.requests[r.ID]; got.Status != before.Status || got.DecidedBy != "staff-b" {
+			t.Errorf("%s request changed: %+v", name, got)
+		}
+	}
+}
+
+// Rejected, withdrawn and expired requests moved no points, so they leave the threshold sums.
+func TestClosedRequestsDoNotCount(t *testing.T) {
+	for _, status := range []string{adjust.StatusRejected, adjust.StatusWithdrawn, adjust.StatusExpired} {
+		w := newWorld()
+		w.requests["closed"] = adjust.Request{ID: "closed", UserID: "u1", Amount: 1500, RequestedBy: "staff-a", RequestedAt: at, NeedsApproval: true, Status: status}
+		small, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 500, Reason: "event prize", RequestedBy: "staff-a"})
+		if err != nil || small.Status != adjust.StatusApproved {
+			t.Errorf("after a %s request: %+v %v", status, small, err)
+		}
 	}
 }
 

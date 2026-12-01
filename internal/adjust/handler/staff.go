@@ -102,6 +102,7 @@ type reasonBody struct {
 	Reason string `json:"reason"`
 }
 
+// Reject is also the requester's Withdraw (T23 option (a)): the service tells them apart by actor.
 func (h Staff) Reject(w http.ResponseWriter, r *http.Request) {
 	var b reasonBody
 	if !httpx.Decode(w, r, h.Log, &b) {
@@ -112,5 +113,9 @@ func (h Staff) Reject(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, err)
 		return
 	}
-	httpx.WriteSuccess(w, r, http.StatusOK, a, "Adjustment rejected")
+	msg := "Adjustment rejected"
+	if a.Status == adjust.StatusWithdrawn {
+		msg = "Adjustment withdrawn"
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, a, msg)
 }

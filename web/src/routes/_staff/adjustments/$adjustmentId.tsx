@@ -9,6 +9,8 @@ import { Skeleton } from "../../../components/ui/skeleton";
 import { useAdjustment } from "../../../features/adjustments/api";
 import { DecisionButtons } from "../../../features/adjustments/components/DecisionButtons";
 import { StatusBadge } from "../../../features/adjustments/components/StatusBadge";
+import { expiresAt } from "../../../features/adjustments/status";
+import { useSettings } from "../../../features/auth/me";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
 
@@ -18,6 +20,7 @@ function AdjustmentDetail() {
   const { t } = useI18n();
   const { adjustmentId } = Route.useParams();
   const q = useAdjustment(adjustmentId);
+  const settings = useSettings();
   return (
     <>
       <Link to="/adjustments" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink [&_svg]:size-4">
@@ -71,7 +74,14 @@ function AdjustmentDetail() {
                     <Fact k={t("adj.decisionReason")}>{a.decision_reason || "—"}</Fact>
                   </dl>
                 ) : (
-                  <p className="m-0 text-sm text-muted">{t("adj.undecided")}</p>
+                  <div className="grid gap-1 text-sm text-muted">
+                    <p className="m-0">{t("adj.undecided")}</p>
+                    {settings && (
+                      <p className="m-0">
+                        {t("adj.expiresAt", { when: formatVientiane(expiresAt(a, settings.approval_expiry_hours)) })}
+                      </p>
+                    )}
+                  </div>
                 )}
               </Card>
             </div>

@@ -10,7 +10,8 @@ import { useAuth, useCan } from "../../auth/SessionProvider";
 import { type Adjustment, useApprove, useReject } from "../api";
 
 // Approve / reject a pending request. The requester never sees Approve on their own request; the
-// server refuses it anyway (SAME_APPROVER) and the database has a CHECK for it.
+// server refuses it anyway (SAME_APPROVER) and the database has a CHECK for it. The requester's
+// Withdraw is the reject call: the server records it as withdrawn (T23 option (a)).
 export function DecisionButtons({ a }: { a: Adjustment }) {
   const { t } = useI18n();
   const { session } = useAuth();
@@ -76,7 +77,7 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
         danger
         onConfirm={async (reason) => {
           await reject.mutateAsync({ id: a.id, reason });
-          toast.success(t("adj.rejected"));
+          toast.success(own ? t("adj.withdrawn") : t("adj.rejected"));
         }}
       />
     </div>

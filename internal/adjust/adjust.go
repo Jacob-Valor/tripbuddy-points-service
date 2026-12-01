@@ -4,8 +4,6 @@ package adjust
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -19,14 +17,29 @@ const (
 	StatusPending  = "pending"
 	StatusApproved = "approved"
 	StatusRejected = "rejected"
+	// StatusExpired: nobody decided within RequestTTL; StatusWithdrawn: its requester closed it
+	// (T23 option (a)). Neither touches the ledger.
+	StatusExpired   = "expired"
+	StatusWithdrawn = "withdrawn"
 
 	subjectType = "adjustment"
 )
 
+// RequestTTL: a request still pending this long after requested_at expires at that instant (Spec
+// Appendix A, "Approval request expiry 72 h"). Applied when a read or a decision meets it; no job runs.
+const RequestTTL = 72 * time.Hour
+
+// SystemActor decides an expiry (decided_by and the audit actor): no person did. ExpiredReason is
+// its decision and audit reason.
+const (
+	SystemActor   = "system"
+	ExpiredReason = "not decided within 72 h"
+)
+
 // Settings: one admin is enough up to and including ApprovalThreshold points. A request needs a
 // second person when it, or the sum it makes per user over a rolling 24 h or per requester per Lao
-// day, goes above the threshold (Spec §6; amounts counted in both directions, rejected requests
-// excluded). The value comes from ADJUST_APPROVAL_THRESHOLD (internal/platform/config), the one default.
+// day, goes above the threshold (Spec §6; amounts counted in both directions, only pending and
+// approved requests counted). The value comes from ADJUST_APPROVAL_THRESHOLD (internal/platform/config), the one default.
 type Settings struct {
 	ApprovalThreshold int
 }
@@ -70,15 +83,18 @@ type Filter struct {
 	Limit  int
 }
 
-// Tx is what Request, Approve and Reject do inside one database transaction: their own rows, the
-// audit row and the ledger entry commit or roll back together.
+// Tx is what Request, Approve, Reject and the expiry do inside one database transaction: their own
+// rows, the audit row and the ledger entry commit or roll back together.
 type Tx interface {
 	Insert(ctx context.Context, r Request) (Request, error)
 	Lock(ctx context.Context, id string) (Request, bool, error)
 	Decide(ctx context.Context, r Request) (Request, error)
+	// Expire stores every request still pending at requested_at <= now - ttl as expired by
+	// SystemActor at requested_at + ttl with reason, and returns those rows as stored.
+	Expire(ctx context.Context, now time.Time, ttl time.Duration, reason string) ([]Request, error)
 	Audit(ctx context.Context, e audit.Entry) error
-	// Totals sums |amount| of non-rejected requests for userID since userSince and by requester
-	// since requesterSince. It serialises requests for that user and requester until the
+	// Totals sums |amount| of pending and approved requests for userID since userSince and by
+	// requester since requesterSince. It serialises requests for that user and requester until the
 	// transaction ends, so two requests cannot both pass the threshold check.
 	Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (user, requested int, err error)
 	// Post books the adjustment's ledger entry (ErrAlreadyApplied when it is already there).
@@ -154,59 +170,44 @@ func (s *Service) Approve(ctx context.Context, id, approver string) (Request, er
 		return Request{}, errApproverRequired
 	}
 	now := s.now().UTC()
-	var out Request
-	err := s.repo.InTx(ctx, func(tx Tx) error {
-		r, err := lockPending(ctx, tx, id)
-		if errors.Is(err, errApproved) {
-			out = r
-			return nil
+	return s.decide(ctx, id, now, true, func(tx Tx, r Request) (Request, error) {
+		if r.NeedsApproval && approver == r.RequestedBy {
+			return Request{}, errSameApprover
 		}
-		if err != nil {
-			return err
-		}
-		if err := needSecondPerson(r, approver, "approve"); err != nil {
-			return err
-		}
-		out, err = approve(ctx, tx, r, approver, now)
-		return err
+		return approve(ctx, tx, r, approver, now)
 	})
-	return out, err
 }
 
-// Reject closes a pending request without touching the ledger.
-func (s *Service) Reject(ctx context.Context, id, approver, reason string) (Request, error) {
+// Reject closes a pending request without touching the ledger. Closed by its own requester it is
+// withdrawn (T23 option (a)), by anyone else rejected.
+func (s *Service) Reject(ctx context.Context, id, actor, reason string) (Request, error) {
 	if err := audit.ValidReason(reason); err != nil {
 		return Request{}, err
 	}
-	if approver == "" {
+	if actor == "" {
 		return Request{}, errApproverRequired
 	}
 	now := s.now().UTC()
-	var out Request
-	err := s.repo.InTx(ctx, func(tx Tx) error {
-		r, err := lockPending(ctx, tx, id)
-		if errors.Is(err, errApproved) {
-			return errDecided
-		}
-		if err != nil {
-			return err
-		}
-		if err := needSecondPerson(r, approver, "reject"); err != nil {
-			return err
+	return s.decide(ctx, id, now, false, func(tx Tx, r Request) (Request, error) {
+		status, action := StatusRejected, "adjustment.rejected"
+		if actor == r.RequestedBy {
+			status, action = StatusWithdrawn, "adjustment.withdrawn"
 		}
 		before := r
-		r.Status, r.DecidedBy, r.DecidedAt, r.DecisionReason = StatusRejected, approver, &now, strings.TrimSpace(reason)
-		r, err = tx.Decide(ctx, r)
+		r.Status, r.DecidedBy, r.DecidedAt, r.DecisionReason = status, actor, &now, strings.TrimSpace(reason)
+		r, err := tx.Decide(ctx, r)
 		if err != nil {
-			return err
+			return Request{}, err
 		}
-		out = r
-		return tx.Audit(ctx, entry(r, approver, "adjustment.rejected", r.DecisionReason, &before, now))
+		return r, tx.Audit(ctx, entry(r, actor, action, r.DecisionReason, &before, now))
 	})
-	return out, err
 }
 
+// Get and List first expire every stale pending request, so no screen shows one as still open.
 func (s *Service) Get(ctx context.Context, id string) (Request, error) {
+	if err := s.expireStale(ctx); err != nil {
+		return Request{}, err
+	}
 	r, ok, err := s.repo.Get(ctx, id)
 	if err == nil && !ok {
 		err = errNotFound
@@ -221,39 +222,92 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Request, error) {
 	case f.Limit > MaxListLimit:
 		f.Limit = MaxListLimit
 	}
+	if err := s.expireStale(ctx); err != nil {
+		return nil, err
+	}
 	return s.repo.List(ctx, f)
+}
+
+// expireStale stores every request pending for RequestTTL or longer as expired, with one audit row
+// each, in one short transaction of its own.
+func (s *Service) expireStale(ctx context.Context) error {
+	now := s.now().UTC()
+	return s.repo.InTx(ctx, func(tx Tx) error {
+		expired, err := tx.Expire(ctx, now, RequestTTL, ExpiredReason)
+		if err != nil {
+			return err
+		}
+		for _, r := range expired {
+			if err := auditExpiry(ctx, tx, r, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 var (
 	errNotFound         = apperr.New(apperr.NotFound, "NOT_FOUND", "adjustment not found")
 	errDecided          = apperr.New(apperr.Conflict, "ALREADY_DECIDED", "this adjustment was already decided")
+	errExpired          = apperr.New(apperr.Conflict, "ADJUSTMENT_EXPIRED", "this adjustment request expired: nobody decided it within 72 h")
+	errSameApprover     = apperr.New(apperr.Forbidden, "SAME_APPROVER", "a second person must approve this adjustment")
 	errApproverRequired = apperr.Validation("approver is required")
-	errApproved         = errors.New("already approved")
 )
 
-// needSecondPerson refuses a decision by the requester of a request that needs a second person
-// (the adjustment_second_person CHECK says the same for any decision, so Reject is covered too).
-func needSecondPerson(r Request, approver, verb string) error {
-	if r.NeedsApproval && approver == r.RequestedBy {
-		return apperr.New(apperr.Forbidden, "SAME_APPROVER", fmt.Sprintf("a second person must %s this adjustment", verb))
+// decide locks request id and runs fn on it while it is pending. An approved request is returned
+// unchanged when retryApproved (Approve's retry), else refused. A pending request past RequestTTL
+// is expired instead: that commits, and the decision is refused with ADJUSTMENT_EXPIRED.
+func (s *Service) decide(ctx context.Context, id string, now time.Time, retryApproved bool, fn func(Tx, Request) (Request, error)) (Request, error) {
+	var out Request
+	var expired bool
+	err := s.repo.InTx(ctx, func(tx Tx) error {
+		r, ok, err := tx.Lock(ctx, id)
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+			return errNotFound
+		case r.Status == StatusApproved && retryApproved:
+			out = r
+			return nil
+		case r.Status == StatusExpired:
+			return errExpired
+		case r.Status != StatusPending:
+			return errDecided
+		case !now.Before(r.ExpiresAt()):
+			// Returning errExpired here would roll the expiry back; it is returned after the commit.
+			expired = true
+			return expire(ctx, tx, r, now)
+		}
+		out, err = fn(tx, r)
+		return err
+	})
+	if err == nil && expired {
+		return Request{}, errExpired
 	}
-	return nil
+	return out, err
 }
 
-// lockPending locks the request row; errApproved (with the row) when it is already approved.
-func lockPending(ctx context.Context, tx Tx, id string) (Request, error) {
-	r, ok, err := tx.Lock(ctx, id)
-	switch {
-	case err != nil:
-		return Request{}, err
-	case !ok:
-		return Request{}, errNotFound
-	case r.Status == StatusApproved:
-		return r, errApproved
-	case r.Status != StatusPending:
-		return Request{}, errDecided
+// ExpiresAt is the instant a request still pending stops being decidable.
+func (r Request) ExpiresAt() time.Time { return r.RequestedAt.Add(RequestTTL) }
+
+// expire stores pending r as expired at the instant it expired (not now, when it was noticed).
+func expire(ctx context.Context, tx Tx, r Request, now time.Time) error {
+	at := r.ExpiresAt()
+	r.Status, r.DecidedBy, r.DecidedAt, r.DecisionReason = StatusExpired, SystemActor, &at, ExpiredReason
+	r, err := tx.Decide(ctx, r)
+	if err != nil {
+		return err
 	}
-	return r, nil
+	return auditExpiry(ctx, tx, r, now)
+}
+
+// auditExpiry records expired r; its before is the pending row (no decision fields, as the
+// adjustment_decided CHECK requires). The row's time is now, when the expiry was written.
+func auditExpiry(ctx context.Context, tx Tx, r Request, now time.Time) error {
+	before := r
+	before.Status, before.DecidedBy, before.DecidedAt, before.DecisionReason = StatusPending, "", nil, ""
+	return tx.Audit(ctx, entry(r, SystemActor, "adjustment.expired", ExpiredReason, &before, now))
 }
 
 func approve(ctx context.Context, tx Tx, r Request, approver string, now time.Time) (Request, error) {

@@ -44,6 +44,14 @@ function useInvalidate() {
     ]);
 }
 
+// A refused decision (ALREADY_DECIDED, ADJUSTMENT_EXPIRED: the server stored the expiry) means the
+// screen showed a stale status: the lists and the adjustment are read again.
+function useRefreshAfterRefusal() {
+  const qc = useQueryClient();
+  return (id: string) =>
+    Promise.all([qc.invalidateQueries({ queryKey: ["adjustments"] }), qc.invalidateQueries({ queryKey: ["adjustment", id] })]);
+}
+
 export function useCreateAdjustment() {
   const invalidate = useInvalidate();
   return useMutation({
@@ -55,20 +63,25 @@ export function useCreateAdjustment() {
 
 export function useApprove() {
   const invalidate = useInvalidate();
+  const refresh = useRefreshAfterRefusal();
   return useMutation({
     mutationFn: (id: string) =>
       unwrap<Adjustment>(points.POST("/api/v1/admin/adjustments/{id}/approve", { params: { path: { id } }, body: {} })),
     onSuccess: invalidate,
+    onError: (_e, id) => refresh(id),
   });
 }
 
+// Also the requester's Withdraw: the server answers status "withdrawn" then.
 export function useReject() {
   const invalidate = useInvalidate();
+  const refresh = useRefreshAfterRefusal();
   return useMutation({
     mutationFn: (v: { id: string; reason: string }) =>
       unwrap<Adjustment>(
         points.POST("/api/v1/admin/adjustments/{id}/reject", { params: { path: { id: v.id } }, body: { reason: v.reason } }),
       ),
     onSuccess: invalidate,
+    onError: (_e, v) => refresh(v.id),
   });
 }

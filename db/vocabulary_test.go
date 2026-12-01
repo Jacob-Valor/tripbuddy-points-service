@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
@@ -62,6 +63,13 @@ func TestCategoriesMatchTheCheck(t *testing.T) {
 
 func TestEarnReasonsMatchTheCheck(t *testing.T) {
 	sameSet(t, "earn_eligibility.reason", ledger.EarnReasons, sqlList(t, migration(t, "00016_earn_eligibility.sql"), "reason"))
+}
+
+// The latest status CHECK (00017 replaced 00007's) is the Go statuses.
+func TestAdjustmentStatusesMatchTheCheck(t *testing.T) {
+	sameSet(t, "adjustment_requests.status",
+		[]string{adjust.StatusPending, adjust.StatusApproved, adjust.StatusRejected, adjust.StatusExpired, adjust.StatusWithdrawn},
+		sqlList(t, migration(t, "00017_adjustment_expiry_withdraw.sql"), "status"))
 }
 
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
