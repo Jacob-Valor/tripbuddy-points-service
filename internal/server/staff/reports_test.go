@@ -13,15 +13,18 @@ import (
 var novRun = report.Run{Month: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), CSV: []byte("section,line,points,lak\n"),
 	SHA256: []byte{0xab, 0xcd}, Rows: 1, Closing: 1225, CreatedAt: now, CreatedBy: "report-job"}
 
-type reports struct{}
+type reports struct{ err error }
 
-func (reports) List(context.Context) ([]report.Run, error) {
+func (s reports) List(context.Context) ([]report.Run, error) {
 	r := novRun
 	r.CSV = nil
-	return []report.Run{r}, nil
+	return []report.Run{r}, s.err
 }
 
-func (reports) Get(_ context.Context, month time.Time) (report.Run, bool, error) {
+func (s reports) Get(_ context.Context, month time.Time) (report.Run, bool, error) {
+	if s.err != nil {
+		return report.Run{}, false, s.err
+	}
 	if month.Equal(novRun.Month) {
 		return novRun, true, nil
 	}

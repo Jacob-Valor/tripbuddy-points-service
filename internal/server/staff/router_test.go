@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -66,6 +67,9 @@ type fake struct {
 	before    int64
 	rows      int // entries the wallet holds below the cursor; 0 means 2
 	adjustErr error
+	// Read-path failures and empty answers (nil slices) of the services behind the staff routes.
+	listErr, walletErr, entriesErr, alertsErr, reportErr error
+	empty                                                bool
 }
 
 func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
@@ -90,13 +94,19 @@ func (f *fake) Get(_ context.Context, id string) (adjust.Request, error) {
 	return adjust.Request{ID: id}, f.adjustErr
 }
 func (f *fake) List(context.Context, adjust.Filter) ([]adjust.Request, error) {
+	if f.empty || f.listErr != nil {
+		return nil, f.listErr
+	}
 	return []adjust.Request{{ID: "adj-1"}}, nil
 }
 func (f *fake) Wallet(context.Context, string) (ledger.WalletView, error) {
-	return ledger.WalletView{Balance: 30, Locked: 10, Spendable: 20}, nil
+	return ledger.WalletView{Balance: 30, Locked: 10, Spendable: 20}, f.walletErr
 }
 func (f *fake) UserEntries(_ context.Context, _ string, before int64, limit int) ([]ledger.FeedEntry, error) {
 	f.before = before
+	if f.empty || f.entriesErr != nil {
+		return nil, f.entriesErr
+	}
 	n := f.rows
 	if n == 0 {
 		n = 2
@@ -120,7 +130,7 @@ func (s switches) Set(_ context.Context, c killswitch.Change) (killswitch.Switch
 }
 
 func (f *fake) ActiveAlerts(context.Context) ([]monitor.Alert, error) {
-	return []monitor.Alert{{ID: 1, Rule: "earn_spike", Summary: "earn spike", OpenedAt: now}}, nil
+	return []monitor.Alert{{ID: 1, Rule: "earn_spike", Summary: "earn spike", OpenedAt: now}}, f.alertsErr
 }
 
 func newRouter(f *fake) http.Handler {
@@ -137,7 +147,7 @@ func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handl
 	return staff.NewRouter(staff.Deps{
 		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f,
 		Policy:  staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
-		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{}, Limits: defaultLimits,
+		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
@@ -403,6 +413,67 @@ func TestStepUpRequired(t *testing.T) {
 		status, env := call(t, newRouter(f), http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", tok, `{"off":true,"reason":"abuse wave"}`)
 		if status != http.StatusOK || f.change == nil || !f.change.Off {
 			t.Errorf("switch off with %s: %d %v", tok, status, env)
+		}
+	}
+}
+
+// Service failures on read routes reach the envelope: retryable → 503 SERVICE_BUSY, anything else →
+// 500 with the cause hidden.
+func TestReadErrorsMapToStatus(t *testing.T) {
+	routes := []struct {
+		name, path string
+		fake       func(error) *fake
+	}{
+		{"adjustments list", "/api/v1/admin/adjustments", func(e error) *fake { return &fake{listErr: e} }},
+		{"adjustment get", "/api/v1/admin/adjustments/adj-1", func(e error) *fake { return &fake{adjustErr: e} }},
+		{"wallet", "/api/v1/admin/wallets/u1", func(e error) *fake { return &fake{walletErr: e} }},
+		{"wallet entries", "/api/v1/admin/wallets/u1", func(e error) *fake { return &fake{entriesErr: e} }},
+		{"alerts", "/api/v1/admin/alerts", func(e error) *fake { return &fake{alertsErr: e} }},
+		{"reports list", "/api/v1/admin/reports", func(e error) *fake { return &fake{reportErr: e} }},
+		{"report download", "/api/v1/admin/reports/2026-11.csv", func(e error) *fake { return &fake{reportErr: e} }},
+	}
+	errs := []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{apperr.NewBusy(errors.New("lock timeout")), 503, "SERVICE_BUSY"},
+		{errors.New("db down"), 500, "INTERNAL_SERVER_ERROR"},
+	}
+	for _, r := range routes {
+		for _, e := range errs {
+			status, env := call(t, newRouter(r.fake(e.err)), http.MethodGet, r.path, "full", "")
+			if status != e.status || errCode(env) != e.code {
+				t.Errorf("%s with %v: %d %s, want %d %s", r.name, e.err, status, errCode(env), e.status, e.code)
+			}
+			if strings.Contains(fmt.Sprint(env), "db down") {
+				t.Errorf("%s leaks the cause: %v", r.name, env)
+			}
+		}
+	}
+}
+
+// The dashboard iterates these lists: an empty result is [], never null.
+func TestEmptyListsAreArrays(t *testing.T) {
+	h := newRouter(&fake{empty: true})
+	_, env := call(t, h, http.MethodGet, "/api/v1/admin/adjustments", "reader", "")
+	if list, ok := env["data"].([]any); !ok || len(list) != 0 {
+		t.Errorf("adjustments data = %#v, want []", env["data"])
+	}
+	_, env = call(t, h, http.MethodGet, "/api/v1/admin/wallets/u1", "reader", "")
+	data, _ := env["data"].(map[string]any)
+	if list, ok := data["entries"].([]any); !ok || len(list) != 0 {
+		t.Errorf("wallet entries = %#v, want []", data["entries"])
+	}
+}
+
+// A body without off (or not JSON) is refused before the service, so no switch changes by default.
+func TestKillSwitchBodyRejects(t *testing.T) {
+	for _, body := range []string{`{"reason":"abuse wave"}`, `{"off":null,"reason":"abuse wave"}`, `{"off":`, `not json`} {
+		f := &fake{}
+		status, env := call(t, newRouter(f), http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", "full", body)
+		if status != http.StatusUnprocessableEntity || errCode(env) != "VALIDATION_ERROR" || f.change != nil {
+			t.Errorf("body %q: %d %s, change %+v", body, status, errCode(env), f.change)
 		}
 	}
 }
