@@ -34,6 +34,23 @@ the job made. A stored month is never rebuilt or changed (trigger on `report_run
 Creator cash owed is not in this service: it comes from `creator_earnings` in tripbuddy-backend and
 goes on its own line in finance's sign-off sheet, never added to points.
 
+## Ledger picture views
+
+Between reports, Finance reads the ledger in three words (budget → point wallet → spent / expired /
+taken back, "paid by") from four read-only views (migration 00020, intent 0027), as `points_report`
+(`REPORT_DATABASE_URL`); the staff API's role `points_admin` reads them too. A month is the Lao
+month of `created_at`, as in the report, so a closed month gives the CSV's movement lines.
+
+| View | Columns | What it answers |
+|---|---|---|
+| `v_points_given_monthly` | `lao_month`, `category`, `funded_by`, `points_given`, `entries` | budget used: earns and admin credits per category and funder |
+| `v_end_totals_monthly` | `lao_month`, `redeemed`, `refunded`, `expired`, `taken_back`, `admin_debits`, `written_off` | where points went (positive numbers); written off is the shortfall a wallet no longer held |
+| `v_sponsor_statement_monthly` | `lao_month`, `funded_by`, `sponsor_id`, `points_given`, `points_taken_back` | points a sponsor paid for and the take-backs of them. No "spent" line: the ledger cannot say whose points a spend used (D.9b) |
+| `v_wallet_picture` | `kind`, `place`, `points` | all time, one row per place: `budget` per category, `sponsor`, `wallet`/`users`, `end` lines, `returned`/`refunded`, `loss`/`written_off`. budget + sponsor + returned − end = wallet |
+
+Example: `SELECT * FROM v_points_given_monthly WHERE lao_month = '2026-11-01' ORDER BY category, funded_by;`
+If the picture does not add up, the wallet cache disagrees with the ledger: run `/reconcile`.
+
 ## When it fails
 
 1. `difference` ≠ 0: a new entry type or category is not in the movement lines. Do not sign off.
