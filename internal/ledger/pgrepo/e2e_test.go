@@ -200,10 +200,12 @@ func applyRoles(t *testing.T) {
 	}
 }
 
-// noAccessTables are public tables points_app deliberately cannot touch. A new table must be
+// noAccessTables are public tables and views points_app deliberately cannot touch. A new one must be
 // granted in db/roles.sql or listed here, or TestEveryTableHasRuntimeGrants fails. The staff
-// tables belong to points_admin (cmd/admin) and points_report (cmd/report), never to the public API.
-var noAccessTables = map[string]bool{"goose_db_version": true, "adjustment_requests": true, "audit_log": true, "report_runs": true}
+// tables and the ledger picture views (00020) belong to points_admin (cmd/admin) and points_report
+// (cmd/report), never to the public API.
+var noAccessTables = map[string]bool{"goose_db_version": true, "adjustment_requests": true, "audit_log": true, "report_runs": true,
+	"v_points_given_monthly": true, "v_end_totals_monthly": true, "v_sponsor_statement_monthly": true, "v_wallet_picture": true}
 
 // TestEveryTableHasRuntimeGrants: every public table and view is granted to points_app or listed in
 // noAccessTables, so a migration that adds one without a grant fails here, not at runtime.
