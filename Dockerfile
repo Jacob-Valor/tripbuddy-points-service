@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 # The dashboard app: bun installs from the lockfile and runs the scripts; Node runs Vite.
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS web
+FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS web
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src/web
 COPY web/package.json web/bun.lock web/bunfig.toml ./
