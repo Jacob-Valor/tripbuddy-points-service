@@ -180,12 +180,15 @@ func (s *Service) preparePost(ctx context.Context, ev Event) (applyFn, error) {
 		return nil, apperr.Validation(fmt.Sprintf("data.phone_id and data.device_id must be at most %d bytes", MaxIDLen))
 	}
 	// Read before the transaction: a switch applies to events received after its change commits.
-	off, err := s.switches.Off(ctx, earnPauseKeys...)
+	off, err := s.switches.Off(ctx, slices.Concat(earnPauseKeys, []string{ShadowSwitchKey})...)
 	if err != nil {
 		return nil, err
 	}
-	paused := len(off) > 0
-	return func(ctx context.Context, tx Tx) (EventResult, error) { return s.applyPost(ctx, tx, ev, p, paused) }, nil
+	shadow := !slices.Contains(off, ShadowSwitchKey)
+	paused := slices.ContainsFunc(off, func(k string) bool { return k != ShadowSwitchKey })
+	return func(ctx context.Context, tx Tx) (EventResult, error) {
+		return s.applyPost(ctx, tx, ev, p, paused, shadow)
+	}, nil
 }
 
 func (s *Service) prepareUserStatus(_ context.Context, ev Event) (applyFn, error) {
@@ -276,13 +279,14 @@ func payloadHash(raw []byte) ([]byte, error) {
 // applyPost decides and books one post. action_day is the user's Lao day of occurred_at. The entry's
 // created_at is one write instant for the transaction; spendable_after and last_activity_at derive
 // from it (Spec B.1/B.2), so a late delivery still stays locked for the full window.
-func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCreated, paused bool) (EventResult, error) {
+func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCreated, paused, shadow bool) (EventResult, error) {
 	occurred := ev.OccurredAt.UTC()
 	day := earn.LaoDay(occurred)
 	res := EventResult{EventID: ev.EventID, Type: ev.Type, ActionDay: day.Format(time.DateOnly), RuleKey: earn.PostRuleKey(p.PostID, p.UserID)}
 
 	// Serialises all writes for this user, so the day counts below cannot race.
-	if _, err := tx.LockWallet(ctx, p.UserID); err != nil {
+	w, err := tx.LockWallet(ctx, p.UserID)
+	if err != nil {
 		return res, err
 	}
 	// The entry's created_at, taken once the lock is held: the feed hides rows newer than
@@ -330,18 +334,24 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 
 	if dec.Amount > 0 {
 		spendable := dec.SpendableAfter
-		entry, inserted, err := tx.InsertEntry(ctx, NewEntry{
+		e := NewEntry{
 			UserID: p.UserID, Type: TypeEarn, Category: earn.CategoryCreate, Amount: dec.Amount,
 			RuleKey: res.RuleKey, ActionDay: day, FundedBy: FundedTripbuddy, SpendableAfter: &spendable,
 			Reason: ReasonPost, SourceType: SourcePost, SourceID: p.PostID, CreatedAt: now,
 			PhoneID: p.PhoneID, DeviceID: p.DeviceID,
-		})
+		}
+		entry, inserted, err := tx.InsertEntry(ctx, e)
 		if err != nil {
 			return res, err
 		}
 		if inserted {
 			if err := tx.ApplyToWallet(ctx, p.UserID, dec.Amount, activityAt(TypeEarn, dec.Amount, now)); err != nil {
 				return res, err
+			}
+			if shadow {
+				if err := applyShadow(ctx, tx, w.Balance, e, entry.ID); err != nil {
+					return res, err
+				}
 			}
 			res.Amount = dec.Amount
 			res.EntryID = &entry.ID

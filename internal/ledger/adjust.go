@@ -29,6 +29,10 @@ type Adjustment struct {
 // ApplyAdjustment posts the adjustment's entry inside tx, which the caller opened and will commit
 // or roll back together with its own rows (request status, audit). The balance must not go below 0.
 func (s *Service) ApplyAdjustment(ctx context.Context, tx AdjustmentTx, a Adjustment) (Entry, error) {
+	shadow, err := s.shadowOn(ctx) // before the wallet lock, like the earn switches
+	if err != nil {
+		return Entry{}, err
+	}
 	w, err := tx.LockWallet(ctx, a.UserID)
 	if err != nil {
 		return Entry{}, err
@@ -37,16 +41,23 @@ func (s *Service) ApplyAdjustment(ctx context.Context, tx AdjustmentTx, a Adjust
 	if w.Balance+a.Amount < 0 {
 		return Entry{}, apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "the balance cannot go below 0")
 	}
-	entry, inserted, err := tx.InsertEntry(ctx, NewEntry{
+	e := NewEntry{
 		UserID: a.UserID, Type: TypeAdmin, Category: CategoryAdmin, Amount: a.Amount,
 		RuleKey: "adjustment:" + a.ID, ActionDay: earn.LaoDay(now), FundedBy: FundedTripbuddy,
 		Reason: a.Reason, SourceType: SourceAdjustment, SourceID: a.ID, ApprovalID: a.ApprovalID, CreatedAt: now,
-	})
+	}
+	entry, inserted, err := tx.InsertEntry(ctx, e)
 	if err != nil {
 		return Entry{}, err
 	}
 	if !inserted {
 		return Entry{}, ErrAlreadyApplied
 	}
-	return entry, tx.ApplyToWallet(ctx, a.UserID, a.Amount, activityAt(TypeAdmin, a.Amount, now))
+	if err := tx.ApplyToWallet(ctx, a.UserID, a.Amount, activityAt(TypeAdmin, a.Amount, now)); err != nil {
+		return Entry{}, err
+	}
+	if shadow {
+		return entry, applyShadow(ctx, tx, w.Balance, e, entry.ID)
+	}
+	return entry, nil
 }

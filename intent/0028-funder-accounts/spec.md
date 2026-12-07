@@ -30,7 +30,8 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
 10. (PR B) A shadow debit that the funder accounts cannot cover (shadow behind A) takes what exists
     and records the shortfall in `funder_shadow_gaps`; it never fails or changes A's write.
 11. (PR B) `cmd/reconcile`, while the switch is on: every user with funder accounts has
-    sum(balance) = `wallets.balance`, and no `short` gap exists; otherwise exit 1 (Playbooks §4.4).
+    sum(balance) = `wallets.balance` and no negative account; otherwise exit 1 (Playbooks §4.4).
+    Gaps of the last [24 h] are logged (a short gap always comes with such a mismatch).
 
 ## Design
 - Pure (PR A): `internal/ledger/accounts.go` (`Account`, `ParseAccount`, `UserAccount`, `Move`,

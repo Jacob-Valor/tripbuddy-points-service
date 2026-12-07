@@ -92,4 +92,19 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); !errors.Is(err, errMismatch) {
 		t.Fatalf("corrupted: err = %v, want errMismatch", err)
 	}
+
+	// Funder accounts (intent 0028) are checked only while ledger.funder_shadow is on.
+	exec(`UPDATE wallets SET balance = 10 WHERE user_id = 'u1'`)
+	exec(`INSERT INTO funder_accounts (user_id, funder, lao_day, balance) VALUES ('u1', 'tripbuddy', '2026-11-23', 7)`)
+	if err := run(ctx, quiet, nil); err != nil {
+		t.Fatalf("switch off (migration default): %v", err)
+	}
+	exec(`UPDATE kill_switches SET off = false WHERE key = 'ledger.funder_shadow'`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errFunderMismatch) {
+		t.Fatalf("switch on, 7 of 10: err = %v, want errFunderMismatch", err)
+	}
+	exec(`UPDATE funder_accounts SET balance = 10 WHERE user_id = 'u1'`)
+	if err := run(ctx, quiet, nil); err != nil {
+		t.Fatalf("switch on, consistent: %v", err)
+	}
 }
