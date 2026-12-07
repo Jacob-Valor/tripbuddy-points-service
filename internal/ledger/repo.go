@@ -67,6 +67,10 @@ type Tx interface {
 	CountQualifiedPostsOnDay(ctx context.Context, userID string, day time.Time) (int, error)
 	RecordPostDecision(ctx context.Context, d PostDecision) error
 	SumCountingEarnOnDay(ctx context.Context, userID string, day time.Time, categories []string) (int, error)
+	// PriorPosting returns what PostEntry booked for ruleKey (entry and write-off); ok is false
+	// when nothing was.
+	PriorPosting(ctx context.Context, userID, ruleKey string) (p Posted, ok bool, err error)
+	InsertWriteOff(ctx context.Context, w WriteOff) error
 }
 
 type Wallet struct {

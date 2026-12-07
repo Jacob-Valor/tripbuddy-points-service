@@ -84,7 +84,7 @@ func (v RuleVersion) Spend(accts []FunderBalance, amount int, at time.Time) ([]D
 	if amount <= 0 {
 		return nil, ErrDrawAmount
 	}
-	draws, short := v.draw(accts, amount, func(b FunderBalance) bool { return b.SpendableAt(at) })
+	draws, short := draw(v.Order(accts), amount, func(b FunderBalance) bool { return b.SpendableAt(at) })
 	if short > 0 {
 		return nil, ErrInsufficient
 	}
@@ -101,14 +101,39 @@ func (v RuleVersion) Take(accts []FunderBalance, amount int) (draws []Draw, shor
 	if amount <= 0 {
 		return nil, 0, ErrDrawAmount
 	}
-	draws, short = v.draw(accts, amount, func(FunderBalance) bool { return true })
+	draws, short = draw(v.Order(accts), amount, func(FunderBalance) bool { return true })
 	return draws, short, nil
 }
 
-func (v RuleVersion) draw(accts []FunderBalance, amount int, usable func(FunderBalance) bool) ([]Draw, int) {
+// TakeFirst is Take with funder's accounts (oldest day first) before all others: a reversal,
+// take-back or staff debit of points one funder paid comes back from that funder first.
+func (v RuleVersion) TakeFirst(funder string, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
+	if !v.valid() {
+		return nil, 0, fmt.Errorf("%w: %d", ErrRuleVersion, v)
+	}
+	if amount <= 0 {
+		return nil, 0, ErrDrawAmount
+	}
+	ordered := v.Order(accts)
+	slices.SortStableFunc(ordered, func(a, b FunderBalance) int {
+		return boolRank(a.Funder != funder) - boolRank(b.Funder != funder)
+	})
+	draws, short = draw(ordered, amount, func(FunderBalance) bool { return true })
+	return draws, short, nil
+}
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// draw takes amount from ordered accounts that usable accepts, in order; it returns the shortfall.
+func draw(ordered []FunderBalance, amount int, usable func(FunderBalance) bool) ([]Draw, int) {
 	var draws []Draw
 	left := amount
-	for _, b := range v.Order(accts) {
+	for _, b := range ordered {
 		if left == 0 {
 			break
 		}

@@ -22,6 +22,8 @@ type memRepo struct {
 	mismatches []ledger.WalletMismatch
 	funders    map[string][]ledger.FunderBalance // user → accounts, in lock order
 	gaps       []ledger.ShadowGap
+	shadow     bool // ledger.funder_shadow on
+	writeOffs  []ledger.WriteOff
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -72,14 +74,14 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 	saved := memRepo{
 		events: maps.Clone(m.events), decisions: maps.Clone(m.decisions), statuses: maps.Clone(m.statuses),
 		eligible: maps.Clone(m.eligible), entries: slices.Clone(m.entries), wallets: maps.Clone(m.wallets),
-		funders: map[string][]ledger.FunderBalance{}, gaps: slices.Clone(m.gaps),
+		funders: map[string][]ledger.FunderBalance{}, gaps: slices.Clone(m.gaps), writeOffs: slices.Clone(m.writeOffs),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
 	}
 	if err := fn(m); err != nil {
 		m.events, m.decisions, m.statuses, m.eligible, m.entries, m.wallets = saved.events, saved.decisions, saved.statuses, saved.eligible, saved.entries, saved.wallets
-		m.funders, m.gaps = saved.funders, saved.gaps
+		m.funders, m.gaps, m.writeOffs = saved.funders, saved.gaps, saved.writeOffs
 		return err
 	}
 	return nil
@@ -319,4 +321,28 @@ func (m *memRepo) FunderMismatches(context.Context) ([]ledger.FunderMismatch, er
 
 func (m *memRepo) ShadowGaps(context.Context, time.Time) ([]ledger.ShadowGap, error) {
 	return m.gaps, nil
+}
+
+func (m *memRepo) ShadowOn(context.Context) (bool, error) { return m.shadow, nil }
+
+func (m *memRepo) PriorPosting(_ context.Context, userID, ruleKey string) (ledger.Posted, bool, error) {
+	var p ledger.Posted
+	found := false
+	for i, e := range m.entries {
+		if e.RuleKey == ruleKey {
+			p.Entry, p.Amount, found = ledger.Entry{ID: int64(i + 1)}, e.Amount, true
+		}
+	}
+	for _, w := range m.writeOffs {
+		if w.UserID == userID && w.Source == ruleKey {
+			p.WrittenOff += w.Amount
+			found = true
+		}
+	}
+	return p, found, nil
+}
+
+func (m *memRepo) InsertWriteOff(_ context.Context, w ledger.WriteOff) error {
+	m.writeOffs = append(m.writeOffs, w)
+	return nil
 }

@@ -80,7 +80,8 @@ func (s FunderSummary) OK() bool { return len(s.Mismatches) == 0 }
 
 // ShadowOn reports whether the funder-accounts shadow switch is on.
 func ShadowOn(ctx context.Context, switches Switches) (bool, error) {
-	return (&Service{switches: switches}).shadowOn(ctx)
+	off, err := switches.Off(ctx, ShadowSwitchKey)
+	return len(off) == 0, err
 }
 
 // ReconcileFunders compares every user's funder accounts with the wallet in one read-only snapshot.

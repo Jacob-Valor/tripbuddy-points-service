@@ -29,10 +29,6 @@ type Adjustment struct {
 // ApplyAdjustment posts the adjustment's entry inside tx, which the caller opened and will commit
 // or roll back together with its own rows (request status, audit). The balance must not go below 0.
 func (s *Service) ApplyAdjustment(ctx context.Context, tx AdjustmentTx, a Adjustment) (Entry, error) {
-	shadow, err := s.shadowOn(ctx) // before the wallet lock, like the earn switches
-	if err != nil {
-		return Entry{}, err
-	}
 	w, err := tx.LockWallet(ctx, a.UserID)
 	if err != nil {
 		return Entry{}, err
@@ -56,8 +52,5 @@ func (s *Service) ApplyAdjustment(ctx context.Context, tx AdjustmentTx, a Adjust
 	if err := tx.ApplyToWallet(ctx, a.UserID, a.Amount, activityAt(TypeAdmin, a.Amount, now)); err != nil {
 		return Entry{}, err
 	}
-	if shadow {
-		return entry, applyShadow(ctx, tx, w.Balance, e, entry.ID)
-	}
-	return entry, nil
+	return entry, applyShadow(ctx, tx, w.Balance, e, entry.ID)
 }

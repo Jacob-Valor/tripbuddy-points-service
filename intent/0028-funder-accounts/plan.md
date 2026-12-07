@@ -18,12 +18,16 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
   `InsertFunderShadowGap`, `FunderMismatches`, `FunderShadowGaps`) → `make sqlc`.
 - `internal/killswitch/killswitch.go` (grammar), `db/vocabulary_test.go` (reads 00021).
 - `internal/ledger/shadow.go` (new): `ShadowSwitchKey`, `ShadowRule` (= v1), `FunderTx`,
-  `ShadowGap`, `applyShadow`. `post.go` (new): `Service.PostEntry`, the one-entry posting step for
-  the producers to come (spend, take-back, expiry, refund): lock, take-back clamp, insert (duplicate
-  first), wallet, shadow. `repo.go`: `AdjustmentTx` embeds `FunderTx`; `Reader` gains
-  `FunderMismatches`, `ShadowGaps`. `service.go`: `preparePost` reads the shadow switch in the same
-  `Off` call as the earn switches; `applyPost` calls the shadow after A's wallet update. `adjust.go`:
-  reads the switch before the wallet lock, shadow after the wallet update. `reconcile.go`:
+  `ShadowGap`, `OpeningDay`, `applyShadow` (reads the switch itself through `FunderTx.ShadowOn`,
+  in the transaction after the wallet lock). `spendrule.go`: `TakeFirst` (entry's funder first).
+  `post.go` (new): `Service.PostEntry`, the one-entry posting step for the producers to come
+  (spend, take-back, expiry, refund): wallet lock, prior posting by rule_key (`Tx.PriorPosting`),
+  take-back clamp with its `fraud_write_offs` row (`Tx.InsertWriteOff`), insert, wallet, shadow.
+  `repo.go`: `AdjustmentTx` embeds `FunderTx`; `Tx` gains `PriorPosting`, `InsertWriteOff`;
+  `Reader` gains `FunderMismatches`, `ShadowGaps`. `service.go` (`applyPost`) and `adjust.go`:
+  call the shadow after A's wallet update; the earn kill switches stay read before the
+  transaction. Queries `ShadowSwitchOn`, `EntryByRuleKey`, `WriteOffBySource`, `InsertWriteOff`.
+  `reconcile.go`:
   `FunderMismatch`, `FunderSummary`, `ShadowOn`, `ReconcileFunders`.
 - `internal/ledger/pgrepo/repo.go` (the port), `cmd/reconcile/main.go` (switch, funder check).
 - `ops/kill-switches.md`, `ops/reconcile.md`.
@@ -43,8 +47,17 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
 - Shortfall handling (decided here): A's amount is never changed or refused by the shadow;
   `funder_shadow_gaps` keeps the entry id, reason and missing points; reconcile fails on the
   resulting sum mismatch and logs the gaps.
-- First touch opens one `tripbuddy` account with the wallet balance before the entry (spendable).
-  Exact for today's data (every existing point is TripBuddy-funded); no separate backfill job.
+- First touch opens one `tripbuddy` account with the wallet balance before the entry, spendable,
+  on `OpeningDay` 2000-01-01 (no earn uses it, so a same-day earn's 7-day lock never spreads over
+  the old balance). Exact for today's data (every existing point is TripBuddy-funded); no
+  separate backfill job.
+- The switch is read in the transaction after the wallet lock (review fix): a pool read inside an
+  open adjustment transaction needed a second connection, and a write that read "off" before the
+  switch turned on could land after another write opened the user's accounts, leaving them short
+  for good. Costs one indexed read per write.
+- Debits other than spends take the entry's own funder first (owner decision in review, design §6).
+- `PostEntry` writes the take-back write-off itself and finds it again on retry, so a take-back
+  clamped to nothing (no entry) is still idempotent (review fix).
 - Switch off then on: users written while off disagree; the schema owner clears `funder_accounts`
   before turning it on again (`ops/kill-switches.md`). Reconcile checks only while the switch is on.
 - Migration number 00021 assumes PR #37 (00019) and PR #39 (00020) merge first; renumber if not.
@@ -63,6 +76,8 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
 `TestPickSlice`; PR B: `TestShadowSpendOfLockedPointsIsLoggedNotRefused`,
 `TestShadowOffTouchesNoFunderAccount`, `TestFunderShadowOffWritesNothing`, `TestFunderShadowMoves`
 (TripBuddy + sponsor earn, sponsor-first spend, retry pays nothing twice, take-back clamp),
-`TestFunderShadowOpensAndRecordsShortfall`, `cmd/reconcile` `TestReconcile` (funder check only while
+`TestFunderShadowOpensAndRecordsShortfall`, `TestFunderShadowOpeningIsNotLockedBySameDayEarn`,
+`TestTakeBackRetryWritesOffOnce`, `TestShadowTakeBackTakesItsOwnFunderFirst`,
+`TestTakeFirstPrefersTheFunder`, `cmd/reconcile` `TestReconcile` (funder check only while
 on), `TestEveryTableHasRuntimeGrants`, `TestKillSwitchKeyGrammarMatchesTheCheck`,
 `TestMigrationsDownAndUpAgain`.

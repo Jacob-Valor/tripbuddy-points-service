@@ -184,6 +184,22 @@ func (q *Queries) EntriesAfter(ctx context.Context, arg EntriesAfterParams) ([]E
 	return items, nil
 }
 
+const entryByRuleKey = `-- name: EntryByRuleKey :one
+SELECT id, amount FROM point_entries WHERE rule_key = $1
+`
+
+type EntryByRuleKeyRow struct {
+	ID     int64
+	Amount int32
+}
+
+func (q *Queries) EntryByRuleKey(ctx context.Context, ruleKey string) (EntryByRuleKeyRow, error) {
+	row := q.db.QueryRow(ctx, entryByRuleKey, ruleKey)
+	var i EntryByRuleKeyRow
+	err := row.Scan(&i.ID, &i.Amount)
+	return i, err
+}
+
 const funderMismatches = `-- name: FunderMismatches :many
 SELECT f.user_id, COALESCE(w.balance, 0)::int AS wallet_balance, f.total::int AS funder_balance,
        f.negatives::int AS negative_accounts
@@ -407,6 +423,27 @@ func (q *Queries) InsertPostDecision(ctx context.Context, arg InsertPostDecision
 	return err
 }
 
+const insertWriteOff = `-- name: InsertWriteOff :exec
+INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $3, $4)
+`
+
+type InsertWriteOffParams struct {
+	UserID string
+	Source string
+	Amount int32
+	Reason string
+}
+
+func (q *Queries) InsertWriteOff(ctx context.Context, arg InsertWriteOffParams) error {
+	_, err := q.db.Exec(ctx, insertWriteOff,
+		arg.UserID,
+		arg.Source,
+		arg.Amount,
+		arg.Reason,
+	)
+	return err
+}
+
 const lockFunderAccounts = `-- name: LockFunderAccounts :many
 
 SELECT funder, lao_day, balance, spendable_after
@@ -512,6 +549,18 @@ func (q *Queries) PruneInboundPayloads(ctx context.Context, arg PruneInboundPayl
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const shadowSwitchOn = `-- name: ShadowSwitchOn :one
+SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = $1::text), true)::bool AS on
+`
+
+// Read inside the write transaction after the wallet lock; a key with no row is on.
+func (q *Queries) ShadowSwitchOn(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, shadowSwitchOn, key)
+	var on bool
+	err := row.Scan(&on)
+	return on, err
 }
 
 const sumCountingEarnOnDay = `-- name: SumCountingEarnOnDay :one
@@ -750,5 +799,29 @@ func (q *Queries) WalletWithLocked(ctx context.Context, arg WalletWithLockedPara
 	row := q.db.QueryRow(ctx, walletWithLocked, arg.Now, arg.UserID)
 	var i WalletWithLockedRow
 	err := row.Scan(&i.Balance, &i.LastActivityAt, &i.Locked)
+	return i, err
+}
+
+const writeOffBySource = `-- name: WriteOffBySource :one
+SELECT COALESCE(sum(amount), 0)::int AS amount, count(*)::int AS n
+FROM fraud_write_offs
+WHERE user_id = $1 AND source = $2
+`
+
+type WriteOffBySourceParams struct {
+	UserID string
+	Source string
+}
+
+type WriteOffBySourceRow struct {
+	Amount int32
+	N      int32
+}
+
+// PostEntry's write-off for one take-back: source is the take-back's rule_key.
+func (q *Queries) WriteOffBySource(ctx context.Context, arg WriteOffBySourceParams) (WriteOffBySourceRow, error) {
+	row := q.db.QueryRow(ctx, writeOffBySource, arg.UserID, arg.Source)
+	var i WriteOffBySourceRow
+	err := row.Scan(&i.Amount, &i.N)
 	return i, err
 }

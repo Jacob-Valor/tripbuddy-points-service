@@ -76,3 +76,8 @@ wallet`) and logs `funder shadow gap` lines from the last 24 h (`short`: the sha
 the ledger debited; `locked`: a spend of points the shadow still held locked). The wallet and
 ledger stay the truth: the first action is turning `ledger.funder_shadow` off (no money moves),
 then finding why the shadow fell behind. With the switch off the check is skipped.
+
+Every write reads the switch inside its own transaction after the user's wallet lock, so a write
+that started before the switch turned on cannot leave a user's accounts short. A user whose
+accounts were opened while the switch was on and who was written while it was off will disagree:
+before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`).

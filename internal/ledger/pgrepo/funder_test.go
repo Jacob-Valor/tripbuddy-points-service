@@ -10,23 +10,25 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 )
 
-// shadowSwitch reports only ledger.funder_shadow, on or off, so a test never flips the shared
-// database's switch under another test.
-type shadowSwitch bool
-
-func (on shadowSwitch) Off(_ context.Context, keys ...string) ([]string, error) {
-	var off []string
-	for _, k := range keys {
-		if k == ledger.ShadowSwitchKey && !bool(on) {
-			off = append(off, k)
-		}
+// shadowOn turns the database's ledger.funder_shadow on for the test and off again after it (the
+// package's tests run one at a time on the shared database).
+func shadowOn(t *testing.T) {
+	t.Helper()
+	set := func(off bool) error {
+		_, err := pool.Exec(context.Background(), `UPDATE kill_switches SET off = $1 WHERE key = $2`, off, ledger.ShadowSwitchKey)
+		return err
 	}
-	return off, nil
+	if err := set(false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := set(true); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
-func shadowService(now time.Time, on bool) *ledger.Service {
-	return ledger.NewService(pgrepo.New(pool), shadowSwitch(on), earn.Default, func() time.Time { return now })
-}
+func shadowService(now time.Time) *ledger.Service { return service(now) }
 
 type funderRow struct {
 	funder  string
@@ -105,8 +107,9 @@ func TestFunderShadowOffWritesNothing(t *testing.T) {
 // add up to the wallet after every step.
 func TestFunderShadowMoves(t *testing.T) {
 	requireDB(t)
+	shadowOn(t)
 	u := user(t)
-	svc := shadowService(t0, true)
+	svc := shadowService(t0)
 
 	res := send(t, svc, u, post{eventID: "e1", postID: "p1", at: t0})
 	earned := res.Amount
@@ -125,7 +128,7 @@ func TestFunderShadowMoves(t *testing.T) {
 	}
 
 	// Eight days later the post's 7-day lock is over; a spend of 20 + 1 goes sponsor first.
-	later := shadowService(t0.Add(8*24*time.Hour), true)
+	later := shadowService(t0.Add(8 * 24 * time.Hour))
 	spend := postEntry(t, later, spendEntry(u, u+":voucher:1", 21))
 	if spend.Amount != -21 {
 		t.Fatalf("spend: %+v", spend)
@@ -151,6 +154,15 @@ func TestFunderShadowMoves(t *testing.T) {
 	if tb.Amount != -(earned-1) || tb.WrittenOff != 51 {
 		t.Fatalf("take-back: %+v, want amount %d written off 51", tb, -(earned - 1))
 	}
+	// A retry finds the first posting: no second entry, no second write-off.
+	again := postEntry(t, later, ledger.NewEntry{UserID: u, Type: ledger.TypeTakeBack, Amount: -(earned + 50),
+		RuleKey: u + ":fraud:1", FundedBy: ledger.FundedTripbuddy, Reason: "Fraud", SourceType: "fraud", SourceID: "f1"})
+	if !again.Duplicate || again.Amount != tb.Amount || again.WrittenOff != 51 {
+		t.Fatalf("retried take-back: %+v", again)
+	}
+	if n := countRows(t, `SELECT count(*) FROM fraud_write_offs WHERE user_id = $1`, u); n != 1 {
+		t.Fatalf("write-offs = %d, want 1", n)
+	}
 	for _, r := range funderRows(t, u) {
 		if r.balance != 0 {
 			t.Fatalf("after take-back: %+v", funderRows(t, u))
@@ -174,7 +186,8 @@ func TestFunderShadowOpensAndRecordsShortfall(t *testing.T) {
 	requireDB(t)
 	u := user(t)
 	earned := send(t, service(t0), u, post{eventID: "e1", postID: "p1", at: t0}).Amount // switch off
-	svc := shadowService(t0.Add(time.Hour), true)
+	shadowOn(t)
+	svc := shadowService(t0.Add(time.Hour))
 	admin := postEntry(t, svc, ledger.NewEntry{UserID: u, Type: ledger.TypeAdmin, Category: ledger.CategoryAdmin, Amount: -1,
 		RuleKey: u + ":adj:1", FundedBy: ledger.FundedTripbuddy, Reason: "Correction", SourceType: ledger.SourceAdjustment, SourceID: "a1"})
 	if admin.Amount != -1 {
@@ -201,5 +214,63 @@ func TestFunderShadowOpensAndRecordsShortfall(t *testing.T) {
 	}
 	if m := funderMismatch(t, u); m == nil || m.WalletBalance != earned-3 || m.FunderBalance != 0 {
 		t.Fatalf("reconcile must report the shadow behind A: %+v", m)
+	}
+}
+
+// TestTakeBackRetryWritesOffOnce: take-back 100 with a balance of 30 books 30 and writes off 70;
+// the retry is a duplicate. A take-back clamped to nothing (balance 0) is recognised on retry too.
+func TestTakeBackRetryWritesOffOnce(t *testing.T) {
+	requireDB(t)
+	u := user(t)
+	svc := service(t0)
+	postEntry(t, svc, ledger.NewEntry{UserID: u, Type: ledger.TypeAdmin, Category: ledger.CategoryAdmin, Amount: 30,
+		RuleKey: u + ":adj:1", FundedBy: ledger.FundedTripbuddy, Reason: "Correction", SourceType: ledger.SourceAdjustment, SourceID: "a1"})
+	tb := func(key string) ledger.Posted {
+		return postEntry(t, svc, ledger.NewEntry{UserID: u, Type: ledger.TypeTakeBack, Amount: -100, RuleKey: key,
+			FundedBy: ledger.FundedTripbuddy, Reason: "Fraud", SourceType: "fraud", SourceID: key})
+	}
+	if p := tb(u + ":fraud:1"); p.Duplicate || p.Amount != -30 || p.WrittenOff != 70 {
+		t.Fatalf("take-back: %+v", p)
+	}
+	if p := tb(u + ":fraud:1"); !p.Duplicate || p.Amount != -30 || p.WrittenOff != 70 {
+		t.Fatalf("retry: %+v", p)
+	}
+	if p := tb(u + ":fraud:2"); p.Duplicate || p.Amount != 0 || p.WrittenOff != 100 {
+		t.Fatalf("clamped to nothing: %+v", p)
+	}
+	if p := tb(u + ":fraud:2"); !p.Duplicate || p.WrittenOff != 100 {
+		t.Fatalf("retry of clamped to nothing: %+v", p)
+	}
+	if n := countRows(t, `SELECT COALESCE(sum(amount), 0) FROM fraud_write_offs WHERE user_id = $1`, u); n != 170 {
+		t.Fatalf("written off %d, want 170", n)
+	}
+}
+
+// TestFunderShadowOpeningIsNotLockedBySameDayEarn: the first shadow write is a post earn on the
+// day the user already earned; the old balance opens spendable on OpeningDay, so a spend of it
+// within 7 days records no locked gap.
+func TestFunderShadowOpeningIsNotLockedBySameDayEarn(t *testing.T) {
+	requireDB(t)
+	u := user(t)
+	old := send(t, service(t0), u, post{eventID: "e1", postID: "p1", at: t0}).Amount // switch off
+	// The first post's own lock is over a week later; the new post earns that day.
+	at := t0.Add(8 * 24 * time.Hour)
+	shadowOn(t)
+	svc := shadowService(at)
+	if res := send(t, svc, u, post{eventID: "e2", postID: "p2", at: at}); res.Amount <= 0 {
+		t.Fatalf("second earn not paid: %+v", res)
+	}
+	got := funderRows(t, u)
+	if len(got) != 2 || got[0].day != ledger.OpeningDay.Format(time.DateOnly) || got[0].balance != old {
+		t.Fatalf("funder accounts: %+v", got)
+	}
+	if p := postEntry(t, svc, spendEntry(u, u+":voucher:1", old)); p.Amount != -old {
+		t.Fatalf("spend: %+v", p)
+	}
+	if n := countRows(t, `SELECT count(*) FROM funder_shadow_gaps WHERE user_id = $1`, u); n != 0 {
+		t.Fatalf("%d gaps, want none", n)
+	}
+	if m := funderMismatch(t, u); m != nil {
+		t.Fatalf("mismatch: %+v", m)
 	}
 }

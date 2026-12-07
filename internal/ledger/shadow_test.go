@@ -14,6 +14,7 @@ import (
 func TestShadowSpendOfLockedPointsIsLoggedNotRefused(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemRepo()
+	repo.shadow = true
 	at := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
 	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return at })
 	lock := at.Add(7 * 24 * time.Hour)
@@ -46,12 +47,36 @@ func TestShadowSpendOfLockedPointsIsLoggedNotRefused(t *testing.T) {
 func TestShadowOffTouchesNoFunderAccount(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemRepo()
-	svc := ledger.NewService(repo, offSwitches{ledger.ShadowSwitchKey: true}, earn.Default, nil)
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, nil) // repo.shadow false: switch off
 	err := repo.InTx(ctx, func(tx ledger.Tx) error {
 		_, err := svc.ApplyAdjustment(ctx, tx, ledger.Adjustment{ID: "a1", UserID: "noy", Amount: 5, Reason: "Correction"})
 		return err
 	})
 	if err != nil || len(repo.funders) != 0 || repo.wallets["noy"].Balance != 5 {
 		t.Fatalf("err %v, funders %+v, wallet %+v", err, repo.funders, repo.wallets["noy"])
+	}
+}
+
+// A take-back of TripBuddy points takes TripBuddy first, not the spend order's sponsor first.
+func TestShadowTakeBackTakesItsOwnFunderFirst(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemRepo()
+	repo.shadow = true
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, nil)
+	post := func(e ledger.NewEntry) {
+		t.Helper()
+		if err := repo.InTx(ctx, func(tx ledger.Tx) error { _, err := svc.PostEntry(ctx, tx, e); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post(ledger.NewEntry{UserID: "noy", Type: ledger.TypeEarn, Category: earn.CategoryCreate, Amount: 10, RuleKey: "earn:1", FundedBy: ledger.FundedTripbuddy})
+	post(ledger.NewEntry{UserID: "noy", Type: ledger.TypeEarn, Category: earn.CategoryPlay, Amount: 20, RuleKey: "earn:2", FundedBy: "sponsor:s_cola"})
+	post(ledger.NewEntry{UserID: "noy", Type: ledger.TypeTakeBack, Amount: -12, RuleKey: "tb:1", FundedBy: ledger.FundedTripbuddy})
+	by := map[string]int{}
+	for _, b := range repo.funders["noy"] {
+		by[b.Funder] += b.Balance
+	}
+	if by[ledger.FundedTripbuddy] != 0 || by["sponsor:s_cola"] != 18 {
+		t.Fatalf("after take-back: %v, want tripbuddy 0, s_cola 18", by)
 	}
 }

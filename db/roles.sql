@@ -37,10 +37,9 @@ GRANT SELECT, INSERT, UPDATE ON user_status TO points_app;
 -- reads it. No DELETE: a state is replaced by a newer version, never removed.
 GRANT SELECT, INSERT, UPDATE ON earn_eligibility TO points_app;
 -- Funder accounts (00021, intent 0028): the shadow moves them in the ledger write; cmd/reconcile
--- reads them. Gaps are append-only; point_accounts is read-only.
+-- reads them. Gaps are append-only.
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_app;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_app;
-GRANT SELECT ON point_accounts TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts

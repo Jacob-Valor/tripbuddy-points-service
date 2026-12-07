@@ -341,3 +341,33 @@ func (r reader) ShadowGaps(ctx context.Context, since time.Time) ([]ledger.Shado
 	}
 	return out, nil
 }
+
+func (t txRepo) ShadowOn(ctx context.Context) (bool, error) {
+	return t.q.ShadowSwitchOn(ctx, ledger.ShadowSwitchKey)
+}
+
+func (t txRepo) PriorPosting(ctx context.Context, userID, ruleKey string) (ledger.Posted, bool, error) {
+	var p ledger.Posted
+	found := false
+	e, err := t.q.EntryByRuleKey(ctx, ruleKey)
+	switch {
+	case err == nil:
+		p.Entry, p.Amount, found = ledger.Entry{ID: e.ID}, int(e.Amount), true
+	case !errors.Is(err, pgx.ErrNoRows):
+		return ledger.Posted{}, false, err
+	}
+	w, err := t.q.WriteOffBySource(ctx, ledgerdb.WriteOffBySourceParams{UserID: userID, Source: ruleKey})
+	if err != nil {
+		return ledger.Posted{}, false, err
+	}
+	p.WrittenOff = int(w.Amount)
+	return p, found || w.N > 0, nil
+}
+
+func (t txRepo) InsertWriteOff(ctx context.Context, w ledger.WriteOff) error {
+	amount, err := int4(w.Amount)
+	if err != nil {
+		return err
+	}
+	return t.q.InsertWriteOff(ctx, ledgerdb.InsertWriteOffParams{UserID: w.UserID, Source: w.Source, Amount: amount, Reason: w.Reason})
+}

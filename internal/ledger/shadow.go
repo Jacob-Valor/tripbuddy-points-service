@@ -3,8 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
-
-	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"time"
 )
 
 // ShadowSwitchKey turns the funder-accounts shadow on (intent 0028). Migration 00021 seeds it off;
@@ -23,6 +22,8 @@ const (
 
 // FunderTx moves a user's funder accounts inside the ledger write transaction.
 type FunderTx interface {
+	// ShadowOn reads ShadowSwitchKey in the transaction; a key with no row is on.
+	ShadowOn(ctx context.Context) (bool, error)
 	// LockFunderAccounts locks the user's funder accounts by funder, then day (after the wallet).
 	LockFunderAccounts(ctx context.Context, userID string) ([]FunderBalance, error)
 	// CreditFunder adds b.Balance to the (user, funder, day) account, creating it; the later
@@ -40,21 +41,23 @@ type ShadowGap struct {
 	Missing int
 }
 
-// shadowOn reads the switch before the write transaction, like the earn switches. No switch port
-// (tests that do not wire one) is off.
-func (s *Service) shadowOn(ctx context.Context) (bool, error) {
-	if s.switches == nil {
-		return false, nil
-	}
-	off, err := s.switches.Off(ctx, ShadowSwitchKey)
-	return len(off) == 0, err
-}
+// OpeningDay is the Lao day of the account a user's pre-shadow balance opens on: no earn uses it,
+// so a same-day earn's lock never spreads over the old points, and it is spent first by v2.
+var OpeningDay = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // applyShadow moves the user's funder accounts for entry e (id entryID), which A has just inserted
 // and applied to the wallet in the same transaction; before is the wallet balance before e. It
 // never refuses what A accepted: a debit the accounts cannot cover takes what exists and records a
 // gap for cmd/reconcile.
+//
+// The switch is read here, inside the transaction and after the wallet lock: every write of a user
+// then sees the same switch state as the write that opened the user's accounts, so a write that
+// started before the switch turned on cannot slip past them (a pool read would also need a second
+// connection while this one holds the transaction).
 func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entryID int64) error {
+	if on, err := tx.ShadowOn(ctx); err != nil || !on {
+		return err
+	}
 	accts, err := tx.LockFunderAccounts(ctx, e.UserID)
 	if err != nil {
 		return err
@@ -62,18 +65,14 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 	if len(accts) == 0 && before > 0 {
 		// First touch: open with the balance A already holds. Every point written before the shadow
 		// is TripBuddy-funded (no sponsor earn exists yet); A keeps enforcing its own locks.
-		open := FunderBalance{Funder: FundedTripbuddy, LaoDay: earn.LaoDay(e.CreatedAt), Balance: before}
+		open := FunderBalance{Funder: FundedTripbuddy, LaoDay: OpeningDay, Balance: before}
 		if err := tx.CreditFunder(ctx, e.UserID, open); err != nil {
 			return err
 		}
 		accts = []FunderBalance{open}
 	}
 	if e.Amount > 0 {
-		funder := FundedTripbuddy
-		if IsSponsorFunder(e.FundedBy) {
-			funder = e.FundedBy
-		}
-		return tx.CreditFunder(ctx, e.UserID, FunderBalance{Funder: funder, LaoDay: e.ActionDay, Balance: e.Amount, SpendableAfter: e.SpendableAfter})
+		return tx.CreditFunder(ctx, e.UserID, FunderBalance{Funder: entryFunder(e), LaoDay: e.ActionDay, Balance: e.Amount, SpendableAfter: e.SpendableAfter})
 	}
 	need := -e.Amount
 	var (
@@ -88,10 +87,16 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 		}
 	}
 	if e.Type != TypeSpend || locked {
-		// Take-back, expiry, staff debit, or a spend the shadow sees as locked: A has decided the
-		// amount, so take it in the same order with locked points included, clamped at what exists.
+		// A has decided the amount, so take it with locked points included, clamped at what exists.
+		// A take-back, reversal, expiry or staff debit takes the entry's own funder first (design
+		// §6 flows); a spend the shadow sees as locked keeps the spend order.
 		var short int
-		if draws, short, err = ShadowRule.Take(accts, need); err != nil {
+		if locked {
+			draws, short, err = ShadowRule.Take(accts, need)
+		} else {
+			draws, short, err = ShadowRule.TakeFirst(entryFunder(e), accts, need)
+		}
+		if err != nil {
 			return err
 		}
 		switch {
@@ -120,4 +125,12 @@ func spendable(accts []FunderBalance, e NewEntry) int {
 		}
 	}
 	return n
+}
+
+// entryFunder is the funder account an entry credits or debits first: its sponsor, else TripBuddy.
+func entryFunder(e NewEntry) string {
+	if IsSponsorFunder(e.FundedBy) {
+		return e.FundedBy
+	}
+	return FundedTripbuddy
 }

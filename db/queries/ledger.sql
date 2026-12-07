@@ -182,3 +182,19 @@ SELECT entry_id, user_id, reason, missing
 FROM funder_shadow_gaps
 WHERE created_at >= sqlc.arg(since)::timestamptz
 ORDER BY entry_id;
+
+-- name: EntryByRuleKey :one
+SELECT id, amount FROM point_entries WHERE rule_key = $1;
+
+-- name: WriteOffBySource :one
+-- PostEntry's write-off for one take-back: source is the take-back's rule_key.
+SELECT COALESCE(sum(amount), 0)::int AS amount, count(*)::int AS n
+FROM fraud_write_offs
+WHERE user_id = $1 AND source = $2;
+
+-- name: InsertWriteOff :exec
+INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $3, $4);
+
+-- name: ShadowSwitchOn :one
+-- Read inside the write transaction after the wallet lock; a key with no row is on.
+SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = sqlc.arg(key)::text), true)::bool AS on;

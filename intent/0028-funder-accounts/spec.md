@@ -13,8 +13,10 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
    same day. Example: Noy holds S_cola 20 + TripBuddy 480; a 500 spend is paid 20 / 480 (v1).
 4. A spend uses spendable points only (spendable_after ≤ now, M10) and is all or nothing: less
    spendable than the price is refused, never below 0 (M2).
-5. Take-back, expiry and staff debits take points in the same order, locked points included,
-   clamped at what exists; the remainder is reported to the caller (A: `fraud_write_offs`).
+5. Only spends use the spend rule. Reversals, take-backs, expiry and staff debits take from the
+   entry's own funder first (a TripBuddy debit takes TripBuddy points first, oldest day first),
+   then the other accounts in spend order, locked points included, clamped at what exists; the
+   remainder is a `fraud_write_offs` row (design §6 flows).
 6. Slice picker: start at FNV-1a(key) mod [16], take the first slice holding the whole amount,
    skip empty or short slices; none → refused (hard stop at 0).
 7. (PR B) Tables `point_accounts` (non-user accounts; the four end accounts seeded) and
@@ -23,15 +25,22 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
 8. (PR B) Kill switch `ledger.funder_shadow`, seeded **off**. While off nothing is written to the
    funder tables and A behaves exactly as today. While on, every ledger entry the service writes
    (post earn, staff adjustment; later spend, take-back, expiry, refund) also moves the user's
-   funder accounts in the same transaction, after A's entry and wallet update.
+   funder accounts in the same transaction, after A's entry and wallet update. The switch is read
+   inside that transaction after the wallet lock (never through the pool), so all writes of one
+   user agree on it.
 9. (PR B) First shadow write for a user with no funder accounts opens one with the wallet balance
-   before the entry (funder `tripbuddy`, today's Lao day, spendable): every point A holds today is
+   before the entry (funder `tripbuddy`, Lao day [2000-01-01], a day no earn uses, spendable):
+   every point A holds today is
    TripBuddy-funded (no sponsor earn exists yet).
 10. (PR B) A shadow debit that the funder accounts cannot cover (shadow behind A) takes what exists
     and records the shortfall in `funder_shadow_gaps`; it never fails or changes A's write.
 11. (PR B) `cmd/reconcile`, while the switch is on: every user with funder accounts has
     sum(balance) = `wallets.balance` and no negative account; otherwise exit 1 (Playbooks §4.4).
     Gaps of the last [24 h] are logged (a short gap always comes with such a mismatch).
+
+12. (PR B) `PostEntry` is idempotent per `rule_key` under the wallet lock: a retry returns the
+    first result (entry, amount, write-off) with Duplicate; a take-back clamped to nothing has no
+    entry and is recognised by its write-off (source = rule_key).
 
 ## Design
 - Pure (PR A): `internal/ledger/accounts.go` (`Account`, `ParseAccount`, `UserAccount`, `Move`,
