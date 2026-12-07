@@ -466,6 +466,24 @@ func TestMigratorCheck(t *testing.T) {
 		t.Errorf("check = %+v", got)
 	}
 
+	// A stored user whose file values fail the computed check is reported once, not also as
+	// missing from the file.
+	cWrong := c
+	cWrong.CreatorLAKCarried++
+	got, err = mig.Check(ctx, []ledger.WalletMigration{a, b, cWrong})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cFailures []string
+	for _, f := range got.Failures {
+		if f.UserID == "c" {
+			cFailures = append(cFailures, f.Problem)
+		}
+	}
+	if len(cFailures) != 1 || !strings.HasPrefix(cFailures[0], "computed: (b)") {
+		t.Errorf("c reported %q, want one computed failure", cFailures)
+	}
+
 	repo.failOn = "WalletMigrations"
 	if _, err := mig.Check(ctx, nil); !errors.Is(err, errFail) {
 		t.Errorf("read failure: %v", err)

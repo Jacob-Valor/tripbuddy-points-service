@@ -49,6 +49,8 @@ Status: built. Accepted by: <name>, <date>.
   accounts with `applyShadow` after the wallet update, in the same transaction. Before, an import
   run with `ledger.funder_shadow` on left users who already had funder accounts short by the
   migrated points, so `cmd/reconcile` paged a money bug. With the switch off nothing changes.
+- Follow-up fix: `Migrator.Check` takes a user off the stored list before the computed check, so a
+  user in the file that fails it is reported once, not also as "migrated, but not in this file".
 
 ## Proof
 - `internal/ledger`: `TestPlanMigration`, `TestCheckMigrationCatchesWrongValues`,

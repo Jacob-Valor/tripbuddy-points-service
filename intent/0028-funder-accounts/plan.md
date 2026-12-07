@@ -68,6 +68,16 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
   are never refused. In the database so the signed route and a manual UPDATE are held to it too.
 - Follow-up fix: the old wallet import (`Migrator.Apply`, intent 0025) wrote the wallet without
   the shadow; it now calls `applyShadow` like every other wallet write.
+- Follow-up fix: `cmd/reconcile` read the switch from the pool before `ReconcileFunders` opened
+  its snapshot. The switch is now read in the snapshot (`Reader.ShadowOn`), and
+  `FunderSummary.Skipped` says it was off; `ledger.ShadowOn(Switches)` is gone.
+- Known limit, kept: one `spendable_after` per (user, funder, Lao day), the latest lock winning, so
+  a second credit on one day re-locks that day's earlier points until the newest lock ends. Spends
+  in that window are `locked` gaps (logged, never refused). Step 3, when these accounts become the
+  truth, needs per-lock rows or an exact lock amount before it relies on them.
+- Not fixable here: `00021` Down disables the audit trigger and deletes every
+  `ledger.funder_shadow` change row; a committed migration is never edited. Do not run that Down
+  where the switch has been changed.
 - Migration number 00021 assumes PR #37 (00019) and PR #39 (00020) merge first; renumber if not.
 - Departures from the first plan: a third table (`funder_shadow_gaps`) for the shortfall record;
   `PostEntry` added so spend/take-back/expiry have the shadow path ready and tested before their
@@ -89,4 +99,4 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
 `TestTakeFirstPrefersTheFunder`, `cmd/reconcile` `TestReconcile` (funder check only while
 on), `TestEveryTableHasRuntimeGrants`, `TestKillSwitchKeyGrammarMatchesTheCheck`,
 `TestMigrationsDownAndUpAgain`; follow-up: `TestFunderShadowReenableGuard` (killswitch adapter, as
-points_app and points_admin), `TestMigratorApplyMovesFunderAccounts`.
+points_app and points_admin), `TestMigratorApplyMovesFunderAccounts`, `TestReconcileFundersSkipsWhileOff`.
