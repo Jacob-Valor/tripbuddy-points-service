@@ -81,6 +81,10 @@ GRANT SELECT ON point_entries, fraud_write_offs, wallets TO points_report;
 GRANT SELECT, INSERT ON report_runs TO points_report;
 -- The staff API lists and downloads stored runs.
 GRANT SELECT ON report_runs TO points_admin;
+-- Ledger picture views (00020, intent 0027): Finance (points_report) and the points dashboard
+-- (points_admin) read budgets, end totals and sponsor statements; points_app never does.
+GRANT SELECT ON v_points_given_monthly, v_end_totals_monthly, v_sponsor_statement_monthly, v_wallet_picture
+    TO points_report, points_admin;
 
 -- Phase 1a money tables (00014). points_app issues, cancels, expires and redeems vouchers, applies
 -- reward and staff snapshots from backend events, and appends creator post_day rows. A voucher's
