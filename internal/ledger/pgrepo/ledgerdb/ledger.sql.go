@@ -299,6 +299,31 @@ func (q *Queries) GetInboundEvent(ctx context.Context, eventID string) (GetInbou
 	return i, err
 }
 
+const getWalletMigrationInputs = `-- name: GetWalletMigrationInputs :one
+SELECT user_id, old_balance, creator_points, creator_lak
+FROM wallet_migrations WHERE user_id = $1
+`
+
+type GetWalletMigrationInputsRow struct {
+	UserID        string
+	OldBalance    int64
+	CreatorPoints int64
+	CreatorLak    int64
+}
+
+// The file values a user was migrated with; a re-run compares them (same: skip, other: refuse).
+func (q *Queries) GetWalletMigrationInputs(ctx context.Context, userID string) (GetWalletMigrationInputsRow, error) {
+	row := q.db.QueryRow(ctx, getWalletMigrationInputs, userID)
+	var i GetWalletMigrationInputsRow
+	err := row.Scan(
+		&i.UserID,
+		&i.OldBalance,
+		&i.CreatorPoints,
+		&i.CreatorLak,
+	)
+	return i, err
+}
+
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
@@ -397,6 +422,36 @@ func (q *Queries) InsertInboundEvent(ctx context.Context, arg InsertInboundEvent
 	return result.RowsAffected(), nil
 }
 
+const insertMigrationCreatorEarning = `-- name: InsertMigrationCreatorEarning :one
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
+VALUES ($1, 'migration', $2, 'migration:' || $1::text,
+        $3::text, $4, $5)
+ON CONFLICT (idempotency_key) DO NOTHING
+RETURNING id
+`
+
+type InsertMigrationCreatorEarningParams struct {
+	UserID    string
+	AmountLak int64
+	Reason    string
+	CreatedBy string
+	CreatedAt pgtype.Timestamptz
+}
+
+// Opening creator cash of the old wallet migration (Spec B.0 step 3); one per user.
+func (q *Queries) InsertMigrationCreatorEarning(ctx context.Context, arg InsertMigrationCreatorEarningParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertMigrationCreatorEarning,
+		arg.UserID,
+		arg.AmountLak,
+		arg.Reason,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertPostDecision = `-- name: InsertPostDecision :exec
 INSERT INTO post_decisions (user_id, post_id, action_day, qualified, outcome, event_id)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -421,6 +476,45 @@ func (q *Queries) InsertPostDecision(ctx context.Context, arg InsertPostDecision
 		arg.EventID,
 	)
 	return err
+}
+
+const insertWalletMigration = `-- name: InsertWalletMigration :execrows
+INSERT INTO wallet_migrations (user_id, old_balance, creator_points, creator_lak, new_points, shortfall,
+    creator_lak_carried, entry_id, creator_earning_id, migrated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (user_id) DO NOTHING
+`
+
+type InsertWalletMigrationParams struct {
+	UserID            string
+	OldBalance        int64
+	CreatorPoints     int64
+	CreatorLak        int64
+	NewPoints         int32
+	Shortfall         int64
+	CreatorLakCarried int64
+	EntryID           pgtype.Int8
+	CreatorEarningID  pgtype.Int8
+	MigratedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) InsertWalletMigration(ctx context.Context, arg InsertWalletMigrationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertWalletMigration,
+		arg.UserID,
+		arg.OldBalance,
+		arg.CreatorPoints,
+		arg.CreatorLak,
+		arg.NewPoints,
+		arg.Shortfall,
+		arg.CreatorLakCarried,
+		arg.EntryID,
+		arg.CreatorEarningID,
+		arg.MigratedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertWriteOff = `-- name: InsertWriteOff :exec
@@ -722,6 +816,56 @@ func (q *Queries) UserEntries(ctx context.Context, arg UserEntriesParams) ([]Use
 			&i.SourceID,
 			&i.CreatedAt,
 			&i.SpendableAfter,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const walletMigrationStates = `-- name: WalletMigrationStates :many
+SELECT m.user_id, m.old_balance, m.creator_points, m.creator_lak, m.shortfall,
+       (SELECT COALESCE(sum(e.amount), 0) FROM point_entries e
+         WHERE e.user_id = m.user_id AND e.source_type = 'migration')::bigint AS ledger_points,
+       (SELECT COALESCE(sum(c.amount_lak), 0) FROM creator_earnings c
+         WHERE c.user_id = m.user_id AND c.kind = 'migration')::bigint AS creator_rows_lak
+FROM wallet_migrations m
+ORDER BY m.user_id
+`
+
+type WalletMigrationStatesRow struct {
+	UserID         string
+	OldBalance     int64
+	CreatorPoints  int64
+	CreatorLak     int64
+	Shortfall      int64
+	LedgerPoints   int64
+	CreatorRowsLak int64
+}
+
+// Spec B.0 step 4 after writing: every record with what the ledger and creator_earnings now hold for
+// the user (all migration entries and rows, so a stray one shows as a difference).
+func (q *Queries) WalletMigrationStates(ctx context.Context) ([]WalletMigrationStatesRow, error) {
+	rows, err := q.db.Query(ctx, walletMigrationStates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WalletMigrationStatesRow
+	for rows.Next() {
+		var i WalletMigrationStatesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.OldBalance,
+			&i.CreatorPoints,
+			&i.CreatorLak,
+			&i.Shortfall,
+			&i.LedgerPoints,
+			&i.CreatorRowsLak,
 		); err != nil {
 			return nil, err
 		}

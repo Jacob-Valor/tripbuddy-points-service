@@ -168,6 +168,12 @@ batches of 5,000; dedupe keeps working from `result` and `payload_sha256`. Then 
 `request_nonces` (signed-call nonces). From source: `go run ./cmd/retention`. Schedule and runbook:
 [ops/retention.md](ops/retention.md).
 
+`cmd/import-wallets` (`/import-wallets` in the image; `DATABASE_URL` as `points_app`; one-off, Spec
+B.0, intent 0025): `-file <export.csv | ->` carries the old backend wallets into the ledger (× 10
+points, creator points to `creator_earnings` cash). Dry run unless `-apply`; one transaction per
+user; re-runs skip migrated users and refuse changed values; exit 1 on a bad file or a failed Spec
+B.0 step 4 check. Runbook (export SQL, finance totals): [ops/wallet-migration.md](ops/wallet-migration.md).
+
 CI (`.github/workflows/ci.yml`) runs the same compose stack and `scripts/smoke.sh`: build, migrate,
 roles, `/healthz`, a signed `post.created`, the wallet read with a JWT, the `earn.rule.post` kill
 switch (off → `paused`, on → `awarded`), the monitor container, then `/reconcile`. On pull requests
@@ -234,7 +240,8 @@ value as `cmd/admin`), `TELEGRAM_BOT_TOKEN`,
 ```
 cmd/api, cmd/admin,       binaries (wiring only): public + internal API, staff API, monthly report,
 cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcile
-cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention)
+cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention),
+cmd/import-wallets        one-off old wallet migration (Spec B.0)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
 internal/server/public    mounts cmd/api's routes (the signed table guards /internal); no route logic

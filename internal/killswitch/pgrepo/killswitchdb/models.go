@@ -241,8 +241,34 @@ type VEarnEntry struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type VEndTotalsMonthly struct {
+	LaoMonth    pgtype.Date
+	Redeemed    int64
+	Refunded    int64
+	Expired     int64
+	TakenBack   int64
+	AdminDebits int64
+	WrittenOff  int64
+}
+
 type VInboundEvent struct {
 	ReceivedAt pgtype.Timestamptz
+}
+
+type VPointsGivenMonthly struct {
+	LaoMonth    pgtype.Date
+	Category    pgtype.Text
+	FundedBy    string
+	PointsGiven int64
+	Entries     int64
+}
+
+type VSponsorStatementMonthly struct {
+	LaoMonth        pgtype.Date
+	FundedBy        string
+	SponsorID       string
+	PointsGiven     int64
+	PointsTakenBack int64
 }
 
 type VWalletLedgerMismatch struct {
@@ -251,6 +277,12 @@ type VWalletLedgerMismatch struct {
 	LedgerBalance        int32
 	WalletLastActivityAt pgtype.Timestamptz
 	LedgerLastActivityAt pgtype.Timestamptz
+}
+
+type VWalletPicture struct {
+	Kind   string
+	Place  pgtype.Text
+	Points int64
 }
 
 type VendorStaff struct {
@@ -304,4 +336,17 @@ type Wallet struct {
 	Balance        int32
 	LastActivityAt pgtype.Timestamptz
 	UpdatedAt      pgtype.Timestamptz
+}
+
+type WalletMigration struct {
+	UserID            string
+	OldBalance        int64
+	CreatorPoints     int64
+	CreatorLak        int64
+	NewPoints         int32
+	Shortfall         int64
+	CreatorLakCarried int64
+	EntryID           pgtype.Int8
+	CreatorEarningID  pgtype.Int8
+	MigratedAt        pgtype.Timestamptz
 }

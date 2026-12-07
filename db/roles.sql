@@ -36,6 +36,10 @@ GRANT SELECT, INSERT, UPDATE ON user_status TO points_app;
 -- Earn eligibility (00016): user.earning_changed upserts a row (version guard); the post earn rule
 -- reads it. No DELETE: a state is replaced by a newer version, never removed.
 GRANT SELECT, INSERT, UPDATE ON earn_eligibility TO points_app;
+-- Old wallet migration (00019): cmd/import-wallets runs as points_app and appends one record per
+-- user (append-only: no UPDATE or DELETE); its entry and creator row use the grants above and below.
+GRANT SELECT, INSERT ON wallet_migrations TO points_app;
+
 -- Funder accounts (00021, intent 0028): the shadow moves them in the ledger write; cmd/reconcile
 -- reads them. Gaps are append-only.
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_app;
@@ -85,6 +89,10 @@ GRANT SELECT ON point_entries, fraud_write_offs, wallets TO points_report;
 GRANT SELECT, INSERT ON report_runs TO points_report;
 -- The staff API lists and downloads stored runs.
 GRANT SELECT ON report_runs TO points_admin;
+-- Ledger picture views (00020, intent 0027): Finance (points_report) and the points dashboard
+-- (points_admin) read budgets, end totals and sponsor statements; points_app never does.
+GRANT SELECT ON v_points_given_monthly, v_end_totals_monthly, v_sponsor_statement_monthly, v_wallet_picture
+    TO points_report, points_admin;
 
 -- Phase 1a money tables (00014). points_app issues, cancels, expires and redeems vouchers, applies
 -- reward and staff snapshots from backend events, and appends creator post_day rows. A voucher's
