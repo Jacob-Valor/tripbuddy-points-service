@@ -2,6 +2,7 @@ package pgrepo_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -272,5 +273,61 @@ func TestFunderShadowOpeningIsNotLockedBySameDayEarn(t *testing.T) {
 	}
 	if m := funderMismatch(t, u); m != nil {
 		t.Fatalf("mismatch: %+v", m)
+	}
+}
+
+// TestFunderAdapterRefusesBadWrites: the funder adapter's refusals each fail the whole write
+// transaction instead of writing something wrong: a debit of an account that does not exist, a
+// debit below 0 (the balance CHECK), and amounts that do not fit an integer column.
+func TestFunderAdapterRefusesBadWrites(t *testing.T) {
+	requireDB(t)
+	ctx := context.Background()
+	u := user(t)
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	inTx := func(fn func(tx ledger.Tx) error) error {
+		return pgrepo.New(pool).InTx(ctx, fn)
+	}
+	if err := inTx(func(tx ledger.Tx) error {
+		return tx.CreditFunder(ctx, u, ledger.FunderBalance{Funder: ledger.FundedTripbuddy, LaoDay: day, Balance: 5})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tooBig := math.MaxInt32 + 1
+	for name, write := range map[string]func(tx ledger.Tx) error{
+		"debit of a missing account": func(tx ledger.Tx) error {
+			return tx.DebitFunder(ctx, u, ledger.Draw{Funder: "sponsor:s_none", LaoDay: day, Amount: 1})
+		},
+		"debit below 0": func(tx ledger.Tx) error {
+			return tx.DebitFunder(ctx, u, ledger.Draw{Funder: ledger.FundedTripbuddy, LaoDay: day, Amount: 6})
+		},
+		"debit over int4": func(tx ledger.Tx) error {
+			return tx.DebitFunder(ctx, u, ledger.Draw{Funder: ledger.FundedTripbuddy, LaoDay: day, Amount: tooBig})
+		},
+		"credit over int4": func(tx ledger.Tx) error {
+			return tx.CreditFunder(ctx, u, ledger.FunderBalance{Funder: ledger.FundedTripbuddy, LaoDay: day, Balance: tooBig})
+		},
+		"gap over int4": func(tx ledger.Tx) error {
+			return tx.InsertShadowGap(ctx, ledger.ShadowGap{EntryID: 1, UserID: u, Reason: ledger.GapShort, Missing: tooBig})
+		},
+		"write-off over int4": func(tx ledger.Tx) error {
+			return tx.InsertWriteOff(ctx, ledger.WriteOff{UserID: u, Source: u + ":take_back:1", Amount: tooBig, Reason: "Take-back"})
+		},
+	} {
+		// A credit to another day's account first proves the refusal rolls back the transaction it is in.
+		err := inTx(func(tx ledger.Tx) error {
+			if err := tx.CreditFunder(ctx, u, ledger.FunderBalance{Funder: ledger.FundedTripbuddy, LaoDay: day.AddDate(0, 0, 1), Balance: 100}); err != nil {
+				return err
+			}
+			return write(tx)
+		})
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if rows := funderRows(t, u); len(rows) != 1 || rows[0].balance != 5 {
+			t.Errorf("%s: funder accounts %+v, want the 5 points only", name, rows)
+		}
+	}
+	if n := countRows(t, `SELECT count(*) FROM fraud_write_offs WHERE user_id = $1`, u); n != 0 {
+		t.Errorf("write-offs written: %d", n)
 	}
 }
