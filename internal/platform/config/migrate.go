@@ -44,6 +44,20 @@ func LoadReconcile() (Reconcile, error) {
 	return c, nil
 }
 
+// ImportWallets is the cmd/import-wallets configuration (Spec B.0, intent 0025). The runtime role
+// (points_app) has every grant the import needs: entries, wallets, creator rows, wallet_migrations.
+type ImportWallets struct {
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+}
+
+func LoadImportWallets() (ImportWallets, error) {
+	c, err := env.ParseAs[ImportWallets]()
+	if err != nil {
+		return ImportWallets{}, fmt.Errorf("config: %w", err)
+	}
+	return c, nil
+}
+
 // Retention is the cmd/retention configuration, run as the runtime role (points_app): it has UPDATE
 // on inbound_events and DELETE on request_nonces. Payloads received more than PayloadRetention ago are
 // nulled; expired nonces are deleted.

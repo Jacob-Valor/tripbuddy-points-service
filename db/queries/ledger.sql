@@ -136,3 +136,33 @@ FROM point_entries
 WHERE user_id = sqlc.arg(user_id) AND (sqlc.arg(before)::bigint = 0 OR id < sqlc.arg(before)::bigint)
 ORDER BY id DESC
 LIMIT sqlc.arg(row_limit)::int;
+
+-- name: GetWalletMigrationInputs :one
+-- The file values a user was migrated with; a re-run compares them (same: skip, other: refuse).
+SELECT user_id, old_balance, creator_points, creator_lak
+FROM wallet_migrations WHERE user_id = $1;
+
+-- name: InsertMigrationCreatorEarning :one
+-- Opening creator cash of the old wallet migration (Spec B.0 step 3); one per user.
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
+VALUES (sqlc.arg(user_id), 'migration', sqlc.arg(amount_lak), 'migration:' || sqlc.arg(user_id)::text,
+        sqlc.arg(reason)::text, sqlc.arg(created_by), sqlc.arg(created_at))
+ON CONFLICT (idempotency_key) DO NOTHING
+RETURNING id;
+
+-- name: InsertWalletMigration :execrows
+INSERT INTO wallet_migrations (user_id, old_balance, creator_points, creator_lak, new_points, shortfall,
+    creator_lak_carried, entry_id, creator_earning_id, migrated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- name: WalletMigrationStates :many
+-- Spec B.0 step 4 after writing: every record with what the ledger and creator_earnings now hold for
+-- the user (all migration entries and rows, so a stray one shows as a difference).
+SELECT m.user_id, m.old_balance, m.creator_points, m.creator_lak, m.shortfall,
+       (SELECT COALESCE(sum(e.amount), 0) FROM point_entries e
+         WHERE e.user_id = m.user_id AND e.source_type = 'migration')::bigint AS ledger_points,
+       (SELECT COALESCE(sum(c.amount_lak), 0) FROM creator_earnings c
+         WHERE c.user_id = m.user_id AND c.kind = 'migration')::bigint AS creator_rows_lak
+FROM wallet_migrations m
+ORDER BY m.user_id;
