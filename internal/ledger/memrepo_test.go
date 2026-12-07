@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -277,6 +278,9 @@ func (m *memRepo) LockFunderAccounts(_ context.Context, userID string) ([]ledger
 }
 
 func (m *memRepo) CreditFunder(_ context.Context, userID string, b ledger.FunderBalance) error {
+	if err := m.fail("CreditFunder"); err != nil {
+		return err
+	}
 	for i, x := range m.funders[userID] {
 		if x.Funder == b.Funder && x.LaoDay.Equal(b.LaoDay) {
 			m.funders[userID][i].Balance += b.Balance
@@ -291,6 +295,9 @@ func (m *memRepo) CreditFunder(_ context.Context, userID string, b ledger.Funder
 }
 
 func (m *memRepo) DebitFunder(_ context.Context, userID string, d ledger.Draw) error {
+	if err := m.fail("DebitFunder"); err != nil {
+		return err
+	}
 	for i, x := range m.funders[userID] {
 		if x.Funder == d.Funder && x.LaoDay.Equal(d.LaoDay) {
 			m.funders[userID][i].Balance -= d.Amount
@@ -301,6 +308,9 @@ func (m *memRepo) DebitFunder(_ context.Context, userID string, d ledger.Draw) e
 }
 
 func (m *memRepo) InsertShadowGap(_ context.Context, g ledger.ShadowGap) error {
+	if err := m.fail("InsertShadowGap"); err != nil {
+		return err
+	}
 	m.gaps = append(m.gaps, g)
 	return nil
 }
@@ -308,24 +318,31 @@ func (m *memRepo) InsertShadowGap(_ context.Context, g ledger.ShadowGap) error {
 func (m *memRepo) FunderMismatches(context.Context) ([]ledger.FunderMismatch, error) {
 	var out []ledger.FunderMismatch
 	for user, accts := range m.funders {
-		sum := 0
+		sum, neg := 0, 0
 		for _, b := range accts {
 			sum += b.Balance
+			if b.Balance < 0 {
+				neg++
+			}
 		}
-		if w := m.wallets[user]; w.Balance != sum {
-			out = append(out, ledger.FunderMismatch{UserID: user, WalletBalance: w.Balance, FunderBalance: sum})
+		if w := m.wallets[user]; w.Balance != sum || neg > 0 {
+			out = append(out, ledger.FunderMismatch{UserID: user, WalletBalance: w.Balance, FunderBalance: sum, NegativeAccounts: neg})
 		}
 	}
-	return out, nil
+	slices.SortFunc(out, func(a, b ledger.FunderMismatch) int { return strings.Compare(a.UserID, b.UserID) })
+	return out, m.fail("FunderMismatches")
 }
 
 func (m *memRepo) ShadowGaps(context.Context, time.Time) ([]ledger.ShadowGap, error) {
-	return m.gaps, nil
+	return m.gaps, m.fail("ShadowGaps")
 }
 
-func (m *memRepo) ShadowOn(context.Context) (bool, error) { return m.shadow, nil }
+func (m *memRepo) ShadowOn(context.Context) (bool, error) { return m.shadow, m.fail("ShadowOn") }
 
 func (m *memRepo) PriorPosting(_ context.Context, userID, ruleKey string) (ledger.Posted, bool, error) {
+	if err := m.fail("PriorPosting"); err != nil {
+		return ledger.Posted{}, false, err
+	}
 	var p ledger.Posted
 	found := false
 	for i, e := range m.entries {
@@ -343,6 +360,9 @@ func (m *memRepo) PriorPosting(_ context.Context, userID, ruleKey string) (ledge
 }
 
 func (m *memRepo) InsertWriteOff(_ context.Context, w ledger.WriteOff) error {
+	if err := m.fail("InsertWriteOff"); err != nil {
+		return err
+	}
 	m.writeOffs = append(m.writeOffs, w)
 	return nil
 }
