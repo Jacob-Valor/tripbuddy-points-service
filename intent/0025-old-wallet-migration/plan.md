@@ -45,11 +45,16 @@ Status: built. Accepted by: <name>, <date>.
   anyone); `cmd/migrate` step (schema-owner role writing money); reading the backend database
   directly (forbidden).
 - Values above int4 in the file are refused, not split into several entries.
+- Follow-up fix (intent 0028 landed after this plan): `Migrator.Apply` now moves the user's funder
+  accounts with `applyShadow` after the wallet update, in the same transaction. Before, an import
+  run with `ledger.funder_shadow` on left users who already had funder accounts short by the
+  migrated points, so `cmd/reconcile` paged a money bug. With the switch off nothing changes.
 
 ## Proof
 - `internal/ledger`: `TestPlanMigration`, `TestCheckMigrationCatchesWrongValues`,
   `TestParseOldWallets`, `TestSumMigrations`, `TestMigratorApply`, `TestMigratorApplyNothingToCarry`,
-  `TestMigratorApplyRollsBack`, `TestMigratorApplyExistingKeys`, `TestMigratorCheck`.
+  `TestMigratorApplyRollsBack`, `TestMigratorApplyExistingKeys`, `TestMigratorCheck`,
+  `TestMigratorApplyMovesFunderAccounts`.
 - `internal/ledger/pgrepo` (Postgres): `TestWalletMigrationApply`,
   `TestWalletMigrationFailureRollsBackUser`, `TestWalletMigrationConcurrentRuns`,
   `TestWalletMigrationRuleKeyTaken`, plus `TestEveryTableHasRuntimeGrants`,

@@ -60,6 +60,14 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
   clamped to nothing (no entry) is still idempotent (review fix).
 - Switch off then on: users written while off disagree; the schema owner clears `funder_accounts`
   before turning it on again (`ops/kill-switches.md`). Reconcile checks only while the switch is on.
+  Follow-up fix: the runbook alone did not hold, since staff with `bp.kill_switch` could turn it on
+  from the dashboard. Migration 00022 adds a trigger on `kill_switches` that refuses off → on for
+  `ledger.funder_shadow` while `funder_accounts` has any row (check_violation, constraint
+  `kill_switches_funder_shadow_stale`); the killswitch adapter answers it as 409
+  `SHADOW_ACCOUNTS_STALE` on both PUT routes. Saving it on while already on, and turning it off,
+  are never refused. In the database so the signed route and a manual UPDATE are held to it too.
+- Follow-up fix: the old wallet import (`Migrator.Apply`, intent 0025) wrote the wallet without
+  the shadow; it now calls `applyShadow` like every other wallet write.
 - Migration number 00021 assumes PR #37 (00019) and PR #39 (00020) merge first; renumber if not.
 - Departures from the first plan: a third table (`funder_shadow_gaps`) for the shortfall record;
   `PostEntry` added so spend/take-back/expiry have the shadow path ready and tested before their
@@ -80,4 +88,5 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
 `TestTakeBackRetryWritesOffOnce`, `TestShadowTakeBackTakesItsOwnFunderFirst`,
 `TestTakeFirstPrefersTheFunder`, `cmd/reconcile` `TestReconcile` (funder check only while
 on), `TestEveryTableHasRuntimeGrants`, `TestKillSwitchKeyGrammarMatchesTheCheck`,
-`TestMigrationsDownAndUpAgain`.
+`TestMigrationsDownAndUpAgain`; follow-up: `TestFunderShadowReenableGuard` (killswitch adapter, as
+points_app and points_admin), `TestMigratorApplyMovesFunderAccounts`.
