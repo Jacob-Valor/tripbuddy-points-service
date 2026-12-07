@@ -23,6 +23,10 @@ type Reader interface {
 	EntriesAfter(ctx context.Context, after int64, limit int) ([]FeedEntry, error)
 	// UserEntries lists up to limit of a user's entries newest first, id < before when before > 0.
 	UserEntries(ctx context.Context, userID string, before int64, limit int) ([]FeedEntry, error)
+	// FunderMismatches lists users whose funder accounts do not add up to the wallet (intent 0028).
+	FunderMismatches(ctx context.Context) ([]FunderMismatch, error)
+	// ShadowGaps lists shadow debits recorded at or after since that fell short or hit locked points.
+	ShadowGaps(ctx context.Context, since time.Time) ([]ShadowGap, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no
@@ -32,8 +36,9 @@ type Switches interface {
 }
 
 // AdjustmentTx is the part of a write transaction a staff adjustment needs: lock the wallet, add
-// the entry, move the balance (Service.ApplyAdjustment).
+// the entry, move the balance and, in shadow, the funder accounts (Service.ApplyAdjustment).
 type AdjustmentTx interface {
+	FunderTx
 	// LockWallet creates the wallet if missing and locks its row (SELECT … FOR UPDATE).
 	LockWallet(ctx context.Context, userID string) (Wallet, error)
 	// InsertEntry returns false when rule_key already exists (already applied).
@@ -62,6 +67,10 @@ type Tx interface {
 	CountQualifiedPostsOnDay(ctx context.Context, userID string, day time.Time) (int, error)
 	RecordPostDecision(ctx context.Context, d PostDecision) error
 	SumCountingEarnOnDay(ctx context.Context, userID string, day time.Time, categories []string) (int, error)
+	// PriorPosting returns what PostEntry booked for ruleKey (entry and write-off); ok is false
+	// when nothing was.
+	PriorPosting(ctx context.Context, userID, ruleKey string) (p Posted, ok bool, err error)
+	InsertWriteOff(ctx context.Context, w WriteOff) error
 }
 
 type Wallet struct {

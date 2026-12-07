@@ -57,3 +57,47 @@ func Reconcile(ctx context.Context, repo Repo) (Summary, error) {
 	}
 	return sum, nil
 }
+
+// FunderMismatch is a user whose funder accounts do not add up to the wallet (M4) or hold a
+// negative balance (M2).
+type FunderMismatch struct {
+	UserID           string
+	WalletBalance    int
+	FunderBalance    int
+	NegativeAccounts int
+}
+
+// FunderSummary is the funder-accounts check of cmd/reconcile, run only while the shadow switch is
+// on (intent 0028): with it off the accounts are not kept and would differ by design.
+type FunderSummary struct {
+	Mismatches []FunderMismatch
+	// Gaps recorded since the cutoff, logged for the investigation. A short gap needs no check of
+	// its own: the shadow can only fall short when its accounts already disagreed with the wallet.
+	Gaps []ShadowGap
+}
+
+func (s FunderSummary) OK() bool { return len(s.Mismatches) == 0 }
+
+// ShadowOn reports whether the funder-accounts shadow switch is on.
+func ShadowOn(ctx context.Context, switches Switches) (bool, error) {
+	off, err := switches.Off(ctx, ShadowSwitchKey)
+	return len(off) == 0, err
+}
+
+// ReconcileFunders compares every user's funder accounts with the wallet in one read-only snapshot.
+// Gaps are those recorded at or after since.
+func ReconcileFunders(ctx context.Context, repo Repo, since time.Time) (FunderSummary, error) {
+	var sum FunderSummary
+	err := repo.InSnapshot(ctx, func(r Reader) error {
+		var err error
+		if sum.Mismatches, err = r.FunderMismatches(ctx); err != nil {
+			return err
+		}
+		sum.Gaps, err = r.ShadowGaps(ctx, since)
+		return err
+	})
+	if err != nil {
+		return FunderSummary{}, err
+	}
+	return sum, nil
+}

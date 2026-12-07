@@ -166,3 +166,65 @@ SELECT m.user_id, m.old_balance, m.creator_points, m.creator_lak, m.shortfall,
          WHERE c.user_id = m.user_id AND c.kind = 'migration')::bigint AS creator_rows_lak
 FROM wallet_migrations m
 ORDER BY m.user_id;
+
+-- Funder accounts (migration 00021, intent 0028), written in shadow inside the ledger write.
+
+-- name: LockFunderAccounts :many
+-- Lock order: the wallet row first (the caller holds it), then these by funder and day.
+SELECT funder, lao_day, balance, spendable_after
+FROM funder_accounts
+WHERE user_id = $1
+ORDER BY funder, lao_day
+FOR UPDATE;
+
+-- name: CreditFunderAccount :exec
+-- One spendable_after per (user, funder, day): the latest lock wins, so the shadow never treats a
+-- locked point as spendable.
+INSERT INTO funder_accounts (user_id, funder, lao_day, balance, spendable_after)
+VALUES ($1, $2, $3, sqlc.arg(amount)::int, sqlc.narg(spendable_after)::timestamptz)
+ON CONFLICT (user_id, funder, lao_day) DO UPDATE
+SET balance = funder_accounts.balance + EXCLUDED.balance,
+    spendable_after = GREATEST(funder_accounts.spendable_after, EXCLUDED.spendable_after),
+    updated_at = now();
+
+-- name: DebitFunderAccount :execrows
+-- A separate UPDATE (not an upsert): an INSERT checks balance >= 0 before ON CONFLICT is reached.
+UPDATE funder_accounts
+SET balance = balance - sqlc.arg(amount)::int, updated_at = now()
+WHERE user_id = $1 AND funder = $2 AND lao_day = $3;
+
+-- name: InsertFunderShadowGap :exec
+INSERT INTO funder_shadow_gaps (entry_id, user_id, reason, missing) VALUES ($1, $2, $3, $4);
+
+-- name: FunderMismatches :many
+-- Users whose funder accounts do not add up to the wallet, or hold a negative balance (the CHECK
+-- already refuses one; reconcile states it as M2/M4).
+SELECT f.user_id, COALESCE(w.balance, 0)::int AS wallet_balance, f.total::int AS funder_balance,
+       f.negatives::int AS negative_accounts
+FROM (SELECT user_id, sum(balance) AS total, count(*) FILTER (WHERE balance < 0) AS negatives
+      FROM funder_accounts GROUP BY user_id) f
+LEFT JOIN wallets w ON w.user_id = f.user_id
+WHERE f.total <> COALESCE(w.balance, 0) OR f.negatives > 0
+ORDER BY f.user_id;
+
+-- name: FunderShadowGaps :many
+SELECT entry_id, user_id, reason, missing
+FROM funder_shadow_gaps
+WHERE created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;
+
+-- name: EntryByRuleKey :one
+SELECT id, amount FROM point_entries WHERE rule_key = $1;
+
+-- name: WriteOffBySource :one
+-- PostEntry's write-off for one take-back: source is the take-back's rule_key.
+SELECT COALESCE(sum(amount), 0)::int AS amount, count(*)::int AS n
+FROM fraud_write_offs
+WHERE user_id = $1 AND source = $2;
+
+-- name: InsertWriteOff :exec
+INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $3, $4);
+
+-- name: ShadowSwitchOn :one
+-- Read inside the write transaction after the wallet lock; a key with no row is on.
+SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = sqlc.arg(key)::text), true)::bool AS on;

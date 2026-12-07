@@ -39,6 +39,11 @@ GRANT SELECT, INSERT, UPDATE ON earn_eligibility TO points_app;
 -- Old wallet migration (00019): cmd/import-wallets runs as points_app and appends one record per
 -- user (append-only: no UPDATE or DELETE); its entry and creator row use the grants above and below.
 GRANT SELECT, INSERT ON wallet_migrations TO points_app;
+
+-- Funder accounts (00021, intent 0028): the shadow moves them in the ledger write; cmd/reconcile
+-- reads them. Gaps are append-only.
+GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_app;
+GRANT SELECT, INSERT ON funder_shadow_gaps TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
@@ -61,6 +66,9 @@ GRANT SELECT, INSERT, UPDATE ON adjustment_requests TO points_admin;
 GRANT SELECT, INSERT ON audit_log TO points_admin;
 GRANT SELECT, INSERT, UPDATE ON kill_switches TO points_admin;
 GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
+-- Staff adjustments move funder accounts in shadow too (00021).
+GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
+GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 

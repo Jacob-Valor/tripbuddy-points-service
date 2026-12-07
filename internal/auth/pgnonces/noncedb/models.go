@@ -75,6 +75,23 @@ type FraudWriteOff struct {
 	CreatedAt  pgtype.Timestamptz
 }
 
+type FunderAccount struct {
+	UserID         string
+	Funder         string
+	LaoDay         pgtype.Date
+	Balance        int32
+	SpendableAfter pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+type FunderShadowGap struct {
+	EntryID   int64
+	UserID    string
+	Reason    string
+	Missing   int32
+	CreatedAt pgtype.Timestamptz
+}
+
 type InboundEvent struct {
 	EventID       string
 	Type          string
@@ -123,6 +140,12 @@ type MonitorState struct {
 	Key       string
 	Value     string
 	UpdatedAt pgtype.Timestamptz
+}
+
+type PointAccount struct {
+	ID   string
+	Kind string
+	Unit string
 }
 
 type PointEntry struct {

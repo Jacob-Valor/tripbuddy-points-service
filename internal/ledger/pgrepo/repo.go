@@ -271,3 +271,103 @@ func (r reader) UserEntries(ctx context.Context, userID string, before int64, li
 	}
 	return out, nil
 }
+
+func (t txRepo) LockFunderAccounts(ctx context.Context, userID string) ([]ledger.FunderBalance, error) {
+	rows, err := t.q.LockFunderAccounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.FunderBalance, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ledger.FunderBalance{Funder: r.Funder, LaoDay: r.LaoDay.Time, Balance: int(r.Balance), SpendableAfter: optTime(r.SpendableAfter)})
+	}
+	return out, nil
+}
+
+func (t txRepo) CreditFunder(ctx context.Context, userID string, b ledger.FunderBalance) error {
+	amount, err := int4(b.Balance)
+	if err != nil {
+		return err
+	}
+	p := ledgerdb.CreditFunderAccountParams{UserID: userID, Funder: b.Funder, LaoDay: date(b.LaoDay), Amount: amount}
+	if b.SpendableAfter != nil {
+		p.SpendableAfter = ts(*b.SpendableAfter)
+	}
+	return t.q.CreditFunderAccount(ctx, p)
+}
+
+func (t txRepo) DebitFunder(ctx context.Context, userID string, d ledger.Draw) error {
+	amount, err := int4(d.Amount)
+	if err != nil {
+		return err
+	}
+	n, err := t.q.DebitFunderAccount(ctx, ledgerdb.DebitFunderAccountParams{UserID: userID, Funder: d.Funder, LaoDay: date(d.LaoDay), Amount: amount})
+	if err == nil && n != 1 {
+		err = fmt.Errorf("funder account %s/%s/%s not found", userID, d.Funder, d.LaoDay.Format(time.DateOnly))
+	}
+	return err
+}
+
+func (t txRepo) InsertShadowGap(ctx context.Context, g ledger.ShadowGap) error {
+	missing, err := int4(g.Missing)
+	if err != nil {
+		return err
+	}
+	return t.q.InsertFunderShadowGap(ctx, ledgerdb.InsertFunderShadowGapParams{EntryID: g.EntryID, UserID: g.UserID, Reason: g.Reason, Missing: missing})
+}
+
+func (r reader) FunderMismatches(ctx context.Context) ([]ledger.FunderMismatch, error) {
+	rows, err := r.q.FunderMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.FunderMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.FunderMismatch{
+			UserID: row.UserID, WalletBalance: int(row.WalletBalance), FunderBalance: int(row.FunderBalance), NegativeAccounts: int(row.NegativeAccounts),
+		})
+	}
+	return out, nil
+}
+
+func (r reader) ShadowGaps(ctx context.Context, since time.Time) ([]ledger.ShadowGap, error) {
+	rows, err := r.q.FunderShadowGaps(ctx, ts(since))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.ShadowGap, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.ShadowGap{EntryID: row.EntryID, UserID: row.UserID, Reason: row.Reason, Missing: int(row.Missing)})
+	}
+	return out, nil
+}
+
+func (t txRepo) ShadowOn(ctx context.Context) (bool, error) {
+	return t.q.ShadowSwitchOn(ctx, ledger.ShadowSwitchKey)
+}
+
+func (t txRepo) PriorPosting(ctx context.Context, userID, ruleKey string) (ledger.Posted, bool, error) {
+	var p ledger.Posted
+	found := false
+	e, err := t.q.EntryByRuleKey(ctx, ruleKey)
+	switch {
+	case err == nil:
+		p.Entry, p.Amount, found = ledger.Entry{ID: e.ID}, int(e.Amount), true
+	case !errors.Is(err, pgx.ErrNoRows):
+		return ledger.Posted{}, false, err
+	}
+	w, err := t.q.WriteOffBySource(ctx, ledgerdb.WriteOffBySourceParams{UserID: userID, Source: ruleKey})
+	if err != nil {
+		return ledger.Posted{}, false, err
+	}
+	p.WrittenOff = int(w.Amount)
+	return p, found || w.N > 0, nil
+}
+
+func (t txRepo) InsertWriteOff(ctx context.Context, w ledger.WriteOff) error {
+	amount, err := int4(w.Amount)
+	if err != nil {
+		return err
+	}
+	return t.q.InsertWriteOff(ctx, ledgerdb.InsertWriteOffParams{UserID: w.UserID, Source: w.Source, Amount: amount, Reason: w.Reason})
+}

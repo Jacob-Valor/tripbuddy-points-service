@@ -223,3 +223,19 @@ func TestPickSlice(t *testing.T) {
 		t.Errorf("zero amount: got %v", err)
 	}
 }
+
+func TestTakeFirstPrefersTheFunder(t *testing.T) {
+	accts := []ledger.FunderBalance{
+		{Funder: cola, LaoDay: day1, Balance: 10},
+		{Funder: ledger.FundedTripbuddy, LaoDay: day2, Balance: 5},
+		{Funder: ledger.FundedTripbuddy, LaoDay: day1, Balance: 5},
+	}
+	draws, short, err := ledger.SponsorFirst.TakeFirst(ledger.FundedTripbuddy, accts, 12)
+	want := []ledger.Draw{{Funder: ledger.FundedTripbuddy, LaoDay: day1, Amount: 5}, {Funder: ledger.FundedTripbuddy, LaoDay: day2, Amount: 5}, {Funder: cola, LaoDay: day1, Amount: 2}}
+	if err != nil || short != 0 || !reflect.DeepEqual(draws, want) {
+		t.Fatalf("TakeFirst = %+v short %d err %v, want %+v", draws, short, err, want)
+	}
+	if _, short, _ := ledger.SponsorFirst.TakeFirst(cola, accts, 25); short != 5 {
+		t.Errorf("clamp: short %d, want 5", short)
+	}
+}

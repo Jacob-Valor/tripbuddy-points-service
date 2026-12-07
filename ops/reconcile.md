@@ -67,3 +67,17 @@ first). In short:
 3. The ledger is the truth; the wallet is a cache. Fix the cause in code, then rebuild the affected
    wallets from the ledger through a reviewed migration or admin tool. Never edit `point_entries`.
 4. Add a lesson to `docs/lessons.md` and an eval case.
+
+### Funder accounts (intent 0028)
+
+While `ledger.funder_shadow` is on, reconcile also checks that each user's `funder_accounts` add up
+to `wallets.balance` (`funder accounts mismatch` lines; exit 1 `funder accounts disagree with the
+wallet`) and logs `funder shadow gap` lines from the last 24 h (`short`: the shadow held less than
+the ledger debited; `locked`: a spend of points the shadow still held locked). The wallet and
+ledger stay the truth: the first action is turning `ledger.funder_shadow` off (no money moves),
+then finding why the shadow fell behind. With the switch off the check is skipped.
+
+Every write reads the switch inside its own transaction after the user's wallet lock, so a write
+that started before the switch turned on cannot leave a user's accounts short. A user whose
+accounts were opened while the switch was on and who was written while it was off will disagree:
+before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`).

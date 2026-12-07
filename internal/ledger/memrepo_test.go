@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -20,6 +21,10 @@ type memRepo struct {
 	entries    []ledger.NewEntry
 	wallets    map[string]ledger.Wallet
 	mismatches []ledger.WalletMismatch
+	funders    map[string][]ledger.FunderBalance // user → accounts, in lock order
+	gaps       []ledger.ShadowGap
+	shadow     bool // ledger.funder_shadow on
+	writeOffs  []ledger.WriteOff
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -34,6 +39,7 @@ func newMemRepo() *memRepo {
 		statuses:  map[string]ledger.UserStatus{},
 		eligible:  map[string]ledger.EarnEligibility{},
 		wallets:   map[string]ledger.Wallet{},
+		funders:   map[string][]ledger.FunderBalance{},
 	}
 }
 
@@ -69,9 +75,14 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 	saved := memRepo{
 		events: maps.Clone(m.events), decisions: maps.Clone(m.decisions), statuses: maps.Clone(m.statuses),
 		eligible: maps.Clone(m.eligible), entries: slices.Clone(m.entries), wallets: maps.Clone(m.wallets),
+		funders: map[string][]ledger.FunderBalance{}, gaps: slices.Clone(m.gaps), writeOffs: slices.Clone(m.writeOffs),
+	}
+	for u, accts := range m.funders {
+		saved.funders[u] = slices.Clone(accts)
 	}
 	if err := fn(m); err != nil {
 		m.events, m.decisions, m.statuses, m.eligible, m.entries, m.wallets = saved.events, saved.decisions, saved.statuses, saved.eligible, saved.entries, saved.wallets
+		m.funders, m.gaps, m.writeOffs = saved.funders, saved.gaps, saved.writeOffs
 		return err
 	}
 	return nil
@@ -260,4 +271,98 @@ func (m *memRepo) UserEntries(_ context.Context, userID string, before int64, li
 			RuleKey: e.RuleKey, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: e.CreatedAt})
 	}
 	return out, m.fail("UserEntries")
+}
+
+func (m *memRepo) LockFunderAccounts(_ context.Context, userID string) ([]ledger.FunderBalance, error) {
+	return slices.Clone(m.funders[userID]), m.fail("LockFunderAccounts")
+}
+
+func (m *memRepo) CreditFunder(_ context.Context, userID string, b ledger.FunderBalance) error {
+	if err := m.fail("CreditFunder"); err != nil {
+		return err
+	}
+	for i, x := range m.funders[userID] {
+		if x.Funder == b.Funder && x.LaoDay.Equal(b.LaoDay) {
+			m.funders[userID][i].Balance += b.Balance
+			if b.SpendableAfter != nil && (x.SpendableAfter == nil || b.SpendableAfter.After(*x.SpendableAfter)) {
+				m.funders[userID][i].SpendableAfter = b.SpendableAfter
+			}
+			return nil
+		}
+	}
+	m.funders[userID] = append(m.funders[userID], b)
+	return nil
+}
+
+func (m *memRepo) DebitFunder(_ context.Context, userID string, d ledger.Draw) error {
+	if err := m.fail("DebitFunder"); err != nil {
+		return err
+	}
+	for i, x := range m.funders[userID] {
+		if x.Funder == d.Funder && x.LaoDay.Equal(d.LaoDay) {
+			m.funders[userID][i].Balance -= d.Amount
+			return nil
+		}
+	}
+	return errors.New("no such funder account")
+}
+
+func (m *memRepo) InsertShadowGap(_ context.Context, g ledger.ShadowGap) error {
+	if err := m.fail("InsertShadowGap"); err != nil {
+		return err
+	}
+	m.gaps = append(m.gaps, g)
+	return nil
+}
+
+func (m *memRepo) FunderMismatches(context.Context) ([]ledger.FunderMismatch, error) {
+	var out []ledger.FunderMismatch
+	for user, accts := range m.funders {
+		sum, neg := 0, 0
+		for _, b := range accts {
+			sum += b.Balance
+			if b.Balance < 0 {
+				neg++
+			}
+		}
+		if w := m.wallets[user]; w.Balance != sum || neg > 0 {
+			out = append(out, ledger.FunderMismatch{UserID: user, WalletBalance: w.Balance, FunderBalance: sum, NegativeAccounts: neg})
+		}
+	}
+	slices.SortFunc(out, func(a, b ledger.FunderMismatch) int { return strings.Compare(a.UserID, b.UserID) })
+	return out, m.fail("FunderMismatches")
+}
+
+func (m *memRepo) ShadowGaps(context.Context, time.Time) ([]ledger.ShadowGap, error) {
+	return m.gaps, m.fail("ShadowGaps")
+}
+
+func (m *memRepo) ShadowOn(context.Context) (bool, error) { return m.shadow, m.fail("ShadowOn") }
+
+func (m *memRepo) PriorPosting(_ context.Context, userID, ruleKey string) (ledger.Posted, bool, error) {
+	if err := m.fail("PriorPosting"); err != nil {
+		return ledger.Posted{}, false, err
+	}
+	var p ledger.Posted
+	found := false
+	for i, e := range m.entries {
+		if e.RuleKey == ruleKey {
+			p.Entry, p.Amount, found = ledger.Entry{ID: int64(i + 1)}, e.Amount, true
+		}
+	}
+	for _, w := range m.writeOffs {
+		if w.UserID == userID && w.Source == ruleKey {
+			p.WrittenOff += w.Amount
+			found = true
+		}
+	}
+	return p, found, nil
+}
+
+func (m *memRepo) InsertWriteOff(_ context.Context, w ledger.WriteOff) error {
+	if err := m.fail("InsertWriteOff"); err != nil {
+		return err
+	}
+	m.writeOffs = append(m.writeOffs, w)
+	return nil
 }

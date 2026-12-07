@@ -3,6 +3,7 @@ import { LIST_LIMIT } from "../../features/adjustments/status";
 import { useOpenAlerts } from "../../features/alerts/api";
 import { useCan } from "../../features/auth/SessionProvider";
 import { useKillSwitches } from "../../features/kill-switches/api";
+import { isOffIncident } from "../../features/kill-switches/incident";
 import type { NavCount } from "./nav";
 import type { CountState } from "./status";
 
@@ -27,6 +28,6 @@ export function useNavCounts(): Record<NavCount, CountState> {
   return {
     alerts: countOf(alerts, alerts.data?.length ?? 0),
     pending: countOf(pending, pending.data?.length ?? 0, LIST_LIMIT),
-    off: countOf(switches, switches.data?.filter((s) => s.off).length ?? 0),
+    off: countOf(switches, switches.data?.filter(isOffIncident).length ?? 0),
   };
 }

@@ -62,6 +62,63 @@ func (q *Queries) CountQualifiedPostsOnDay(ctx context.Context, arg CountQualifi
 	return posts, err
 }
 
+const creditFunderAccount = `-- name: CreditFunderAccount :exec
+INSERT INTO funder_accounts (user_id, funder, lao_day, balance, spendable_after)
+VALUES ($1, $2, $3, $4::int, $5::timestamptz)
+ON CONFLICT (user_id, funder, lao_day) DO UPDATE
+SET balance = funder_accounts.balance + EXCLUDED.balance,
+    spendable_after = GREATEST(funder_accounts.spendable_after, EXCLUDED.spendable_after),
+    updated_at = now()
+`
+
+type CreditFunderAccountParams struct {
+	UserID         string
+	Funder         string
+	LaoDay         pgtype.Date
+	Amount         int32
+	SpendableAfter pgtype.Timestamptz
+}
+
+// One spendable_after per (user, funder, day): the latest lock wins, so the shadow never treats a
+// locked point as spendable.
+func (q *Queries) CreditFunderAccount(ctx context.Context, arg CreditFunderAccountParams) error {
+	_, err := q.db.Exec(ctx, creditFunderAccount,
+		arg.UserID,
+		arg.Funder,
+		arg.LaoDay,
+		arg.Amount,
+		arg.SpendableAfter,
+	)
+	return err
+}
+
+const debitFunderAccount = `-- name: DebitFunderAccount :execrows
+UPDATE funder_accounts
+SET balance = balance - $4::int, updated_at = now()
+WHERE user_id = $1 AND funder = $2 AND lao_day = $3
+`
+
+type DebitFunderAccountParams struct {
+	UserID string
+	Funder string
+	LaoDay pgtype.Date
+	Amount int32
+}
+
+// A separate UPDATE (not an upsert): an INSERT checks balance >= 0 before ON CONFLICT is reached.
+func (q *Queries) DebitFunderAccount(ctx context.Context, arg DebitFunderAccountParams) (int64, error) {
+	result, err := q.db.Exec(ctx, debitFunderAccount,
+		arg.UserID,
+		arg.Funder,
+		arg.LaoDay,
+		arg.Amount,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const ensureWallet = `-- name: EnsureWallet :exec
 INSERT INTO wallets (user_id) VALUES ($1)
 ON CONFLICT (user_id) DO NOTHING
@@ -116,6 +173,105 @@ func (q *Queries) EntriesAfter(ctx context.Context, arg EntriesAfterParams) ([]E
 			&i.SourceType,
 			&i.SourceID,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const entryByRuleKey = `-- name: EntryByRuleKey :one
+SELECT id, amount FROM point_entries WHERE rule_key = $1
+`
+
+type EntryByRuleKeyRow struct {
+	ID     int64
+	Amount int32
+}
+
+func (q *Queries) EntryByRuleKey(ctx context.Context, ruleKey string) (EntryByRuleKeyRow, error) {
+	row := q.db.QueryRow(ctx, entryByRuleKey, ruleKey)
+	var i EntryByRuleKeyRow
+	err := row.Scan(&i.ID, &i.Amount)
+	return i, err
+}
+
+const funderMismatches = `-- name: FunderMismatches :many
+SELECT f.user_id, COALESCE(w.balance, 0)::int AS wallet_balance, f.total::int AS funder_balance,
+       f.negatives::int AS negative_accounts
+FROM (SELECT user_id, sum(balance) AS total, count(*) FILTER (WHERE balance < 0) AS negatives
+      FROM funder_accounts GROUP BY user_id) f
+LEFT JOIN wallets w ON w.user_id = f.user_id
+WHERE f.total <> COALESCE(w.balance, 0) OR f.negatives > 0
+ORDER BY f.user_id
+`
+
+type FunderMismatchesRow struct {
+	UserID           string
+	WalletBalance    int32
+	FunderBalance    int32
+	NegativeAccounts int32
+}
+
+// Users whose funder accounts do not add up to the wallet, or hold a negative balance (the CHECK
+// already refuses one; reconcile states it as M2/M4).
+func (q *Queries) FunderMismatches(ctx context.Context) ([]FunderMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, funderMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FunderMismatchesRow
+	for rows.Next() {
+		var i FunderMismatchesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.WalletBalance,
+			&i.FunderBalance,
+			&i.NegativeAccounts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const funderShadowGaps = `-- name: FunderShadowGaps :many
+SELECT entry_id, user_id, reason, missing
+FROM funder_shadow_gaps
+WHERE created_at >= $1::timestamptz
+ORDER BY entry_id
+`
+
+type FunderShadowGapsRow struct {
+	EntryID int64
+	UserID  string
+	Reason  string
+	Missing int32
+}
+
+func (q *Queries) FunderShadowGaps(ctx context.Context, since pgtype.Timestamptz) ([]FunderShadowGapsRow, error) {
+	rows, err := q.db.Query(ctx, funderShadowGaps, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FunderShadowGapsRow
+	for rows.Next() {
+		var i FunderShadowGapsRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.UserID,
+			&i.Reason,
+			&i.Missing,
 		); err != nil {
 			return nil, err
 		}
@@ -217,6 +373,27 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (int64
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertFunderShadowGap = `-- name: InsertFunderShadowGap :exec
+INSERT INTO funder_shadow_gaps (entry_id, user_id, reason, missing) VALUES ($1, $2, $3, $4)
+`
+
+type InsertFunderShadowGapParams struct {
+	EntryID int64
+	UserID  string
+	Reason  string
+	Missing int32
+}
+
+func (q *Queries) InsertFunderShadowGap(ctx context.Context, arg InsertFunderShadowGapParams) error {
+	_, err := q.db.Exec(ctx, insertFunderShadowGap,
+		arg.EntryID,
+		arg.UserID,
+		arg.Reason,
+		arg.Missing,
+	)
+	return err
 }
 
 const insertInboundEvent = `-- name: InsertInboundEvent :execrows
@@ -340,6 +517,70 @@ func (q *Queries) InsertWalletMigration(ctx context.Context, arg InsertWalletMig
 	return result.RowsAffected(), nil
 }
 
+const insertWriteOff = `-- name: InsertWriteOff :exec
+INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $3, $4)
+`
+
+type InsertWriteOffParams struct {
+	UserID string
+	Source string
+	Amount int32
+	Reason string
+}
+
+func (q *Queries) InsertWriteOff(ctx context.Context, arg InsertWriteOffParams) error {
+	_, err := q.db.Exec(ctx, insertWriteOff,
+		arg.UserID,
+		arg.Source,
+		arg.Amount,
+		arg.Reason,
+	)
+	return err
+}
+
+const lockFunderAccounts = `-- name: LockFunderAccounts :many
+
+SELECT funder, lao_day, balance, spendable_after
+FROM funder_accounts
+WHERE user_id = $1
+ORDER BY funder, lao_day
+FOR UPDATE
+`
+
+type LockFunderAccountsRow struct {
+	Funder         string
+	LaoDay         pgtype.Date
+	Balance        int32
+	SpendableAfter pgtype.Timestamptz
+}
+
+// Funder accounts (migration 00021, intent 0028), written in shadow inside the ledger write.
+// Lock order: the wallet row first (the caller holds it), then these by funder and day.
+func (q *Queries) LockFunderAccounts(ctx context.Context, userID string) ([]LockFunderAccountsRow, error) {
+	rows, err := q.db.Query(ctx, lockFunderAccounts, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockFunderAccountsRow
+	for rows.Next() {
+		var i LockFunderAccountsRow
+		if err := rows.Scan(
+			&i.Funder,
+			&i.LaoDay,
+			&i.Balance,
+			&i.SpendableAfter,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockWallet = `-- name: LockWallet :one
 SELECT user_id, balance, last_activity_at, updated_at
 FROM wallets WHERE user_id = $1
@@ -402,6 +643,18 @@ func (q *Queries) PruneInboundPayloads(ctx context.Context, arg PruneInboundPayl
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const shadowSwitchOn = `-- name: ShadowSwitchOn :one
+SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = $1::text), true)::bool AS on
+`
+
+// Read inside the write transaction after the wallet lock; a key with no row is on.
+func (q *Queries) ShadowSwitchOn(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, shadowSwitchOn, key)
+	var on bool
+	err := row.Scan(&on)
+	return on, err
 }
 
 const sumCountingEarnOnDay = `-- name: SumCountingEarnOnDay :one
@@ -690,5 +943,29 @@ func (q *Queries) WalletWithLocked(ctx context.Context, arg WalletWithLockedPara
 	row := q.db.QueryRow(ctx, walletWithLocked, arg.Now, arg.UserID)
 	var i WalletWithLockedRow
 	err := row.Scan(&i.Balance, &i.LastActivityAt, &i.Locked)
+	return i, err
+}
+
+const writeOffBySource = `-- name: WriteOffBySource :one
+SELECT COALESCE(sum(amount), 0)::int AS amount, count(*)::int AS n
+FROM fraud_write_offs
+WHERE user_id = $1 AND source = $2
+`
+
+type WriteOffBySourceParams struct {
+	UserID string
+	Source string
+}
+
+type WriteOffBySourceRow struct {
+	Amount int32
+	N      int32
+}
+
+// PostEntry's write-off for one take-back: source is the take-back's rule_key.
+func (q *Queries) WriteOffBySource(ctx context.Context, arg WriteOffBySourceParams) (WriteOffBySourceRow, error) {
+	row := q.db.QueryRow(ctx, writeOffBySource, arg.UserID, arg.Source)
+	var i WriteOffBySourceRow
+	err := row.Scan(&i.Amount, &i.N)
 	return i, err
 }
