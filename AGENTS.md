@@ -87,7 +87,11 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   Wallet vs ledger check: `go run ./cmd/reconcile` from source, `/reconcile` in the image (no
   arguments, `DATABASE_URL`; schedule and runbook: `ops/reconcile.md`). Read-only; exit 1 = money
   bug, page. Inbound payload retention and expired request nonces: `go run ./cmd/retention`,
-  `/retention` in the image (no arguments; runbook `ops/retention.md`).
+  `/retention` in the image (no arguments; runbook `ops/retention.md`). Month close: `go run
+  ./cmd/close`, `/close` in the image (`CLOSE_MONTH`, `CLOSE_VERIFY=true` only verifies; runbook
+  `ops/close.md`). Points expiry: `go run ./cmd/expire`, `/expire` in the image (dry run unless
+  `EXPIRY_APPLY=true`; runbook `ops/expiry.md`). Funder shadow in UAT and its 14-night proof:
+  `ops/funder-shadow.md`.
 - Try it: `scripts/send-event.sh <post_id> <user_id>` (signed event), `scripts/mint-jwt.sh <user_id>`
   (dev token), `scripts/kill-switch.sh` (list / turn a switch off or on, `ops/kill-switches.md`),
   `scripts/feed.sh [after] [limit]` (one feed page), `scripts/sign.sh <METHOD> <path?query> [body]`
@@ -110,7 +114,8 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
 
 ### Endpoints and env
 - `GET /healthz`; `POST /internal/v1/events` (HMAC, Python relay only, contract in
-  `docs/events.md`); `GET /api/v1/buddy-points/wallet` (Bearer JWT, `type = access`, user = `sub`);
+  `docs/events.md`; also `post.deleted` (take-back, intent 0032) and `campaign.activity_completed`
+  (intent 0037, `contracts/events/`)); `GET /api/v1/buddy-points/wallet` (Bearer JWT, `type = access`, user = `sub`);
   `GET /internal/v1/kill-switches`, `PUT /internal/v1/kill-switches/{key}` (HMAC with
   `ADMIN_SECRET`, tripbuddy-backend admin only); `GET /internal/v1/feed` (HMAC with `EVENTS_SECRET`,
   backend pull feed, `docs/events.md` §8); `POST /internal/v1/alerts` (HMAC with `ADMIN_SECRET`,
@@ -127,8 +132,9 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
   (`internal/platform/config/monitor.go`): `ops/monitor.md`; it also reads `ADJUST_APPROVAL_THRESHOLD`
   (same default and check as the staff API) for `unapproved_admin_change` (intent 0023).
 - Staff API (`cmd/admin`, port 8081, `internal/server/staff`, intent 0007): `/api/v1/admin/{me,
-  adjustments, adjustments/{id}[/approve|/reject], kill-switches[/{key}], wallets/{user_id}, alerts,
-  reports, reports/{YYYY-MM}.csv}`. Intent 0022: a request still pending 72 h after it was made
+  adjustments, adjustments/{id}[/approve|/reject], issues, issues/{id}[/approve|/reject],
+  accounts[/{id}], campaigns[/{id}][/end], kill-switches[/{key}], wallets/{user_id}, alerts,
+  reports, reports/{YYYY-MM}.csv, sponsors/{id}/statement}`. Intent 0022: a request still pending 72 h after it was made
   expires (`decided_by = system`; approve/reject → 409 `ADJUSTMENT_EXPIRED`); reject by its own
   requester is a withdrawal (status `withdrawn`, T23 option (a)).
   EdDSA staff token only (`iss` = `JWT_ISSUER`, `kid` `YYYY-MM-<n>`, 30 s leeway, `sid` required;
@@ -149,6 +155,12 @@ Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issue
 - Inbound payload retention (`cmd/retention`, intents 0014 and 0015, runbook `ops/retention.md`):
   `DATABASE_URL` (role `points_app`), `INBOUND_PAYLOAD_RETENTION` (Go duration, default `2160h` =
   90 days, > 0); also deletes expired `request_nonces`.
+- Month close (`cmd/close`, intent 0031, runbook `ops/close.md`): `REPORT_DATABASE_URL` (role
+  `points_report`), `CLOSE_MONTH=YYYY-MM`, `CLOSE_VERIFY` (true: verify only, exit 1 when not closed);
+  a closed month is verified, never rewritten.
+- Points expiry (`cmd/expire`, intent 0035, runbook `ops/expiry.md`): `DATABASE_URL` (role
+  `points_app`), `EXPIRY_APPLY` (false: dry run), `EXPIRY_MAX_USERS` (5000 per run, > 0),
+  `EXPIRY_INACTIVE_MONTHS` (12, 1..120).
 
 ### Architecture
 Module first, then layer (Paper Plane `architecture.md`; folder map and departures in
@@ -156,17 +168,21 @@ Module first, then layer (Paper Plane `architecture.md`; folder map and departur
 Postgres adapter.
 - `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/report` monthly report job, `cmd/migrate`
   migrations (`up|down|status|roles`), `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger
-  check, `cmd/retention` inbound payload retention, `cmd/dashboard` points dashboard static server
+  check, `cmd/retention` inbound payload retention, `cmd/close` month close, `cmd/expire` points
+  expiry, `cmd/dashboard` points dashboard static server
   (`internal/dashboard`; the app is `web/`, embedded from `web/dist` by `web/embed.go`; only
   `cmd/dashboard` may import `web`). Wiring only:
   config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
 - Modules (`internal/<module>`): the package itself is the service, pure rules (no `net/http`, SQL or
   pgx); `handler/` its HTTP routes; `pgrepo/` its repository with its sqlc package.
-  `earn` (rules only); `ledger` (posting, wallet, `Reconcile`, `Feed`, `ApplyAdjustment`; routes:
+  `earn` (rules only); `ledger` (posting, wallet, `Reconcile`, `Feed`, `ApplyAdjustment`, funder
+  accounts and entry moves, end slices, month close and earn trail, expiry, post take-back; routes:
   events, feed, wallet, staff wallet); `killswitch` (keys, validation, List/Set; routes: signed
   internal and staff); `monitor` (rules, alert lifecycle, message texts; `notify` delivers through
   the clients; routes: staff alerts, signed internal alerts); `adjust` (staff adjustments, second approver; routes: staff);
-  `audit` (audit entry and its checks); `report` (Spec D.9 report; routes: staff list, CSV).
+  `audit` (audit entry and its checks); `report` (Spec D.9 report, sponsor statement; routes: staff
+  list, CSV, statement); `issue` (issue log with second approver, budgets, campaigns; routes: staff
+  issues, accounts, campaigns).
 - `internal/server/public` (cmd/api) and `internal/server/staff` (cmd/admin) only mount the modules'
   handlers behind their guards; `staff` also serves `/me` (policy of several modules) and the
   per-user rate limit. Add an internal route to the `signed` table in `public/router.go`, never with
@@ -179,7 +195,8 @@ Postgres adapter.
 - `internal/clients`: `telegram`, `telbiz`, `github` (HTTP clients; base URLs are config's env defaults).
 - `internal/platform`: `config` (`api.go` `Load`, `admin.go` `LoadAdmin`, `report.go` `LoadReport`,
   `dashboard.go` `LoadDashboard`: `BACKEND_URL`, `ENVIRONMENT`, `PORT` 8082, all public, sent to the
-  browser as `/config.json`; `migrate.go` `LoadMigrate`, `LoadReconcile`, `LoadRetention`;
+  browser as `/config.json`; `close.go` `LoadClose`; `migrate.go` `LoadMigrate`, `LoadReconcile`,
+  `LoadRetention`, `LoadExpiry`;
   `monitor.go` `LoadMonitor` and its validation), `apperr` (a Kind: Invalid 422, NotFound 404,
   Forbidden 403, Conflict 409, Busy 503), `httpx` (envelope, request log, panic recovery, `Fail`
   answers every business error for both APIs, `TooManyRequests`, `Healthz`, request helpers
@@ -189,9 +206,9 @@ Postgres adapter.
   server timeouts, listen and graceful shutdown), `contract`, `testpg` (tests only).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
   `internal/monitor/pgrepo`, `internal/adjust/pgrepo`, `internal/audit/pgrepo`,
-  `internal/report/pgrepo`, `internal/auth/pgnonces`. Each has its own sqlc package
-  (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `noncedb`) generated from
-  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,nonces}.sql`. Only `cmd/*` and other adapters
+  `internal/report/pgrepo`, `internal/issue/pgrepo`, `internal/auth/pgnonces`. Each has its own sqlc package
+  (`ledgerdb`, `killswitchdb`, `monitordb`, `adjustdb`, `auditdb`, `reportdb`, `issuedb`, `noncedb`) generated from
+  `db/queries/{ledger,kill_switches,monitor,adjust,audit,report,issue,nonces}.sql`. Only `cmd/*` and other adapters
   import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
   the ledger entry in it (`ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment`).
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
@@ -199,7 +216,7 @@ Postgres adapter.
   tables; a test fails if `db/queries/monitor.sql` names anything else.
 - `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): modules
   are siblings and reach one another only through the edges the code needs (adjust → ledger, audit,
-  earn; killswitch → audit, earn; ledger → earn; report → earn); no module imports
+  earn; issue → ledger, audit; killswitch → audit, earn; ledger → earn; report → earn); no module imports
   `internal/server`; `platform`, `auth` and `clients` import no module (one listed departure:
   `platform/config` checks values with `monitor.Default`, `auth.KeySetMaxAge` and two client
   validators); public ↛ staff and back. Also: modules stay pure, only `cmd/*` and adapters wire
@@ -208,6 +225,9 @@ Postgres adapter.
 - Kill switches: the ledger asks a narrow `Switches` port **before** the event transaction; an
   earn switched off is `paused` (post decided, never paid later). A switch applies to events
   received after its change commits; an event racing the change may still earn.
+  `ledger.funder_shadow` (migration 00021) is seeded **off** and inverted: on writes funder accounts,
+  entry moves and budget draws and makes `cmd/reconcile` check them; off writes nothing
+  (`ops/kill-switches.md`).
 - `db/migrations`: goose. A committed migration is never edited; add a new one.
 
 ### Money rules (never break)
