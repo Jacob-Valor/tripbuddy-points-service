@@ -1,5 +1,5 @@
 # Plan: Campaign earns with a per-user daily quota (from spec.md 2026-12-08)
-Status: draft (docs only; no code yet). Accepted by: <product owner>, <tech lead>, <date>.
+Status: built on `feature/c-campaign-earns` (stacked on `feature/c-integration`); see "As built". Accepted by: <product owner>, <tech lead>, <date>.
 
 ## Before the code starts
 - Must be on `develop` first: #46 (00022) → #53 (00023) → #54 (00024) → **#57** (intent 0030,
@@ -105,3 +105,36 @@ integration test through the HTTP endpoint)
 types-diff`; against the compose stack: a purchase approved, a campaign created, the switch turned
 on, `scripts/sign.sh POST /internal/v1/events <body>` twice (awarded, then duplicate), quota reached
 on the third, `go run ./cmd/reconcile` exit 0.
+
+## As built (departures from the plan above)
+- Branch `feature/c-campaign-earns` from `feature/c-integration` (develop + #53 #56 #54 #57 #55 #52
+  #60), not from `develop`; migration **00028** (00027 is intent 0036's). Both redefine
+  `v_account_mismatch`: merge 0036 first, then rebase this one and keep 0036's end-account filter
+  in 00028's view (Up and Down).
+- Campaign end vs earn (spec req. 8, "Design" lock order): the earn does **not** read the campaign
+  `FOR SHARE`. A locking read needs UPDATE on `campaigns`, which `points_app` must not have. Instead
+  the earn takes slice 0 of the sponsor account `FOR KEY SHARE` (`GateSponsorSlices`; `points_app`
+  already UPDATEs `account_slices`) and then reads the campaign plainly. Ending locks the campaign
+  row and then every slice `FOR UPDATE` (#57's `LockSlices`), so it waits for earns in flight and
+  an earn after it sees `ended`: the refund is exactly the unused points
+  (`TestCampaignEndRacesEarnOnPostgres`). The earn's all-slice fallback locks `FOR NO KEY UPDATE`, so
+  it never deadlocks with other earns' gates. Lock order: wallet → sponsor slice 0 (key share) →
+  sponsor slice(s) → the user's funder accounts. Grants: `points_app` SELECT on `campaigns` only.
+- Port names: `Tx` gains a `CampaignTx` (`GateSponsor`, `Campaign`, `CampaignDecided`,
+  `CampaignPaidOnDay`, `InsertCampaignDecision`, `LockSponsorSlices`, `TakeSponsorSlices`); the
+  single-slice draw reuses `FunderTx.BudgetSlices`/`DrawSlice` (their queries take any account), so
+  there is no `SponsorSlices`/`DrawSponsorSlice`. `Repo` gains `Campaign` (a pool read: the 422
+  checks and the `game.sponsor.{sid}` key need the campaign before the transaction).
+- `drawSponsor` lives in `internal/ledger/campaign.go` (not `slices.go`); it reuses `PickSlice` and
+  `TakeSlices`.
+- Issue side: `CampaignByID` + `CampaignSummary` are `GetCampaign`, `CampaignSummary` and
+  `AccountBalance` (`db/queries/issue.sql`), read in one read-only REPEATABLE READ transaction;
+  `Service.CampaignView` answers `GET /api/v1/admin/campaigns/{id}` (`CampaignView` schema:
+  the campaign plus `summary`). Intent 0038 had not added the route on this base.
+- Vector test is `TestCampaignActivityVectors` (this service owns the schema as the consumer, like
+  `post.deleted`; nothing is pinned from upstream yet).
+- `TestCampaignOutcomesMatchTheCheck` also checks that the seeded key fits the key grammar; the
+  key CHECK and `TestKillSwitchKeyGrammarMatchesTheCheck` are unchanged.
+- Not run here: the compose-stack proof (purchase, campaign, switch on, `scripts/sign.sh` twice,
+  quota, `cmd/reconcile`); `TestCampaignEventThroughHTTP` and the Postgres tests cover the same
+  path through the signed endpoint against Postgres.

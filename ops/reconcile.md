@@ -98,10 +98,14 @@ clears the sponsor statements built from them.
 
 Every run (switch on or off) also checks, through the view `v_account_mismatch`, that each budget
 and sponsor account's 16 `account_slices` hold what the approved `issue_log` moved in minus out,
-minus the points earns drew (`budget_draws` with a slice). A difference logs `account mismatch`
+minus the points earns drew (`budget_draws` with a slice) and, for a sponsor account, minus the
+points awarded campaign earns drew (`campaign_decisions` with outcome `awarded`, intent 0037;
+drawn whatever the switch says). A difference logs `account mismatch`
 (account, expected, held) and exits 1 `budget and sponsor accounts disagree with the issue log`:
 slices changed outside an approval or a draw. Nothing users hold depends on them yet; the first
-action is turning `ledger.funder_shadow` off (earns stop drawing), then finding the write.
+action is turning `ledger.funder_shadow` off (earns stop drawing), then finding the write. A
+sponsor account holding more than expected after campaign earns means an award without its draw:
+turn `earn.rule.sponsor_activity` off first (users hold those points).
 
 Every check (wallets, accounts, and funder accounts and their moves while the switch is on) runs
 on each run even when an earlier one fails; the exit-1 error lists every failing check.

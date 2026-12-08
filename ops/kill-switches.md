@@ -12,10 +12,13 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 |---|---|---|
 | `earn.rule.post` | **live** | post points (`post.created` → outcome `paused`) |
 | `earn.category.create` | **live** | every earn rule in the `create` category (today: posts) |
-| `earn.category.daily`, `earn.category.visit`, `earn.category.play` | stored only | earn rules of that category, when they ship |
+| `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check |
+| `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
+| `earn.category.daily`, `earn.category.visit` | stored only | earn rules of that category, when they ship |
 | `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
 | `payout.all` | stored only | vendor payouts, when they ship |
-| `game.wheel`, `game.sponsor.<id>` | stored only | lucky wheel / one sponsor's games, when they ship |
+| `game.sponsor.<id>` | **live** | one sponsor's campaign earns (`<id>` is the `sid` of `sponsor:<sid>`); its games, when they ship |
+| `game.wheel` | stored only | lucky wheel, when it ships |
 | `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused); off writes nothing. Turning it on again after an off period: the schema owner clears both tables first (below, "Restarting the funder shadow"), or reconcile reports the users written while off (budget draws need nothing: earns while off simply drew nothing) |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.
@@ -42,6 +45,10 @@ The event reply has outcome `paused`; the post is recorded as decided and is **n
 even after the switch is back on (spec, "Areas of concern": product owner confirms). Points already
 earned, balances and the wallet screen are unchanged. Tell support and the product owner in the
 incident channel when you turn a switch off.
+
+While `earn.rule.sponsor_activity`, `earn.category.play` or a `game.sponsor.<id>` is off, sponsor
+activities still complete in the app but earn 0: outcome `paused`, the action decided in
+`campaign_decisions` and **never paid later**, and nothing leaves the sponsor's account.
 
 ## How to toggle
 
