@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -197,8 +198,15 @@ func (h Staff) EndCampaign(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccess(w, r, http.StatusOK, e, "Campaign ended")
 }
 
+// Account reads one account; its id holds a colon, which clients send escaped (%3A) and chi hands
+// over as sent.
 func (h Staff) Account(w http.ResponseWriter, r *http.Request) {
-	a, err := h.Issues.Account(r.Context(), chi.URLParam(r, "id"))
+	id, err := url.PathUnescape(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, apperr.Validation("account id is not an account key"))
+		return
+	}
+	a, err := h.Issues.Account(r.Context(), id)
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return

@@ -164,6 +164,9 @@ func TestAccountSlicesRoute(t *testing.T) {
 	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor:s_none", "reader", ""); status != http.StatusNotFound || errCode(env) != "NOT_FOUND" {
 		t.Errorf("unknown: %d %v", status, env)
 	}
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor%3As_cola", "reader", ""); status != http.StatusOK {
+		t.Errorf("escaped colon, as the dashboard sends it: %d %v", status, env)
+	}
 	status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor:s_cola", "reader", "")
 	data, _ := env["data"].(map[string]any)
 	slices, _ := data["slices"].([]any)
