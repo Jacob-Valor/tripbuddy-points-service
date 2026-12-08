@@ -52,6 +52,10 @@ GRANT SELECT, INSERT ON entry_moves TO points_app;
 GRANT SELECT, UPDATE ON account_slices TO points_app;
 GRANT SELECT, INSERT ON budget_draws TO points_app;
 GRANT SELECT ON v_account_mismatch TO points_app;
+-- End-account slices (00027, intent 0036): the shadow moves end slices in place (UPDATE above, no
+-- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
+GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
+GRANT SELECT ON v_end_account_mismatch TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
@@ -80,6 +84,9 @@ GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
 -- Adjustments append their entry moves (00023); sponsor statements (staff route, intent 0033) read
 -- them.
 GRANT SELECT, INSERT ON entry_moves TO points_admin;
+-- Entries the staff API posts move end slices too (00027, UPDATE on account_slices below): a staff
+-- debit finishes in end:taken_back; a move out of an end account they cannot give appends a gap.
+GRANT SELECT, INSERT ON end_slice_gaps TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
 -- Issue log (00024, intent 0030): staff request and decide issues (UPDATE only moves a pending row
 -- to its decision, trigger issue_log_guard), add a sponsor's account on its first purchase and

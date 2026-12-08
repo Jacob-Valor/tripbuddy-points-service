@@ -104,6 +104,13 @@ type EarnEligibility struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type EndSliceGap struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+	CreatedAt pgtype.Timestamptz
+}
+
 type EntryMove struct {
 	EntryID     int64
 	Seq         int16
@@ -320,6 +327,13 @@ type VEarnEntry struct {
 	Amount    int32
 	ActionDay pgtype.Date
 	CreatedAt pgtype.Timestamptz
+}
+
+type VEndAccountMismatch struct {
+	AccountID string
+	Slices    int64
+	MovesNet  int64
+	Gaps      int64
 }
 
 type VEndTotalsMonthly struct {
