@@ -56,7 +56,7 @@ WITH moves AS (
     WHERE d.outcome = 'awarded'
 ),
 expected AS (SELECT account_id, sum(delta)::bigint AS expected FROM moves GROUP BY account_id),
-held AS (SELECT account_id, sum(balance)::bigint AS held FROM account_slices GROUP BY account_id)
+held AS (SELECT account_id, sum(balance)::bigint AS held FROM account_slices WHERE account_id NOT LIKE 'end:%' GROUP BY account_id)
 SELECT COALESCE(h.account_id, e.account_id)::text AS account_id,
        COALESCE(e.expected, 0)::bigint            AS expected,
        COALESCE(h.held, 0)::bigint                AS held
@@ -84,7 +84,7 @@ WITH moves AS (
     SELECT account_id, -amount::bigint FROM budget_draws WHERE slice IS NOT NULL
 ),
 expected AS (SELECT account_id, sum(delta)::bigint AS expected FROM moves GROUP BY account_id),
-held AS (SELECT account_id, sum(balance)::bigint AS held FROM account_slices GROUP BY account_id)
+held AS (SELECT account_id, sum(balance)::bigint AS held FROM account_slices WHERE account_id NOT LIKE 'end:%' GROUP BY account_id)
 SELECT COALESCE(h.account_id, e.account_id)::text AS account_id,
        COALESCE(e.expected, 0)::bigint            AS expected,
        COALESCE(h.held, 0)::bigint                AS held

@@ -138,3 +138,6 @@ on the third, `go run ./cmd/reconcile` exit 0.
 - Not run here: the compose-stack proof (purchase, campaign, switch on, `scripts/sign.sh` twice,
   quota, `cmd/reconcile`); `TestCampaignEventThroughHTTP` and the Postgres tests cover the same
   path through the signed endpoint against Postgres.
+- 00028's `v_account_mismatch` (Up and Down) already carries intent 0036's `held` filter
+  (`account_id NOT LIKE 'end:%'`): harmless before 00027 (no end account has slices then), and
+  correct after it, so #65 and #64 may merge in either order (renumber only if needed).
