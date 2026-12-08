@@ -241,6 +241,7 @@ value as `cmd/admin`), `TELEGRAM_BOT_TOKEN`,
 cmd/api, cmd/admin,       binaries (wiring only): public + internal API, staff API, monthly report,
 cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcile
 cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention),
+cmd/close                 month close into period_closes, chained sha256 (ops/close.md)
 cmd/import-wallets        one-off old wallet migration (Spec B.0)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
@@ -251,7 +252,7 @@ internal/adjust, audit    adjustments with a second approver; append-only audit 
 internal/report           Spec D.9 monthly report (pgrepo + reportdb)
 internal/dashboard        static server for web/dist: SPA fallback, cache, CSP, /config.json
 internal/earn             earn rules (pure)
-internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention; pgrepo (+ ledgerdb, sqlc)
+internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention, month close, earn trail; pgrepo (+ ledgerdb, sqlc)
 internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
 internal/monitor          alert rules and lifecycle (pure); pgrepo (+ monitordb, sqlc) reads v_* views; notify
 internal/auth             token code: HS256, JWKS EdDSA, HMAC + nonces (pgnonces + noncedb); user, signed and staff guards
@@ -264,7 +265,7 @@ web/                      points dashboard (React, Vite, TanStack); embedded int
 k8s/                      uat and prod manifests (kustomize), README with the deploy prerequisites
 docs/                     events contract, generated openapi.json, spec source, must-test list, lessons
 intent/                   intent → spec → plan per change
-ops/                      control bands, runbooks (reconcile, retention, kill switches, monitor, report, dashboard)
+ops/                      control bands, runbooks (reconcile, retention, kill switches, monitor, report, close, dashboard)
 evals/                    regression cases for the agent configuration; harness self-test and fixtures
 docker/                   local compose stack (Postgres, migrate, roles, API, staff API, dev JWKS, monitor)
 scripts/                  smoke test, event signer, feed, dev JWT and keys, kill switch, openapi, plan-sync

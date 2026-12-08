@@ -166,5 +166,18 @@ services:
       app-password:
         condition: service_completed_successfully
 
+  # One-shot month close as points_report (profile tools, ops/close.md); CLOSE_MONTH=YYYY-MM picks the
+  # month, CLOSE_VERIFY=true only verifies: `docker compose -f docker/compose.yaml run --rm close`.
+  close:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    profiles: [tools]
+    entrypoint: ["/close"]
+    environment:
+      REPORT_DATABASE_URL: postgres://points_report:${REPORT_DB_PASSWORD}@postgres:5432/points?sslmode=disable
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
 volumes:
   pgdata:
