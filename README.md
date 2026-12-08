@@ -168,6 +168,12 @@ batches of 5,000; dedupe keeps working from `result` and `payload_sha256`. Then 
 `request_nonces` (signed-call nonces). From source: `go run ./cmd/retention`. Schedule and runbook:
 [ops/retention.md](ops/retention.md).
 
+`cmd/expire` (`/expire` in the image; `DATABASE_URL` as `points_app`, no arguments; intent 0035):
+expires the whole balance of users with no activity for `EXPIRY_INACTIVE_MONTHS` [12] Lao months
+(Spec B.2), one transaction per user, at most `EXPIRY_MAX_USERS` [5000] per run. Dry run unless
+`EXPIRY_APPLY=true`; refuses while reconcile finds a wallet mismatch. From source:
+`go run ./cmd/expire`. Runbook: [ops/expiry.md](ops/expiry.md).
+
 `cmd/import-wallets` (`/import-wallets` in the image; `DATABASE_URL` as `points_app`; one-off, Spec
 B.0, intent 0025): `-file <export.csv | ->` carries the old backend wallets into the ledger (× 10
 points, creator points to `creator_earnings` cash). Dry run unless `-apply`; one transaction per
@@ -246,6 +252,7 @@ cmd/api, cmd/admin,       binaries (wiring only): public + internal API, staff A
 cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcile
 cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention),
 cmd/close                 month close into period_closes, chained sha256 (ops/close.md)
+cmd/expire                points expiry (Spec B.2, ops/expiry.md)
 cmd/import-wallets        one-off old wallet migration (Spec B.0)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
@@ -269,7 +276,7 @@ web/                      points dashboard (React, Vite, TanStack); embedded int
 k8s/                      uat and prod manifests (kustomize), README with the deploy prerequisites
 docs/                     events contract, generated openapi.json, spec source, must-test list, lessons
 intent/                   intent → spec → plan per change
-ops/                      control bands, runbooks (reconcile, retention, kill switches, monitor, report, close, dashboard)
+ops/                      control bands, runbooks (reconcile, retention, expiry, kill switches, monitor, report, close, dashboard)
 evals/                    regression cases for the agent configuration; harness self-test and fixtures
 docker/                   local compose stack (Postgres, migrate, roles, API, staff API, dev JWKS, monitor)
 scripts/                  smoke test, event signer, feed, dev JWT and keys, kill switch, openapi, plan-sync
