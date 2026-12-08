@@ -37,7 +37,7 @@ PR-b (`feature/c-sponsor-statements` → PR-a), as built:
   `cmd/admin/main.go`: `report.NewStatements(reportpg.New(pool), nil)`.
 - `contracts/http/admin.openapi.json` (path + `SponsorStatement` schema) → `make openapi`
   (`docs/openapi.json`); `web/src/lib/api/generated/admin.ts` (`bun run types`). No screen.
-- `db/vocabulary_test.go`: `SponsorIDPattern` = the sid part of 00022's funder CHECK.
+- `db/vocabulary_test.go`: `SponsorIDPattern` = the sid part of 00023's funder CHECK.
 - `ops/report.md` (section), `ARCHITECTURE.md` (report row, report.sql reads `entry_moves`),
   `docs/must-test.md`.
 - Tests: `internal/report/statement_test.go`, `internal/report/pgrepo/statement_test.go`,
