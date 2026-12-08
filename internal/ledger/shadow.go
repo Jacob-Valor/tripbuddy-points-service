@@ -128,9 +128,12 @@ func spendable(accts []FunderBalance, e NewEntry) int {
 }
 
 // entryFunder is the funder account an entry credits or debits first: its sponsor, else TripBuddy.
-func entryFunder(e NewEntry) string {
-	if IsSponsorFunder(e.FundedBy) {
-		return e.FundedBy
+func entryFunder(e NewEntry) string { return funderOf(e.FundedBy) }
+
+// funderOf maps a funded_by value to its funder account: the sponsor, else TripBuddy.
+func funderOf(fundedBy string) string {
+	if IsSponsorFunder(fundedBy) {
+		return fundedBy
 	}
 	return FundedTripbuddy
 }
