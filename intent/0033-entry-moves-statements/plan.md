@@ -37,6 +37,9 @@ PR-b (`feature/c-sponsor-statements` → PR-a):
 ## Order of work
 1. PR-a: migration, grants, queries, sqlc; port and pgrepo; shadow writes moves; reconcile; tests.
 2. PR-b: query and module; route and contract; web types; tests.
+3. Merge after #46 (migration 00022; owner decision: teammate PRs first, so this intent moved from
+   0029 to 0033 and its migration from 00022 to 00023). Migration order 00022 (#46) → 00023 (#53) →
+   00024 (#54) → 00025 (#57) → 00026 (#55).
 
 ## Risks
 - Riskiest: the moves run inside A's transaction; a database error there (CHECK, grant) rolls back
