@@ -40,7 +40,7 @@ const closeUserPage = 500
 
 var (
 	ErrMonthOpen     = errors.New("the month has not ended in Lao time (plus the close grace)")
-	ErrCloseOrder    = errors.New("a later month is already closed: months close in order")
+	ErrCloseOrder    = errors.New("months close in order with no gap")
 	ErrNotClosed     = errors.New("the month is not closed")
 	ErrCloseMismatch = errors.New("period close does not match")
 )
@@ -100,7 +100,8 @@ type CloseResult struct {
 }
 
 // Close stores month's closing lines, chained after the last stored row. A month already closed is
-// verified instead and never rewritten. Months close in order; an unfinished month is refused.
+// verified instead and never rewritten. Months close in order with no gap, after the stored chain
+// is checked (a rewritten earlier month stops the job); an unfinished month is refused.
 func (c *Closer) Close(ctx context.Context, month time.Time) (CloseResult, error) {
 	lines, err := c.Lines(ctx, month)
 	if err != nil {
@@ -117,12 +118,17 @@ func (c *Closer) Close(ctx context.Context, month time.Time) (CloseResult, error
 			res.Rows, res.AlreadyClosed = mine, true
 			return checkClose(stored, month, lines)
 		}
+		if problems := chainProblems(stored); len(problems) > 0 {
+			return fmt.Errorf("close %s: %w: %s", month.Format("2006-01"), ErrCloseMismatch, strings.Join(problems, "; "))
+		}
 		prev := GenesisHash
-		for _, r := range stored {
-			if r.Month.After(month) {
-				return fmt.Errorf("close %s: %w (%s)", month.Format("2006-01"), ErrCloseOrder, r.Month.Format("2006-01"))
+		if n := len(stored); n > 0 {
+			last := stored[n-1]
+			if next := last.Month.AddDate(0, 1, 0); !next.Equal(month) {
+				return fmt.Errorf("close %s: %w: %s is the last closed month, the next to close is %s", month.Format("2006-01"),
+					ErrCloseOrder, last.Month.Format("2006-01"), next.Format("2006-01"))
 			}
-			prev = r.SHA256
+			prev = last.SHA256
 		}
 		at := c.now().UTC()
 		for _, l := range lines {
@@ -257,14 +263,7 @@ func monthRows(sorted []CloseRow, month time.Time) []CloseRow {
 
 // checkClose re-chains every stored row (sorted) and compares month's rows with lines.
 func checkClose(sorted []CloseRow, month time.Time, lines []CloseLine) error {
-	var problems []string
-	prev := GenesisHash
-	for _, r := range sorted {
-		if prev = ChainHash(prev, r.Month, r.CloseLine); prev != r.SHA256 {
-			problems = append(problems, fmt.Sprintf("%s %s: stored hash differs from the chain", r.Month.Format("2006-01"), r.Account))
-			prev = r.SHA256 // report each broken row once, not every row after it
-		}
-	}
+	problems := chainProblems(sorted)
 	want := map[string]int64{}
 	for _, l := range lines {
 		want[l.Account] = l.Closing
@@ -297,4 +296,17 @@ func present(n int64, ok bool) string {
 		return "none"
 	}
 	return strconv.FormatInt(n, 10)
+}
+
+// chainProblems re-chains every stored row (sorted) and names each row whose hash differs.
+func chainProblems(sorted []CloseRow) []string {
+	var problems []string
+	prev := GenesisHash
+	for _, r := range sorted {
+		if prev = ChainHash(prev, r.Month, r.CloseLine); prev != r.SHA256 {
+			problems = append(problems, fmt.Sprintf("%s %s: stored hash differs from the chain", r.Month.Format("2006-01"), r.Account))
+			prev = r.SHA256 // report each broken row once, not every row after it
+		}
+	}
+	return problems
 }

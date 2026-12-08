@@ -13,8 +13,10 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
    (rule v1). The `users:*` lines must add up to `wallets:total`, else exit 1 and nothing is stored.
 4. Chain: rows ordered by month, then account by bytes; row hash = sha256 hex of
    `<prev> <YYYY-MM> <account> <closing>\n`, prev = the row before (64 zeros for the first ever).
-   A month chains after the last row of the latest earlier month; a month earlier than one already
-   closed is refused.
+   Months close in order with no gap: once any month is stored, only the month after the last
+   closed one may be closed (else `ErrCloseOrder`, naming the next month); before appending, every
+   stored row is re-chained and any break is `ErrCloseMismatch`. A missed month is closed by hand
+   (`CLOSE_MONTH`), then the ones after it.
 5. Idempotent: a month already closed is verified (chain + recomputed lines), never rewritten.
    `CLOSE_VERIFY=true` only verifies (a month not closed is an error). Any difference: exit 1 (P1).
 6. Earn trail: `RuleVersion.EarnTrail(entries)` takes one user's entries in write order (id, type,

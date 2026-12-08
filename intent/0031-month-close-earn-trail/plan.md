@@ -35,10 +35,14 @@ Status: built (PR `feature/c-month-close`). Accepted by: <product owner>, <tech 
 - Users are paged through `wallets` (A writes a wallet row with every entry); a user with entries but
   no wallet makes the funder lines short of the totals and the close refuses (exit 1), never stores a
   wrong close.
+- Review fixes: months close with no gap (a skipped month could otherwise never be closed), and the
+  stored chain is re-checked before a new month is appended, so a rewritten earlier month fails the
+  scheduled job, not only a verify run. Proof `TestCloseRefusesAGapThenClosesTheMissedMonth`,
+  `TestCloseChecksTheStoredChainBeforeAppending`.
 - Concurrency: the CronJob forbids overlap; two runs by hand still serialise on the advisory lock,
   and the second verifies.
-- Migration number 00025 assumes 00022-00024 land from the sibling step-3 PRs; goose then needs them
-  applied in order (renumber if they slip).
+- Migration number 00025 is kept; merge order 00022 → 00023 → 00024 → 00025: this PR merges after #53
+  and the issue/budget PRs.
 - Departure: `k8s/prod/manifests.yaml` is not changed (AGENTS.md: agents never touch production
   unless the lead asks in writing). Production CronJob: for the lead to add to k8s/prod after UAT runs a close; the PR body
   carries the exact snippet (same as uat).
@@ -50,7 +54,8 @@ Status: built (PR `feature/c-month-close`). Accepted by: <product owner>, <tech 
 ## Proof
 `make check`; `TestEarnTrail` (v1 and v2 order, partial earns, oldest entry first, take-back own
 funder first, short, locked, refund), `TestEarnTrailRefusesBadInput`, `TestCloseStoresChainedLines`,
-`TestCloseTwiceVerifiesAndNeverRewrites`, `TestCloseChainsAfterThePreviousMonthAndInOrder`,
+`TestCloseTwiceVerifiesAndNeverRewrites`, `TestCloseChainsAfterThePreviousMonthAndInOrder`, `TestCloseRefusesAGapThenClosesTheMissedMonth`,
+`TestCloseChecksTheStoredChainBeforeAppending`,
 `TestCloseRefusesAnUnfinishedMonth`, `TestVerifyDetectsTampering`,
 `TestChainHashIsTheDocumentedRecipe`, `TestCloseRefusesWhenFunderAccountsDisagreeWithWallets`,
 `TestCloseReplaysEveryPageOfUsers`, `TestCloseErrors`, `TestLoadClose`; integration (`cmd/close`, as

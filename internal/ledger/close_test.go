@@ -201,6 +201,59 @@ func TestCloseChainsAfterThePreviousMonthAndInOrder(t *testing.T) {
 	}
 }
 
+func TestCloseRefusesAGapThenClosesTheMissedMonth(t *testing.T) {
+	st := closeBook()
+	ctx := context.Background()
+	c := ledger.NewCloser(st, atNow(time.Date(2027, 1, 2, 2, 0, 0, 0, time.UTC)))
+	decMonth := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := c.Close(ctx, octMonth); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Close(ctx, decMonth)
+	if !errors.Is(err, ledger.ErrCloseOrder) || !strings.Contains(err.Error(), "2026-10 is the last closed month, the next to close is 2026-11") {
+		t.Fatalf("december after october: %v", err)
+	}
+	if st.inserts != 1 {
+		t.Errorf("inserts = %d", st.inserts)
+	}
+	// Recovery: close the missed month, then the next.
+	for _, m := range []time.Time{novMonth, decMonth} {
+		if _, err := c.Close(ctx, m); err != nil {
+			t.Fatalf("%s: %v", m.Format("2006-01"), err)
+		}
+	}
+	if got := lines(monthOnly(st.rows, decMonth)); !slices.Contains(got, "users:tripbuddy=130") {
+		t.Errorf("december = %v", got)
+	}
+}
+
+func monthOnly(rows []ledger.CloseRow, m time.Time) []ledger.CloseRow {
+	var out []ledger.CloseRow
+	for _, r := range rows {
+		if r.Month.Equal(m) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestCloseChecksTheStoredChainBeforeAppending(t *testing.T) {
+	st := closeBook()
+	ctx := context.Background()
+	c := ledger.NewCloser(st, atNow(dec2))
+	if _, err := c.Close(ctx, octMonth); err != nil {
+		t.Fatal(err)
+	}
+	st.rows[0].Closing = 5 // October rewritten, its hash kept
+	_, err := c.Close(ctx, novMonth)
+	if !errors.Is(err, ledger.ErrCloseMismatch) || !strings.Contains(err.Error(), "2026-10 wallets:total: stored hash differs from the chain") {
+		t.Errorf("close after a rewritten month: %v", err)
+	}
+	if st.inserts != 1 || len(st.rows) != 1 {
+		t.Errorf("inserts %d, rows %d", st.inserts, len(st.rows))
+	}
+}
+
 func TestCloseRefusesAnUnfinishedMonth(t *testing.T) {
 	for _, now := range []time.Time{novEnd.Add(-time.Hour), novEnd.Add(ledger.CloseGrace - time.Second)} {
 		st := closeBook()

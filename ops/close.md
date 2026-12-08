@@ -14,12 +14,17 @@ someone rewrote the whole chain. Nothing is ever updated or deleted (trigger on 
 | When | the 1st of each month, [02:30] Lao time, after the report (`points-close` CronJob, uat only for now) |
 | Runs as | `points_report` (`REPORT_DATABASE_URL`): reads `point_entries` and `wallets`; appends `period_closes` |
 | Month | previous Lao month; `CLOSE_MONTH=YYYY-MM` for another finished month. Refused until [15 min] after the month ends in Lao time (an entry's `created_at` is taken before it commits) |
-| Order | months close in order: a month before one already closed is refused (the chain would break) |
+| Order | months close in order, no gaps: once a month is stored, only the month right after the last closed one can be closed. Before appending, the job re-checks the hash of every stored row; a rewritten earlier month stops it (exit 1) |
 | Again | a month already closed is verified, never rewritten; `CLOSE_VERIFY=true` only verifies (exit 1 when the month is not closed) |
 | Exit 1 | P1: a stored row differs from its chain hash or from the ledger; funder accounts do not add up to the wallets; month not finished; or the job could not run |
 
 Production CronJob: for the lead to add to k8s/prod after UAT runs a close: the same `points-close` CronJob as in `k8s/uat/manifests.yaml` (snippet in PR #55). Agents do
 not change production manifests (AGENTS.md).
+
+A missed month (the job did not run, or exited 1 and was fixed): the next scheduled run is refused
+(`2026-10 is the last closed month, the next to close is 2026-11`). Close the missed month by hand
+with `CLOSE_MONTH=<missed month>`, then each month after it in order; the CronJob carries on from
+there. The first close ever may be any finished month.
 
 Run by hand: `docker compose -f docker/compose.yaml run --rm -e CLOSE_MONTH=2026-11 close` (add
 `-e CLOSE_VERIFY=true` to verify), or from source `REPORT_DATABASE_URL=… go run ./cmd/close`.
@@ -49,7 +54,8 @@ row, with `prev` the `sha256` of the row before (64 zeros for the first row ever
 sha256 = lower-case hex sha256 of the bytes  <prev> SP <YYYY-MM> SP <account> SP <closing> LF
 ```
 
-`closing` is a decimal integer with a leading `-` when negative. Recompute the whole chain:
+`closing` is a decimal integer with a leading `-` when negative. Recompute the whole chain (Linux
+`sha256sum`; on macOS use `shasum -a 256` instead):
 
 ```sh
 psql "$REPORT_DATABASE_URL" -At -F ' ' -c \
@@ -86,6 +92,7 @@ still holds.
    `created_at` inside the closed month after the close (a back-dated insert). Compare with the
    month's `report_runs` closing and `audit_log`. Escalate to the tech lead and Finance; never
    "fix" a close by editing it.
-3. `funder accounts hold X, wallets Y`: some user's debits exceeded what their credits held, or a
+3. `months close in order with no gap`: a month was missed; see "A missed month" above.
+4. `funder accounts hold X, wallets Y`: some user's debits exceeded what their credits held, or a
    user has entries but no wallet row. Run `cmd/reconcile`; it is a money bug.
-4. `has not ended`: the job ran early or `CLOSE_MONTH` names the current month; re-run later.
+5. `has not ended`: the job ran early or `CLOSE_MONTH` names the current month; re-run later.
