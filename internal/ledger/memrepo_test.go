@@ -132,9 +132,9 @@ func (m *memRepo) Wallet(_ context.Context, userID string, now time.Time) (ledge
 	}
 	w, ok := m.wallets[userID]
 	locked := 0
-	for _, e := range m.entries {
+	for i, e := range m.entries {
 		if e.UserID == userID && e.SpendableAfter != nil && e.SpendableAfter.After(now) {
-			locked += e.Amount
+			locked += e.Amount + m.takenBack(int64(i+1))
 		}
 	}
 	return w, locked, ok, nil
@@ -365,4 +365,32 @@ func (m *memRepo) InsertWriteOff(_ context.Context, w ledger.WriteOff) error {
 	}
 	m.writeOffs = append(m.writeOffs, w)
 	return nil
+}
+
+// takenBack is the (negative) sum of the take_back entries reversing entry id, as WalletWithLocked.
+func (m *memRepo) takenBack(id int64) int {
+	n := 0
+	for _, t := range m.entries {
+		if t.Type == ledger.TypeTakeBack && t.ReversesEntryID == id {
+			n += t.Amount
+		}
+	}
+	return n
+}
+
+func (m *memRepo) EarnToTakeBack(_ context.Context, earnKey, takeBackKey string) (ledger.Earned, bool, error) {
+	if err := m.fail("EarnToTakeBack"); err != nil {
+		return ledger.Earned{}, false, err
+	}
+	for i, e := range m.entries {
+		if e.RuleKey != earnKey {
+			continue
+		}
+		id := int64(i + 1)
+		taken := m.takenBack(id) != 0 || slices.ContainsFunc(m.writeOffs, func(w ledger.WriteOff) bool {
+			return w.UserID == e.UserID && w.Source == takeBackKey
+		})
+		return ledger.Earned{ID: id, Amount: e.Amount, FundedBy: e.FundedBy, SpendableAfter: e.SpendableAfter, TakenBack: taken}, true, nil
+	}
+	return ledger.Earned{}, false, nil
 }

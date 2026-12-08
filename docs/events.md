@@ -3,8 +3,9 @@
 The Python backend owns users, posts and reviews. When something that can move points happens, it
 tells this service through a **transactional outbox** and a **relay**. This file explains the
 contract; the machine-readable parts are in `contracts/` (`post.created` schema and test vectors in
-`contracts/upstream/core/`; the `user.banned` / `user.unbanned` / `user.earning_changed` schemas and
-vectors and the feed item in `contracts/events/`). Both sides change them in the same PR pair.
+`contracts/upstream/core/`; the `post.deleted` / `user.banned` / `user.unbanned` /
+`user.earning_changed` schemas and vectors and the feed item in `contracts/events/`). Both sides
+change them in the same PR pair.
 
 ```
 request handler ──(same DB transaction)──▶ posts row + points_outbox row
@@ -125,6 +126,8 @@ Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
 `outcome` for `post.created` is one of `awarded`, `phone_unverified`, `no_place_tag`,
 `no_new_media`, `caption_too_short`, `daily_post_limit`, `daily_cap_reached`, `already_processed`,
 `paused`, `user_banned`, `not_eligible`. A post that earns 0 is still a 200: the event was handled.
+For `post.deleted` it is `taken_back`, `not_earned`, `unlocked` or `already_processed` (§6), with a
+signed `amount` (0 or negative) and, when part of the take-back was written off, `written_off`.
 For `user.banned` / `user.unbanned` / `user.earning_changed` it is `applied` or `stale_version`
 (§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`.
 
@@ -157,7 +160,8 @@ Two layers, both inside the one write transaction:
    (`{source_type}:{source_id}:{type}:{user_id}:{seq}`, e.g. `post:p_123:earn:u_42:1`), plus
    `post_decisions` (PK `user_id, post_id`): a post is decided once. A later `post.created` for the
    same `post_id` under a new event id (e.g. after an edit) earns nothing, whether the first
-   decision qualified or not; it gets `already_processed`.
+   decision qualified or not; it gets `already_processed`. A post is taken back once
+   (`post:p_123:take_back:u_42:1`): a later `post.deleted` for it gets `already_processed`.
 
 User events (`user.banned`, `user.unbanned`, `user.earning_changed`) have no `rule_key`; instead the
 per-user **`version`** (T37) orders them: `user_status` and `earn_eligibility` each keep the highest
@@ -291,9 +295,51 @@ Effect (intent 0018):
   lock; the 1a voucher intent carries this.
 - Points earned before the change stay in the wallet.
 
+### `post.deleted` — live
+
+Sent when a published post is deleted (in the same transaction as the delete). Schema:
+`contracts/events/post.deleted.v1.schema.json` (intent 0032).
+
+```json
+{
+  "event_id": "5d2a9c7e-1f3b-4e6a-8c0d-9b4e2f7a1c50",
+  "type": "post.deleted",
+  "occurred_at": "2026-11-23T03:15:00Z",
+  "data": {
+    "post_id": "p_123",
+    "user_id": "u_42"
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `post_id` | required, non-empty; the Python `posts.id`, as sent in `post.created` |
+| `user_id` | required, non-empty; the post's author, as sent in `post.created` |
+| `occurred_at` | RFC 3339 with offset: when the post was deleted; same [5 min] / [7 days] window as `post.created`, otherwise 422 |
+
+Effect (Spec §3.1, Business §3 take-backs; one transaction under the wallet lock):
+
+- **`taken_back`**: the post earned an entry and was deleted (`occurred_at`) before the entry's
+  points unlocked ([7 × 24 h] after it was written). A `take_back` entry of the same amount
+  reverses it (`reverses_entry_id`, `rule_key` `post:{post_id}:take_back:{user_id}:1`), so those
+  points stop counting as locked. The balance never goes below 0: the part it no longer holds is
+  recorded once in `fraud_write_offs` and answered as `written_off`; `amount` is what was taken
+  (negative, 0 when nothing was left, then no `entry_id`). The pull feed shows a
+  `points.taken_back` item.
+- **`unlocked`**: deleted after the points unlocked: they stay, nothing is written.
+- **`not_earned`**: the post has no earn entry (it did not qualify, was refused, or is unknown).
+  When no `post.created` was processed for it yet (the relay does not keep order), the post is
+  recorded as decided (`post_decisions` outcome `post_deleted`, not qualified), so its late
+  `post.created` gets `already_processed` and is never paid.
+- **`already_processed`**: the post's points were already taken back (an earlier `post.deleted`
+  under another `event_id`); nothing moves again.
+- A ban, `can_earn: false` or an earn kill switch does not stop a take-back: they refuse earning,
+  and a take-back only removes what the post earned. Edits below the earned level (partial
+  take-back) are not handled yet.
+
 ### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
 
-- `post.deleted` — planned: take back the post's points (clamped at 0, rest to `fraud_write_offs`).
 - `review.approved` — planned: pay review points once a moderator approves.
 - `user.phone_verified` — planned: lets the service keep its own verified flag.
 - `vendor.staff_changed` — planned: who may redeem vouchers for a vendor.

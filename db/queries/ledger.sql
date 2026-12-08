@@ -103,8 +103,9 @@ SELECT NOT EXISTS (
 -- created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
-    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id,
+    reverses_entry_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT (rule_key) DO NOTHING
 RETURNING id;
 
@@ -215,6 +216,17 @@ ORDER BY entry_id;
 
 -- name: EntryByRuleKey :one
 SELECT id, amount FROM point_entries WHERE rule_key = $1;
+
+-- name: EarnToTakeBack :one
+-- post.deleted (intent 0032): the earn entry a take-back reverses, and whether it was already taken
+-- back: a take_back entry reversing it, or the write-off of a take-back clamped to nothing (it has
+-- no entry; its source is the take-back's rule_key).
+SELECT e.id, e.amount, e.funded_by, e.spendable_after,
+       (EXISTS (SELECT 1 FROM point_entries t WHERE t.reverses_entry_id = e.id AND t.type = 'take_back')
+        OR EXISTS (SELECT 1 FROM fraud_write_offs w
+                   WHERE w.user_id = e.user_id AND w.source = sqlc.arg(take_back_key)::text))::bool AS taken_back
+FROM point_entries e
+WHERE e.rule_key = sqlc.arg(earn_key)::text;
 
 -- name: WriteOffBySource :one
 -- PostEntry's write-off for one take-back: source is the take-back's rule_key.

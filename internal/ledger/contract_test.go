@@ -21,9 +21,14 @@ func TestUpstreamPostCreatedVectors(t *testing.T) {
 	runVectors(t, "../../contracts/upstream/core/events/vectors/post.created.*.json", 4)
 }
 
-// The user event vectors (contracts/events) must be accepted or refused exactly as they say.
+// The user event and post.deleted vectors (contracts/events) must be accepted or refused exactly as
+// they say.
 func TestUserEventVectors(t *testing.T) {
 	runVectors(t, "../../contracts/events/vectors/user.*.json", 10)
+}
+
+func TestPostDeletedVectors(t *testing.T) {
+	runVectors(t, "../../contracts/events/vectors/post.deleted.*.json", 3)
 }
 
 // runVectors sends each vector ({"expect", "event"}) through HandleEvent on an empty ledger.
@@ -60,14 +65,18 @@ func runVectors(t *testing.T, glob string, minFiles int) {
 	}
 }
 
-// Each user event schema names its type and lists exactly the fields of ledger.UserEvent, all
-// required.
+// Each schema this service owns as a consumer names its type and lists exactly the fields of its
+// payload struct, all required.
 func TestUserEventSchemasMatchPayload(t *testing.T) {
-	b, _ := json.Marshal(ledger.UserEvent{})
-	var data map[string]any
-	_ = json.Unmarshal(b, &data)
-	want := slices.Sorted(maps.Keys(data))
-	for _, typ := range []string{ledger.EventUserBanned, ledger.EventUserUnbanned} {
+	for typ, payload := range map[string]any{
+		ledger.EventUserBanned:   ledger.UserEvent{},
+		ledger.EventUserUnbanned: ledger.UserEvent{},
+		ledger.EventPostDeleted:  ledger.PostDeleted{},
+	} {
+		b, _ := json.Marshal(payload)
+		var data map[string]any
+		_ = json.Unmarshal(b, &data)
+		want := slices.Sorted(maps.Keys(data))
 		t.Run(typ, func(t *testing.T) {
 			raw, err := os.ReadFile("../../contracts/events/" + typ + ".v1.schema.json") //nolint:gosec // repo file named by a constant
 			if err != nil {

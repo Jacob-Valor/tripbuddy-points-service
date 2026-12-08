@@ -72,6 +72,16 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Bad `user_id` / `can_earn` / `reason` / `version` → 422; a failed write or read rolls back | `TestEarningEventRejects`, `TestEarningEventRepoFailureRollsBack` (`internal/ledger`) |
 | Schema and vectors match the payload and the real validation; the OpenAPI outcome enum lists every outcome | `TestEarningEventSchemaMatchesPayload`, `TestUserEventVectors`, `TestEventOutcomeEnumMatchesConstants` (`internal/ledger`) |
 
+## Post deleted take-back (intent 0032, Spec §3.1)
+
+| Path / rule | Proven by |
+|---|---|
+| Signed `post.created` then `post.deleted` → `taken_back` −10, a `take_back` entry reversing the earn entry, wallet 0 with nothing locked; redelivery replays; a second `post.deleted` → `already_processed`, nothing moves (rule 3) | `TestHTTPPostDeletedTakesBack` (integration), `TestPostDeletedRule`, `TestPostDeletedTakesNothingTwice` (`internal/ledger`) |
+| A take-back the balance no longer holds clamps at 0 and writes off the rest once, also when clamped to nothing; funder accounts (shadow on) still equal the wallet (rule 2) | `TestHTTPPostDeletedClampsAndWritesOffOnce` (integration), `TestPostDeletedRule`, `TestPostDeletedTakesNothingTwice`, `TestPostDeletedShadowAndLocked` (`internal/ledger`) |
+| Deleted after the points unlocked → `unlocked`, points stay; no earn entry → `not_earned`; a ban does not stop a take-back | `TestPostDeletedRule` (`internal/ledger`) |
+| `post.deleted` before its `post.created` decides the post; the late `post.created` earns nothing | `TestHTTPPostDeletedBeforeCreated` (integration), `TestPostDeletedBeforeCreated` (`internal/ledger`) |
+| Bad `post_id` / `user_id` → 422; a failed write rolls back and the retry takes back once; schema and vectors match the payload and the real validation | `TestPostDeletedRejects`, `TestPostDeletedFailureRollsBack`, `TestUserEventSchemasMatchPayload`, `TestPostDeletedVectors` (`internal/ledger`) |
+
 ## Kill switches (intent 0002)
 
 | Path / rule | Proven by |

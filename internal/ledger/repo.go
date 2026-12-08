@@ -71,6 +71,18 @@ type Tx interface {
 	// when nothing was.
 	PriorPosting(ctx context.Context, userID, ruleKey string) (p Posted, ok bool, err error)
 	InsertWriteOff(ctx context.Context, w WriteOff) error
+	// EarnToTakeBack returns the entry booked under earnKey and whether it was already taken back
+	// (a take_back reversing it, or a write-off under takeBackKey); ok is false when none exists.
+	EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (e Earned, ok bool, err error)
+}
+
+// Earned is an earn entry a take-back may reverse (post.deleted, intent 0032).
+type Earned struct {
+	ID             int64
+	Amount         int
+	FundedBy       string
+	SpendableAfter *time.Time
+	TakenBack      bool
 }
 
 type Wallet struct {
@@ -80,21 +92,22 @@ type Wallet struct {
 }
 
 type NewEntry struct {
-	UserID         string
-	Type           string
-	Category       string
-	Amount         int
-	RuleKey        string
-	ActionDay      time.Time
-	FundedBy       string
-	SpendableAfter *time.Time
-	Reason         string
-	SourceType     string
-	SourceID       string
-	ApprovalID     string    // set when a second person approved (Spec §6 P1 rule); "" otherwise
-	PhoneID        string    // who, for the 1a anti-fraud checks (Spec B.1); "" when not sent
-	DeviceID       string    // app install id (Spec §3.0); "" when not sent
-	CreatedAt      time.Time // the transaction's write instant (Spec B.1 created_at)
+	UserID          string
+	Type            string
+	Category        string
+	Amount          int
+	RuleKey         string
+	ActionDay       time.Time
+	FundedBy        string
+	SpendableAfter  *time.Time
+	Reason          string
+	SourceType      string
+	SourceID        string
+	ApprovalID      string    // set when a second person approved (Spec §6 P1 rule); "" otherwise
+	ReversesEntryID int64     // the entry a take-back or refund corrects (money rule 1); 0 for none
+	PhoneID         string    // who, for the 1a anti-fraud checks (Spec B.1); "" when not sent
+	DeviceID        string    // app install id (Spec §3.0); "" when not sent
+	CreatedAt       time.Time // the transaction's write instant (Spec B.1 created_at)
 }
 
 type Entry struct {

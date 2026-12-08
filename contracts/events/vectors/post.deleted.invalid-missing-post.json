@@ -1,0 +1,11 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "5d2a9c7e-1f3b-4e6a-8c0d-9b4e2f7a1c50",
+    "type": "post.deleted",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42"
+    }
+  }
+}

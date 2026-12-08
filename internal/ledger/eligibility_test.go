@@ -243,6 +243,7 @@ func TestEventOutcomeEnumMatchesConstants(t *testing.T) {
 		earn.OutcomeCaptionTooShort, earn.OutcomeDailyPostLimit, earn.OutcomeDailyCapReached,
 		earn.OutcomeAlreadyProcessed, earn.OutcomePaused, earn.OutcomeUserBanned, earn.OutcomeNotEligible,
 		ledger.OutcomeApplied, ledger.OutcomeStaleVersion,
+		ledger.OutcomeTakenBack, ledger.OutcomeNotEarned, ledger.OutcomeUnlocked,
 	}))
 	if !slices.Equal(got, want) {
 		t.Errorf("EventResult.outcome enum %v, constants %v", got, want)
