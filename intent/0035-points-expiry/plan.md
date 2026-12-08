@@ -31,7 +31,7 @@ Status: draft. Accepted by: <tech lead>, <date>.
 
 ## Proof
 - `go test -count=1 ./internal/ledger ./internal/platform/config ./internal/platform/pgutil ./cmd/expire`
-  (unit: Lao boundary, inactive vs active, zero balance, idempotent rerun and seq 2, dry run, cap,
+  (unit: Lao boundary, month ends clamped (29 Feb, 31 Mar), inactive vs active, zero balance, idempotent rerun and seq 2, dry run, cap,
   re-check under lock, refusal on mismatch, shadow emptied; Postgres: dry run, applied twice,
   wallets 0, funder accounts 0, reconcile and funder reconcile clean).
 - `make check`; cover-check floors for `./internal/earn ./internal/ledger`; `make plan-sync`.

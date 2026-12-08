@@ -36,7 +36,11 @@ func ExpiryRuleKey(userID string, seq int) string {
 // date that ends the window. Whole Lao dates count: activity on Lao date D expires on the run of
 // Lao date D + months (so "≥ [12] months ago", Spec B.2, by the Lao calendar, money rule 6).
 func ExpiryCutoff(now time.Time, months int) (cutoff, windowEnd time.Time) {
-	end := earn.LaoMidnight(now).AddDate(0, -months, 0)
+	// Same day months back, clamped to that month's last day: AddDate would roll 29 Feb to 1 Mar
+	// and expire a day early.
+	y, m, d := now.In(earn.Lao).Date()
+	first := time.Date(y, m-time.Month(months), 1, 0, 0, 0, 0, earn.Lao)
+	end := time.Date(first.Year(), first.Month(), min(d, first.AddDate(0, 1, -1).Day()), 0, 0, 0, 0, earn.Lao)
 	return end.AddDate(0, 0, 1).UTC(), earn.LaoDay(end)
 }
 

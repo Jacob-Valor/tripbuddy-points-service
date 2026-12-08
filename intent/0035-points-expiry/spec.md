@@ -5,7 +5,9 @@ Status: draft. Skills applied: ledger-money-rules, write-intent.
 1. **Who expires.** A user expires when `wallets.balance > 0` and the Lao date of
    `wallets.last_activity_at` is on or before the run's Lao date minus [12] months
    (`EXPIRY_INACTIVE_MONTHS`, Spec Appendix A; Spec B.2 "≥ [12] months ago"; money rule 6). In UTC:
-   `last_activity_at < cutoff`, cutoff = Lao midnight starting (run's Lao date − 12 months + 1 day).
+   `last_activity_at < cutoff`, cutoff = Lao midnight starting (window end + 1 day); window end = the
+   run's Lao day N months back, clamped to that month's last day (29 Feb 2028 → 28 Feb 2027;
+   activity 29 Feb 2028 expires 1 Mar 2029), so expiry is never early.
 2. **What expires.** The whole balance, read under the wallet lock (Spec B.2), as one `expiry` entry
    with amount `-balance`, `category` NULL, `funded_by` `tripbuddy`, `source_type` `wallet`,
    `source_id` the user, `rule_key` `wallet:{user}:expiry:{user}:{seq}` where `seq` = the user's

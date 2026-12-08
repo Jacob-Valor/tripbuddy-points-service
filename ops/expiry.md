@@ -4,7 +4,7 @@
 `wallets.last_activity_at` is [12] months ago or more loses the **whole balance** in one `expiry`
 entry. Activity is earn, spend, refund and admin credit (money rule 9); take-backs, admin debits and
 expiry itself do not move `last_activity_at`. Months count by **Lao date**: activity on Lao date D
-expires on the run of Lao date D + 12 months (`EXPIRY_INACTIVE_MONTHS`).
+expires on the run of Lao date D + 12 months (`EXPIRY_INACTIVE_MONTHS`); the window end is the same day N months back, clamped to that month's last day (a 29 Feb 2028 run ends at 28 Feb 2027; activity on 29 Feb 2028 expires on 1 Mar 2029), so expiry is never early.
 
 For each candidate (`balance > 0`, `last_activity_at` before the cutoff, by `user_id`) the job opens
 one transaction, locks the wallet, re-reads `last_activity_at` and the locked points, and skips the

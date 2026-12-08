@@ -247,3 +247,34 @@ func TestExpiryOptionsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Month ends clamp to the last day of the earlier month, so expiry is never early.
+func TestExpiryCutoffMonthEnds(t *testing.T) {
+	for _, c := range []struct {
+		run    time.Time
+		months int
+		end    string
+	}{
+		{laoAt(2028, time.February, 29, 4), 12, "2027-02-28"},
+		{laoAt(2027, time.March, 31, 4), 1, "2027-02-28"},
+		{laoAt(2028, time.January, 31, 4), 12, "2027-01-31"},
+		{laoAt(2029, time.February, 28, 4), 12, "2028-02-28"},
+		{laoAt(2029, time.March, 1, 4), 12, "2028-03-01"},
+	} {
+		if _, end := ledger.ExpiryCutoff(c.run, c.months); end.Format(time.DateOnly) != c.end {
+			t.Errorf("run %v months %d: window end %v, want %s", c.run, c.months, end, c.end)
+		}
+	}
+	expires := func(activity, run time.Time) bool {
+		cutoff, _ := ledger.ExpiryCutoff(run, 12)
+		return activity.Before(cutoff)
+	}
+	jan31 := laoAt(2027, time.January, 31, 15)
+	if expires(jan31, laoAt(2028, time.January, 30, 4)) || !expires(jan31, laoAt(2028, time.January, 31, 4)) {
+		t.Error("activity 31 Jan 2027 must expire on 31 Jan 2028, not before")
+	}
+	feb29 := laoAt(2028, time.February, 29, 15)
+	if expires(feb29, laoAt(2029, time.February, 28, 4)) || !expires(feb29, laoAt(2029, time.March, 1, 4)) {
+		t.Error("activity 29 Feb 2028 must expire on 1 Mar 2029, not before")
+	}
+}
