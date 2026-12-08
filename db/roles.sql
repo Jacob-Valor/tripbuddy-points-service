@@ -52,6 +52,10 @@ GRANT SELECT, INSERT ON entry_moves TO points_app;
 GRANT SELECT, UPDATE ON account_slices TO points_app;
 GRANT SELECT, INSERT ON budget_draws TO points_app;
 GRANT SELECT ON v_account_mismatch TO points_app;
+-- Campaign earns (00028, intent 0037): an earn reads its campaign (FOR SHARE), draws a sponsor slice
+-- and appends its decision (append-only).
+GRANT SELECT ON campaigns TO points_app;
+GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
@@ -91,6 +95,8 @@ GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
 -- The staff wallet view's locked points subtract a take-back's write-off (intent 0032): read only.
 GRANT SELECT ON fraud_write_offs TO points_admin;
+-- Campaign summaries (intent 0037) read the decisions.
+GRANT SELECT ON campaign_decisions TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 
 -- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It

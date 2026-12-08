@@ -10,7 +10,7 @@ import (
 )
 
 func campaign(account string) issue.NewCampaign {
-	return issue.NewCampaign{SponsorAccount: account, Activity: "post", QuotaPerUserDay: 20,
+	return issue.NewCampaign{SponsorAccount: account, Activity: "post", QuotaPerUserDay: 20, PointsPerAction: 5,
 		StartsAt: at, EndsAt: at.Add(30 * 24 * time.Hour), CreatedBy: "bd_a"}
 }
 
@@ -26,6 +26,8 @@ func TestCreateCampaignChecks(t *testing.T) {
 		"ends before":      func(n *issue.NewCampaign) { n.EndsAt = n.StartsAt },
 		"no start":         func(n *issue.NewCampaign) { n.StartsAt = time.Time{} },
 		"no creator":       func(n *issue.NewCampaign) { n.CreatedBy = "" },
+		"no points":        func(n *issue.NewCampaign) { n.PointsPerAction = 0 },
+		"points > quota":   func(n *issue.NewCampaign) { n.PointsPerAction = n.QuotaPerUserDay + 1 },
 		"not an account":   func(n *issue.NewCampaign) { n.SponsorAccount = "s_cola" },
 		"user account key": func(n *issue.NewCampaign) { n.SponsorAccount = "user:noy:sponsor:s_cola" },
 	} {
@@ -44,6 +46,12 @@ func TestCreateCampaignChecks(t *testing.T) {
 	}
 	if list, err := s.Campaigns(ctx, issue.CampaignActive); err != nil || len(list) != 1 {
 		t.Errorf("list = %+v %v", list, err)
+	}
+	if c.PointsPerAction != 5 {
+		t.Errorf("points_per_action = %d", c.PointsPerAction)
+	}
+	if _, err := s.CampaignView(ctx, "nope"); code(err) != "NOT_FOUND" {
+		t.Errorf("unknown campaign view: %v", err)
 	}
 }
 

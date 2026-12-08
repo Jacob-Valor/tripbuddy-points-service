@@ -30,13 +30,14 @@ const MaxQuotaPerUserDay = 10_000
 var activityRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // Campaign pays users from one sponsor account for one activity, at most QuotaPerUserDay points per
-// user per Lao day (the campaign earn that pays it is a later producer). Ending it asks for the
+// user per Lao day, PointsPerAction per completed activity (campaign.activity_completed, intent 0037). Ending it asks for the
 // refund of what the sponsor account still holds (RefundIDs: one request per MaxAmount points).
 type Campaign struct {
 	ID              string     `json:"id"`
 	SponsorAccount  string     `json:"sponsor_account"`
 	Activity        string     `json:"activity"`
 	QuotaPerUserDay int        `json:"quota_per_user_day"`
+	PointsPerAction int        `json:"points_per_action,omitempty"` // 0: made before campaign earns, pays nothing
 	StartsAt        time.Time  `json:"starts_at"`
 	EndsAt          time.Time  `json:"ends_at"`
 	Status          string     `json:"status"`
@@ -52,9 +53,25 @@ type NewCampaign struct {
 	SponsorAccount  string
 	Activity        string
 	QuotaPerUserDay int
+	PointsPerAction int
 	StartsAt        time.Time
 	EndsAt          time.Time
 	CreatedBy       string
+}
+
+// CampaignView is GET /campaigns/{id}: the campaign and what it has paid and refused (intent 0037).
+type CampaignView struct {
+	Campaign
+	Summary CampaignSummary `json:"summary"`
+}
+
+// CampaignSummary counts a campaign's decisions: points and users paid, refused actions per
+// outcome, and what its sponsor account holds now.
+type CampaignSummary struct {
+	PaidPoints     int            `json:"paid_points"`
+	PaidUsers      int            `json:"paid_users"`
+	Refused        map[string]int `json:"refused"`
+	SponsorBalance int            `json:"sponsor_balance"`
 }
 
 // Ended is what ending a campaign did: the campaign as stored and the refund requests it made,
@@ -102,13 +119,15 @@ func (s *Service) CreateCampaign(ctx context.Context, n NewCampaign) (Campaign, 
 		return Campaign{}, apperr.Validation("activity must be lower-case letters, digits and _ (1-64), starting with a letter")
 	case n.QuotaPerUserDay <= 0 || n.QuotaPerUserDay > MaxQuotaPerUserDay:
 		return Campaign{}, apperr.Validation(fmt.Sprintf("quota_per_user_day must be from 1 to %d", MaxQuotaPerUserDay))
+	case n.PointsPerAction <= 0 || n.PointsPerAction > n.QuotaPerUserDay:
+		return Campaign{}, apperr.Validation("points_per_action must be from 1 to quota_per_user_day")
 	case n.StartsAt.IsZero() || !n.EndsAt.After(n.StartsAt):
 		return Campaign{}, apperr.Validation("ends_at must be after starts_at")
 	case n.CreatedBy == "":
 		return Campaign{}, apperr.Validation("creator is required")
 	}
 	now := s.now().UTC()
-	c := Campaign{SponsorAccount: acct.String(), Activity: n.Activity, QuotaPerUserDay: n.QuotaPerUserDay,
+	c := Campaign{SponsorAccount: acct.String(), Activity: n.Activity, QuotaPerUserDay: n.QuotaPerUserDay, PointsPerAction: n.PointsPerAction,
 		StartsAt: n.StartsAt.UTC(), EndsAt: n.EndsAt.UTC(), Status: CampaignActive, CreatedBy: n.CreatedBy, CreatedAt: now}
 	// A stale pending refund is expired first, so it does not block.
 	if err := s.expireStale(ctx); err != nil {
@@ -204,6 +223,15 @@ func RefundChunks(points int) []int {
 // Campaigns lists campaigns newest first, optionally of one status.
 func (s *Service) Campaigns(ctx context.Context, status string) ([]Campaign, error) {
 	return s.repo.Campaigns(ctx, status, MaxListLimit)
+}
+
+// CampaignView returns one campaign with its summary.
+func (s *Service) CampaignView(ctx context.Context, id string) (CampaignView, error) {
+	v, ok, err := s.repo.CampaignView(ctx, id)
+	if err == nil && !ok {
+		err = errNoCampaign
+	}
+	return v, err
 }
 
 func campaignEntry(c Campaign, actor, action, reason string, before *Campaign, at time.Time) audit.Entry {

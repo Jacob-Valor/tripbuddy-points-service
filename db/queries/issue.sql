@@ -59,8 +59,8 @@ WHERE a.kind IN ('budget', 'sponsor')
 ORDER BY a.id;
 
 -- name: InsertCampaign :one
-INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, points_per_action, starts_at, ends_at, status, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)
 RETURNING *;
 
 -- name: LockCampaign :one
@@ -86,3 +86,19 @@ FROM campaigns c
 WHERE (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status))
 ORDER BY c.created_at DESC, c.id
 LIMIT sqlc.arg(row_limit)::int;
+
+-- name: GetCampaign :one
+SELECT c.*,
+       ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
+             WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
+FROM campaigns c
+WHERE c.id = $1;
+
+-- name: CampaignSummary :many
+-- Per outcome: how many actions, how many users and how many points (intent 0037 req. 10).
+SELECT outcome, count(*)::int AS actions, count(DISTINCT user_id)::int AS users, COALESCE(sum(amount), 0)::bigint AS points
+FROM campaign_decisions WHERE campaign_id = $1
+GROUP BY outcome ORDER BY outcome;
+
+-- name: AccountBalance :one
+SELECT COALESCE(sum(balance), 0)::bigint FROM account_slices WHERE account_id = $1;

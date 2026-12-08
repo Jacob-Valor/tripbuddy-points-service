@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "campaign.activity_completed.v1",
+  "title": "campaign.activity_completed v1 (tripbuddy-backend → points-service)",
+  "description": "Sent through the outbox, in the same transaction as the completion row, when a user completes one sponsor activity (game round, quest step, kiosk check-in; intent 0037). points-service pays the campaign's points_per_action from the sponsor account, at most quota_per_user_day per user per Lao day of occurred_at (rule_key campaign:{activity_id}:earn:{user_id}:1). Outcomes: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty; every one but already_processed decides (user_id, activity_id) for good, so it is never paid later. An unknown campaign_id, an activity other than the campaign's, or a campaign without points_per_action is 422 VALIDATION_ERROR (nothing stored). The backend does not send it for a user under 18",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "campaign.activity_completed"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the activity was completed; within 5 min ahead and 7 days behind the receiver. Its Lao day (Asia/Vientiane) is the quota day; it must fall in [starts_at, ends_at) of the campaign"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "campaign_id",
+        "activity",
+        "activity_id",
+        "user_id"
+      ],
+      "properties": {
+        "campaign_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The points service's campaign id (GET /api/v1/admin/campaigns)"
+        },
+        "activity": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "description": "Must equal the campaign's activity"
+        },
+        "activity_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The backend's id of this completion, unique per completed action"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Same value as the JWT sub"
+        },
+        "phone_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Optional, stored on the entry as for post.created"
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Optional app install id, stored on the entry"
+        }
+      }
+    }
+  }
+}

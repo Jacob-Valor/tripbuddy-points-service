@@ -100,6 +100,16 @@ func TestCampaignStatusesMatchTheCheck(t *testing.T) {
 	}
 }
 
+func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
+	sql := migration(t, "00028_campaign_earns.sql")
+	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, sql, "outcome"))
+	// The seeded switch must fit the key grammar, or the migration fails on a clean database.
+	if !regexp.MustCompile(killswitch.KeyPattern).MatchString(earn.RuleSwitchKey(earn.RuleSponsorActivity)) ||
+		!strings.Contains(sql, "'"+earn.RuleSwitchKey(earn.RuleSponsorActivity)+"', true") {
+		t.Errorf("%s is not seeded off within the key grammar", earn.RuleSwitchKey(earn.RuleSponsorActivity))
+	}
+}
+
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
 func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 	b, err := os.ReadFile("queries/report.sql")

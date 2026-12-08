@@ -1,0 +1,15 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "3b0d6c1e-8a1f-4d2e-9c55-1e2f4f3b8a77",
+    "type": "campaign.activity_completed",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "campaign_id": "6f1c2b7e-2d1a-4c55-8f0e-5b8f1d2a9c10",
+      "activity": "kiosk_checkin",
+      "user_id": "u_42",
+      "phone_id": "ph_9",
+      "device_id": "inst_77"
+    }
+  }
+}

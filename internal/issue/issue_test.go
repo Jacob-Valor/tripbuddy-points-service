@@ -62,6 +62,11 @@ func (m *mem) Campaigns(_ context.Context, status string, limit int) ([]issue.Ca
 	return out, nil
 }
 
+func (m *mem) CampaignView(_ context.Context, id string) (issue.CampaignView, bool, error) {
+	c, ok := m.camps[id]
+	return issue.CampaignView{Campaign: c, Summary: issue.CampaignSummary{SponsorBalance: m.balances[c.SponsorAccount]}}, ok, nil
+}
+
 func (m *mem) InTx(_ context.Context, fn func(issue.Tx) error) error {
 	t := &memTx{m: newMem()}
 	t.m.audits, t.m.seq = append([]audit.Entry(nil), m.audits...), m.seq

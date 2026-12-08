@@ -14,6 +14,9 @@ type Repo interface {
 	// Wallet reads a user's wallet and the points still locked at now in one statement (one
 	// snapshot); ok is false when the user has no wallet.
 	Wallet(ctx context.Context, userID string, now time.Time) (w Wallet, locked int, ok bool, err error)
+	// Campaign reads a campaign outside any transaction (event validation); ok is false when none
+	// has that id.
+	Campaign(ctx context.Context, id string) (Campaign, bool, error)
 }
 
 type Reader interface {
@@ -55,6 +58,7 @@ type AdjustmentTx interface {
 
 type Tx interface {
 	AdjustmentTx
+	CampaignTx
 	// InsertInboundEvent returns false when event_id was already received.
 	InsertInboundEvent(ctx context.Context, e InboundEvent) (bool, error)
 	// StoredInboundEvent returns the result and payload hash of an already received event.

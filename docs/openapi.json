@@ -202,6 +202,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "points_per_action": {
+            "description": "points per completed activity (intent 0037), at most quota_per_user_day; absent for a campaign made before campaign earns (it pays nothing)",
+            "minimum": 1,
+            "type": "integer"
+          },
           "quota_per_user_day": {
             "minimum": 1,
             "type": "integer"
@@ -262,6 +267,55 @@
         "enum": [
           "active",
           "ended"
+        ]
+      },
+      "CampaignView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Campaign"
+          },
+          {
+            "properties": {
+              "summary": {
+                "properties": {
+                  "paid_points": {
+                    "description": "points paid by awarded actions",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "paid_users": {
+                    "description": "users paid at least once",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "refused": {
+                    "additionalProperties": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "description": "decided actions per refusing outcome (paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty); absent outcomes had none",
+                    "type": "object"
+                  },
+                  "sponsor_balance": {
+                    "description": "what the sponsor account's slices hold now",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "paid_points",
+                  "paid_users",
+                  "refused",
+                  "sponsor_balance"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "summary"
+            ],
+            "type": "object"
+          }
         ]
       },
       "Entry": {
@@ -395,7 +449,7 @@
             "type": "string"
           },
           "amount": {
-            "description": "Points moved, signed: positive for post.created, zero or negative for post.deleted",
+            "description": "Points moved, signed: positive for post.created and an awarded campaign.activity_completed, zero or negative for post.deleted",
             "type": "integer"
           },
           "duplicate": {
@@ -408,7 +462,7 @@
             "type": "string"
           },
           "outcome": {
-            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; user events: applied or stale_version",
+            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; user events: applied or stale_version",
             "enum": [
               "awarded",
               "phone_unverified",
@@ -425,7 +479,11 @@
               "stale_version",
               "taken_back",
               "not_earned",
-              "unlocked"
+              "unlocked",
+              "campaign_ended",
+              "outside_window",
+              "daily_quota_reached",
+              "sponsor_empty"
             ],
             "type": "string"
           },
@@ -1695,6 +1753,12 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "points_per_action": {
+                    "description": "points per completed activity, at most quota_per_user_day",
+                    "maximum": 10000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
                   "quota_per_user_day": {
                     "maximum": 10000,
                     "minimum": 1,
@@ -1713,6 +1777,7 @@
                   "sponsor_account",
                   "activity",
                   "quota_per_user_day",
+                  "points_per_action",
                   "starts_at",
                   "ends_at"
                 ],
@@ -1812,6 +1877,99 @@
               }
             },
             "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/campaigns/{id}": {
+      "get": {
+        "description": "Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037).",
+        "operationId": "getCampaign",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/CampaignView"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3355,7 +3513,7 @@
     },
     "/internal/v1/events": {
       "post": {
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed and campaign.activity_completed in contracts/events/",
         "operationId": "postEvent",
         "parameters": [
           {
@@ -3404,6 +3562,9 @@
                   },
                   {
                     "$ref": "../contracts/events/user.earning_changed.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/campaign.activity_completed.v1.schema.json"
                   }
                 ]
               }

@@ -644,6 +644,11 @@
             "type": "integer",
             "minimum": 1
           },
+          "points_per_action": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "points per completed activity (intent 0037), at most quota_per_user_day; absent for a campaign made before campaign earns (it pays nothing)"
+          },
           "starts_at": {
             "type": "string",
             "format": "date-time"
@@ -700,6 +705,55 @@
             "description": "pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing"
           }
         }
+      },
+      "CampaignView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Campaign"
+          },
+          {
+            "type": "object",
+            "required": [
+              "summary"
+            ],
+            "properties": {
+              "summary": {
+                "type": "object",
+                "required": [
+                  "paid_points",
+                  "paid_users",
+                  "refused",
+                  "sponsor_balance"
+                ],
+                "properties": {
+                  "paid_points": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "points paid by awarded actions"
+                  },
+                  "paid_users": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "users paid at least once"
+                  },
+                  "refused": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "description": "decided actions per refusing outcome (paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty); absent outcomes had none"
+                  },
+                  "sponsor_balance": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "what the sponsor account's slices hold now"
+                  }
+                }
+              }
+            }
+          }
+        ]
       }
     }
   },
@@ -2674,6 +2728,7 @@
                   "sponsor_account",
                   "activity",
                   "quota_per_user_day",
+                  "points_per_action",
                   "starts_at",
                   "ends_at"
                 ],
@@ -2691,6 +2746,12 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 10000
+                  },
+                  "points_per_action": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000,
+                    "description": "points per completed activity, at most quota_per_user_day"
                   },
                   "starts_at": {
                     "type": "string",
@@ -2789,6 +2850,94 @@
           },
           "409": {
             "description": "CAMPAIGN_RUNNING (the sponsor account already has an active campaign), REFUND_PENDING (a refund of the sponsor account waits for its decision)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/campaigns/{id}": {
+      "get": {
+        "operationId": "getCampaign",
+        "description": "Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/CampaignView"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {
