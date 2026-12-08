@@ -247,6 +247,64 @@ func TestEndSlicesSpreadConcurrentSpends(t *testing.T) {
 	assertEndAccountsAddUp(t)
 }
 
+// TestEndSliceRefundsDoNotDeadlock: 16 refunds race on one end account, one per home slice. Half
+// of the home slices hold the refund, half do not, so the short ones level the fullest slices (the
+// other racers' homes) while those racers take their own: every refund needs the slices another
+// one is changing. Every refund is booked (a deadlock, 40P01, would refuse A's refund as 503
+// SERVICE_BUSY; the home-slice-first fast path failed this way) and what the slices lost plus the
+// new gaps is exactly what was refunded, round after round.
+func TestEndSliceRefundsDoNotDeadlock(t *testing.T) {
+	requireDB(t)
+	shadowOn(t)
+	repo, svc := appLedger(t, ledger.Slices, t0)
+	userOn := func(slice int) string { // a fresh user whose home slice is slice
+		for {
+			if u := user(t); ledger.HomeSlice(u) == slice {
+				return u
+			}
+		}
+	}
+	for range 20 {
+		refund := 1
+		for _, b := range endSlices(t, "end:redeemed") {
+			refund = max(refund, b+1) // no slice holds a refund yet
+		}
+		racers := make([]string, ledger.Slices)
+		for s := range racers {
+			racers[s] = userOn(s)
+			if s%2 == 0 { // an even home slice gets one refund's worth: it holds its racer's refund
+				feeder := userOn(s)
+				mustPostAs(t, repo, svc, tbEarn(feeder, feeder+":game:1", refund))
+				mustPostAs(t, repo, svc, spendEntry(feeder, feeder+":voucher:1", refund))
+			}
+		}
+		held, gaps := total(endSlices(t, "end:redeemed")), endGapSum(t, "end:redeemed")
+		var wg sync.WaitGroup
+		gate := make(chan struct{})
+		errs := make(chan error, len(racers))
+		for _, u := range racers {
+			wg.Go(func() {
+				<-gate
+				_, err := postAs(repo, svc, credit(u, ledger.TypeRefund, u+":refund:1", refund))
+				errs <- err
+			})
+		}
+		close(gate)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("refund refused: %v", err)
+			}
+		}
+		taken := held - total(endSlices(t, "end:redeemed"))
+		if missing := endGapSum(t, "end:redeemed") - gaps; taken+missing != len(racers)*refund {
+			t.Fatalf("slices gave %d and gaps record %d, want %d refunded", taken, missing, len(racers)*refund)
+		}
+	}
+	assertEndAccountsAddUp(t)
+}
+
 // TestEndSliceGapsAreAppendOnly: UPDATE, DELETE and TRUNCATE are refused by the trigger; a gap is
 // for an end account only and always positive. Run in one transaction rolled back at the end, so
 // the shared database's end accounts still add up.

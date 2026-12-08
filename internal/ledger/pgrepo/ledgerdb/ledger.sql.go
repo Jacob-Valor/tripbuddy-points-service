@@ -410,26 +410,6 @@ func (q *Queries) DebitEndSlice(ctx context.Context, arg DebitEndSliceParams) er
 	return err
 }
 
-const debitEndSliceIfHeld = `-- name: DebitEndSliceIfHeld :execrows
-UPDATE account_slices SET balance = balance - $1::bigint, updated_at = now()
-WHERE account_id = $2::text AND slice = $3::smallint AND balance >= $1::bigint
-`
-
-type DebitEndSliceIfHeldParams struct {
-	Amount    int64
-	AccountID string
-	Slice     int16
-}
-
-// No row: the home slice does not hold the whole amount (the caller then locks every slice).
-func (q *Queries) DebitEndSliceIfHeld(ctx context.Context, arg DebitEndSliceIfHeldParams) (int64, error) {
-	result, err := q.db.Exec(ctx, debitEndSliceIfHeld, arg.Amount, arg.AccountID, arg.Slice)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const debitFunderAccount = `-- name: DebitFunderAccount :execrows
 UPDATE funder_accounts
 SET balance = balance - $4::int, updated_at = now()
@@ -1187,7 +1167,8 @@ type LockEndSlicesRow struct {
 	Balance int64
 }
 
-// A move out of an end account its home slice cannot give locks all 16 slices in slice order.
+// Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+// two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
 func (q *Queries) LockEndSlices(ctx context.Context, accountID string) ([]LockEndSlicesRow, error) {
 	rows, err := q.db.Query(ctx, lockEndSlices, accountID)
 	if err != nil {

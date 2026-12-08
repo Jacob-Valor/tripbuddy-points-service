@@ -336,13 +336,9 @@ ORDER BY entry_id;
 UPDATE account_slices SET balance = balance + sqlc.arg(amount)::bigint, updated_at = now()
 WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint;
 
--- name: DebitEndSliceIfHeld :execrows
--- No row: the home slice does not hold the whole amount (the caller then locks every slice).
-UPDATE account_slices SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
-WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint AND balance >= sqlc.arg(amount)::bigint;
-
 -- name: LockEndSlices :many
--- A move out of an end account its home slice cannot give locks all 16 slices in slice order.
+-- Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+-- two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
 SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE;
 
 -- name: DebitEndSlice :exec

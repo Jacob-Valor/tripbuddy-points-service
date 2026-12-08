@@ -460,11 +460,6 @@ func (t txRepo) CreditEndSlice(ctx context.Context, account string, slice, amoun
 	return t.q.CreditEndSlice(ctx, ledgerdb.CreditEndSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (HomeSlice)
 }
 
-func (t txRepo) DebitEndSliceIfHeld(ctx context.Context, account string, slice, amount int) (bool, error) {
-	n, err := t.q.DebitEndSliceIfHeld(ctx, ledgerdb.DebitEndSliceIfHeldParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (HomeSlice)
-	return n == 1, err
-}
-
 func (t txRepo) LockEndSlices(ctx context.Context, account string) ([ledger.Slices]int, error) {
 	var out [ledger.Slices]int
 	rows, err := t.q.LockEndSlices(ctx, account)

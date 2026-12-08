@@ -144,18 +144,20 @@ func TestShadowSpendCreditsOneEndSlice(t *testing.T) {
 	assertEndsReconcile(t, repo)
 }
 
+// TestShadowRefundTakesHomeSliceThenFullest: every move out of an end account locks its 16 slices
+// (never one slice first), then takes the home slice when it holds all of it, else the fullest.
 func TestShadowRefundTakesHomeSliceThenFullest(t *testing.T) {
 	repo := endRepo(t)
 	home := ledger.HomeSlice("noy")
 	mustPost(t, repo, spendOf("noy", "spend:1", 500))
 	mustPost(t, repo, refundOf("noy", "refund:1", 200))
-	if got := repo.ends["end:redeemed"][home]; got != 300 || repo.endLocks != 0 {
-		t.Fatalf("home slice %d after a 200 refund, locks %d; want 300 without locking all", got, repo.endLocks)
+	if got := repo.ends["end:redeemed"]; got[home] != 300 || sum(got) != 300 || repo.endLocks != 1 {
+		t.Fatalf("end:redeemed %v after a 200 refund, locks %d; want 300 left on the home slice, one lock of all 16", got, repo.endLocks)
 	}
 	// lee's points never reached the end in its own slice: the fullest slice (noy's) gives them.
 	lee := otherUser(t)
 	mustPost(t, repo, refundOf(lee, "refund:2", 100))
-	if got := repo.ends["end:redeemed"]; got[home] != 200 || sum(got) != 200 || repo.endLocks != 1 || len(repo.endGaps) != 0 {
+	if got := repo.ends["end:redeemed"]; got[home] != 200 || sum(got) != 200 || repo.endLocks != 2 || len(repo.endGaps) != 0 {
 		t.Fatalf("end:redeemed %v, locks %d, gaps %+v", got, repo.endLocks, repo.endGaps)
 	}
 	assertEndsReconcile(t, repo)
@@ -219,18 +221,23 @@ func TestShadowOffTouchesNoEndSlice(t *testing.T) {
 
 // One transaction per write: an end slice that cannot be written rolls the whole entry back.
 func TestEndSliceFailureRollsTheEntryBack(t *testing.T) {
-	for _, method := range []string{"CreditEndSlice", "DebitEndSliceIfHeld", "LockEndSlices", "InsertEndSliceGap"} {
+	for _, c := range []struct {
+		method string
+		refund int // 0: a spend of 500 (credit); else a refund from a slice holding 500
+	}{{"CreditEndSlice", 0}, {"LockEndSlices", 50}, {"DebitEndSlice", 50}, {"InsertEndSliceGap", 800}} {
 		repo := endRepo(t)
-		repo.failOn = method
 		e := spendOf("noy", "spend:1", 500)
-		if method != "CreditEndSlice" {
-			e = refundOf(otherUser(t), "refund:1", 50)
+		if c.refund > 0 {
+			mustPost(t, repo, e)
+			e = refundOf(otherUser(t), "refund:1", c.refund)
 		}
+		entries, held := len(repo.entries), sum(repo.ends["end:redeemed"])
+		repo.failOn = c.method
 		if _, err := postIn(repo, e); !errors.Is(err, errFail) {
-			t.Errorf("%s failing: %v", method, err)
+			t.Errorf("%s failing: %v", c.method, err)
 		}
-		if len(repo.entries) != 2 || len(repo.endGaps) != 0 || sum(repo.ends["end:redeemed"]) != 0 {
-			t.Errorf("%s failing left a write: entries %d gaps %+v", method, len(repo.entries), repo.endGaps)
+		if len(repo.entries) != entries || len(repo.endGaps) != 0 || sum(repo.ends["end:redeemed"]) != held {
+			t.Errorf("%s failing left a write: entries %d gaps %+v", c.method, len(repo.entries), repo.endGaps)
 		}
 	}
 }
