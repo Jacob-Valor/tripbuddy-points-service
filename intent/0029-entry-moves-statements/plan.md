@@ -4,7 +4,8 @@ Status: PR-a built; PR-b next (stacked on PR-a). Accepted by: <product owner>, <
 ## Files that change
 PR-a (`feature/c-entry-moves` → develop), as built:
 - `intent/0029-entry-moves-statements/{intent,spec,plan}.md`.
-- `db/migrations/00022_entry_moves.sql`: `entry_moves`, CHECKs, index `(funder, created_at)`,
+- `db/migrations/00022_entry_moves.sql`: `entry_moves`, CHECKs, index `(funder, created_at)`
+  `INCLUDE (amount, from_account, to_account)` (statements sum from the index; review of #56),
   append-only trigger (UPDATE, DELETE, TRUNCATE). `db/roles.sql`: `points_app` and `points_admin`
   SELECT, INSERT.
 - `db/queries/ledger.sql`: `InsertEntryMove`, `MoveMismatches` → `make sqlc` (`ledgerdb`; the other

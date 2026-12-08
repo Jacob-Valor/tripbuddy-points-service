@@ -51,7 +51,8 @@ PR-b, sponsor statements:
    A sponsor with no moves is all zeros (200), not 404: Finance asks for a month, not a row.
 
 ## Design
-- Migration 00022 `entry_moves` (+ index `(funder, created_at)` for statements, append-only
+- Migration 00022 `entry_moves` (+ index `(funder, created_at)` including amount and both accounts
+  for statements, append-only
   trigger function `entry_moves_append_only`). Grants: `points_app` and `points_admin` SELECT, INSERT
   (both post entries; reconcile runs as `points_app`; the statement route runs in `cmd/admin` as
   `points_admin`).

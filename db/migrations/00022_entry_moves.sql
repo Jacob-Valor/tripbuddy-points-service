@@ -32,8 +32,8 @@ CREATE TABLE entry_moves (
     CONSTRAINT entry_moves_rule_version CHECK ((rule_version IS NOT NULL) = (to_account = 'end:redeemed'))
 );
 
--- Sponsor statements read one funder's moves by time.
-CREATE INDEX entry_moves_funder_time_idx ON entry_moves (funder, created_at);
+-- Sponsor statements read one funder's moves by time; INCLUDE lets them sum from the index alone.
+CREATE INDEX entry_moves_funder_time_idx ON entry_moves (funder, created_at) INCLUDE (amount, from_account, to_account);
 
 -- +goose StatementBegin
 CREATE FUNCTION entry_moves_append_only() RETURNS trigger
