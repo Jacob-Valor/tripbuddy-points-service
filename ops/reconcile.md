@@ -93,3 +93,19 @@ accounts were opened while the switch was on and who was written while it was of
 before turning it on again the schema owner clears `funder_accounts` and `entry_moves` together
 (`ops/kill-switches.md`). Both are shadow data until reads move to C; clearing the moves also
 clears the sponsor statements built from them.
+
+### Budget and sponsor accounts (intent 0030)
+
+Every run (switch on or off) also checks, through the view `v_account_mismatch`, that each budget
+and sponsor account's 16 `account_slices` hold what the approved `issue_log` moved in minus out,
+minus the points earns drew (`budget_draws` with a slice). A difference logs `account mismatch`
+(account, expected, held) and exits 1 `budget and sponsor accounts disagree with the issue log`:
+slices changed outside an approval or a draw. Nothing users hold depends on them yet; the first
+action is turning `ledger.funder_shadow` off (earns stop drawing), then finding the write.
+
+Every check (wallets, accounts, and funder accounts and their moves while the switch is on) runs
+on each run even when an earlier one fails; the exit-1 error lists every failing check.
+
+`budget gap` lines (last 24 h) are earns no slice of their budget could pay (hard stop in C; A paid
+them). They are not a mismatch: nothing was drawn. Finance tops the budget up with an approved
+`reserve_topup` or `issue` request (staff API `/issues`).

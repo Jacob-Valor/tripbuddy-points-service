@@ -115,3 +115,40 @@ func ReconcileFunders(ctx context.Context, repo Repo, since time.Time) (FunderSu
 	}
 	return sum, nil
 }
+
+// AccountMismatch is a budget or sponsor account whose slices (Held) differ from the approved issue
+// log minus the earn draws (Expected).
+type AccountMismatch struct {
+	Account  string
+	Expected int64
+	Held     int64
+}
+
+// AccountSummary is the budget and sponsor accounts check of cmd/reconcile (intent 0030). It runs
+// whatever the shadow switch says: with it off no earn draws, so the slices must equal the issue log.
+type AccountSummary struct {
+	Mismatches []AccountMismatch
+	// Gaps are earns since the cutoff that their budget could not pay (hard stop in C); logged for
+	// Finance, not a mismatch: nothing was drawn for them.
+	Gaps []BudgetDraw
+}
+
+func (s AccountSummary) OK() bool { return len(s.Mismatches) == 0 }
+
+// ReconcileAccounts compares every budget and sponsor account with the issue log and the draws in
+// one read-only snapshot. Gaps are those recorded at or after since.
+func ReconcileAccounts(ctx context.Context, repo Repo, since time.Time) (AccountSummary, error) {
+	var sum AccountSummary
+	err := repo.InSnapshot(ctx, func(r Reader) error {
+		var err error
+		if sum.Mismatches, err = r.AccountMismatches(ctx); err != nil {
+			return err
+		}
+		sum.Gaps, err = r.BudgetGaps(ctx, since)
+		return err
+	})
+	if err != nil {
+		return AccountSummary{}, err
+	}
+	return sum, nil
+}

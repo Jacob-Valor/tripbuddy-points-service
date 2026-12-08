@@ -100,8 +100,10 @@ type Account struct {
 	Balance int64  `json:"balance"`
 }
 
-// Tx is one database transaction: request rows, audit rows and account balances commit together.
+// Tx is one database transaction: request rows, campaigns, audit rows and account balances commit
+// together.
 type Tx interface {
+	CampaignTx
 	// EnsureSponsorAccount adds the point_accounts row of a sponsor account when it is missing.
 	EnsureSponsorAccount(ctx context.Context, id string) error
 	// Insert answers ErrUnknownAccount when an account the request names does not exist.
@@ -122,6 +124,7 @@ type Repo interface {
 	Get(ctx context.Context, id string) (Request, bool, error)
 	List(ctx context.Context, f Filter) ([]Request, error)
 	Accounts(ctx context.Context) ([]Account, error)
+	Campaigns(ctx context.Context, status string, limit int) ([]Campaign, error)
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 }
 

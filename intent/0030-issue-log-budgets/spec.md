@@ -33,10 +33,13 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
    nothing is read or written.
 8. (PR b) Campaigns: staff create one (`sponsor_account`, `activity`, `quota_per_user_day` > 0,
    `starts_at` < `ends_at`); at most one active campaign per sponsor account. Ending it records a
-   pending `refund` request of exactly the points the sponsor account holds at that moment
-   (none when it holds 0); a second person approves it like any refund.
-9. (PR b) `cmd/reconcile`: for every budget and sponsor account, sum of slices = approved issue log
-   in − out − points drawn by earns; any difference exits 1. Budget gaps of the last [24 h] are logged.
+   pending `refund` requests of exactly the points the sponsor account holds at that moment, at
+   most [10,000,000] each (more is split, so every campaign can end; none when it holds 0), linked
+   in `campaign_refunds`; a second person approves each like any refund. A campaign is not created
+   while a refund of its sponsor account is pending (409 `REFUND_PENDING`).
+9. (PR b) `cmd/reconcile`, on every run: for every budget and sponsor account, sum of slices =
+   approved issue log in − out − points drawn by earns (`budget_draws`); any difference exits 1.
+   Budget gaps of the last [24 h] are logged.
 
 ## Design
 - Module `internal/issue` (pure: `Prepare`, `Service`, `Deltas`; campaigns in PR b), `handler/`
@@ -50,7 +53,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
     `ALREADY_DECIDED`, `ISSUE_EXPIRED`, 422 `INSUFFICIENT_BALANCE`.
   - `GET /api/v1/admin/accounts` (`bp.read`): budgets and sponsor accounts with their balance.
   - (PR b) `GET /campaigns`, `POST /campaigns` (`bp.adjust`), `POST /campaigns/{id}/end`
-    (`bp.adjust`, `{reason}` → campaign + refund request; 409 `CAMPAIGN_ENDED`,
+    (`bp.adjust`, `{reason}` → campaign + refund requests; 409 `CAMPAIGN_ENDED`, `REFUND_PENDING`,
     `CAMPAIGN_RUNNING` for a second active campaign on one sponsor account).
 - Tables: 00024 `issue_log`, `account_balances` (one row per account, PR a); 00025
   `account_slices` replaces it (rows spread from the old balances; `account_balances` becomes a
