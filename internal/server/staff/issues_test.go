@@ -82,6 +82,9 @@ func TestIssueRoutes(t *testing.T) {
 		f.issues.listed == nil || *f.issues.listed != (issue.Filter{Status: "pending", AccountID: "budget:content", Limit: 7}) {
 		t.Errorf("list: %d %+v", status, f.issues.listed)
 	}
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/issues?status=open", "reader", ""); status != http.StatusUnprocessableEntity || errCode(env) != "VALIDATION_ERROR" {
+		t.Errorf("unknown status: %d %v", status, env)
+	}
 	if status, _ := call(t, h, http.MethodGet, "/api/v1/admin/issues?limit=x", "reader", ""); status != http.StatusUnprocessableEntity {
 		t.Errorf("bad limit: %d", status)
 	}

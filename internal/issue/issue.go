@@ -104,6 +104,7 @@ type Account struct {
 type Tx interface {
 	// EnsureSponsorAccount adds the point_accounts row of a sponsor account when it is missing.
 	EnsureSponsorAccount(ctx context.Context, id string) error
+	// Insert answers ErrUnknownAccount when an account the request names does not exist.
 	Insert(ctx context.Context, r Request) (Request, error)
 	Lock(ctx context.Context, id string) (Request, bool, error)
 	Decide(ctx context.Context, r Request) (Request, error)
@@ -135,6 +136,9 @@ func NewService(repo Repo, now func() time.Time) *Service {
 	}
 	return &Service{repo: repo, now: now}
 }
+
+// ErrUnknownAccount: a refund (or move) names a sponsor account no purchase has added.
+var ErrUnknownAccount = apperr.Validation("unknown sponsor account: record the sponsor's purchase (issue) first")
 
 var (
 	errNotFound         = apperr.New(apperr.NotFound, "NOT_FOUND", "issue request not found")
@@ -207,7 +211,9 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 	r.CreatedAt = s.now().UTC()
 	var out Request
 	err = s.repo.InTx(ctx, func(tx Tx) error {
-		if strings.HasPrefix(r.AccountID, "sponsor:") {
+		// Only a purchase adds a sponsor account; any other request names an existing account
+		// (Insert answers ErrUnknownAccount otherwise).
+		if r.Kind == KindIssue && strings.HasPrefix(r.AccountID, "sponsor:") {
 			if err := tx.EnsureSponsorAccount(ctx, r.AccountID); err != nil {
 				return err
 			}

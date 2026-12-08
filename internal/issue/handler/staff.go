@@ -8,7 +8,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -44,7 +46,12 @@ func (h Staff) List(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	list, err := h.Issues.List(r.Context(), issue.Filter{Status: q.Get("status"), AccountID: q.Get("account_id"), Limit: limit})
+	status := q.Get("status")
+	if status != "" && !slices.Contains(issue.Statuses, status) {
+		httpx.Fail(w, r, h.Log, apperr.Validation("status must be one of "+strings.Join(issue.Statuses, ", ")))
+		return
+	}
+	list, err := h.Issues.List(r.Context(), issue.Filter{Status: status, AccountID: q.Get("account_id"), Limit: limit})
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,9 @@ func (t *memTx) EnsureSponsorAccount(_ context.Context, id string) error {
 }
 
 func (t *memTx) Insert(_ context.Context, r issue.Request) (issue.Request, error) {
+	if strings.HasPrefix(r.AccountID, "sponsor:") && !t.m.sponsors[r.AccountID] { // the FK on point_accounts
+		return issue.Request{}, issue.ErrUnknownAccount
+	}
 	t.m.seq++
 	r.ID = fmt.Sprintf("r%d", t.m.seq)
 	t.m.reqs[r.ID] = r
@@ -247,6 +251,7 @@ func TestMovesNeverGoBelowZero(t *testing.T) {
 		return r
 	}
 	m.balances["budget:reserve"], m.balances["sponsor:s_cola"] = 100, 40
+	m.sponsors["sponsor:s_cola"] = true
 	topup := req(issue.NewRequest{Kind: issue.KindReserveTopup, AccountID: "budget:habit", Amount: 101})
 	refund := req(issue.NewRequest{Kind: issue.KindRefund, AccountID: "sponsor:s_cola", Amount: 41})
 	for _, id := range []string{topup.ID, refund.ID} {
@@ -349,5 +354,17 @@ func TestReadsExpireStaleRequests(t *testing.T) {
 	}
 	if _, err := s.Get(ctx, "nope"); code(err) != "NOT_FOUND" {
 		t.Errorf("unknown: %v", err)
+	}
+}
+
+// TestRefundOfAnUnknownSponsorIsRefused: only a purchase adds a sponsor account; a refund naming
+// one that does not exist is refused and adds nothing.
+func TestRefundOfAnUnknownSponsorIsRefused(t *testing.T) {
+	m, now := newMem(), at
+	s := svc(m, &now)
+	_, err := s.Request(context.Background(), issue.NewRequest{Kind: issue.KindRefund, AccountID: "sponsor:nobody", Amount: 5,
+		Reason: "refund unused", RequestedBy: "finance_a"})
+	if code(err) != "VALIDATION_ERROR" || m.sponsors["sponsor:nobody"] || len(m.reqs) != 0 || len(m.audits) != 0 {
+		t.Fatalf("err = %v, sponsors %v, requests %d", err, m.sponsors, len(m.reqs))
 	}
 }

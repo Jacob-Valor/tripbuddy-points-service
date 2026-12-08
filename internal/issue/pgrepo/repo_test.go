@@ -282,3 +282,25 @@ func TestListAndExpireOnPostgres(t *testing.T) {
 		t.Errorf("reject expired: %v", err)
 	}
 }
+
+// TestRefundOfAnUnknownSponsorOnPostgres: the FK refuses it as 422 and no account row appears.
+func TestRefundOfAnUnknownSponsorOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	sp := sponsor()
+	_, err := service().Request(ctx, issue.NewRequest{Kind: issue.KindRefund, AccountID: sp, Amount: 5, Reason: "refund unused", RequestedBy: "finance_a"})
+	if code(err) != "VALIDATION_ERROR" {
+		t.Fatalf("refund of an unknown sponsor: %v", err)
+	}
+	var n int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM point_accounts WHERE id = $1`, sp).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("account rows = %d %v", n, err)
+	}
+	// The LAK of a sponsor row is the points times 12, never another number.
+	buy := request(t, service(), issue.NewRequest{Kind: issue.KindIssue, AccountID: sp, Amount: 10})
+	_, err = pool.Exec(ctx, `INSERT INTO issue_log (kind, account_id, amount, lak_paid, reason, requested_by, created_at, status)
+		VALUES ('refund', $1, -10, 100, 'wrong price', 'a', now(), 'pending')`, buy.AccountID)
+	if code(err) != "23514" {
+		t.Fatalf("wrong refund lak_paid: %v", err)
+	}
+}

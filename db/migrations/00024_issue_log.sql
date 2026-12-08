@@ -49,7 +49,8 @@ CREATE TABLE issue_log (
         WHEN 'reclass' THEN amount > 0 AND from_account ~ '^budget:' AND from_account <> 'budget:reserve'
             AND account_id ~ '^budget:' AND account_id <> from_account
     END),
-    CONSTRAINT issue_log_lak CHECK (account_id ~ '^sponsor:' OR lak_paid = 0),
+    -- [12] LAK a sponsor point (issue.LAKPerSponsorPoint); only issue and refund reach a sponsor.
+    CONSTRAINT issue_log_lak CHECK (CASE WHEN account_id ~ '^sponsor:' THEN lak_paid = abs(amount::bigint) * 12 ELSE lak_paid = 0 END),
     -- approved_by of the design: the decider of an approved row, never its requester.
     CONSTRAINT issue_log_second_person CHECK (status NOT IN ('approved', 'rejected') OR decided_by <> requested_by),
     CONSTRAINT issue_log_withdrawn_by_requester CHECK (status <> 'withdrawn' OR decided_by = requested_by),

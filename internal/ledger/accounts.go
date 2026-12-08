@@ -41,7 +41,7 @@ const (
 	BudgetReserve = "reserve"
 )
 
-// The seven category budgets (design §2, intent 0030), seeded with the reserve by migration 00023.
+// The seven category budgets (design §2, intent 0030), seeded with the reserve by migration 00024.
 const (
 	BudgetWelcome = "welcome"
 	BudgetHabit   = "habit"
