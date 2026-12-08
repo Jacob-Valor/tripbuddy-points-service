@@ -345,6 +345,9 @@ Effect (Spec §3.1, Business §3 take-backs; one transaction under the wallet lo
 - `review.approved` — planned: pay review points once a moderator approves.
 - `user.phone_verified` — planned: lets the service keep its own verified flag.
 - `vendor.staff_changed` — planned: who may redeem vouchers for a vendor.
+- `campaign.activity_completed` — planned (intent 0037): pay a sponsor campaign's points per action
+  from the sponsor's account, at most its quota per user per Lao day; proposed payload in
+  `intent/0037-campaign-earns/spec.md` (needs a tripbuddy-backend producer).
 
 Do not enqueue a planned type until this service handles it; it would dead-letter.
 
