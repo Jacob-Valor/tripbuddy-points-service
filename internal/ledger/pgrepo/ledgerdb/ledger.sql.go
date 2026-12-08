@@ -375,6 +375,37 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (int64
 	return id, err
 }
 
+const insertEntryMove = `-- name: InsertEntryMove :exec
+INSERT INTO entry_moves (entry_id, seq, from_account, to_account, funder, amount, rule_version, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $8::smallint, $7)
+`
+
+type InsertEntryMoveParams struct {
+	EntryID     int64
+	Seq         int16
+	FromAccount string
+	ToAccount   string
+	Funder      string
+	Amount      int32
+	CreatedAt   pgtype.Timestamptz
+	RuleVersion pgtype.Int2
+}
+
+// One funder-account move of a ledger entry, written with it while the shadow is on (00022).
+func (q *Queries) InsertEntryMove(ctx context.Context, arg InsertEntryMoveParams) error {
+	_, err := q.db.Exec(ctx, insertEntryMove,
+		arg.EntryID,
+		arg.Seq,
+		arg.FromAccount,
+		arg.ToAccount,
+		arg.Funder,
+		arg.Amount,
+		arg.CreatedAt,
+		arg.RuleVersion,
+	)
+	return err
+}
+
 const insertFunderShadowGap = `-- name: InsertFunderShadowGap :exec
 INSERT INTO funder_shadow_gaps (entry_id, user_id, reason, missing) VALUES ($1, $2, $3, $4)
 `
@@ -597,6 +628,58 @@ func (q *Queries) LockWallet(ctx context.Context, userID string) (Wallet, error)
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const moveMismatches = `-- name: MoveMismatches :many
+WITH moved AS (
+    SELECT e.user_id, m.funder,
+           sum(CASE WHEN m.to_account LIKE 'user:%' THEN m.amount ELSE -m.amount END) AS net
+    FROM entry_moves m
+    JOIN point_entries e ON e.id = m.entry_id
+    GROUP BY e.user_id, m.funder
+), held AS (
+    SELECT user_id, funder, sum(balance) AS balance FROM funder_accounts GROUP BY user_id, funder
+)
+SELECT COALESCE(h.user_id, m.user_id)::text AS user_id, COALESCE(h.funder, m.funder)::text AS funder,
+       COALESCE(h.balance, 0)::int AS account_balance, COALESCE(m.net, 0)::int AS moves_net
+FROM held h
+FULL JOIN moved m ON m.user_id = h.user_id AND m.funder = h.funder
+WHERE COALESCE(h.balance, 0) <> COALESCE(m.net, 0)
+ORDER BY 1, 2
+`
+
+type MoveMismatchesRow struct {
+	UserID         string
+	Funder         string
+	AccountBalance int32
+	MovesNet       int32
+}
+
+// User funder accounts (user, funder; Lao days together) whose balance is not moves in minus moves
+// out. The user is the entry's; the user side of a move is the one starting with 'user:' (00022).
+func (q *Queries) MoveMismatches(ctx context.Context) ([]MoveMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, moveMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MoveMismatchesRow
+	for rows.Next() {
+		var i MoveMismatchesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Funder,
+			&i.AccountBalance,
+			&i.MovesNet,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const postDecidedBefore = `-- name: PostDecidedBefore :one

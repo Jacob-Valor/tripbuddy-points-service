@@ -474,3 +474,38 @@ func TestLockTimeoutIsBusy(t *testing.T) {
 		t.Fatalf("err = %v, want apperr.Busy", err)
 	}
 }
+
+// TestApprovedAdjustmentMovesInShadow: with ledger.funder_shadow on, an approved staff credit,
+// written as points_admin, moves budget:admin -> the user's TripBuddy account in its transaction
+// (intent 0029).
+func TestApprovedAdjustmentMovesInShadow(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	set := func(off bool) error {
+		_, err := owner.Exec(ctx, `UPDATE kill_switches SET off = $1 WHERE key = 'ledger.funder_shadow'`, off)
+		return err
+	}
+	if err := set(false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := set(true); err != nil {
+			t.Error(err)
+		}
+	})
+	u := user()
+	svc := services()
+	r, err := svc.Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, `SELECT count(*) FROM entry_moves m JOIN point_entries e ON e.id = m.entry_id
+		WHERE e.rule_key = $1 AND m.seq = 1 AND m.from_account = 'budget:admin' AND m.to_account = $2
+		  AND m.funder = 'tripbuddy' AND m.amount = 2000 AND m.rule_version IS NULL`,
+		"adjustment:"+r.ID, "user:"+u+":tripbuddy"); n != 1 {
+		t.Fatalf("moves of the approved credit = %d, want 1", n)
+	}
+}

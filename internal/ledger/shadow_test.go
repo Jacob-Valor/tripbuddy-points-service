@@ -52,8 +52,8 @@ func TestShadowOffTouchesNoFunderAccount(t *testing.T) {
 		_, err := svc.ApplyAdjustment(ctx, tx, ledger.Adjustment{ID: "a1", UserID: "noy", Amount: 5, Reason: "Correction"})
 		return err
 	})
-	if err != nil || len(repo.funders) != 0 || repo.wallets["noy"].Balance != 5 {
-		t.Fatalf("err %v, funders %+v, wallet %+v", err, repo.funders, repo.wallets["noy"])
+	if err != nil || len(repo.funders) != 0 || len(repo.moves) != 0 || repo.wallets["noy"].Balance != 5 {
+		t.Fatalf("err %v, funders %+v, moves %+v, wallet %+v", err, repo.funders, repo.moves, repo.wallets["noy"])
 	}
 }
 

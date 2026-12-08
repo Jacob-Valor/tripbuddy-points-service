@@ -97,13 +97,18 @@ func reconcileFunders(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) 
 		log.Warn("funder accounts mismatch", slog.String("user_id", m.UserID), slog.Int("wallet_balance", m.WalletBalance),
 			slog.Int("funder_balance", m.FunderBalance), slog.Int("negative_accounts", m.NegativeAccounts))
 	}
+	for _, m := range sum.MoveMismatches {
+		log.Warn("funder account moves mismatch", slog.String("user_id", m.UserID), slog.String("funder", m.Funder),
+			slog.Int("account_balance", m.AccountBalance), slog.Int("moves_net", m.MovesNet))
+	}
 	for _, g := range sum.Gaps {
 		log.Warn("funder shadow gap", slog.Int64("entry_id", g.EntryID), slog.String("user_id", g.UserID),
 			slog.String("reason", g.Reason), slog.Int("missing", g.Missing))
 	}
-	log.Info("reconcile funder accounts", slog.Int("mismatched_users", len(sum.Mismatches)), slog.Int("gaps", len(sum.Gaps)))
+	log.Info("reconcile funder accounts", slog.Int("mismatched_users", len(sum.Mismatches)),
+		slog.Int("mismatched_move_accounts", len(sum.MoveMismatches)), slog.Int("gaps", len(sum.Gaps)))
 	if !sum.OK() {
-		return fmt.Errorf("%w: %d users", errFunderMismatch, len(sum.Mismatches))
+		return fmt.Errorf("%w: %d users against the wallet, %d accounts against their moves", errFunderMismatch, len(sum.Mismatches), len(sum.MoveMismatches))
 	}
 	return nil
 }

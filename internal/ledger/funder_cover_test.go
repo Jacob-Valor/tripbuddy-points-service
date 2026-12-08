@@ -116,6 +116,8 @@ func TestPostEntryFailureRollsBackEverything(t *testing.T) {
 		{"CreditFunder", earnEntry("e", 5, ledger.FundedTripbuddy), func(m *memRepo) { delete(m.funders, "noy") }}, // opening
 		{"DebitFunder", debitEntry(ledger.TypeSpend, "s", 3), nil},
 		{"InsertShadowGap", debitEntry(ledger.TypeTakeBack, "tb", 3), func(m *memRepo) { m.funders["noy"][0].Balance = 0 }},
+		{"InsertEntryMoves", earnEntry("e", 5, ledger.FundedTripbuddy), nil},
+		{"InsertEntryMoves", debitEntry(ledger.TypeSpend, "s", 3), nil},
 	} {
 		repo := newMemRepo()
 		repo.shadow = true
@@ -129,9 +131,9 @@ func TestPostEntryFailureRollsBackEverything(t *testing.T) {
 			t.Errorf("%s: err %v, want errFail", c.failOn, err)
 		}
 		if len(repo.entries) != 1 || repo.wallets["noy"].Balance != 10 || len(repo.writeOffs) != 0 ||
-			funderSum(repo, "noy") != funders || len(repo.gaps) != 0 {
-			t.Errorf("%s: not rolled back: entries %d wallet %+v write-offs %d funders %d gaps %d",
-				c.failOn, len(repo.entries), repo.wallets["noy"], len(repo.writeOffs), funderSum(repo, "noy"), len(repo.gaps))
+			funderSum(repo, "noy") != funders || len(repo.gaps) != 0 || len(repo.moves) != 1 {
+			t.Errorf("%s: not rolled back: entries %d wallet %+v write-offs %d funders %d gaps %d moves %d",
+				c.failOn, len(repo.entries), repo.wallets["noy"], len(repo.writeOffs), funderSum(repo, "noy"), len(repo.gaps), len(repo.moves))
 		}
 	}
 }
