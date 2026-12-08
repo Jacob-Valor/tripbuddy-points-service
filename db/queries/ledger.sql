@@ -35,15 +35,24 @@ FOR UPDATE;
 -- name: WalletWithLocked :one
 -- GET /wallet in one statement: a statement reads one snapshot, so a concurrent earn cannot split
 -- the balance from the locked points. Locked = earn/refund entries still inside their lock window,
--- minus what was already taken back from each.
+-- minus what was already taken back from each: the take_back entries reversing it, plus the
+-- write-off of its take-back (intent 0032: the part the balance no longer held is gone too). That
+-- write-off's source is the entry's take-back rule_key, {source_type}:{source_id}:take_back:{user_id}:1
+-- (Spec B.1; earn.PostTakeBackRuleKey for posts).
 SELECT w.balance, w.last_activity_at,
-       (SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)
+       (SELECT COALESCE(sum(GREATEST(e.amount + COALESCE(tb.taken, 0) - COALESCE(wo.amount, 0), 0)), 0)
         FROM point_entries e
         LEFT JOIN LATERAL (
             SELECT sum(t.amount) AS taken
             FROM point_entries t
             WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
         ) tb ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(f.amount) AS amount
+            FROM fraud_write_offs f
+            WHERE f.user_id = e.user_id
+              AND f.source = e.source_type || ':' || e.source_id || ':take_back:' || e.user_id || ':1'
+        ) wo ON true
         WHERE e.user_id = w.user_id AND e.type IN ('earn', 'refund')
           AND e.spendable_after > sqlc.arg(now)::timestamptz)::int AS locked
 FROM wallets w
@@ -221,7 +230,7 @@ SELECT id, amount FROM point_entries WHERE rule_key = $1;
 -- post.deleted (intent 0032): the earn entry a take-back reverses, and whether it was already taken
 -- back: a take_back entry reversing it, or the write-off of a take-back clamped to nothing (it has
 -- no entry; its source is the take-back's rule_key).
-SELECT e.id, e.amount, e.funded_by, e.spendable_after,
+SELECT e.id, e.amount, e.action_day, e.funded_by, e.spendable_after,
        (EXISTS (SELECT 1 FROM point_entries t WHERE t.reverses_entry_id = e.id AND t.type = 'take_back')
         OR EXISTS (SELECT 1 FROM fraud_write_offs w
                    WHERE w.user_id = e.user_id AND w.source = sqlc.arg(take_back_key)::text))::bool AS taken_back

@@ -3,6 +3,7 @@ package ledger_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -106,7 +107,8 @@ func TestPostDeletedRule(t *testing.T) {
 			}
 			tb := repo.entries[*res.EntryID-1]
 			want := ledger.NewEntry{UserID: "u1", Type: ledger.TypeTakeBack, Amount: tc.amount, RuleKey: "post:p1:take_back:u1:1",
-				ActionDay: earn.LaoDay(tc.at), FundedBy: ledger.FundedTripbuddy, ReversesEntryID: 1, Reason: ledger.ReasonPostDeleted,
+				ActionDay: earn.LaoDay(tc.at), FundedBy: ledger.FundedTripbuddy, ReversesEntryID: 1, ReversesDay: earn.LaoDay(occurred),
+				Reason:     ledger.ReasonPostDeleted,
 				SourceType: ledger.SourcePost, SourceID: "p1", CreatedAt: tb.CreatedAt}
 			if tb != want {
 				t.Errorf("take-back entry\n got %+v\nwant %+v", tb, want)
@@ -266,4 +268,61 @@ func TestPostDeletedRejects(t *testing.T) {
 func isCode(err error, code string) bool {
 	be, ok := apperr.As(err)
 	return ok && be.Code == code
+}
+
+// adjust posts a staff adjustment of amount for u1 (credit or debit).
+func adjust(t *testing.T, repo *memRepo, key string, amount int) {
+	t.Helper()
+	mustPost(t, repo, ledger.NewEntry{UserID: "u1", Type: ledger.TypeAdmin, Category: ledger.CategoryAdmin, Amount: amount,
+		RuleKey: key, FundedBy: ledger.FundedTripbuddy, Reason: "Correction", SourceType: ledger.SourceAdjustment, SourceID: key})
+}
+
+// TestPostDeletedUnlocksWrittenOffPart: after a clamped take-back the written-off rest no longer
+// counts as locked either, so a later credit is spendable at once (spec req. 10).
+func TestPostDeletedUnlocksWrittenOffPart(t *testing.T) {
+	for _, debited := range []int{7, 10} {
+		t.Run(fmt.Sprintf("debited %d", debited), func(t *testing.T) {
+			repo := newMemRepo()
+			svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
+			earned(t, repo, svc)
+			adjust(t, repo, "a1", -debited)
+			if res := mustDelete(t, repo, "d1", "p1", deletedAt); res.WrittenOff != debited {
+				t.Fatalf("post.deleted = %+v", res)
+			}
+			adjust(t, repo, "a2", 20)
+			view, err := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return deletedAt.Add(time.Hour) }).
+				Wallet(context.Background(), "u1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.Balance != 20 || view.Locked != 0 || view.Spendable != 20 {
+				t.Errorf("wallet = %+v, want 20 spendable", view)
+			}
+		})
+	}
+}
+
+// TestPostDeletedShadowTakesItsOwnDay: with the shadow on, deleting the day-2 post takes its
+// points from the day-2 TripBuddy account, not the older day-1 one.
+func TestPostDeletedShadowTakesItsOwnDay(t *testing.T) {
+	repo := newMemRepo()
+	repo.shadow = true
+	day2 := occurred.Add(24 * time.Hour)
+	earned(t, repo, ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written }))
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return day2.Add(time.Minute) })
+	ev, raw := postEventAt("e2", "p2", 20, day2)
+	if res, err := svc.HandleEvent(context.Background(), ev, raw); err != nil || res.Amount != 10 {
+		t.Fatalf("day-2 post = %+v, %v", res, err)
+	}
+	if res := mustDelete(t, repo, "d2", "p2", day2.Add(time.Hour)); res.Amount != -10 {
+		t.Fatalf("post.deleted = %+v", res)
+	}
+	got := map[string]int{}
+	for _, b := range repo.funders["u1"] {
+		got[b.LaoDay.Format(time.DateOnly)] = b.Balance
+	}
+	want := map[string]int{earn.LaoDay(occurred).Format(time.DateOnly): 10, earn.LaoDay(day2).Format(time.DateOnly): 0}
+	if !maps.Equal(got, want) || len(repo.gaps) != 0 {
+		t.Errorf("funder accounts by day = %v (gaps %+v), want %v", got, repo.gaps, want)
+	}
 }

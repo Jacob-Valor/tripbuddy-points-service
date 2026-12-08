@@ -2,6 +2,7 @@ package pgrepo_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -130,5 +131,40 @@ func TestHTTPPostDeletedBeforeCreated(t *testing.T) {
 	}
 	if n := countRows(t, `SELECT count(*) FROM post_decisions WHERE user_id = $1 AND outcome = $2 AND NOT qualified`, u, ledger.DecisionDeleted); n != 1 {
 		t.Errorf("post_deleted decisions = %d, want 1", n)
+	}
+}
+
+// TestHTTPPostDeletedUnlocksWrittenOffPart: earn 10, staff −7, post.deleted (−3, 7 written off),
+// staff +20 → the wallet view shows 20 spendable: the written-off rest of the earn is not locked
+// any more (WalletWithLocked). Also when the take-back was clamped to nothing (staff −10).
+func TestHTTPPostDeletedUnlocksWrittenOffPart(t *testing.T) {
+	requireDB(t)
+	for _, debited := range []int{7, 10} {
+		t.Run(fmt.Sprintf("debited %d", debited), func(t *testing.T) {
+			u := user(t)
+			h := router(pool)
+			adjust := func(key string, amount int) {
+				postEntry(t, service(time.Now()), ledger.NewEntry{UserID: u, Type: ledger.TypeAdmin, Category: ledger.CategoryAdmin,
+					Amount: amount, RuleKey: u + key, FundedBy: ledger.FundedTripbuddy, Reason: "Correction",
+					SourceType: ledger.SourceAdjustment, SourceID: u + key})
+			}
+			if res := eventResult(t, h, signedPost(u, u+":c1", "p1", time.Now().Add(-time.Minute))); res.Amount != 10 {
+				t.Fatalf("post.created = %+v", res)
+			}
+			adjust(":adj:1", -debited)
+			if res := eventResult(t, h, signedDelete(u, u+":d1", "p1", time.Now())); res.Amount != debited-10 || res.WrittenOff != debited {
+				t.Fatalf("post.deleted = %+v", res)
+			}
+			adjust(":adj:2", 20)
+
+			w, env := do(t, h, walletGet(t, u))
+			var view ledger.WalletView
+			if err := json.Unmarshal(env.Data, &view); err != nil || w.Code != http.StatusOK {
+				t.Fatalf("wallet: %d %s (%v)", w.Code, w.Body, err)
+			}
+			if view.Balance != 20 || view.Locked != 0 || view.Spendable != 20 {
+				t.Errorf("wallet = %+v, want 20/0/20", view)
+			}
+		})
 	}
 }

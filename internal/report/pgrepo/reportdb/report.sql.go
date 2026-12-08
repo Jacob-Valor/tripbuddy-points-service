@@ -196,7 +196,8 @@ func (q *Queries) ReportFunders(ctx context.Context, t1 pgtype.Timestamptz) ([]R
 const reportMovement = `-- name: ReportMovement :one
 
 WITH e AS (
-    SELECT id, user_id, type, category, amount, spendable_after, created_at >= $1::timestamptz AS in_month
+    SELECT id, user_id, type, category, amount, spendable_after, source_type, source_id,
+           created_at >= $1::timestamptz AS in_month
     FROM point_entries
     WHERE created_at < $2::timestamptz
 ),
@@ -206,9 +207,18 @@ taken AS (
     WHERE type = 'take_back' AND reverses_entry_id IS NOT NULL AND created_at < $2::timestamptz
     GROUP BY reverses_entry_id
 ),
+written AS (
+    SELECT user_id, source, sum(amount) AS amount
+    FROM fraud_write_offs
+    WHERE created_at < $2::timestamptz
+    GROUP BY user_id, source
+),
 locked_user AS (
-    SELECT x.user_id, sum(greatest(x.amount - coalesce(k.taken, 0), 0)) AS locked
-    FROM e x LEFT JOIN taken k ON k.id = x.id
+    SELECT x.user_id, sum(greatest(x.amount - coalesce(k.taken, 0) - coalesce(w.amount, 0), 0)) AS locked
+    FROM e x
+    LEFT JOIN taken k ON k.id = x.id
+    LEFT JOIN written w ON w.user_id = x.user_id
+        AND w.source = x.source_type || ':' || x.source_id || ':take_back:' || x.user_id || ':1'
     WHERE x.type IN ('earn', 'refund') AND x.spendable_after > $2::timestamptz
     GROUP BY x.user_id
 ),
@@ -261,6 +271,8 @@ type ReportMovementRow struct {
 // Spec Appendix D.9 on this service's ledger (point_entries). t0/t1 are the Lao month's bounds as
 // instants (the caller passes them; Vientiane is UTC+7 with no DST).
 // D.9a: movement lines add up to closing; difference <> 0 means an unknown type or category.
+// The write-off of an entry's take-back (source = its take-back rule_key, Spec B.1) is gone from the
+// locked points too, as in WalletWithLocked (intent 0032).
 func (q *Queries) ReportMovement(ctx context.Context, arg ReportMovementParams) (ReportMovementRow, error) {
 	row := q.db.QueryRow(ctx, reportMovement, arg.T0, arg.T1)
 	var i ReportMovementRow

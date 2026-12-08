@@ -381,5 +381,6 @@ func (t txRepo) EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string)
 	if err != nil {
 		return ledger.Earned{}, false, err
 	}
-	return ledger.Earned{ID: e.ID, Amount: int(e.Amount), FundedBy: e.FundedBy, SpendableAfter: optTime(e.SpendableAfter), TakenBack: e.TakenBack}, true, nil
+	return ledger.Earned{ID: e.ID, Amount: int(e.Amount), ActionDay: e.ActionDay.Time, FundedBy: e.FundedBy,
+		SpendableAfter: optTime(e.SpendableAfter), TakenBack: e.TakenBack}, true, nil
 }

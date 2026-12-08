@@ -134,10 +134,23 @@ func (m *memRepo) Wallet(_ context.Context, userID string, now time.Time) (ledge
 	locked := 0
 	for i, e := range m.entries {
 		if e.UserID == userID && e.SpendableAfter != nil && e.SpendableAfter.After(now) {
-			locked += e.Amount + m.takenBack(int64(i+1))
+			locked += max(e.Amount+m.takenBack(int64(i+1))-m.writtenOff(e), 0)
 		}
 	}
 	return w, locked, ok, nil
+}
+
+// writtenOff is the write-off of entry e's take-back (source = its take-back rule_key), as
+// WalletWithLocked.
+func (m *memRepo) writtenOff(e ledger.NewEntry) int {
+	key := e.SourceType + ":" + e.SourceID + ":take_back:" + e.UserID + ":1"
+	n := 0
+	for _, w := range m.writeOffs {
+		if w.UserID == e.UserID && w.Source == key {
+			n += w.Amount
+		}
+	}
+	return n
 }
 
 func (m *memRepo) InsertInboundEvent(_ context.Context, e ledger.InboundEvent) (bool, error) {
@@ -390,7 +403,7 @@ func (m *memRepo) EarnToTakeBack(_ context.Context, earnKey, takeBackKey string)
 		taken := m.takenBack(id) != 0 || slices.ContainsFunc(m.writeOffs, func(w ledger.WriteOff) bool {
 			return w.UserID == e.UserID && w.Source == takeBackKey
 		})
-		return ledger.Earned{ID: id, Amount: e.Amount, FundedBy: e.FundedBy, SpendableAfter: e.SpendableAfter, TakenBack: taken}, true, nil
+		return ledger.Earned{ID: id, Amount: e.Amount, ActionDay: e.ActionDay, FundedBy: e.FundedBy, SpendableAfter: e.SpendableAfter, TakenBack: taken}, true, nil
 	}
 	return ledger.Earned{}, false, nil
 }

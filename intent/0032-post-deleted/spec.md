@@ -26,11 +26,17 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §3.1), writ
 7. Outcome `taken_back`: `amount` = what was taken (≤ 0, signed), `written_off` = the write-off
    (omitted when 0), `entry_id` when an entry was written, `rule_key`, `action_day`.
 8. A ban, `can_earn = false` or an earn kill switch does not stop the take-back.
-9. With `ledger.funder_shadow` on, the shadow takes the amount from the entry's own funder account
-   first, locked points included, clamped at what exists, a shortfall to `funder_shadow_gaps`
-   (`applyShadow` via `PostEntry`; intent 0028 req. 5). Off: no funder account is written.
-10. The wallet's locked points stop counting the taken-back amount (`WalletWithLocked` subtracts
-    take-backs that reverse an entry), so `spendable` is unchanged by the take-back.
+9. With `ledger.funder_shadow` on, the shadow takes the amount from the reversed entry's own
+   (funder, Lao day) account first, then that funder's other days oldest first, then the other
+   funders in spend order; locked points included, clamped at what exists, a shortfall to
+   `funder_shadow_gaps` (`applyShadow` via `PostEntry`, `TakeFirst` with the entry's day; intent
+   0028 req. 5). Off: no funder account is written.
+10. None of the reversed entry's points count as locked any more: locked = earn/refund amount −
+    take_backs reversing it − the write-off of its take-back (source = its take-back `rule_key`,
+    `{source_type}:{source_id}:take_back:{user_id}:1`), floored at 0, in both the wallet view
+    (`WalletWithLocked`) and the monthly report (`ReportMovement` closing locked). Example: earn
+    10, staff −7, take-back −3 + write-off 7, staff +20 → balance 20, locked 0, spendable 20. A
+    partial take-back without a write-off (a later edit) still leaves the rest locked.
 
 ## Design
 - Event: `post.deleted` v1, schema `contracts/events/post.deleted.v1.schema.json`, vectors
@@ -39,10 +45,14 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §3.1), writ
   OpenAPI enum (`contracts/http/api.openapi.json`, `make openapi`). Additive: no version bump.
 - `internal/ledger/post_deleted.go`: `PostDeleted`, `preparePostDeleted`, `applyPostDeleted`,
   `decideDeleted`; registered in `eventTypes`. `earn.PostTakeBackRuleKey`.
-- Port: `Tx.EarnToTakeBack(earnKey, takeBackKey) (Earned, ok, err)`; `NewEntry.ReversesEntryID`.
-- Queries (`db/queries/ledger.sql`): `InsertEntry` also writes `reverses_entry_id`; new
-  `EarnToTakeBack`. No migration, no new grants (`points_app` already reads `point_entries` and
-  `fraud_write_offs`), no new kill-switch key, no new staff route.
+- Port: `Tx.EarnToTakeBack(earnKey, takeBackKey) (Earned, ok, err)` (with the entry's
+  `action_day`); `NewEntry.ReversesEntryID`, `NewEntry.ReversesDay`; `RuleVersion.TakeFirst`
+  gains the day account to take first.
+- Queries: `db/queries/ledger.sql` `InsertEntry` also writes `reverses_entry_id`; new
+  `EarnToTakeBack`; `WalletWithLocked` and `db/queries/report.sql` `ReportMovement` subtract the
+  take-back's write-off from locked. No migration, no new kill-switch key, no new staff route.
+  Grants: `points_app` and `points_report` already read `fraud_write_offs`; `points_admin` gains
+  SELECT on it for the staff wallet view (read only).
 
 ## Money and security check
 - Rule 1 append-only: a new `take_back` row referencing the original; nothing updated.

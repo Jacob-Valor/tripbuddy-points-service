@@ -322,11 +322,13 @@ Effect (Spec §3.1, Business §3 take-backs; one transaction under the wallet lo
 
 - **`taken_back`**: the post earned an entry and was deleted (`occurred_at`) before the entry's
   points unlocked ([7 × 24 h] after it was written). A `take_back` entry of the same amount
-  reverses it (`reverses_entry_id`, `rule_key` `post:{post_id}:take_back:{user_id}:1`), so those
-  points stop counting as locked. The balance never goes below 0: the part it no longer holds is
-  recorded once in `fraud_write_offs` and answered as `written_off`; `amount` is what was taken
-  (negative, 0 when nothing was left, then no `entry_id`). The pull feed shows a
-  `points.taken_back` item.
+  reverses it (`reverses_entry_id`, `rule_key` `post:{post_id}:take_back:{user_id}:1`). The
+  balance never goes below 0: the part it no longer holds is recorded once in `fraud_write_offs`
+  and answered as `written_off`; `amount` is what was taken (negative, 0 when nothing was left,
+  then no entry and no `entry_id`). None of the post's points count as locked any more: neither
+  the part taken back nor the part written off. With `ledger.funder_shadow` on, the funder account
+  of the entry's own funder and Lao day is debited first. The pull feed shows a
+  `points.taken_back` item when an entry was written.
 - **`unlocked`**: deleted after the points unlocked: they stay, nothing is written.
 - **`not_earned`**: the post has no earn entry (it did not qualify, was refused, or is unknown).
   When no `post.created` was processed for it yet (the relay does not keep order), the post is

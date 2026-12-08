@@ -80,6 +80,7 @@ type Tx interface {
 type Earned struct {
 	ID             int64
 	Amount         int
+	ActionDay      time.Time // the Lao day whose funder account it credited (shadow)
 	FundedBy       string
 	SpendableAfter *time.Time
 	TakenBack      bool
@@ -105,6 +106,7 @@ type NewEntry struct {
 	SourceID        string
 	ApprovalID      string    // set when a second person approved (Spec §6 P1 rule); "" otherwise
 	ReversesEntryID int64     // the entry a take-back or refund corrects (money rule 1); 0 for none
+	ReversesDay     time.Time // that entry's action_day: the shadow debits its day account first
 	PhoneID         string    // who, for the 1a anti-fraud checks (Spec B.1); "" when not sent
 	DeviceID        string    // app install id (Spec §3.0); "" when not sent
 	CreatedAt       time.Time // the transaction's write instant (Spec B.1 created_at)

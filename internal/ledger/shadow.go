@@ -89,12 +89,13 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 	if e.Type != TypeSpend || locked {
 		// A has decided the amount, so take it with locked points included, clamped at what exists.
 		// A take-back, reversal, expiry or staff debit takes the entry's own funder first (design
-		// §6 flows); a spend the shadow sees as locked keeps the spend order.
+		// §6 flows), and a take-back of one entry that entry's own day account first; a spend the
+		// shadow sees as locked keeps the spend order.
 		var short int
 		if locked {
 			draws, short, err = ShadowRule.Take(accts, need)
 		} else {
-			draws, short, err = ShadowRule.TakeFirst(entryFunder(e), accts, need)
+			draws, short, err = ShadowRule.TakeFirst(entryFunder(e), e.ReversesDay, accts, need)
 		}
 		if err != nil {
 			return err

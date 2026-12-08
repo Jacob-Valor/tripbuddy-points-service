@@ -69,12 +69,12 @@ func (s *Service) applyPostDeleted(ctx context.Context, tx Tx, ev Event, p PostD
 		return res, s.complete(ctx, tx, res)
 	}
 
-	// The entry's own funder: the shadow (switch on) takes it from that funder account first. A
-	// retry cannot reach here: EarnToTakeBack has seen this rule_key's entry or write-off under the
-	// same wallet lock.
+	// The entry's own funder and day: the shadow (switch on) takes it from that (funder, day)
+	// account first. A retry cannot reach here: EarnToTakeBack has seen this rule_key's entry or
+	// write-off under the same wallet lock.
 	posted, err := s.PostEntry(ctx, tx, NewEntry{
 		UserID: p.UserID, Type: TypeTakeBack, Amount: -earned.Amount, RuleKey: key, ActionDay: day,
-		FundedBy: earned.FundedBy, ReversesEntryID: earned.ID, Reason: ReasonPostDeleted,
+		FundedBy: earned.FundedBy, ReversesEntryID: earned.ID, ReversesDay: earned.ActionDay, Reason: ReasonPostDeleted,
 		SourceType: SourcePost, SourceID: p.PostID,
 	})
 	if err != nil {

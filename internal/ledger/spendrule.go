@@ -105,28 +105,30 @@ func (v RuleVersion) Take(accts []FunderBalance, amount int) (draws []Draw, shor
 	return draws, short, nil
 }
 
-// TakeFirst is Take with funder's accounts (oldest day first) before all others: a reversal,
-// take-back or staff debit of points one funder paid comes back from that funder first.
-func (v RuleVersion) TakeFirst(funder string, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
+// TakeFirst is Take with funder's accounts before all others: a reversal, take-back or staff debit
+// of points one funder paid comes back from that funder first. When day is set (a take-back of one
+// entry, intent 0032) the (funder, day) account the entry credited comes first, then the funder's
+// other days oldest first, so the reversed points leave with their own lock.
+func (v RuleVersion) TakeFirst(funder string, day time.Time, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
 	if !v.valid() {
 		return nil, 0, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	if amount <= 0 {
 		return nil, 0, ErrDrawAmount
 	}
+	rank := func(b FunderBalance) int {
+		switch {
+		case b.Funder != funder:
+			return 2
+		case day.IsZero() || !b.LaoDay.Equal(day):
+			return 1
+		}
+		return 0
+	}
 	ordered := v.Order(accts)
-	slices.SortStableFunc(ordered, func(a, b FunderBalance) int {
-		return boolRank(a.Funder != funder) - boolRank(b.Funder != funder)
-	})
+	slices.SortStableFunc(ordered, func(a, b FunderBalance) int { return rank(a) - rank(b) })
 	draws, short = draw(ordered, amount, func(FunderBalance) bool { return true })
 	return draws, short, nil
-}
-
-func boolRank(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // draw takes amount from ordered accounts that usable accepts, in order; it returns the shortfall.
