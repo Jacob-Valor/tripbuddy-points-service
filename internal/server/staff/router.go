@@ -18,6 +18,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	issuehttp "github.com/paperplanehq/tripbuddy-points-service/internal/issue/handler"
 	killswitchhttp "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/handler"
 	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
@@ -100,7 +101,9 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/issues/{id}/approve", issues.Approve)
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/issues/{id}/reject", issues.Reject)
 		r.With(g.Need(auth.PermRead)).Get("/accounts", issues.Accounts)
+		r.With(g.Need(auth.PermRead)).Get("/accounts/{id}", issues.Account)
 		r.With(g.Need(auth.PermRead)).Get("/campaigns", issues.Campaigns)
+		r.With(g.Need(auth.PermRead)).Get("/campaigns/{id}", issues.Campaign)
 		r.With(g.Need(auth.PermAdjust)).Post("/campaigns", issues.CreateCampaign)
 		r.With(g.Need(auth.PermAdjust)).Post("/campaigns/{id}/end", issues.EndCampaign)
 		r.With(g.Need(auth.PermRead)).Get("/kill-switches", switches.List)
@@ -147,6 +150,10 @@ type settingsView struct {
 	PointValueLAK       int64 `json:"point_value_lak"`
 	LockDays            int   `json:"lock_days"`
 	ApprovalExpiryHours int   `json:"approval_expiry_hours"`
+	// The issue log's constants (intent 0038): request cap, sponsor price, campaign quota cap.
+	IssueMaxAmount             int `json:"issue_max_amount"`
+	SponsorPointLAK            int `json:"sponsor_point_lak"`
+	CampaignMaxQuotaPerUserDay int `json:"campaign_max_quota_per_user_day"`
 }
 
 type meView struct {
@@ -164,12 +171,15 @@ func me(p Policy) http.HandlerFunc {
 			perms = []string{}
 		}
 		httpx.WriteSuccess(w, r, http.StatusOK, meView{Subject: c.Subject, Permissions: perms, ExpiresAt: c.ExpiresAt, Settings: settingsView{
-			ApprovalThreshold:   p.Adjust.ApprovalThreshold,
-			MaxAmount:           adjust.MaxAmount,
-			MinReasonLen:        audit.MinReasonLen,
-			PointValueLAK:       p.Report.PointValueLAK,
-			LockDays:            int(p.Earn.PostLock / (24 * time.Hour)),
-			ApprovalExpiryHours: int(adjust.RequestTTL / time.Hour),
+			ApprovalThreshold:          p.Adjust.ApprovalThreshold,
+			MaxAmount:                  adjust.MaxAmount,
+			MinReasonLen:               audit.MinReasonLen,
+			PointValueLAK:              p.Report.PointValueLAK,
+			LockDays:                   int(p.Earn.PostLock / (24 * time.Hour)),
+			ApprovalExpiryHours:        int(adjust.RequestTTL / time.Hour),
+			IssueMaxAmount:             issue.MaxAmount,
+			SponsorPointLAK:            issue.LAKPerSponsorPoint,
+			CampaignMaxQuotaPerUserDay: issue.MaxQuotaPerUserDay,
 		}}, "Staff session")
 	}
 }

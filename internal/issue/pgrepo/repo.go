@@ -57,6 +57,56 @@ func (r *Repo) Accounts(ctx context.Context) ([]issue.Account, error) {
 	return out, nil
 }
 
+func (r *Repo) Account(ctx context.Context, id string) (issue.AccountDetail, bool, error) {
+	row, err := r.q.GetAccount(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return issue.AccountDetail{}, false, nil
+	}
+	if err != nil {
+		return issue.AccountDetail{}, false, pgutil.Busy(ctx, err)
+	}
+	slices, err := r.q.AccountSlices(ctx, id)
+	if err != nil {
+		return issue.AccountDetail{}, false, pgutil.Busy(ctx, err)
+	}
+	out := issue.AccountDetail{Account: issue.Account{ID: row.ID, Kind: row.Kind, Balance: row.Balance}, Slices: make([]int64, ledger.Slices)}
+	for _, s := range slices {
+		out.Slices[s.Slice] = s.Balance
+	}
+	return out, true, nil
+}
+
+func (r *Repo) Campaign(ctx context.Context, id string) (issue.CampaignDetail, bool, error) {
+	var uid pgtype.UUID
+	if err := uid.Scan(id); err != nil {
+		return issue.CampaignDetail{}, false, nil
+	}
+	row, err := r.q.CampaignByID(ctx, uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return issue.CampaignDetail{}, false, nil
+	}
+	if err != nil {
+		return issue.CampaignDetail{}, false, pgutil.Busy(ctx, err)
+	}
+	c := toCampaign(issuedb.Campaign{ID: row.ID, SponsorAccount: row.SponsorAccount, Activity: row.Activity,
+		QuotaPerUserDay: row.QuotaPerUserDay, StartsAt: row.StartsAt, EndsAt: row.EndsAt, Status: row.Status,
+		CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, EndedBy: row.EndedBy, EndedAt: row.EndedAt, EndReason: row.EndReason})
+	for _, rid := range row.RefundIds {
+		c.RefundIDs = append(c.RefundIDs, rid.String())
+	}
+	refunds, err := r.q.CampaignRefunds(ctx, uid)
+	if err != nil {
+		return issue.CampaignDetail{}, false, pgutil.Busy(ctx, err)
+	}
+	out := issue.CampaignDetail{Campaign: c, Refunds: toRequests(refunds)}
+	acc, err := r.q.GetAccount(ctx, c.SponsorAccount)
+	if err != nil {
+		return issue.CampaignDetail{}, false, pgutil.Busy(ctx, err)
+	}
+	out.SponsorBalance = acc.Balance
+	return out, true, nil
+}
+
 func (r *Repo) InTx(ctx context.Context, fn func(issue.Tx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
 		return fn(tx{q: issuedb.New(t), Writer: auditpg.NewWriter(t)})

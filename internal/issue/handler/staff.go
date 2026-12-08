@@ -32,6 +32,8 @@ type Issues interface {
 	CreateCampaign(ctx context.Context, n issue.NewCampaign) (issue.Campaign, error)
 	EndCampaign(ctx context.Context, id, actor, reason string) (issue.Ended, error)
 	Campaigns(ctx context.Context, status string) ([]issue.Campaign, error)
+	Account(ctx context.Context, id string) (issue.AccountDetail, error)
+	Campaign(ctx context.Context, id string) (issue.CampaignDetail, error)
 }
 
 type Staff struct {
@@ -193,4 +195,25 @@ func (h Staff) EndCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, e, "Campaign ended")
+}
+
+func (h Staff) Account(w http.ResponseWriter, r *http.Request) {
+	a, err := h.Issues.Account(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, a, "Account retrieved successfully")
+}
+
+func (h Staff) Campaign(w http.ResponseWriter, r *http.Request) {
+	c, err := h.Issues.Campaign(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	if c.Refunds == nil {
+		c.Refunds = []issue.Request{}
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, c, "Campaign retrieved successfully")
 }

@@ -64,6 +64,26 @@ type Ended struct {
 	Refunds  []Request `json:"refunds"`
 }
 
+// CampaignDetail is a campaign as the dashboard shows it: what its sponsor account holds now and
+// the refund requests ending it made.
+type CampaignDetail struct {
+	Campaign
+	SponsorBalance int64     `json:"sponsor_balance"`
+	Refunds        []Request `json:"refunds"`
+}
+
+// Campaign first expires stale requests, so a refund is never shown as still open.
+func (s *Service) Campaign(ctx context.Context, id string) (CampaignDetail, error) {
+	if err := s.expireStale(ctx); err != nil {
+		return CampaignDetail{}, err
+	}
+	c, ok, err := s.repo.Campaign(ctx, id)
+	if err == nil && !ok {
+		err = errNoCampaign
+	}
+	return c, err
+}
+
 // CampaignTx is the part of a transaction the campaigns need, next to Tx (one transaction for the
 // campaign row, the refund request and their audit rows).
 type CampaignTx interface {
