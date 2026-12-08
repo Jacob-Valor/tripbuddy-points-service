@@ -64,7 +64,10 @@ VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)
 RETURNING *;
 
 -- name: LockCampaign :one
-SELECT * FROM campaigns WHERE id = $1 FOR UPDATE;
+-- NO KEY UPDATE: ending changes no key column, and a campaign earn's campaign_decisions insert takes
+-- FOR KEY SHARE on this row (its foreign key) while the end waits on the sponsor slices that earn
+-- holds; FOR UPDATE would deadlock them (intent 0037).
+SELECT * FROM campaigns WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: EndCampaign :one
 UPDATE campaigns

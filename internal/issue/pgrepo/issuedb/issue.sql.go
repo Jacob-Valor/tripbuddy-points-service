@@ -578,9 +578,12 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]Issue
 }
 
 const lockCampaign = `-- name: LockCampaign :one
-SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, points_per_action FROM campaigns WHERE id = $1 FOR UPDATE
+SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, points_per_action FROM campaigns WHERE id = $1 FOR NO KEY UPDATE
 `
 
+// NO KEY UPDATE: ending changes no key column, and a campaign earn's campaign_decisions insert takes
+// FOR KEY SHARE on this row (its foreign key) while the end waits on the sponsor slices that earn
+// holds; FOR UPDATE would deadlock them (intent 0037).
 func (q *Queries) LockCampaign(ctx context.Context, id pgtype.UUID) (Campaign, error) {
 	row := q.db.QueryRow(ctx, lockCampaign, id)
 	var i Campaign

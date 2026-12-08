@@ -108,18 +108,22 @@ on the third, `go run ./cmd/reconcile` exit 0.
 
 ## As built (departures from the plan above)
 - Branch `feature/c-campaign-earns` from `feature/c-integration` (develop + #53 #56 #54 #57 #55 #52
-  #60), not from `develop`; migration **00028** (00027 is intent 0036's). Both redefine
-  `v_account_mismatch`: merge 0036 first, then rebase this one and keep 0036's end-account filter
-  in 00028's view (Up and Down).
+  #60) with #65 merged in, not from `develop`; migration **00028** (00027 is intent 0036's).
 - Campaign end vs earn (spec req. 8, "Design" lock order): the earn does **not** read the campaign
   `FOR SHARE`. A locking read needs UPDATE on `campaigns`, which `points_app` must not have. Instead
   the earn takes slice 0 of the sponsor account `FOR KEY SHARE` (`GateSponsorSlices`; `points_app`
   already UPDATEs `account_slices`) and then reads the campaign plainly. Ending locks the campaign
-  row and then every slice `FOR UPDATE` (#57's `LockSlices`), so it waits for earns in flight and
-  an earn after it sees `ended`: the refund is exactly the unused points
-  (`TestCampaignEndRacesEarnOnPostgres`). The earn's all-slice fallback locks `FOR NO KEY UPDATE`, so
-  it never deadlocks with other earns' gates. Lock order: wallet → sponsor slice 0 (key share) →
-  sponsor slice(s) → the user's funder accounts. Grants: `points_app` SELECT on `campaigns` only.
+  row `FOR NO KEY UPDATE` (#57's `LockCampaign` changed from `FOR UPDATE`) and then every slice
+  `FOR UPDATE` (`LockSlices`), so it waits for earns in flight and an earn after it sees `ended`:
+  the refund is exactly the unused points. `FOR UPDATE` on the campaign deadlocked: the end waits
+  on slice 0 (the earn's gate) while the earn's `campaign_decisions` insert takes `FOR KEY SHARE`
+  on the campaign row (its foreign key); ending changes no key column, so `NO KEY UPDATE` is
+  enough and does not block that check (`TestCampaignEndWaitsForAnEarnInFlight` in
+  `internal/issue/pgrepo` drives that interleaving deterministically; `TestCampaignEndRacesEarnOnPostgres`
+  races 40 earns against an end). The earn's all-slice fallback locks `FOR NO KEY UPDATE`, so it
+  never deadlocks with other earns' gates. Lock order: wallet → sponsor slice 0 (key share) →
+  sponsor slice(s) → the user's funder accounts → end slice (intent 0036). Grants: `points_app`
+  SELECT on `campaigns` only.
 - Port names: `Tx` gains a `CampaignTx` (`GateSponsor`, `Campaign`, `CampaignDecided`,
   `CampaignPaidOnDay`, `InsertCampaignDecision`, `LockSponsorSlices`, `TakeSponsorSlices`); the
   single-slice draw reuses `FunderTx.BudgetSlices`/`DrawSlice` (their queries take any account), so
@@ -138,6 +142,7 @@ on the third, `go run ./cmd/reconcile` exit 0.
 - Not run here: the compose-stack proof (purchase, campaign, switch on, `scripts/sign.sh` twice,
   quota, `cmd/reconcile`); `TestCampaignEventThroughHTTP` and the Postgres tests cover the same
   path through the signed endpoint against Postgres.
-- 00028's `v_account_mismatch` (Up and Down) already carries intent 0036's `held` filter
-  (`account_id NOT LIKE 'end:%'`): harmless before 00027 (no end account has slices then), and
-  correct after it, so #65 and #64 may merge in either order (renumber only if needed).
+- Stacked on #65 (`feature/c-end-slices`, intent 0036, migration 00027), merged in: 00028's
+  `v_account_mismatch` Up keeps 0036's end-account exclusion on `held` and adds the awarded
+  decisions; its Down restores 00027's view (with the exclusion), not 00025's. Merge order: 0036,
+  then 0037.

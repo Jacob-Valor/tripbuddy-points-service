@@ -190,8 +190,8 @@ func TestCampaignSponsorNeverBelowZeroOnPostgres(t *testing.T) {
 	noAccountMismatch(t, account)
 }
 
-// TestCampaignEndRacesEarnOnPostgres: ending a campaign (campaign row, then every slice FOR UPDATE,
-// as internal/issue does) while users earn: the refund is exactly what the slices hold at the end,
+// TestCampaignEndRacesEarnOnPostgres: ending a campaign (campaign row FOR NO KEY UPDATE, then every
+// slice FOR UPDATE, as internal/issue does) while users earn: the refund is exactly what the slices hold at the end,
 // and nothing is awarded after it.
 func TestCampaignEndRacesEarnOnPostgres(t *testing.T) {
 	requireDB(t)
@@ -216,7 +216,7 @@ func TestCampaignEndRacesEarnOnPostgres(t *testing.T) {
 		if i == 20 {
 			wg.Go(func() {
 				endErr = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-					if _, err := tx.Exec(ctx, `SELECT 1 FROM campaigns WHERE id = $1 FOR UPDATE`, id); err != nil {
+					if _, err := tx.Exec(ctx, `SELECT 1 FROM campaigns WHERE id = $1 FOR NO KEY UPDATE`, id); err != nil {
 						return err
 					}
 					if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0)::int FROM
