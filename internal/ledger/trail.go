@@ -67,7 +67,7 @@ func (v RuleVersion) EarnTrail(entries []TrailEntry) (Trail, error) {
 		}
 		need := -e.Amount
 		usable := func(FunderBalance) bool { return true }
-		order := v.takeOrder(funderOf(e.FundedBy))
+		order := v.takeOrder(funderOf(e.FundedBy), time.Time{})
 		if e.Type == TypeSpend {
 			order = v.compare
 			if spendableLots(lots, e.At) >= need {

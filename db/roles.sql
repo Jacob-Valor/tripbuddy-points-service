@@ -89,6 +89,8 @@ GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_a
 GRANT SELECT ON account_balances TO points_admin;
 GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
+-- The staff wallet view's locked points subtract a take-back's write-off (intent 0032): read only.
+GRANT SELECT ON fraud_write_offs TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 
 -- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It

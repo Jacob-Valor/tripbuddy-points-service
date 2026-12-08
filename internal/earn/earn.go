@@ -85,6 +85,12 @@ func PostRuleKey(postID, userID string) string {
 	return fmt.Sprintf("post:%s:earn:%s:1", postID, userID)
 }
 
+// PostTakeBackRuleKey is the B.1 rule_key of the take-back of a deleted post's earn entry: one per
+// post, so a second post.deleted takes nothing again.
+func PostTakeBackRuleKey(postID, userID string) string {
+	return fmt.Sprintf("post:%s:take_back:%s:1", postID, userID)
+}
+
 // DecidePost applies Business §3 Create/Post and Spec §1.2 to a post that is being written to the
 // ledger at writtenAt, given what the user's Lao day already holds.
 func (s Settings) DecidePost(p PostCreated, writtenAt time.Time, day DayState) PostDecision {

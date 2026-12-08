@@ -395,6 +395,7 @@
             "type": "string"
           },
           "amount": {
+            "description": "Points moved, signed: positive for post.created, zero or negative for post.deleted",
             "type": "integer"
           },
           "duplicate": {
@@ -407,7 +408,7 @@
             "type": "string"
           },
           "outcome": {
-            "description": "post.created: the earn decision (docs/events.md §4); user events: applied or stale_version",
+            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; user events: applied or stale_version",
             "enum": [
               "awarded",
               "phone_unverified",
@@ -421,7 +422,10 @@
               "user_banned",
               "not_eligible",
               "applied",
-              "stale_version"
+              "stale_version",
+              "taken_back",
+              "not_earned",
+              "unlocked"
             ],
             "type": "string"
           },
@@ -430,6 +434,11 @@
           },
           "type": {
             "type": "string"
+          },
+          "written_off": {
+            "description": "post.deleted: the part of the take-back the balance no longer held, recorded in fraud_write_offs; absent when 0",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -3346,7 +3355,7 @@
     },
     "/internal/v1/events": {
       "post": {
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, user.banned, user.unbanned and user.earning_changed in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed in contracts/events/",
         "operationId": "postEvent",
         "parameters": [
           {
@@ -3383,6 +3392,9 @@
                 "oneOf": [
                   {
                     "$ref": "../contracts/upstream/core/events/post.created.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/post.deleted.v1.schema.json"
                   },
                   {
                     "$ref": "../contracts/events/user.banned.v1.schema.json"

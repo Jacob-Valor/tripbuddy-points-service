@@ -52,6 +52,10 @@ func TestPostRuleKey(t *testing.T) {
 	if got := earn.PostRuleKey("p1", "u1"); got != "post:p1:earn:u1:1" {
 		t.Errorf("rule_key = %q", got)
 	}
+	// Spec B.1 format {source_type}:{source_id}:{type}:{user_id}:{seq}.
+	if got := earn.PostTakeBackRuleKey("p1", "u1"); got != "post:p1:take_back:u1:1" {
+		t.Errorf("take-back rule_key = %q", got)
+	}
 }
 
 func TestLaoDayBoundary(t *testing.T) {

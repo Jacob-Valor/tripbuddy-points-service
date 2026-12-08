@@ -230,12 +230,19 @@ func TestTakeFirstPrefersTheFunder(t *testing.T) {
 		{Funder: ledger.FundedTripbuddy, LaoDay: day2, Balance: 5},
 		{Funder: ledger.FundedTripbuddy, LaoDay: day1, Balance: 5},
 	}
-	draws, short, err := ledger.SponsorFirst.TakeFirst(ledger.FundedTripbuddy, accts, 12)
+	draws, short, err := ledger.SponsorFirst.TakeFirst(ledger.FundedTripbuddy, time.Time{}, accts, 12)
 	want := []ledger.Draw{{Funder: ledger.FundedTripbuddy, LaoDay: day1, Amount: 5}, {Funder: ledger.FundedTripbuddy, LaoDay: day2, Amount: 5}, {Funder: cola, LaoDay: day1, Amount: 2}}
 	if err != nil || short != 0 || !reflect.DeepEqual(draws, want) {
 		t.Fatalf("TakeFirst = %+v short %d err %v, want %+v", draws, short, err, want)
 	}
-	if _, short, _ := ledger.SponsorFirst.TakeFirst(cola, accts, 25); short != 5 {
+	if _, short, _ := ledger.SponsorFirst.TakeFirst(cola, time.Time{}, accts, 25); short != 5 {
 		t.Errorf("clamp: short %d, want 5", short)
+	}
+	// A take-back of the day-2 entry takes its own (funder, day) account first, then the funder's
+	// other days, then the other funders.
+	draws, _, _ = ledger.SponsorFirst.TakeFirst(ledger.FundedTripbuddy, day2, accts, 7)
+	want = []ledger.Draw{{Funder: ledger.FundedTripbuddy, LaoDay: day2, Amount: 5}, {Funder: ledger.FundedTripbuddy, LaoDay: day1, Amount: 2}}
+	if !reflect.DeepEqual(draws, want) {
+		t.Errorf("TakeFirst day 2 = %+v, want %+v", draws, want)
 	}
 }

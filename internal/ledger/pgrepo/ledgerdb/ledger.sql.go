@@ -341,6 +341,46 @@ func (q *Queries) DrawBudgetSlice(ctx context.Context, arg DrawBudgetSliceParams
 	return result.RowsAffected(), nil
 }
 
+const earnToTakeBack = `-- name: EarnToTakeBack :one
+SELECT e.id, e.amount, e.action_day, e.funded_by, e.spendable_after,
+       (EXISTS (SELECT 1 FROM point_entries t WHERE t.reverses_entry_id = e.id AND t.type = 'take_back')
+        OR EXISTS (SELECT 1 FROM fraud_write_offs w
+                   WHERE w.user_id = e.user_id AND w.source = $1::text))::bool AS taken_back
+FROM point_entries e
+WHERE e.rule_key = $2::text
+`
+
+type EarnToTakeBackParams struct {
+	TakeBackKey string
+	EarnKey     string
+}
+
+type EarnToTakeBackRow struct {
+	ID             int64
+	Amount         int32
+	ActionDay      pgtype.Date
+	FundedBy       string
+	SpendableAfter pgtype.Timestamptz
+	TakenBack      bool
+}
+
+// post.deleted (intent 0032): the earn entry a take-back reverses, and whether it was already taken
+// back: a take_back entry reversing it, or the write-off of a take-back clamped to nothing (it has
+// no entry; its source is the take-back's rule_key).
+func (q *Queries) EarnToTakeBack(ctx context.Context, arg EarnToTakeBackParams) (EarnToTakeBackRow, error) {
+	row := q.db.QueryRow(ctx, earnToTakeBack, arg.TakeBackKey, arg.EarnKey)
+	var i EarnToTakeBackRow
+	err := row.Scan(
+		&i.ID,
+		&i.Amount,
+		&i.ActionDay,
+		&i.FundedBy,
+		&i.SpendableAfter,
+		&i.TakenBack,
+	)
+	return i, err
+}
+
 const ensureWallet = `-- name: EnsureWallet :exec
 INSERT INTO wallets (user_id) VALUES ($1)
 ON CONFLICT (user_id) DO NOTHING
@@ -570,28 +610,30 @@ func (q *Queries) InsertBudgetDraw(ctx context.Context, arg InsertBudgetDrawPara
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
-    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id,
+    reverses_entry_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT (rule_key) DO NOTHING
 RETURNING id
 `
 
 type InsertEntryParams struct {
-	UserID         string
-	Type           string
-	Category       pgtype.Text
-	Amount         int32
-	RuleKey        string
-	ActionDay      pgtype.Date
-	FundedBy       string
-	SpendableAfter pgtype.Timestamptz
-	Reason         string
-	SourceType     string
-	SourceID       string
-	CreatedAt      pgtype.Timestamptz
-	ApprovalID     pgtype.Text
-	PhoneID        pgtype.Text
-	DeviceID       pgtype.Text
+	UserID          string
+	Type            string
+	Category        pgtype.Text
+	Amount          int32
+	RuleKey         string
+	ActionDay       pgtype.Date
+	FundedBy        string
+	SpendableAfter  pgtype.Timestamptz
+	Reason          string
+	SourceType      string
+	SourceID        string
+	CreatedAt       pgtype.Timestamptz
+	ApprovalID      pgtype.Text
+	PhoneID         pgtype.Text
+	DeviceID        pgtype.Text
+	ReversesEntryID pgtype.Int8
 }
 
 // created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
@@ -612,6 +654,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (int64
 		arg.ApprovalID,
 		arg.PhoneID,
 		arg.DeviceID,
+		arg.ReversesEntryID,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -1301,13 +1344,19 @@ func (q *Queries) WalletMismatches(ctx context.Context) ([]VWalletLedgerMismatch
 
 const walletWithLocked = `-- name: WalletWithLocked :one
 SELECT w.balance, w.last_activity_at,
-       (SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)
+       (SELECT COALESCE(sum(GREATEST(e.amount + COALESCE(tb.taken, 0) - COALESCE(wo.amount, 0), 0)), 0)
         FROM point_entries e
         LEFT JOIN LATERAL (
             SELECT sum(t.amount) AS taken
             FROM point_entries t
             WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
         ) tb ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(f.amount) AS amount
+            FROM fraud_write_offs f
+            WHERE f.user_id = e.user_id
+              AND f.source = e.source_type || ':' || e.source_id || ':take_back:' || e.user_id || ':1'
+        ) wo ON true
         WHERE e.user_id = w.user_id AND e.type IN ('earn', 'refund')
           AND e.spendable_after > $1::timestamptz)::int AS locked
 FROM wallets w
@@ -1327,7 +1376,10 @@ type WalletWithLockedRow struct {
 
 // GET /wallet in one statement: a statement reads one snapshot, so a concurrent earn cannot split
 // the balance from the locked points. Locked = earn/refund entries still inside their lock window,
-// minus what was already taken back from each.
+// minus what was already taken back from each: the take_back entries reversing it, plus the
+// write-off of its take-back (intent 0032: the part the balance no longer held is gone too). That
+// write-off's source is the entry's take-back rule_key, {source_type}:{source_id}:take_back:{user_id}:1
+// (Spec B.1; earn.PostTakeBackRuleKey for posts).
 func (q *Queries) WalletWithLocked(ctx context.Context, arg WalletWithLockedParams) (WalletWithLockedRow, error) {
 	row := q.db.QueryRow(ctx, walletWithLocked, arg.Now, arg.UserID)
 	var i WalletWithLockedRow
