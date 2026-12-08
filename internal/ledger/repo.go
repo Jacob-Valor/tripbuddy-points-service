@@ -34,6 +34,12 @@ type Reader interface {
 	AccountMismatches(ctx context.Context) ([]AccountMismatch, error)
 	// BudgetGaps lists earns recorded at or after since that no budget slice could pay.
 	BudgetGaps(ctx context.Context, since time.Time) ([]BudgetDraw, error)
+	// EndAccountMismatches lists end accounts whose slices differ from their entry moves plus
+	// their gaps (intent 0036).
+	EndAccountMismatches(ctx context.Context) ([]EndMismatch, error)
+	// EndSliceGaps lists moves out of end accounts recorded at or after since that the slices
+	// could not give.
+	EndSliceGaps(ctx context.Context, since time.Time) ([]EndSliceGap, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no

@@ -456,6 +456,60 @@ func (r reader) BudgetGaps(ctx context.Context, since time.Time) ([]ledger.Budge
 	return out, nil
 }
 
+func (t txRepo) CreditEndSlice(ctx context.Context, account string, slice, amount int) error {
+	return t.q.CreditEndSlice(ctx, ledgerdb.CreditEndSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (HomeSlice)
+}
+
+func (t txRepo) DebitEndSliceIfHeld(ctx context.Context, account string, slice, amount int) (bool, error) {
+	n, err := t.q.DebitEndSliceIfHeld(ctx, ledgerdb.DebitEndSliceIfHeldParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (HomeSlice)
+	return n == 1, err
+}
+
+func (t txRepo) LockEndSlices(ctx context.Context, account string) ([ledger.Slices]int, error) {
+	var out [ledger.Slices]int
+	rows, err := t.q.LockEndSlices(ctx, account)
+	for _, r := range rows {
+		out[r.Slice] = int(r.Balance)
+	}
+	return out, err
+}
+
+func (t txRepo) DebitEndSlice(ctx context.Context, account string, slice, amount int) error {
+	return t.q.DebitEndSlice(ctx, ledgerdb.DebitEndSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (TakeEnd)
+}
+
+func (t txRepo) InsertEndSliceGap(ctx context.Context, g ledger.EndSliceGap) error {
+	missing, err := int4(g.Missing)
+	if err != nil {
+		return err
+	}
+	return t.q.InsertEndSliceGap(ctx, ledgerdb.InsertEndSliceGapParams{EntryID: g.EntryID, AccountID: g.Account, Missing: missing})
+}
+
+func (r reader) EndAccountMismatches(ctx context.Context) ([]ledger.EndMismatch, error) {
+	rows, err := r.q.EndAccountMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.EndMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.EndMismatch{Account: row.AccountID, Slices: row.Slices, MovesNet: row.MovesNet, Gaps: row.Gaps})
+	}
+	return out, nil
+}
+
+func (r reader) EndSliceGaps(ctx context.Context, since time.Time) ([]ledger.EndSliceGap, error) {
+	rows, err := r.q.EndSliceGaps(ctx, ts(since))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.EndSliceGap, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.EndSliceGap{EntryID: row.EntryID, Account: row.AccountID, Missing: int(row.Missing)})
+	}
+	return out, nil
+}
+
 func (t txRepo) EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (ledger.Earned, bool, error) {
 	e, err := t.q.EarnToTakeBack(ctx, ledgerdb.EarnToTakeBackParams{EarnKey: earnKey, TakeBackKey: takeBackKey})
 	if errors.Is(err, pgx.ErrNoRows) {
