@@ -110,8 +110,10 @@ e2e` (paste the list reporter output); screenshots of each new page (light, dark
 - Not built (fields not in the contract on `feature/c-integration`): intent 0037's
   `points_per_action` and campaign `summary`, intent 0036's end accounts. The screens pick them up
   once the contract has them.
-- Issue expiry on the request page uses `settings.approval_expiry_hours` (72, the same TTL as
-  `issue.RequestTTL`); no separate setting was added.
+- `/me` also gains `issue_expiry_hours` (from `issue.RequestTTL`); the request page's expiry uses it,
+  not the adjustments' `approval_expiry_hours`.
+- The `Account` handler decodes the id once, and only when chi routed on the raw path (a
+  double-encoded `%253A` is never served).
 - Unit tests: `features/issues/{schema,status}.test.ts`, `features/campaigns/schema.test.ts`,
   `features/statements/addsUp.test.ts`, `features/accounts/accounts.test.ts`, `nav.test.ts`, funds
   locales parity. Go: `TestAccountSlicesRoute`, `TestCampaignGetRoute`, `TestPermissionPerRoute`

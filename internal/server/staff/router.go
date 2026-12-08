@@ -154,6 +154,7 @@ type settingsView struct {
 	IssueMaxAmount             int `json:"issue_max_amount"`
 	SponsorPointLAK            int `json:"sponsor_point_lak"`
 	CampaignMaxQuotaPerUserDay int `json:"campaign_max_quota_per_user_day"`
+	IssueExpiryHours           int `json:"issue_expiry_hours"`
 }
 
 type meView struct {
@@ -180,6 +181,7 @@ func me(p Policy) http.HandlerFunc {
 			IssueMaxAmount:             issue.MaxAmount,
 			SponsorPointLAK:            issue.LAKPerSponsorPoint,
 			CampaignMaxQuotaPerUserDay: issue.MaxQuotaPerUserDay,
+			IssueExpiryHours:           int(issue.RequestTTL / time.Hour),
 		}}, "Staff session")
 	}
 }

@@ -149,7 +149,8 @@
           "approval_expiry_hours",
           "issue_max_amount",
           "sponsor_point_lak",
-          "campaign_max_quota_per_user_day"
+          "campaign_max_quota_per_user_day",
+          "issue_expiry_hours"
         ],
         "properties": {
           "approval_threshold": {
@@ -187,6 +188,10 @@
           "campaign_max_quota_per_user_day": {
             "type": "integer",
             "description": "Highest quota_per_user_day a campaign may have."
+          },
+          "issue_expiry_hours": {
+            "type": "integer",
+            "description": "An issue log request still pending this many hours after created_at expires: it can no longer be approved, rejected or withdrawn."
           }
         }
       },

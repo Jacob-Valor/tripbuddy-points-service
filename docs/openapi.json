@@ -716,6 +716,10 @@
             "description": "Highest quota_per_user_day a campaign may have.",
             "type": "integer"
           },
+          "issue_expiry_hours": {
+            "description": "An issue log request still pending this many hours after created_at expires: it can no longer be approved, rejected or withdrawn.",
+            "type": "integer"
+          },
           "issue_max_amount": {
             "description": "One issue log request moves at most this many points.",
             "type": "integer"
@@ -750,7 +754,8 @@
           "approval_expiry_hours",
           "issue_max_amount",
           "sponsor_point_lak",
-          "campaign_max_quota_per_user_day"
+          "campaign_max_quota_per_user_day",
+          "issue_expiry_hours"
         ],
         "type": "object"
       },

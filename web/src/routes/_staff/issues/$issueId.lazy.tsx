@@ -83,7 +83,7 @@ function IssueDetail() {
                     <p className="m-0">{t("adj.undecided")}</p>
                     {settings && (
                       <p className="m-0">
-                        {t("adj.expiresAt", { when: formatVientiane(issueExpiresAt(i, settings.approval_expiry_hours)) })}
+                        {t("adj.expiresAt", { when: formatVientiane(issueExpiresAt(i, settings.issue_expiry_hours)) })}
                       </p>
                     )}
                   </div>

@@ -450,6 +450,8 @@ export interface components {
             sponsor_point_lak: number;
             /** @description Highest quota_per_user_day a campaign may have. */
             campaign_max_quota_per_user_day: number;
+            /** @description An issue log request still pending this many hours after created_at expires: it can no longer be approved, rejected or withdrawn. */
+            issue_expiry_hours: number;
         };
         Me: {
             subject: string;
