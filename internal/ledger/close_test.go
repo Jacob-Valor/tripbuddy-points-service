@@ -122,8 +122,8 @@ func closeBook() *memClose {
 	return &memClose{
 		wallets: []string{"noy", "bee"},
 		entries: map[string][]ledger.TrailEntry{
-			"noy": {credit(1, ledger.FundedTripbuddy, 100, 3), credit(2, scola, 20, 4), debit(3, ledger.TypeSpend, ledger.FundedTripbuddy, 10, 10), late},
-			"bee": {credit(4, ledger.FundedTripbuddy, 50, 5), debit(5, ledger.TypeTakeBack, ledger.FundedTripbuddy, 50, 6)},
+			"noy": {credit(1, ledger.FundedTripbuddy, 100, 3), credit(2, scola, 20, 4), trailDebit(3, ledger.TypeSpend, ledger.FundedTripbuddy, 10, 10), late},
+			"bee": {credit(4, ledger.FundedTripbuddy, 50, 5), trailDebit(5, ledger.TypeTakeBack, ledger.FundedTripbuddy, 50, 6)},
 		},
 	}
 }
