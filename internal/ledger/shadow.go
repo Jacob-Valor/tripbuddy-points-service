@@ -42,12 +42,11 @@ type FunderTx interface {
 	// DrawSlice takes amount from one slice when it still holds it; false when it no longer does.
 	DrawSlice(ctx context.Context, account string, slice, amount int) (bool, error)
 	InsertBudgetDraw(ctx context.Context, d BudgetDraw) error
-	// CreditEndSlice adds amount to one slice of an end account (intent 0036); never refused.
+	// CreditEndSlice adds amount to one slice of an end account (intent 0036); never refused. It
+	// is the transaction's only end slice lock, so it never waits while holding another.
 	CreditEndSlice(ctx context.Context, account string, slice, amount int) error
-	// DebitEndSliceIfHeld takes amount from one slice when it holds all of it; false when it does
-	// not (nothing taken, the row is not locked).
-	DebitEndSliceIfHeld(ctx context.Context, account string, slice, amount int) (bool, error)
-	// LockEndSlices locks every slice of an end account in slice order and reads them.
+	// LockEndSlices locks every slice of an end account in slice order and reads them: the only way
+	// a debit locks end slices, so two debits never hold one slice each while waiting on the other.
 	LockEndSlices(ctx context.Context, account string) ([Slices]int, error)
 	// DebitEndSlice takes amount from a slice locked by LockEndSlices that holds it.
 	DebitEndSlice(ctx context.Context, account string, slice, amount int) error
@@ -96,8 +95,11 @@ func EndChange(moves []EntryMove) (Account, int, error) {
 
 // applyEndSlice moves the end account the entry's moves reach (intent 0036), last in the lock order
 // (wallet → funder accounts → budget slice → end slice). A credit goes to the user's home slice. A
-// debit takes the home slice when it holds all of it, else locks the account's 16 slices and takes
-// what they hold (TakeEnd); the rest is a gap. A slice never goes below 0 and A is never refused.
+// debit locks the account's 16 slices in slice order, then takes the home slice when it holds all of
+// it, else what the fullest slices hold (TakeEnd); the rest is a gap. A slice never goes below 0
+// and A is never refused. A debit never locks the home slice alone first: under READ COMMITTED a
+// conditional UPDATE whose re-check fails keeps the row locked, and a later 0→15 lock could then
+// deadlock with another debit doing the same on a different home slice.
 func applyEndSlice(ctx context.Context, tx FunderTx, e NewEntry, entryID int64, moves []EntryMove) error {
 	end, change, err := EndChange(moves)
 	if err != nil || change == 0 {
@@ -107,15 +109,11 @@ func applyEndSlice(ctx context.Context, tx FunderTx, e NewEntry, entryID int64, 
 	if change > 0 {
 		return tx.CreditEndSlice(ctx, account, home, change)
 	}
-	need := -change
-	if taken, err := tx.DebitEndSliceIfHeld(ctx, account, home, need); err != nil || taken {
-		return err
-	}
 	balances, err := tx.LockEndSlices(ctx, account)
 	if err != nil {
 		return err
 	}
-	take, missing := TakeEnd(balances, home, need)
+	take, missing := TakeEnd(balances, home, -change)
 	for s, n := range take {
 		if n > 0 {
 			if err := tx.DebitEndSlice(ctx, account, s, n); err != nil {

@@ -31,7 +31,7 @@ type memRepo struct {
 	accounts   []ledger.AccountMismatch      // what AccountMismatches answers
 	ends       map[string][ledger.Slices]int // end account → slice balances
 	endGaps    []ledger.EndSliceGap
-	endLocks   int // LockEndSlices calls: a debit the home slice could not give
+	endLocks   int // LockEndSlices calls: one per move out of an end account
 	raceSlices int // DrawSlice finds this many picked slices emptied by another earn first
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
@@ -495,19 +495,6 @@ func (m *memRepo) CreditEndSlice(_ context.Context, account string, slice, amoun
 	return nil
 }
 
-func (m *memRepo) DebitEndSliceIfHeld(_ context.Context, account string, slice, amount int) (bool, error) {
-	if err := m.fail("DebitEndSliceIfHeld"); err != nil {
-		return false, err
-	}
-	b := m.ends[account]
-	if b[slice] < amount {
-		return false, nil
-	}
-	b[slice] -= amount
-	m.ends[account] = b
-	return true, nil
-}
-
 func (m *memRepo) LockEndSlices(_ context.Context, account string) ([ledger.Slices]int, error) {
 	m.endLocks++
 	return m.ends[account], m.fail("LockEndSlices")
@@ -517,6 +504,9 @@ func (m *memRepo) LockEndSlices(_ context.Context, account string) ([ledger.Slic
 var errSliceBelowZero = errors.New("account_slices_balance_check")
 
 func (m *memRepo) DebitEndSlice(_ context.Context, account string, slice, amount int) error {
+	if err := m.fail("DebitEndSlice"); err != nil {
+		return err
+	}
 	b := m.ends[account]
 	if b[slice] < amount {
 		return errSliceBelowZero

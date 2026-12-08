@@ -109,6 +109,18 @@ stack with the switch on after `scripts/send-event.sh` and a staff debit (exit 0
   missing row cannot occur; if it ever did, reconcile reports the account rather than the shadow
   refusing A's write. `points_admin` keeps the INSERT on `account_slices` it already had (00025,
   a new sponsor account's slices); `points_app` gets none.
+- **No home-slice fast path for debits** (review of #65): spec req. 6 took the home slice with a
+  conditional `UPDATE … AND balance >= amount` first and locked all 16 only when that failed. Under
+  READ COMMITTED a conditional UPDATE whose re-check fails after waiting on a concurrent writer
+  keeps the row locked, so the debit then held its home slice while locking 0→15 and two refunds on
+  different home slices could deadlock (40P01 → 503 refusing A's refund). Every move out of an end
+  account now locks all 16 slices of the account in slice order first (`LockEndSlices`), then takes
+  the home slice when it holds all of it, else the fullest (`TakeEnd`, unchanged). The query
+  `DebitEndSliceIfHeld` is gone. A credit still locks only its home slice and nothing after it, so
+  it never waits while holding an end slice. Cost: refunds of one end account run one at a time
+  (refunds are rare; spends, expiries and take-backs still spread over 16 slices).
+  `TestEndSliceRefundsDoNotDeadlock` (16 racers per round, half the home slices holding the refund,
+  20 rounds) fails on the old fast path with `SERVICE_BUSY` and passes now.
 - Extra test: `TestEndSliceFailureRollsTheEntryBack` (a failing slice or gap write rolls back A's
   entry: one transaction per write). `TestReconcile` also checks a partial state (a gap with its
   slice) and that the restart SQL leaves both TRUNCATE triggers on. `ARCHITECTURE.md` lists the new
