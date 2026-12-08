@@ -228,3 +228,31 @@ INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $
 -- name: ShadowSwitchOn :one
 -- Read inside the write transaction after the wallet lock; a key with no row is on.
 SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = sqlc.arg(key)::text), true)::bool AS on;
+
+-- Month close (intent 0031): cmd/close runs these as points_report.
+
+-- name: CloseEntryTotals :many
+-- Every entry type's total amount written before the month end.
+SELECT type, sum(amount)::bigint AS total
+FROM point_entries
+WHERE created_at < sqlc.arg(month_end)::timestamptz
+GROUP BY type;
+
+-- name: CloseUsersAfter :many
+SELECT user_id FROM wallets WHERE user_id > sqlc.arg(after)::text ORDER BY user_id LIMIT sqlc.arg(row_limit);
+
+-- name: CloseTrailEntries :many
+SELECT user_id, id, type, amount, funded_by, action_day, spendable_after, created_at
+FROM point_entries
+WHERE user_id = ANY(sqlc.arg(user_ids)::text[]) AND created_at < sqlc.arg(month_end)::timestamptz
+ORDER BY user_id, id;
+
+-- name: LockPeriodCloses :exec
+-- One close at a time: a month chains after the row read under this lock.
+SELECT pg_advisory_xact_lock(hashtextextended('period_closes', 0));
+
+-- name: PeriodCloses :many
+SELECT month, account, closing, sha256, closed_at FROM period_closes;
+
+-- name: InsertPeriodClose :exec
+INSERT INTO period_closes (month, account, closing, sha256, closed_at) VALUES ($1, $2, $3, $4, $5);

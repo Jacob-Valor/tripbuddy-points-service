@@ -142,6 +142,14 @@ type MonitorState struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type PeriodClose struct {
+	Month    pgtype.Date
+	Account  string
+	Closing  int64
+	Sha256   string
+	ClosedAt pgtype.Timestamptz
+}
+
 type PointAccount struct {
 	ID   string
 	Kind string
