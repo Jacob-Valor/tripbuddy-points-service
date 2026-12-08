@@ -16,7 +16,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.wheel`, `game.sponsor.<id>` | stored only | lucky wheel / one sponsor's games, when they ship |
-| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused); off writes nothing. Turning it on again after an off period: the schema owner clears both tables first (below, "Restarting the funder shadow"), or reconcile reports the users written while off (budget draws need nothing: earns while off simply drew nothing) |
+| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused), and every entry whose moves reach an end account moves that account's home slice (intent 0036; what the slices cannot give is a gap); off writes nothing. Turning it on again after an off period: the schema owner clears the shadow first (below, "Restarting the funder shadow"), or reconcile reports the users written while off (budget draws need nothing: earns while off simply drew nothing) |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.
 
@@ -91,19 +91,25 @@ one, is a separate decision (no tool for it yet).
 
 `ledger.funder_shadow` is inverted (on = write). Before turning it on again after an off period,
 the schema owner (`MIGRATE_DATABASE_URL`) clears the shadow in one transaction; the next write of
-each user reopens its accounts from the wallet. `entry_moves` is append-only for every role, so
-its TRUNCATE trigger is disabled for this one statement:
+each user reopens its accounts from the wallet. `entry_moves` and `end_slice_gaps` are append-only
+for every role, so their TRUNCATE triggers are disabled for this one statement; the end-account
+slices (intent 0036) go back to 0 with them, so reconcile's end check (slices = moves + gaps)
+restarts from zero:
 
 ```sql
 BEGIN;
 ALTER TABLE entry_moves DISABLE TRIGGER entry_moves_no_truncate;
-TRUNCATE funder_accounts, entry_moves;
+ALTER TABLE end_slice_gaps DISABLE TRIGGER end_slice_gaps_no_truncate;
+TRUNCATE funder_accounts, entry_moves, end_slice_gaps;
+ALTER TABLE end_slice_gaps ENABLE TRIGGER end_slice_gaps_no_truncate;
 ALTER TABLE entry_moves ENABLE TRIGGER entry_moves_no_truncate;
+UPDATE account_slices SET balance = 0, updated_at = now() WHERE account_id LIKE 'end:%';
 COMMIT;
 ```
 
 Shadow data only (A's ledger and wallets are untouched); sponsor statements built from the moves
-start again from that point.
+and the end-account balances start again from that point. Run all of it: clearing the moves
+without the end slices (or the reverse) fails reconcile with `end account mismatch`.
 
 ### Deploying migration 00023 (entry moves, intent 0033)
 
@@ -115,6 +121,17 @@ such user fails reconcile's moves check (exit 1). Seeded off, nothing to do. If 
    would write funder accounts without moves).
 3. Run the restart SQL above as the schema owner.
 4. Turn the switch on again; the next reconcile checks the reopened accounts against their moves.
+
+### Deploying migration 00027 (end-account slices, intent 0036)
+
+00027 fills the end slices from the moves already stored; that is exact only when no move lands
+while it runs. Seeded off, nothing to do. If `ledger.funder_shadow` is **on**:
+
+1. Turn it off (reason "deploy 00027") before `make migrate`.
+2. Apply 00027 and roll out the release that moves end slices; wait until no old pod runs (an old
+   pod would write moves without their end slice).
+3. Run the restart SQL above as the schema owner.
+4. Turn the switch on again; the next reconcile checks the end accounts from zero.
 
 ## Audit
 

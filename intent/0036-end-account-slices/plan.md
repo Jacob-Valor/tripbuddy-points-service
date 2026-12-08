@@ -1,5 +1,6 @@
 # Plan: End-account slices (from spec.md 2026-12-08)
-Status: draft (docs only; no code yet). Accepted by: <product owner>, <tech lead>, <date>.
+Status: built on `feature/c-end-slices` (stacked on `feature/c-integration`, migrations up to 00026
+there; 00022 is #46, not merged). Accepted by: <product owner>, <tech lead>, <date>.
 
 ## Before the code starts
 Must be on `develop` first, in the owner's merge order: #46 (00022) → #53 (intent 0033, 00023
@@ -86,3 +87,32 @@ CHECK. Rollback: switch off; the slices stay as they were and reconcile still ho
 ## Proof
 `make check` (paste output); the tests above by name; `go run ./cmd/reconcile` against the compose
 stack with the switch on after `scripts/send-event.sh` and a staff debit (exit 0).
+
+## As built (departures from the plan above)
+- Migration is **00027** as planned. The seed is exact also when the stored moves took more out of
+  an end account than they put in (a refund of a spend made before the shadow): the spec only said
+  "spread the net". Such an account is seeded at 0 and its shortfall becomes `end_slice_gaps` rows
+  of its earliest moves out (entry order, each at most what that entry took out, `created_at` = the
+  entry's), so `v_end_account_mismatch` is empty right after the migration.
+- `applyEndSlice` runs after `InsertEntryMoves` on both paths; on the credit path it runs after
+  `drawBudget`, so the lock order stays wallet → funder accounts → budget slice → end slice (no
+  entry does both today: an earn never reaches an end account).
+- Reconcile: `EndSummary` is its own summary (`OK`, `Mismatches`, `Gaps`) with its own exit error
+  `errEndMismatch` ("end accounts disagree with their moves"), joined with the others in
+  `cmd/reconcile` and run whatever the switch says; the plan's "part of the summary `OK`" read as
+  that.
+- "Lifted ban / lifted take-back": the `point_entries_amount_sign_by_type` CHECK (00003) allows no
+  positive take_back or expiry entry, so today only a refund (from `end:redeemed`) moves out of an
+  end account. The code and the unit tests handle any end account; the Postgres tests use refunds.
+- `CreditEndSlice` and `DebitEndSlice` are `:exec`: the 16 rows of each end account are created by
+  00027, no runtime role deletes `account_slices` rows and no code inserts end slice rows, so a
+  missing row cannot occur; if it ever did, reconcile reports the account rather than the shadow
+  refusing A's write. `points_admin` keeps the INSERT on `account_slices` it already had (00025,
+  a new sponsor account's slices); `points_app` gets none.
+- Extra test: `TestEndSliceFailureRollsTheEntryBack` (a failing slice or gap write rolls back A's
+  entry: one transaction per write). `TestReconcile` also checks a partial state (a gap with its
+  slice) and that the restart SQL leaves both TRUNCATE triggers on. `ARCHITECTURE.md` lists the new
+  table and view under `ledger`.
+- Not run: `go run ./cmd/reconcile` against the compose stack with the switch on (no `docker/.env`
+  on the build machine). The same path is covered on Postgres by `TestEndSlicesOnPostgres`
+  (points_app), `TestApprovedDebitMovesEndSlice` (points_admin) and `cmd/reconcile` `TestReconcile`.
