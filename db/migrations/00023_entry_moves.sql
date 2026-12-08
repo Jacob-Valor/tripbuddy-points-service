@@ -4,7 +4,7 @@
 -- moves sit next to it, keyed by the entry. Written only while ledger.funder_shadow is on.
 
 -- +goose Up
--- Keys: user:{user_id}:{funder}, budget:{category}, sponsor:{sid}, end:{name} (intent 0028). The
+-- Keys: user:{user_id}:{funder}, budget:{name}, sponsor:{sid}, end:{name} (intent 0028). The
 -- user id is not checked here (a ':' in it must never fail A's write): readers take the user from
 -- point_entries and the funder from the funder column. rule_version is the spend rule of a spend
 -- (M11) and set exactly on moves into end:redeemed. created_at is the entry's created_at.

@@ -14,7 +14,9 @@ PR-a, entry moves:
    adjustment, `PostEntry`, old-wallet import) writes its moves in the same transaction, seq 1, 2, …:
    - opening (first touch with a balance): `budget:opening` → `user:{u}:tripbuddy`, the balance;
    - credit: `user:{u}:{funder}` receives from `sponsor:{sid}` (sponsor-funded earn or staff credit),
-     `budget:{category}` (TripBuddy earn or staff credit; category `daily|create|visit|play|admin`),
+     `budget:{name}` (TripBuddy earn by `CategoryBudget`, shared with intent 0030: daily → habit,
+     create → content, visit → visits, play → games; admin, i.e. staff credit or wallet import →
+     `budget:system`),
      `end:redeemed` (refund, or a positive spend), `end:taken_back` (positive take-back, e.g. a lifted
      ban), `end:expired` (positive expiry);
    - debit: one move per funder account the debit took from (its Lao days added up), in draw order,

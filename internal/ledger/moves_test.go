@@ -47,7 +47,7 @@ func TestShadowMovesEarnSponsorSpend(t *testing.T) {
 	spend := mustPost(t, repo, debitEntry(ledger.TypeSpend, "spend:1", 500))
 
 	want := map[int64][]row{
-		1: {{1, 1, "budget:create", "user:noy:tripbuddy", "tripbuddy", 480, 0, true}},
+		1: {{1, 1, "budget:content", "user:noy:tripbuddy", "tripbuddy", 480, 0, true}},
 		2: {{2, 1, "sponsor:s_cola", "user:noy:sponsor:s_cola", "sponsor:s_cola", 20, 0, true}},
 		3: {
 			{3, 1, "user:noy:sponsor:s_cola", "end:redeemed", "sponsor:s_cola", 20, ledger.SponsorFirst, true},
@@ -93,7 +93,7 @@ func TestShadowMoveAccounts(t *testing.T) {
 		{"staff debit", ledger.NewEntry{UserID: "noy", Type: ledger.TypeAdmin, Category: ledger.CategoryAdmin, Amount: -3, RuleKey: "x", FundedBy: ledger.FundedTripbuddy},
 			[]row{{3, 1, "user:noy:tripbuddy", "end:taken_back", "tripbuddy", 3, 0, true}}},
 		{"staff credit", ledger.NewEntry{UserID: "noy", Type: ledger.TypeAdmin, Category: ledger.CategoryAdmin, Amount: 3, RuleKey: "x", FundedBy: ledger.FundedTripbuddy},
-			[]row{{3, 1, "budget:admin", "user:noy:tripbuddy", "tripbuddy", 3, 0, true}}},
+			[]row{{3, 1, "budget:system", "user:noy:tripbuddy", "tripbuddy", 3, 0, true}}},
 		{"refund of a sponsor-paid spend", ledger.NewEntry{UserID: "noy", Type: ledger.TypeRefund, Amount: 2, RuleKey: "x", FundedBy: cola},
 			[]row{{3, 1, "end:redeemed", "user:noy:sponsor:s_cola", "sponsor:s_cola", 2, 0, true}}},
 	} {

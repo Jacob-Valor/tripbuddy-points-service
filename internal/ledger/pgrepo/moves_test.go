@@ -99,8 +99,8 @@ func TestEntryMovesOnPostgres(t *testing.T) {
 
 	tb, cola := "user:"+u+":tripbuddy", "user:"+u+":sponsor:s_cola"
 	want := []moveRow{
-		{earn.PostRuleKey("p1", u), 1, "budget:create", tb, "tripbuddy", earned, 0},
-		{u + ":game:1", 1, "budget:play", tb, "tripbuddy", 480 - earned, 0},
+		{earn.PostRuleKey("p1", u), 1, "budget:content", tb, "tripbuddy", earned, 0},
+		{u + ":game:1", 1, "budget:games", tb, "tripbuddy", 480 - earned, 0},
 		{u + ":game:2", 1, "sponsor:s_cola", cola, "sponsor:s_cola", 20, 0},
 		{u + ":voucher:1", 1, cola, "end:redeemed", "sponsor:s_cola", 20, 1},
 		{u + ":voucher:1", 2, tb, "end:redeemed", "tripbuddy", 480, 1},
@@ -164,7 +164,7 @@ func TestEntryMovesAreAppendOnlyAndChecked(t *testing.T) {
 	for name, m := range map[string][]any{
 		"user to user":           {tb, "user:other:tripbuddy", "tripbuddy", nil},
 		"same account":           {"end:redeemed", "end:redeemed", "tripbuddy", nil},
-		"no user side":           {"budget:play", "end:redeemed", "tripbuddy", 1},
+		"no user side":           {"budget:games", "end:redeemed", "tripbuddy", 1},
 		"spend without version":  {tb, "end:redeemed", "tripbuddy", nil},
 		"version on a take-back": {tb, "end:taken_back", "tripbuddy", 1},
 		"funder of another side": {tb, "end:taken_back", "sponsor:s_cola", nil},

@@ -476,7 +476,7 @@ func TestLockTimeoutIsBusy(t *testing.T) {
 }
 
 // TestApprovedAdjustmentMovesInShadow: with ledger.funder_shadow on, an approved staff credit,
-// written as points_admin, moves budget:admin -> the user's TripBuddy account in its transaction
+// written as points_admin, moves budget:system -> the user's TripBuddy account in its transaction
 // (intent 0033).
 func TestApprovedAdjustmentMovesInShadow(t *testing.T) {
 	testpg.DSN(t)
@@ -503,7 +503,7 @@ func TestApprovedAdjustmentMovesInShadow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := count(t, `SELECT count(*) FROM entry_moves m JOIN point_entries e ON e.id = m.entry_id
-		WHERE e.rule_key = $1 AND m.seq = 1 AND m.from_account = 'budget:admin' AND m.to_account = $2
+		WHERE e.rule_key = $1 AND m.seq = 1 AND m.from_account = 'budget:system' AND m.to_account = $2
 		  AND m.funder = 'tripbuddy' AND m.amount = 2000 AND m.rule_version IS NULL`,
 		"adjustment:"+r.ID, "user:"+u+":tripbuddy"); n != 1 {
 		t.Fatalf("moves of the approved credit = %d, want 1", n)
