@@ -43,7 +43,7 @@ func PickSlice(key string, balances [Slices]int, amount int) (int, error) {
 var ErrSlicesShort = errors.New("the account's slices hold less than the amount (hard stop at 0)")
 
 // Spread is how an approved credit lands on an account's slices: evenly, the remainder one point
-// each on the lowest slices (migration 00024 spreads the old balances the same way).
+// each on the lowest slices (migration 00025 spreads the old balances the same way).
 func Spread(amount int) [Slices]int {
 	var out [Slices]int
 	for s := range Slices {

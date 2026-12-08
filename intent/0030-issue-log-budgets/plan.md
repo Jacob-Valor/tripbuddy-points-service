@@ -22,7 +22,7 @@ PR a (`feature/c-issue-log` → develop), as built:
   `internal/ledger/pgrepo/e2e_test.go` (`noAccessTables`).
 
 PR b (`feature/c-budget-slices` → PR a), as built:
-- `db/migrations/00024_account_slices.sql`: `account_slices` (16 per budget and sponsor account,
+- `db/migrations/00025_account_slices.sql`: `account_slices` (16 per budget and sponsor account,
   CHECK ≥ 0) filled by spreading PR a's balances, `account_balances` dropped and recreated as the
   view of slice sums; `budget_draws` (entry_id PK, slice or null for a gap; append-only trigger);
   view `v_account_mismatch`; `campaigns` (one active per sponsor account, partial unique index).
