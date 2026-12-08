@@ -135,7 +135,14 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 			return err
 		}
 	}
-	if moves = append(moves, debitMoves(e, draws)...); len(moves) > 0 {
+	if len(draws) > 0 {
+		debits, err := debitMoves(e, draws)
+		if err != nil {
+			return err
+		}
+		moves = append(moves, debits...)
+	}
+	if len(moves) > 0 {
 		if err := tx.InsertEntryMoves(ctx, entryID, e.CreatedAt, moves); err != nil {
 			return err
 		}
@@ -170,6 +177,11 @@ func userAccount(userID, funder string) Account {
 	return Account{Kind: KindUser, UserID: userID, Funder: funder}
 }
 
+// shadowUserAccount is userAccount as drawMoves' account constructor.
+func shadowUserAccount(userID string) func(funder string) (Account, error) {
+	return func(funder string) (Account, error) { return userAccount(userID, funder), nil }
+}
+
 // creditSource is where a credit's points come from (design §6): a sponsor-funded earn or staff
 // credit from the sponsor's account, a TripBuddy one from the budget of its category; a credit
 // that undoes an end (a refunded spend, a lifted take-back or expiry) from that end account.
@@ -200,23 +212,20 @@ func debitEnd(entryType string) Account {
 	return Account{Kind: KindEnd, Name: EndTakenBack}
 }
 
-// debitMoves turns a debit's draws into one move per funder account (its days add up), in draw
-// order; a spend's moves carry ShadowRule.
-func debitMoves(e NewEntry, draws []Draw) []EntryMove {
-	to := debitEnd(e.Type)
+// debitMoves turns a debit's draws (at least one) into one move per funder account (its days add
+// up), in draw order, through drawMoves; a spend's moves carry ShadowRule.
+func debitMoves(e NewEntry, draws []Draw) ([]EntryMove, error) {
+	moves, err := drawMoves(shadowUserAccount(e.UserID), draws, debitEnd(e.Type))
+	if err != nil {
+		return nil, err
+	}
 	var version RuleVersion
 	if e.Type == TypeSpend {
 		version = ShadowRule
 	}
-	var moves []EntryMove
-	at := map[string]int{}
-	for _, d := range draws {
-		if i, ok := at[d.Funder]; ok {
-			moves[i].Amount += d.Amount
-			continue
-		}
-		at[d.Funder] = len(moves)
-		moves = append(moves, EntryMove{Move: Move{From: userAccount(e.UserID, d.Funder), To: to, Amount: d.Amount}, Funder: d.Funder, RuleVersion: version})
+	out := make([]EntryMove, 0, len(moves))
+	for _, m := range moves {
+		out = append(out, EntryMove{Move: m, Funder: m.From.Funder, RuleVersion: version})
 	}
-	return moves
+	return out, nil
 }

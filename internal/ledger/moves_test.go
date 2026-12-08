@@ -2,6 +2,7 @@ package ledger_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -31,17 +32,7 @@ func movesOf(repo *memRepo, entry int64) []row {
 	return out
 }
 
-func equalRows(a, b []row) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
+func equalRows(a, b []row) bool { return slices.Equal(a, b) }
 
 // Design §6: a TripBuddy earn moves from its category budget, a sponsor earn from the sponsor's
 // account; a 500 spend of S_cola 20 + TripBuddy 480 is paid sponsor first (v1) into end:redeemed,
@@ -166,5 +157,22 @@ func TestShadowShortDebitWritesNoMove(t *testing.T) {
 	mustPost(t, repo, debitEntry(ledger.TypeTakeBack, "tb:1", 3))
 	if got := movesOf(repo, 2); len(got) != 0 || len(repo.gaps) != 1 || repo.gaps[0].Missing != 3 {
 		t.Fatalf("moves %+v, gaps %+v", got, repo.gaps)
+	}
+}
+
+// A user id the key grammar refuses (':') never fails A's write: the shadow still debits and moves,
+// unlike DrawMoves, which validates the key.
+func TestShadowMovesAcceptAnyUserID(t *testing.T) {
+	repo := newMemRepo()
+	repo.shadow = true
+	credit := earnEntry("earn:1", 10, ledger.FundedTripbuddy)
+	credit.UserID = "n:oy"
+	mustPost(t, repo, credit)
+	spend := debitEntry(ledger.TypeSpend, "spend:1", 4)
+	spend.UserID = "n:oy"
+	mustPost(t, repo, spend)
+	want := []row{{2, 1, "user:n:oy:tripbuddy", "end:redeemed", "tripbuddy", 4, ledger.SponsorFirst, true}}
+	if got := movesOf(repo, 2); !equalRows(got, want) || repo.wallets["n:oy"].Balance != 6 {
+		t.Fatalf("moves %+v, want %+v; wallet %+v", got, want, repo.wallets["n:oy"])
 	}
 }

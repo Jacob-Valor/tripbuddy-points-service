@@ -6,18 +6,21 @@ PR-a (`feature/c-entry-moves` → develop), as built:
 - `intent/0029-entry-moves-statements/{intent,spec,plan}.md`.
 - `db/migrations/00022_entry_moves.sql`: `entry_moves`, CHECKs, index `(funder, created_at)`
   `INCLUDE (amount, from_account, to_account)` (statements sum from the index; review of #56),
-  append-only trigger (UPDATE, DELETE, TRUNCATE). `db/roles.sql`: `points_app` and `points_admin`
-  SELECT, INSERT.
+  append-only trigger (UPDATE, DELETE, TRUNCATE). `db/roles.sql`: `points_app` SELECT, INSERT;
+  `points_admin` INSERT only (adjustments; its SELECT for statements comes with PR-b).
 - `db/queries/ledger.sql`: `InsertEntryMove`, `MoveMismatches` → `make sqlc` (`ledgerdb`; the other
   packages' `models.go` gain the `EntryMove` model).
 - `internal/ledger/shadow.go`: `EntryMove`, `FunderTx.InsertEntryMoves`, `OpeningBudget`;
   `applyShadow` builds and stores the moves (`userAccount`, `creditSource`, `debitEnd`,
-  `debitMoves`). `reconcile.go`: `MoveMismatch`, `FunderSummary.MoveMismatches` (part of `OK`).
-  `repo.go`: `Reader.MoveMismatches`.
-- `internal/ledger/pgrepo/repo.go`: `InsertEntryMoves`, `MoveMismatches`.
+  `debitMoves`, which goes through `drawMoves`, the body of `DrawMoves` with an account
+  constructor, so the shadow keeps accepting any user id). `spendrule.go`: `RuleVersion.Valid`
+  (exported), `drawMoves`. `reconcile.go`: `MoveMismatch`, `FunderSummary.MoveMismatches` (part of
+  `OK`). `repo.go`: `Reader.MoveMismatches`.
+- `internal/ledger/pgrepo/repo.go`: `InsertEntryMoves` (refuses a version that is not `Valid`),
+  `MoveMismatches`.
 - `cmd/reconcile/main.go`: logs `funder account moves mismatch`, exit 1 through `errFunderMismatch`.
-- `ops/reconcile.md`, `ops/kill-switches.md` (restart clears both tables, SQL given),
-  `docs/must-test.md`.
+- `ops/reconcile.md`, `ops/kill-switches.md` (restart clears both tables, SQL given; deploying 00022
+  while the switch is on: off, migrate and roll out, restart SQL, on), `docs/must-test.md`.
 - Tests: `internal/ledger/moves_test.go`, `memrepo_test.go`, `funder_cover_test.go`,
   `shadow_test.go`; `internal/ledger/pgrepo/moves_test.go`, `funder_test.go`;
   `internal/adjust/pgrepo/repo_test.go`; `cmd/reconcile/main_test.go`.
@@ -55,10 +58,14 @@ PR-b (`feature/c-sponsor-statements` → PR-a):
   A's monthly report cut months at the same instant.
 - Not taken: one move per Lao-day draw (the key has no day; more rows, no reader); validating user
   keys with `UserAccount` (could fail A's write); a move for a short gap (nothing moved).
+- Review of #53: if `ledger.funder_shadow` is on when 00022 is applied, every user with funder
+  accounts but no moves fails reconcile; the deploy step (switch off first, restart SQL after the
+  rollout) is in `ops/kill-switches.md`. `debitMoves` no longer duplicates `DrawMoves`.
 
 ## Proof
 `make check`; `TestShadowMovesEarnSponsorSpend` (20 / 480, rule_version 1, retry writes none),
 `TestShadowMoveAccounts`, `TestShadowOpeningMove`, `TestShadowShortDebitWritesNoMove`,
+`TestShadowMovesAcceptAnyUserID`,
 `TestReconcileFindsAccountsThatDisagreeWithMoves`, `TestPostEntryFailureRollsBackEverything`,
 `TestShadowOffTouchesNoFunderAccount` (`internal/ledger`); `TestEntryMovesOnPostgres`,
 `TestEntryMovesAreAppendOnlyAndChecked`, `TestFunderShadowOffWritesNothing`,

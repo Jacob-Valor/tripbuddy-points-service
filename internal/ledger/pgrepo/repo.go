@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -326,10 +325,10 @@ func (t txRepo) InsertEntryMoves(ctx context.Context, entryID int64, at time.Tim
 		p := ledgerdb.InsertEntryMoveParams{EntryID: entryID, Seq: int16(i + 1), FromAccount: m.From.String(), ToAccount: m.To.String(),
 			Funder: m.Funder, Amount: amount, CreatedAt: ts(at)}
 		if v := m.RuleVersion; v != 0 {
-			if v < 0 || v > math.MaxInt16 {
+			if !v.Valid() {
 				return fmt.Errorf("%w: %d", ledger.ErrRuleVersion, v)
 			}
-			p.RuleVersion = pgtype.Int2{Int16: int16(v), Valid: true}
+			p.RuleVersion = pgtype.Int2{Int16: int16(v), Valid: true} //nolint:gosec // Valid: 1 or 2
 		}
 		if err := t.q.InsertEntryMove(ctx, p); err != nil {
 			return err
