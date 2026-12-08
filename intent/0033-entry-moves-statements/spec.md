@@ -4,7 +4,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6); intent
 
 ## Requirements
 PR-a, entry moves:
-1. Table `entry_moves` (migration 00022): `entry_id` (FK `point_entries`), `seq` smallint ≥ 1,
+1. Table `entry_moves` (migration 00023): `entry_id` (FK `point_entries`), `seq` smallint ≥ 1,
    `from_account`, `to_account` (account keys of intent 0028), `funder` (`tripbuddy` or
    `sponsor:{sid}`), `amount` integer > 0, `rule_version` smallint NULL, `created_at` (the entry's);
    PK (`entry_id`, `seq`). CHECKs: from ≠ to (M3); never user → user (M8); exactly one side is a user
@@ -52,7 +52,7 @@ PR-b, sponsor statements:
    A sponsor with no moves is all zeros (200), not 404: Finance asks for a month, not a row.
 
 ## Design
-- Migration 00022 `entry_moves` (+ index `(funder, created_at)` including amount and both accounts
+- Migration 00023 `entry_moves` (+ index `(funder, created_at)` including amount and both accounts
   for statements, append-only
   trigger function `entry_moves_append_only`). Grants: `points_app` and `points_admin` SELECT, INSERT
   (both post entries; reconcile runs as `points_app`; the statement route runs in `cmd/admin` as

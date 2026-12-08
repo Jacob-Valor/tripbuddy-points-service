@@ -1,4 +1,4 @@
--- Entry moves, ledger option C (intent 0029, design M3 and M11): every funder-account change the
+-- Entry moves, ledger option C (intent 0033, design M3 and M11): every funder-account change the
 -- shadow makes for a ledger entry is stored as one zero-sum move, so a sponsor statement can say
 -- whose points were given, redeemed, expired or taken back. point_entries is not altered: the
 -- moves sit next to it, keyed by the entry. Written only while ledger.funder_shadow is on.

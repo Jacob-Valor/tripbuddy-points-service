@@ -78,7 +78,7 @@ SELECT month, csv, sha256, rows, closing, difference, alert, created_at, created
 SELECT month, sha256, rows, closing, difference, alert, created_at, created_by FROM report_runs ORDER BY month DESC LIMIT 36;
 
 -- name: SponsorMoves :one
--- A sponsor statement (intent 0029) from entry_moves (00022): funder is 'sponsor:{sid}', which is also
+-- A sponsor statement (intent 0033) from entry_moves (00023): funder is 'sponsor:{sid}', which is also
 -- the sponsor's account key. Each move has one user side; other is the account on the far side.
 -- Held = moves into the users' sponsor:{sid} accounts minus moves out, before start and before end;
 -- the lines are the month's moves by far account; others counts moves with any account a

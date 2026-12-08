@@ -371,7 +371,7 @@ export interface components {
             created_at?: string;
             created_by?: string;
         };
-        /** @description One sponsor's points in users' accounts for a Lao month, from the funder-account moves (intent 0029). closing_held = opening_held + given + returned - redeemed - expired - taken_back. Shadow numbers while ledger.funder_shadow runs; exact from the day the shadow went on. */
+        /** @description One sponsor's points in users' accounts for a Lao month, from the funder-account moves (intent 0033). closing_held = opening_held + given + returned - redeemed - expired - taken_back. Shadow numbers while ledger.funder_shadow runs; exact from the day the shadow went on. */
         SponsorStatement: {
             sponsor_id: string;
             month: string;

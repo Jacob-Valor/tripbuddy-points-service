@@ -53,7 +53,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | `adjust` | Staff adjustments with a second approver; staff routes | `adjustment_requests` | `ledger`, `audit`, `earn` |
 | `audit` | Audit entry and its checks | `audit_log` | none |
 | `monitor` | Alert rules, lifecycle, messages (`notify`); alerts other services report (`Ingest`); staff alerts route, signed internal alerts route | `monitor_alerts`, `monitor_state` | `earn` |
-| `report` | Spec D.9 monthly report; staff list and CSV routes; sponsor statements from the funder-account moves (intent 0029) and their staff route | `report_runs`; views `v_points_given_monthly`, `v_end_totals_monthly`, `v_sponsor_statement_monthly`, `v_wallet_picture` (ledger picture for Finance and the dashboard, intent 0027) | `earn` |
+| `report` | Spec D.9 monthly report; staff list and CSV routes; sponsor statements from the funder-account moves (intent 0033) and their staff route | `report_runs`; views `v_points_given_monthly`, `v_end_totals_monthly`, `v_sponsor_statement_monthly`, `v_wallet_picture` (ledger picture for Finance and the dashboard, intent 0027) | `earn` |
 | `auth` (shared) | Single-use nonces for signed calls | `request_nonces` | none |
 | not built yet | Phase 1a spend and creator cash (schema only, migration 00014) | `vouchers`, `voucher_scans`, `vendor_staff`, `reward_snapshots`, `creator_earnings` (the ledger appends only the opening `migration` rows, in the wallet migration's transaction) | owner named when the code lands |
 

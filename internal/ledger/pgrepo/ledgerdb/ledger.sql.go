@@ -391,7 +391,7 @@ type InsertEntryMoveParams struct {
 	RuleVersion pgtype.Int2
 }
 
-// One funder-account move of a ledger entry, written with it while the shadow is on (00022).
+// One funder-account move of a ledger entry, written with it while the shadow is on (00023).
 func (q *Queries) InsertEntryMove(ctx context.Context, arg InsertEntryMoveParams) error {
 	_, err := q.db.Exec(ctx, insertEntryMove,
 		arg.EntryID,
@@ -656,7 +656,7 @@ type MoveMismatchesRow struct {
 }
 
 // User funder accounts (user, funder; Lao days together) whose balance is not moves in minus moves
-// out. The user is the entry's; the user side of a move is the one starting with 'user:' (00022).
+// out. The user is the entry's; the user side of a move is the one starting with 'user:' (00023).
 func (q *Queries) MoveMismatches(ctx context.Context) ([]MoveMismatchesRow, error) {
 	rows, err := q.db.Query(ctx, moveMismatches)
 	if err != nil {

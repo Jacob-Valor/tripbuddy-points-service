@@ -11,12 +11,12 @@ import (
 )
 
 // SponsorIDPattern is a sponsor id: the sid of funder sponsor:{sid} (entry_moves.funder CHECK,
-// migration 00022; db/vocabulary_test.go ties the two).
+// migration 00023; db/vocabulary_test.go ties the two).
 const SponsorIDPattern = `^[A-Za-z0-9_-]{1,64}$`
 
 var sponsorID = regexp.MustCompile(SponsorIDPattern)
 
-// StatementMoves is what one sponsor's points did, read from entry_moves (intent 0029): Held* is
+// StatementMoves is what one sponsor's points did, read from entry_moves (intent 0033): Held* is
 // moves into the users' sponsor accounts minus moves out, before each instant; the rest are moves
 // of [start, end).
 type StatementMoves struct {
@@ -26,7 +26,7 @@ type StatementMoves struct {
 	Others                       int64 // points moved in or out with any other account (none today)
 }
 
-// Statement is a sponsor statement for one Lao month (intent 0029): integers, adding up
+// Statement is a sponsor statement for one Lao month (intent 0033): integers, adding up
 // (ClosingHeld = OpeningHeld + Given + Returned - Redeemed - Expired - TakenBack).
 type Statement struct {
 	SponsorID   string

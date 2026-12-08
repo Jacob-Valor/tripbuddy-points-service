@@ -78,13 +78,13 @@ ledger stay the truth: the first action is turning `ledger.funder_shadow` off (n
 then finding why the shadow fell behind. With the switch off the check is skipped.
 
 It also checks each user funder account (user and funder, its Lao days together) against its
-entry moves (intent 0029): moves into the account minus moves out of it must equal its balance
+entry moves (intent 0033): moves into the account minus moves out of it must equal its balance
 (`funder account moves mismatch` lines with `funder`, `account_balance`, `moves_net`; same exit 1).
 A mismatch here with none against the wallet means a funder account changed without its move (or
 the reverse): sponsor statements read the moves, so treat it like a wallet mismatch for that
-sponsor. The day split inside one funder is not in the moves and is not checked. Deploying 00022
+sponsor. The day split inside one funder is not in the moves and is not checked. Deploying 00023
 while the switch is on: every user with funder accounts but no moves fails this check until the
-shadow is restarted; follow "Deploying migration 00022" in `ops/kill-switches.md` (switch off, migrate
+shadow is restarted; follow "Deploying migration 00023" in `ops/kill-switches.md` (switch off, migrate
 and roll out, restart SQL, switch on) before the next reconcile.
 
 Every write reads the switch inside its own transaction after the user's wallet lock, so a write

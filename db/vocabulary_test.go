@@ -107,9 +107,9 @@ func TestAuditActionGrammarMatchesTheCheck(t *testing.T) {
 	}
 }
 
-// A statement's sponsor id is the sid of entry_moves.funder sponsor:{sid} (00022, intent 0029).
+// A statement's sponsor id is the sid of entry_moves.funder sponsor:{sid} (00023, intent 0033).
 func TestStatementSponsorIDMatchesTheMovesCheck(t *testing.T) {
-	m := regexp.MustCompile(`funder ~ '\^\(tripbuddy\|sponsor:([^)]*)\)\$'`).FindStringSubmatch(migration(t, "00022_entry_moves.sql"))
+	m := regexp.MustCompile(`funder ~ '\^\(tripbuddy\|sponsor:([^)]*)\)\$'`).FindStringSubmatch(migration(t, "00023_entry_moves.sql"))
 	if m == nil {
 		t.Fatal("no funder ~ '...' in the migration")
 	}

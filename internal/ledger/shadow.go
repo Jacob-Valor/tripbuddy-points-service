@@ -33,7 +33,7 @@ type FunderTx interface {
 	DebitFunder(ctx context.Context, userID string, d Draw) error
 	InsertShadowGap(ctx context.Context, g ShadowGap) error
 	// InsertEntryMoves stores the entry's moves as entry_moves rows seq 1, 2, … in order, each at
-	// the entry's created_at (intent 0029).
+	// the entry's created_at (intent 0033).
 	InsertEntryMoves(ctx context.Context, entryID int64, at time.Time, moves []EntryMove) error
 }
 
@@ -64,7 +64,7 @@ const OpeningBudget = "opening"
 // applyShadow moves the user's funder accounts for entry e (id entryID), which A has just inserted
 // and applied to the wallet in the same transaction; before is the wallet balance before e. It
 // never refuses what A accepted: a debit the accounts cannot cover takes what exists and records a
-// gap for cmd/reconcile. Every account change is also stored as an entry move (intent 0029).
+// gap for cmd/reconcile. Every account change is also stored as an entry move (intent 0033).
 //
 // The switch is read here, inside the transaction and after the wallet lock: every write of a user
 // then sees the same switch state as the write that opened the user's accounts, so a write that

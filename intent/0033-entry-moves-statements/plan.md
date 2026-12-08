@@ -3,8 +3,8 @@ Status: built (PR-a moves; PR-b statements, stacked on PR-a). Accepted by: <prod
 
 ## Files that change
 PR-a (`feature/c-entry-moves` → develop), as built:
-- `intent/0029-entry-moves-statements/{intent,spec,plan}.md`.
-- `db/migrations/00022_entry_moves.sql`: `entry_moves`, CHECKs, index `(funder, created_at)`
+- `intent/0033-entry-moves-statements/{intent,spec,plan}.md`.
+- `db/migrations/00023_entry_moves.sql`: `entry_moves`, CHECKs, index `(funder, created_at)`
   `INCLUDE (amount, from_account, to_account)` (statements sum from the index; review of #56),
   append-only trigger (UPDATE, DELETE, TRUNCATE). `db/roles.sql`: `points_app` SELECT, INSERT;
   `points_admin` INSERT only (adjustments; its SELECT for statements comes with PR-b).
@@ -19,7 +19,7 @@ PR-a (`feature/c-entry-moves` → develop), as built:
 - `internal/ledger/pgrepo/repo.go`: `InsertEntryMoves` (refuses a version that is not `Valid`),
   `MoveMismatches`.
 - `cmd/reconcile/main.go`: logs `funder account moves mismatch`, exit 1 through `errFunderMismatch`.
-- `ops/reconcile.md`, `ops/kill-switches.md` (restart clears both tables, SQL given; deploying 00022
+- `ops/reconcile.md`, `ops/kill-switches.md` (restart clears both tables, SQL given; deploying 00023
   while the switch is on: off, migrate and roll out, restart SQL, on), `docs/must-test.md`.
 - Tests: `internal/ledger/moves_test.go`, `memrepo_test.go`, `funder_cover_test.go`,
   `shadow_test.go`; `internal/ledger/pgrepo/moves_test.go`, `funder_test.go`;
@@ -46,6 +46,9 @@ PR-b (`feature/c-sponsor-statements` → PR-a), as built:
 ## Order of work
 1. PR-a: migration, grants, queries, sqlc; port and pgrepo; shadow writes moves; reconcile; tests.
 2. PR-b: query and module; route and contract; web types; tests.
+3. Merge after #46 (migration 00022; owner decision: teammate PRs first, so this intent moved from
+   0029 to 0033 and its migration from 00022 to 00023). Migration order 00022 (#46) → 00023 (#53) →
+   00024 (#54) → 00025 (#57) → 00026 (#55).
 
 ## Risks
 - Riskiest: the moves run inside A's transaction; a database error there (CHECK, grant) rolls back
@@ -67,7 +70,7 @@ PR-b (`feature/c-sponsor-statements` → PR-a), as built:
   A's monthly report cut months at the same instant.
 - Not taken: one move per Lao-day draw (the key has no day; more rows, no reader); validating user
   keys with `UserAccount` (could fail A's write); a move for a short gap (nothing moved).
-- Review of #53: if `ledger.funder_shadow` is on when 00022 is applied, every user with funder
+- Review of #53: if `ledger.funder_shadow` is on when 00023 is applied, every user with funder
   accounts but no moves fails reconcile; the deploy step (switch off first, restart SQL after the
   rollout) is in `ops/kill-switches.md`. `debitMoves` no longer duplicates `DrawMoves`.
 - PR-b: `report` may not import `ledger` (`internal/arch_test.go`), so the sponsor id grammar is a

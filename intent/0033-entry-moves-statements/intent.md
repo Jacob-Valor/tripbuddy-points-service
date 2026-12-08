@@ -27,7 +27,7 @@ Delivered as two stacked PRs: PR-a moves + reconcile (`feature/c-entry-moves`), 
 move to C (design §9 gate).
 
 ## Affected users and systems
-This service (ledger module, migration 00022, `cmd/reconcile`, report module, staff API, contract
+This service (ledger module, migration 00023, `cmd/reconcile`, report module, staff API, contract
 and dashboard web types); Finance and BD (statements); on-call (one more reconcile finding). App
 users, vendors and creators see nothing. tripbuddy-backend: no contract change.
 

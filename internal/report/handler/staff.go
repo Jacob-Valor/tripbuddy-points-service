@@ -23,7 +23,7 @@ type Reports interface {
 	Get(ctx context.Context, month time.Time) (report.Run, bool, error)
 }
 
-// Statements builds sponsor statements (report.Statements, intent 0029).
+// Statements builds sponsor statements (report.Statements, intent 0033).
 type Statements interface {
 	Sponsor(ctx context.Context, sid string, month time.Time) (report.Statement, error)
 }
