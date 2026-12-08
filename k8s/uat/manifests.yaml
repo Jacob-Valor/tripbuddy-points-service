@@ -440,6 +440,68 @@ spec:
               capabilities:
                 drop: [ALL]
 ---
+# Points expiry (ops/expiry.md, intent 0035): 04:30 Lao time, after the 03:00 reconcile. UAT only;
+# dry run (EXPIRY_APPLY=false) until the intent is accepted.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-expire
+  labels: {app: points-expire, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "30 4 * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-expire, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-expire
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/expire"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            - name: EXPIRY_APPLY
+              value: "false"
+            - name: EXPIRY_INACTIVE_MONTHS
+              value: "12"
+            - name: EXPIRY_MAX_USERS
+              value: "5000"
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
