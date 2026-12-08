@@ -43,12 +43,13 @@
   "campaigns.activity": "ກິດຈະກຳ",
   "campaigns.sponsor": "ບັນຊີຜູ້ສະໜັບສະໜູນ",
   "campaigns.quota": "ໂຄຕາຕໍ່ຜູ້ໃຊ້ຕໍ່ມື້",
+  "campaigns.pointsHelp": "ຄະແນນຕໍ່ກິດຈະກຳທີ່ເຮັດສຳເລັດ (1 ຫາ ຄະແນນຕໍ່ມື້)",
   "campaigns.quotaHelp": "ຄະແນນຕໍ່ຜູ້ໃຊ້ຕໍ່ມື້ລາວ (1 ຫາ {max})",
   "campaigns.starts": "ເລີ່ມ",
   "campaigns.ends": "ສິ້ນສຸດ",
   "campaigns.startsVientiane": "ເລີ່ມ (ເວລາວຽງຈັນ)",
   "campaigns.endsVientiane": "ສິ້ນສຸດ (ເວລາວຽງຈັນ)",
-  "campaigns.invalid": "ກວດຊ່ອງຂໍ້ມູນ: ບັນຊີຜູ້ສະໜັບສະໜູນ, ກິດຈະກຳ (a–z, 0–9, _), ໂຄຕາຈາກ 1 ຫາ {max}, ແລະ ເວລາສິ້ນສຸດຫຼັງເວລາເລີ່ມ.",
+  "campaigns.invalid": "ກວດຊ່ອງຂໍ້ມູນ: ບັນຊີຜູ້ສະໜັບສະໜູນ, ກິດຈະກຳ (a–z, 0–9, _), ໂຄຕາຈາກ 1 ຫາ {max}, ຄະແນນຕໍ່ກິດຈະກຳຈາກ 1 ຫາ ໂຄຕາ, ແລະ ເວລາສິ້ນສຸດຫຼັງເວລາເລີ່ມ.",
   "campaigns.openRefund": "ເປີດຄຳຂໍຄືນທີ່ລໍຖ້າ",
   "campaigns.status.active": "ດຳເນີນຢູ່",
   "campaigns.status.ended": "ສິ້ນສຸດແລ້ວ",
@@ -76,5 +77,9 @@
   "statements.closing": "ຖືຢູ່ທ້າຍເດືອນ",
   "statements.addsUp": "ຖືກຕ້ອງ: ຕົ້ນ + ໃຫ້ + ຄືນ − ແລກ − ໝົດອາຍຸ − ເອົາຄືນ = ທ້າຍ.",
   "statements.gap": "ບໍ່ຖືກຕ້ອງ: ຕ່າງກັນ {n} ຄະແນນ. ແຈ້ງການເງິນ ແລະ ເຈົ້າຂອງບໍລິການ.",
-  "statements.shadowNote": "ໃບແຈ້ງຍອດກວມເອົາສະເພາະເວລາທີ່ funder shadow (ledger.funder_shadow) ເປີດຢູ່."
+  "statements.shadowNote": "ໃບແຈ້ງຍອດກວມເອົາສະເພາະເວລາທີ່ funder shadow (ledger.funder_shadow) ເປີດຢູ່.",
+  "campaigns.pointsPerAction": "ຄະແນນຕໍ່ກິດຈະກຳ",
+  "campaigns.paid": "ຈ່າຍແລ້ວ",
+  "campaigns.paidLine": "{n} ຄະແນນ ໃຫ້ {u} ຜູ້ໃຊ້",
+  "campaigns.refused": "ກິດຈະກຳທີ່ຖືກປະຕິເສດ"
 }

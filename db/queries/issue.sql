@@ -59,12 +59,15 @@ WHERE a.kind IN ('budget', 'sponsor')
 ORDER BY a.id;
 
 -- name: InsertCampaign :one
-INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, points_per_action, starts_at, ends_at, status, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)
 RETURNING *;
 
 -- name: LockCampaign :one
-SELECT * FROM campaigns WHERE id = $1 FOR UPDATE;
+-- NO KEY UPDATE: ending changes no key column, and a campaign earn's campaign_decisions insert takes
+-- FOR KEY SHARE on this row (its foreign key) while the end waits on the sponsor slices that earn
+-- holds; FOR UPDATE would deadlock them (intent 0037).
+SELECT * FROM campaigns WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: EndCampaign :one
 UPDATE campaigns
@@ -102,6 +105,12 @@ SELECT c.*,
              WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
 FROM campaigns c
 WHERE c.id = $1;
+
+-- name: CampaignSummary :many
+-- Per outcome: how many actions, how many users and how many points (intent 0037 req. 10).
+SELECT outcome, count(*)::int AS actions, count(DISTINCT user_id)::int AS users, COALESCE(sum(amount), 0)::bigint AS points
+FROM campaign_decisions WHERE campaign_id = $1
+GROUP BY outcome ORDER BY outcome;
 
 -- name: CampaignRefunds :many
 SELECT i.* FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id

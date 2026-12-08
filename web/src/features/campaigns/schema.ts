@@ -17,7 +17,14 @@ export function vientianeToUTC(local: string): string | null {
   return new Date(ms).toISOString();
 }
 
-export type NewCampaignInput = { sponsor_account: string; activity: string; quota: string; starts: string; ends: string };
+export type NewCampaignInput = {
+  sponsor_account: string;
+  activity: string;
+  quota: string;
+  points: string;
+  starts: string;
+  ends: string;
+};
 
 export function newCampaignSchema(s: Pick<Settings, "campaign_max_quota_per_user_day">) {
   return z
@@ -30,6 +37,7 @@ export function newCampaignSchema(s: Pick<Settings, "campaign_max_quota_per_user
         .regex(/^\d+$/)
         .transform(Number)
         .refine((n) => n >= 1 && n <= s.campaign_max_quota_per_user_day),
+      points: z.string().trim().regex(/^\d+$/).transform(Number),
       starts: z.string(),
       ends: z.string(),
     })
@@ -38,11 +46,14 @@ export function newCampaignSchema(s: Pick<Settings, "campaign_max_quota_per_user
       const ends = vientianeToUTC(v.ends);
       if (!starts) ctx.addIssue({ code: "custom", path: ["starts"], message: "starts" });
       if (!ends || (starts && ends <= starts)) ctx.addIssue({ code: "custom", path: ["ends"], message: "ends" });
-      if (!starts || !ends || ends <= starts) return z.NEVER;
+      // At most the quota: the server refuses more (intent 0037).
+      if (v.points < 1 || v.points > v.quota) ctx.addIssue({ code: "custom", path: ["points"], message: "points" });
+      if (!starts || !ends || ends <= starts || v.points < 1 || v.points > v.quota) return z.NEVER;
       return {
         sponsor_account: v.sponsor_account,
         activity: v.activity,
         quota_per_user_day: v.quota,
+        points_per_action: v.points,
         starts_at: starts,
         ends_at: ends,
       };

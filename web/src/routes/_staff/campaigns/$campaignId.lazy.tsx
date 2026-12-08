@@ -58,6 +58,17 @@ function CampaignPage() {
                   <AccountLink id={c.sponsor_account} />
                 </Fact>
                 <Fact k={t("campaigns.quota")}>{formatPoints(c.quota_per_user_day)}</Fact>
+                {c.points_per_action !== undefined && (
+                  <Fact k={t("campaigns.pointsPerAction")}>{formatPoints(c.points_per_action)}</Fact>
+                )}
+                <Fact k={t("campaigns.paid")}>
+                  {t("campaigns.paidLine", { n: formatPoints(c.summary.paid_points), u: c.summary.paid_users })}
+                </Fact>
+                <Fact k={t("campaigns.refused")}>
+                  {Object.entries(c.summary.refused)
+                    .map(([outcome, n]) => `${outcome}: ${n}`)
+                    .join(", ") || "—"}
+                </Fact>
                 <Fact k={t("campaigns.starts")}>{formatVientiane(c.starts_at)}</Fact>
                 <Fact k={t("campaigns.ends")}>{formatVientiane(c.ends_at)}</Fact>
                 {c.ended_by && (

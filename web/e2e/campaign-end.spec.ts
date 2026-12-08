@@ -18,6 +18,7 @@ test("campaigns: one active per sponsor, ending asks the unused points back, B a
     await form.getByLabel("Sponsor account").selectOption({ value: account });
     await form.getByLabel("Activity").fill("post");
     await form.getByLabel(/^Points per user per Lao day/).fill("20");
+    await form.getByLabel(/^Points per completed activity/).fill("10");
     await form.getByLabel("Starts (Vientiane time)").fill("2026-12-01T00:00");
     await form.getByLabel("Ends (Vientiane time)").fill("2027-12-01T00:00");
     await form.getByRole("button", { name: "Create campaign" }).click();

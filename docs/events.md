@@ -129,7 +129,9 @@ Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
 For `post.deleted` it is `taken_back`, `not_earned`, `unlocked` or `already_processed` (§6), with a
 signed `amount` (0 or negative) and, when part of the take-back was written off, `written_off`.
 For `user.banned` / `user.unbanned` / `user.earning_changed` it is `applied` or `stale_version`
-(§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`.
+(§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`. For
+`campaign.activity_completed` it is `awarded`, `already_processed`, `paused`, `user_banned`,
+`not_eligible`, `campaign_ended`, `outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
 
 `paused` means a kill switch (`earn.rule.post` or `earn.category.create`, see
 `ops/kill-switches.md`) was off when the event was processed: amount 0, no ledger entry, and the
@@ -339,6 +341,60 @@ Effect (Spec §3.1, Business §3 take-backs; one transaction under the wallet lo
 - A ban, `can_earn: false` or an earn kill switch does not stop a take-back: they refuse earning,
   and a take-back only removes what the post earned. Edits below the earned level (partial
   take-back) are not handled yet.
+
+### `campaign.activity_completed` — live (points side; the tripbuddy-backend producer is still to build)
+
+Sent through the outbox when a user completes one sponsor activity (game round, quest step, kiosk
+check-in), in the same transaction as the completion row. The backend does not send it for a user
+under 18. Schema: `contracts/events/campaign.activity_completed.v1.schema.json` (intent 0037).
+
+```json
+{
+  "event_id": "3b0d6c1e-8a1f-4d2e-9c55-1e2f4f3b8a77",
+  "type": "campaign.activity_completed",
+  "occurred_at": "2026-12-20T09:41:00Z",
+  "data": {
+    "campaign_id": "6f1c2b7e-2d1a-4c55-8f0e-5b8f1d2a9c10",
+    "activity": "kiosk_checkin",
+    "activity_id": "chk_8812",
+    "user_id": "u_42",
+    "phone_id": "ph_9",
+    "device_id": "inst_77"
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `campaign_id` | required uuid: the points service's campaign id (`GET /api/v1/admin/campaigns`) |
+| `activity` | required; must equal the campaign's `activity` |
+| `activity_id` | required, 1–128 bytes: the backend's id of this completion, unique per completed action |
+| `user_id` | required, non-empty; same value as the JWT `sub` |
+| `phone_id`, `device_id` | optional, 1–128 bytes; stored on the entry as for `post.created` |
+| `occurred_at` | same [5 min] / [7 days] window as `post.created`; its Lao day is the quota day |
+
+An unknown `campaign_id`, an `activity` other than the campaign's, or a campaign made without
+`points_per_action` is 422 `VALIDATION_ERROR`: a configuration bug, nothing stored (fix and re-send
+the same `event_id`).
+
+Checks, in order (one transaction under the wallet lock); every outcome but the first is stored in
+`campaign_decisions` for (user, `activity_id`), so the action is **never paid later**, even under a
+new `event_id`, after a top-up or with the switch on again:
+
+1. **`already_processed`**: the action was decided by an earlier event.
+2. **`paused`**: `earn.rule.sponsor_activity` (seeded **off**), `earn.category.play` or
+   `game.sponsor.{sid}` was off when the event was received.
+3. **`user_banned`**, then **`not_eligible`**: as for posts.
+4. **`campaign_ended`**: the campaign was ended (`POST /api/v1/admin/campaigns/{id}/end`).
+5. **`outside_window`**: `occurred_at` is before `starts_at` or at/after `ends_at`.
+6. **`daily_quota_reached`**: the user already received `quota_per_user_day` from the campaign on
+   that Lao day.
+7. **`sponsor_empty`**: the sponsor account holds less than the amount (no partial pay).
+8. **`awarded`**: `amount` = min(`points_per_action`, what is left of the day's quota), taken from
+   the sponsor's slices (always, whatever `ledger.funder_shadow` says) and booked as an `earn`
+   entry: category `play` (not in the [150]/day cap), `funded_by` `sponsor:{sid}`, spendable right
+   away, `rule_key` `campaign:{activity_id}:earn:{user_id}:1`. With the shadow on, the user's
+   `user:{u}:sponsor:{sid}` account is credited from `sponsor:{sid}`.
 
 ### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
 

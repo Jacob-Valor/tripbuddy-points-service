@@ -46,6 +46,7 @@ var staffTokens = tokens{
 	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}, SessionID: "sess-r"},
 	"report":   {Subject: "staff-f", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.report"}, SessionID: "sess-f"},
 	"totp":     staffToken("staff-t", now, "pwd", "totp"),
+	"adjuster": {Subject: "staff-j", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.adjust"}, SessionID: "sess-j"},
 	"stale":    staffToken("staff-s", now.Add(-5*time.Minute-time.Second), "pwd", "totp"),
 	"no-auth-time": {Subject: "staff-n", Audience: []string{"points-dashboard"}, Permissions: allPerms, SessionID: "sess-n",
 		AMR: []string{"pwd", "totp"}},

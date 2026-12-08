@@ -10,6 +10,7 @@ export type NewCampaignBody = {
   sponsor_account: string;
   activity: string;
   quota_per_user_day: number;
+  points_per_action: number;
   starts_at: string;
   ends_at: string;
 };

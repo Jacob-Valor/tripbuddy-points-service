@@ -30,7 +30,7 @@ export function NewCampaignDialog() {
   return <NewCampaignForm settings={settings} />;
 }
 
-const defaults: NewCampaignInput = { sponsor_account: "", activity: "", quota: "", starts: "", ends: "" };
+const defaults: NewCampaignInput = { sponsor_account: "", activity: "", quota: "", points: "", starts: "", ends: "" };
 
 function NewCampaignForm({ settings }: { settings: Settings }) {
   const { t } = useI18n();
@@ -93,6 +93,10 @@ function NewCampaignForm({ settings }: { settings: Settings }) {
           <Label>
             {t("campaigns.quotaHelp", { max: formatPoints(settings.campaign_max_quota_per_user_day) })}
             <Input inputMode="numeric" className="num" {...register("quota")} aria-invalid={!!formState.errors.quota} />
+          </Label>
+          <Label>
+            {t("campaigns.pointsHelp")}
+            <Input inputMode="numeric" className="num" {...register("points")} aria-invalid={!!formState.errors.points} />
           </Label>
           <Label>
             {t("campaigns.startsVientiane")}

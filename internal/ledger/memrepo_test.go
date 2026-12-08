@@ -28,8 +28,14 @@ type memRepo struct {
 	writeOffs  []ledger.WriteOff
 	budgets    map[string][ledger.Slices]int // budget account → slice balances
 	draws      []ledger.BudgetDraw
-	accounts   []ledger.AccountMismatch // what AccountMismatches answers
-	raceSlices int                      // DrawSlice finds this many picked slices emptied by another earn first
+	accounts   []ledger.AccountMismatch
+	ends       map[string][ledger.Slices]int // end account → slice balances
+	endGaps    []ledger.EndSliceGap
+	endLocks   int // LockEndSlices calls: one per move out of an end account
+	raceSlices int // DrawSlice finds this many picked slices emptied by another earn first
+	camps      map[string]ledger.Campaign
+	cdecisions map[string]ledger.CampaignDecision // user|activity
+	gated      []string                           // GateSponsor calls, in order
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -39,13 +45,16 @@ var errFail = errors.New("injected repo failure")
 
 func newMemRepo() *memRepo {
 	return &memRepo{
-		events:    map[string]ledger.StoredEvent{},
-		decisions: map[string]ledger.PostDecision{},
-		statuses:  map[string]ledger.UserStatus{},
-		eligible:  map[string]ledger.EarnEligibility{},
-		wallets:   map[string]ledger.Wallet{},
-		funders:   map[string][]ledger.FunderBalance{},
-		budgets:   map[string][ledger.Slices]int{},
+		events:     map[string]ledger.StoredEvent{},
+		decisions:  map[string]ledger.PostDecision{},
+		statuses:   map[string]ledger.UserStatus{},
+		eligible:   map[string]ledger.EarnEligibility{},
+		wallets:    map[string]ledger.Wallet{},
+		funders:    map[string][]ledger.FunderBalance{},
+		budgets:    map[string][ledger.Slices]int{},
+		camps:      map[string]ledger.Campaign{},
+		cdecisions: map[string]ledger.CampaignDecision{},
+		ends:       map[string][ledger.Slices]int{},
 	}
 }
 
@@ -83,6 +92,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		eligible: maps.Clone(m.eligible), entries: slices.Clone(m.entries), wallets: maps.Clone(m.wallets),
 		funders: map[string][]ledger.FunderBalance{}, gaps: slices.Clone(m.gaps), writeOffs: slices.Clone(m.writeOffs),
 		moves: slices.Clone(m.moves), budgets: maps.Clone(m.budgets), draws: slices.Clone(m.draws),
+		cdecisions: maps.Clone(m.cdecisions), ends: maps.Clone(m.ends), endGaps: slices.Clone(m.endGaps),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
@@ -90,7 +100,8 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 	if err := fn(m); err != nil {
 		m.events, m.decisions, m.statuses, m.eligible, m.entries, m.wallets = saved.events, saved.decisions, saved.statuses, saved.eligible, saved.entries, saved.wallets
 		m.funders, m.gaps, m.writeOffs, m.moves = saved.funders, saved.gaps, saved.writeOffs, saved.moves
-		m.budgets, m.draws = saved.budgets, saved.draws
+		m.budgets, m.draws, m.cdecisions = saved.budgets, saved.draws, saved.cdecisions
+		m.ends, m.endGaps = saved.ends, saved.endGaps
 		return err
 	}
 	return nil
@@ -479,6 +490,82 @@ func (m *memRepo) BudgetGaps(context.Context, time.Time) ([]ledger.BudgetDraw, e
 	return out, m.fail("BudgetGaps")
 }
 
+func (m *memRepo) CreditEndSlice(_ context.Context, account string, slice, amount int) error {
+	if err := m.fail("CreditEndSlice"); err != nil {
+		return err
+	}
+	b := m.ends[account]
+	b[slice] += amount
+	m.ends[account] = b
+	return nil
+}
+
+func (m *memRepo) LockEndSlices(_ context.Context, account string) ([ledger.Slices]int, error) {
+	m.endLocks++
+	return m.ends[account], m.fail("LockEndSlices")
+}
+
+// errSliceBelowZero is the CHECK (balance >= 0) of account_slices.
+var errSliceBelowZero = errors.New("account_slices_balance_check")
+
+func (m *memRepo) DebitEndSlice(_ context.Context, account string, slice, amount int) error {
+	if err := m.fail("DebitEndSlice"); err != nil {
+		return err
+	}
+	b := m.ends[account]
+	if b[slice] < amount {
+		return errSliceBelowZero
+	}
+	b[slice] -= amount
+	m.ends[account] = b
+	return nil
+}
+
+func (m *memRepo) InsertEndSliceGap(_ context.Context, g ledger.EndSliceGap) error {
+	if err := m.fail("InsertEndSliceGap"); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(m.endGaps, func(x ledger.EndSliceGap) bool { return x.EntryID == g.EntryID }) {
+		return errors.New("end_slice_gaps_pkey") // one gap per entry
+	}
+	m.endGaps = append(m.endGaps, g)
+	return nil
+}
+
+// EndAccountMismatches is the view's rule: per end account, slices = moves in − moves out + gaps.
+func (m *memRepo) EndAccountMismatches(context.Context) ([]ledger.EndMismatch, error) {
+	var out []ledger.EndMismatch
+	for _, name := range ledger.EndAccounts {
+		account := "end:" + name
+		var mm ledger.EndMismatch
+		mm.Account = account
+		for _, b := range m.ends[account] {
+			mm.Slices += int64(b)
+		}
+		for _, mv := range m.moves {
+			if mv.To.String() == account {
+				mm.MovesNet += int64(mv.Amount)
+			}
+			if mv.From.String() == account {
+				mm.MovesNet -= int64(mv.Amount)
+			}
+		}
+		for _, g := range m.endGaps {
+			if g.Account == account {
+				mm.Gaps += int64(g.Missing)
+			}
+		}
+		if mm.Slices != mm.MovesNet+mm.Gaps {
+			out = append(out, mm)
+		}
+	}
+	return out, m.fail("EndAccountMismatches")
+}
+
+func (m *memRepo) EndSliceGaps(context.Context, time.Time) ([]ledger.EndSliceGap, error) {
+	return slices.Clone(m.endGaps), m.fail("EndSliceGaps")
+}
+
 // takenBack is the (negative) sum of the take_back entries reversing entry id, as WalletWithLocked.
 func (m *memRepo) takenBack(id int64) int {
 	n := 0
@@ -505,4 +592,60 @@ func (m *memRepo) EarnToTakeBack(_ context.Context, earnKey, takeBackKey string)
 		return ledger.Earned{ID: id, Amount: e.Amount, ActionDay: e.ActionDay, FundedBy: e.FundedBy, SpendableAfter: e.SpendableAfter, TakenBack: taken}, true, nil
 	}
 	return ledger.Earned{}, false, nil
+}
+
+func (m *memRepo) Campaign(_ context.Context, id string) (ledger.Campaign, bool, error) {
+	c, ok := m.camps[id]
+	return c, ok, m.fail("Campaign")
+}
+
+func (m *memRepo) GateSponsor(_ context.Context, account string) error {
+	m.gated = append(m.gated, account)
+	return m.fail("GateSponsor")
+}
+
+func (m *memRepo) CampaignDecided(_ context.Context, userID, activityID string) (bool, error) {
+	_, ok := m.cdecisions[userID+"|"+activityID]
+	return ok, m.fail("CampaignDecided")
+}
+
+func (m *memRepo) CampaignPaidOnDay(_ context.Context, campaignID, userID string, day time.Time) (int, error) {
+	n := 0
+	for _, d := range m.cdecisions {
+		if d.CampaignID == campaignID && d.UserID == userID && d.LaoDay.Equal(day) {
+			n += d.Amount
+		}
+	}
+	return n, m.fail("CampaignPaidOnDay")
+}
+
+func (m *memRepo) InsertCampaignDecision(_ context.Context, d ledger.CampaignDecision) error {
+	if err := m.fail("InsertCampaignDecision"); err != nil {
+		return err
+	}
+	key := d.UserID + "|" + d.ActivityID
+	if _, ok := m.cdecisions[key]; ok {
+		return errors.New("campaign_decisions primary key")
+	}
+	if (d.Outcome == "awarded") != (d.EntryID != nil && d.Amount > 0) {
+		return errors.New("campaign_decisions_awarded CHECK")
+	}
+	m.cdecisions[key] = d
+	return nil
+}
+
+func (m *memRepo) LockSponsorSlices(_ context.Context, account string) ([ledger.Slices]int, error) {
+	return m.budgets[account], m.fail("LockSponsorSlices")
+}
+
+func (m *memRepo) TakeSponsorSlices(_ context.Context, account string, take [ledger.Slices]int) error {
+	b := m.budgets[account]
+	for i, v := range take {
+		if b[i] < v {
+			return errors.New("account_slices balance CHECK")
+		}
+		b[i] -= v
+	}
+	m.budgets[account] = b
+	return m.fail("TakeSponsorSlices")
 }

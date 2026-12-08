@@ -68,7 +68,7 @@ func (m *mem) Campaign(_ context.Context, id string) (issue.CampaignDetail, bool
 	if !ok {
 		return issue.CampaignDetail{}, false, nil
 	}
-	out := issue.CampaignDetail{Campaign: c, SponsorBalance: int64(m.balances[c.SponsorAccount])}
+	out := issue.CampaignDetail{Campaign: c, Summary: issue.CampaignSummary{Refused: map[string]int{}}, SponsorBalance: int64(m.balances[c.SponsorAccount])}
 	for _, rid := range c.RefundIDs {
 		out.Refunds = append(out.Refunds, m.reqs[rid])
 	}

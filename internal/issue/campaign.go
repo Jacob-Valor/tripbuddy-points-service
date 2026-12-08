@@ -30,13 +30,14 @@ const MaxQuotaPerUserDay = 10_000
 var activityRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // Campaign pays users from one sponsor account for one activity, at most QuotaPerUserDay points per
-// user per Lao day (the campaign earn that pays it is a later producer). Ending it asks for the
+// user per Lao day, PointsPerAction per completed activity (campaign.activity_completed, intent 0037). Ending it asks for the
 // refund of what the sponsor account still holds (RefundIDs: one request per MaxAmount points).
 type Campaign struct {
 	ID              string     `json:"id"`
 	SponsorAccount  string     `json:"sponsor_account"`
 	Activity        string     `json:"activity"`
 	QuotaPerUserDay int        `json:"quota_per_user_day"`
+	PointsPerAction int        `json:"points_per_action,omitempty"` // 0: made before campaign earns, pays nothing
 	StartsAt        time.Time  `json:"starts_at"`
 	EndsAt          time.Time  `json:"ends_at"`
 	Status          string     `json:"status"`
@@ -52,9 +53,18 @@ type NewCampaign struct {
 	SponsorAccount  string
 	Activity        string
 	QuotaPerUserDay int
+	PointsPerAction int
 	StartsAt        time.Time
 	EndsAt          time.Time
 	CreatedBy       string
+}
+
+// CampaignSummary counts a campaign's decisions: points and users paid, refused actions per
+// outcome (intent 0037).
+type CampaignSummary struct {
+	PaidPoints int            `json:"paid_points"`
+	PaidUsers  int            `json:"paid_users"`
+	Refused    map[string]int `json:"refused"`
 }
 
 // Ended is what ending a campaign did: the campaign as stored and the refund requests it made,
@@ -64,12 +74,14 @@ type Ended struct {
 	Refunds  []Request `json:"refunds"`
 }
 
-// CampaignDetail is a campaign as the dashboard shows it: what its sponsor account holds now and
-// the refund requests ending it made.
+// CampaignDetail is GET /campaigns/{id}: the campaign, what it has paid and refused (intent 0037),
+// what its sponsor account holds now and the refund requests ending it made (intent 0038), read in
+// one snapshot.
 type CampaignDetail struct {
 	Campaign
-	SponsorBalance int64     `json:"sponsor_balance"`
-	Refunds        []Request `json:"refunds"`
+	Summary        CampaignSummary `json:"summary"`
+	SponsorBalance int64           `json:"sponsor_balance"`
+	Refunds        []Request       `json:"refunds"`
 }
 
 // Campaign first expires stale requests, so a refund is never shown as still open.
@@ -122,13 +134,15 @@ func (s *Service) CreateCampaign(ctx context.Context, n NewCampaign) (Campaign, 
 		return Campaign{}, apperr.Validation("activity must be lower-case letters, digits and _ (1-64), starting with a letter")
 	case n.QuotaPerUserDay <= 0 || n.QuotaPerUserDay > MaxQuotaPerUserDay:
 		return Campaign{}, apperr.Validation(fmt.Sprintf("quota_per_user_day must be from 1 to %d", MaxQuotaPerUserDay))
+	case n.PointsPerAction <= 0 || n.PointsPerAction > n.QuotaPerUserDay:
+		return Campaign{}, apperr.Validation("points_per_action must be from 1 to quota_per_user_day")
 	case n.StartsAt.IsZero() || !n.EndsAt.After(n.StartsAt):
 		return Campaign{}, apperr.Validation("ends_at must be after starts_at")
 	case n.CreatedBy == "":
 		return Campaign{}, apperr.Validation("creator is required")
 	}
 	now := s.now().UTC()
-	c := Campaign{SponsorAccount: acct.String(), Activity: n.Activity, QuotaPerUserDay: n.QuotaPerUserDay,
+	c := Campaign{SponsorAccount: acct.String(), Activity: n.Activity, QuotaPerUserDay: n.QuotaPerUserDay, PointsPerAction: n.PointsPerAction,
 		StartsAt: n.StartsAt.UTC(), EndsAt: n.EndsAt.UTC(), Status: CampaignActive, CreatedBy: n.CreatedBy, CreatedAt: now}
 	// A stale pending refund is expired first, so it does not block.
 	if err := s.expireStale(ctx); err != nil {

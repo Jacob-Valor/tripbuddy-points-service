@@ -32,7 +32,7 @@ func TestPostDeletedVectors(t *testing.T) {
 }
 
 // runVectors sends each vector ({"expect", "event"}) through HandleEvent on an empty ledger.
-func runVectors(t *testing.T, glob string, minFiles int) {
+func runVectors(t *testing.T, glob string, minFiles int, seed ...func(*memRepo)) {
 	t.Helper()
 	files, _ := filepath.Glob(glob)
 	if len(files) < minFiles {
@@ -53,7 +53,11 @@ func runVectors(t *testing.T, glob string, minFiles int) {
 			if err := json.Unmarshal(v.Event, &ev); err != nil {
 				t.Fatal(err)
 			}
-			svc := ledger.NewService(newMemRepo(), offSwitches{}, earn.Default, func() time.Time { return clock })
+			repo := newMemRepo()
+			for _, s := range seed {
+				s(repo)
+			}
+			svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return clock })
 			_, err := svc.HandleEvent(context.Background(), ev, v.Event)
 			switch be, _ := apperr.As(err); {
 			case v.Expect == "accepted" && err != nil:

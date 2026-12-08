@@ -68,6 +68,20 @@ type Campaign struct {
 	EndedBy         pgtype.Text
 	EndedAt         pgtype.Timestamptz
 	EndReason       pgtype.Text
+	PointsPerAction pgtype.Int4
+}
+
+type CampaignDecision struct {
+	UserID     string
+	ActivityID string
+	CampaignID pgtype.UUID
+	LaoDay     pgtype.Date
+	Outcome    string
+	Amount     int32
+	EntryID    pgtype.Int8
+	Slice      pgtype.Int2
+	EventID    string
+	CreatedAt  pgtype.Timestamptz
 }
 
 type CampaignRefund struct {
@@ -102,6 +116,13 @@ type EarnEligibility struct {
 	Version   int64
 	EventID   string
 	UpdatedAt pgtype.Timestamptz
+}
+
+type EndSliceGap struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+	CreatedAt pgtype.Timestamptz
 }
 
 type EntryMove struct {
@@ -320,6 +341,13 @@ type VEarnEntry struct {
 	Amount    int32
 	ActionDay pgtype.Date
 	CreatedAt pgtype.Timestamptz
+}
+
+type VEndAccountMismatch struct {
+	AccountID string
+	Slices    int64
+	MovesNet  int64
+	Gaps      int64
 }
 
 type VEndTotalsMonthly struct {

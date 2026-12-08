@@ -152,3 +152,40 @@ func ReconcileAccounts(ctx context.Context, repo Repo, since time.Time) (Account
 	}
 	return sum, nil
 }
+
+// EndMismatch is an end account whose slices do not hold its entry moves (in minus out) plus the
+// gaps recorded for moves out the slices could not give (intent 0036).
+type EndMismatch struct {
+	Account  string
+	Slices   int64
+	MovesNet int64
+	Gaps     int64
+}
+
+// EndSummary is the end accounts check of cmd/reconcile (intent 0036). It runs whatever the shadow
+// switch says: with it off neither the slices nor the moves change.
+type EndSummary struct {
+	Mismatches []EndMismatch
+	// Gaps recorded since the cutoff, logged for Finance: points that finished before the shadow.
+	Gaps []EndSliceGap
+}
+
+func (s EndSummary) OK() bool { return len(s.Mismatches) == 0 }
+
+// ReconcileEndAccounts compares every end account's slices with its moves and gaps in one
+// read-only snapshot. Gaps are those recorded at or after since.
+func ReconcileEndAccounts(ctx context.Context, repo Repo, since time.Time) (EndSummary, error) {
+	var sum EndSummary
+	err := repo.InSnapshot(ctx, func(r Reader) error {
+		var err error
+		if sum.Mismatches, err = r.EndAccountMismatches(ctx); err != nil {
+			return err
+		}
+		sum.Gaps, err = r.EndSliceGaps(ctx, since)
+		return err
+	})
+	if err != nil {
+		return EndSummary{}, err
+	}
+	return sum, nil
+}

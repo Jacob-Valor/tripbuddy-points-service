@@ -42,7 +42,7 @@ func (q *Queries) AccountSlices(ctx context.Context, accountID string) ([]Accoun
 }
 
 const campaignByID = `-- name: CampaignByID :one
-SELECT c.id, c.sponsor_account, c.activity, c.quota_per_user_day, c.starts_at, c.ends_at, c.status, c.created_by, c.created_at, c.ended_by, c.ended_at, c.end_reason,
+SELECT c.id, c.sponsor_account, c.activity, c.quota_per_user_day, c.starts_at, c.ends_at, c.status, c.created_by, c.created_at, c.ended_by, c.ended_at, c.end_reason, c.points_per_action,
        ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
              WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
 FROM campaigns c
@@ -62,6 +62,7 @@ type CampaignByIDRow struct {
 	EndedBy         pgtype.Text
 	EndedAt         pgtype.Timestamptz
 	EndReason       pgtype.Text
+	PointsPerAction pgtype.Int4
 	RefundIds       []pgtype.UUID
 }
 
@@ -81,6 +82,7 @@ func (q *Queries) CampaignByID(ctx context.Context, id pgtype.UUID) (CampaignByI
 		&i.EndedBy,
 		&i.EndedAt,
 		&i.EndReason,
+		&i.PointsPerAction,
 		&i.RefundIds,
 	)
 	return i, err
@@ -115,6 +117,45 @@ func (q *Queries) CampaignRefunds(ctx context.Context, campaignID pgtype.UUID) (
 			&i.DecidedBy,
 			&i.DecidedAt,
 			&i.DecisionReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const campaignSummary = `-- name: CampaignSummary :many
+SELECT outcome, count(*)::int AS actions, count(DISTINCT user_id)::int AS users, COALESCE(sum(amount), 0)::bigint AS points
+FROM campaign_decisions WHERE campaign_id = $1
+GROUP BY outcome ORDER BY outcome
+`
+
+type CampaignSummaryRow struct {
+	Outcome string
+	Actions int32
+	Users   int32
+	Points  int64
+}
+
+// Per outcome: how many actions, how many users and how many points (intent 0037 req. 10).
+func (q *Queries) CampaignSummary(ctx context.Context, campaignID pgtype.UUID) ([]CampaignSummaryRow, error) {
+	rows, err := q.db.Query(ctx, campaignSummary, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CampaignSummaryRow
+	for rows.Next() {
+		var i CampaignSummaryRow
+		if err := rows.Scan(
+			&i.Outcome,
+			&i.Actions,
+			&i.Users,
+			&i.Points,
 		); err != nil {
 			return nil, err
 		}
@@ -207,7 +248,7 @@ const endCampaign = `-- name: EndCampaign :one
 UPDATE campaigns
 SET status = 'ended', ended_by = $2, ended_at = $3, end_reason = $4
 WHERE id = $1 AND status = 'active'
-RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason
+RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, points_per_action
 `
 
 type EndCampaignParams struct {
@@ -238,6 +279,7 @@ func (q *Queries) EndCampaign(ctx context.Context, arg EndCampaignParams) (Campa
 		&i.EndedBy,
 		&i.EndedAt,
 		&i.EndReason,
+		&i.PointsPerAction,
 	)
 	return i, err
 }
@@ -358,15 +400,16 @@ func (q *Queries) HasPendingRefund(ctx context.Context, accountID string) (bool,
 }
 
 const insertCampaign = `-- name: InsertCampaign :one
-INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at)
-VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
-RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason
+INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, points_per_action, starts_at, ends_at, status, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)
+RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, points_per_action
 `
 
 type InsertCampaignParams struct {
 	SponsorAccount  string
 	Activity        string
 	QuotaPerUserDay int32
+	PointsPerAction pgtype.Int4
 	StartsAt        pgtype.Timestamptz
 	EndsAt          pgtype.Timestamptz
 	CreatedBy       string
@@ -378,6 +421,7 @@ func (q *Queries) InsertCampaign(ctx context.Context, arg InsertCampaignParams) 
 		arg.SponsorAccount,
 		arg.Activity,
 		arg.QuotaPerUserDay,
+		arg.PointsPerAction,
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.CreatedBy,
@@ -397,6 +441,7 @@ func (q *Queries) InsertCampaign(ctx context.Context, arg InsertCampaignParams) 
 		&i.EndedBy,
 		&i.EndedAt,
 		&i.EndReason,
+		&i.PointsPerAction,
 	)
 	return i, err
 }
@@ -496,7 +541,7 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, error) {
 }
 
 const listCampaigns = `-- name: ListCampaigns :many
-SELECT c.id, c.sponsor_account, c.activity, c.quota_per_user_day, c.starts_at, c.ends_at, c.status, c.created_by, c.created_at, c.ended_by, c.ended_at, c.end_reason,
+SELECT c.id, c.sponsor_account, c.activity, c.quota_per_user_day, c.starts_at, c.ends_at, c.status, c.created_by, c.created_at, c.ended_by, c.ended_at, c.end_reason, c.points_per_action,
        ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
              WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
 FROM campaigns c
@@ -523,6 +568,7 @@ type ListCampaignsRow struct {
 	EndedBy         pgtype.Text
 	EndedAt         pgtype.Timestamptz
 	EndReason       pgtype.Text
+	PointsPerAction pgtype.Int4
 	RefundIds       []pgtype.UUID
 }
 
@@ -548,6 +594,7 @@ func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([
 			&i.EndedBy,
 			&i.EndedAt,
 			&i.EndReason,
+			&i.PointsPerAction,
 			&i.RefundIds,
 		); err != nil {
 			return nil, err
@@ -609,9 +656,12 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]Issue
 }
 
 const lockCampaign = `-- name: LockCampaign :one
-SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason FROM campaigns WHERE id = $1 FOR UPDATE
+SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, points_per_action FROM campaigns WHERE id = $1 FOR NO KEY UPDATE
 `
 
+// NO KEY UPDATE: ending changes no key column, and a campaign earn's campaign_decisions insert takes
+// FOR KEY SHARE on this row (its foreign key) while the end waits on the sponsor slices that earn
+// holds; FOR UPDATE would deadlock them (intent 0037).
 func (q *Queries) LockCampaign(ctx context.Context, id pgtype.UUID) (Campaign, error) {
 	row := q.db.QueryRow(ctx, lockCampaign, id)
 	var i Campaign
@@ -628,6 +678,7 @@ func (q *Queries) LockCampaign(ctx context.Context, id pgtype.UUID) (Campaign, e
 		&i.EndedBy,
 		&i.EndedAt,
 		&i.EndReason,
+		&i.PointsPerAction,
 	)
 	return i, err
 }

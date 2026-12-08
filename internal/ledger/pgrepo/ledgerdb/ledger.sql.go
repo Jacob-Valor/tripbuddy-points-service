@@ -116,6 +116,74 @@ func (q *Queries) BudgetSlices(ctx context.Context, accountID string) ([]BudgetS
 	return items, nil
 }
 
+const campaignDecided = `-- name: CampaignDecided :one
+SELECT EXISTS (SELECT 1 FROM campaign_decisions WHERE user_id = $1 AND activity_id = $2)::bool
+`
+
+type CampaignDecidedParams struct {
+	UserID     string
+	ActivityID string
+}
+
+func (q *Queries) CampaignDecided(ctx context.Context, arg CampaignDecidedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, campaignDecided, arg.UserID, arg.ActivityID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const campaignForEarn = `-- name: CampaignForEarn :one
+
+SELECT id, sponsor_account, activity, points_per_action, quota_per_user_day, starts_at, ends_at, status
+FROM campaigns WHERE id = $1
+`
+
+type CampaignForEarnRow struct {
+	ID              pgtype.UUID
+	SponsorAccount  string
+	Activity        string
+	PointsPerAction pgtype.Int4
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	Status          string
+}
+
+// Campaign earns (intent 0037).
+func (q *Queries) CampaignForEarn(ctx context.Context, id pgtype.UUID) (CampaignForEarnRow, error) {
+	row := q.db.QueryRow(ctx, campaignForEarn, id)
+	var i CampaignForEarnRow
+	err := row.Scan(
+		&i.ID,
+		&i.SponsorAccount,
+		&i.Activity,
+		&i.PointsPerAction,
+		&i.QuotaPerUserDay,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+	)
+	return i, err
+}
+
+const campaignPaidOnDay = `-- name: CampaignPaidOnDay :one
+SELECT COALESCE(sum(amount), 0)::int FROM campaign_decisions
+WHERE campaign_id = $1 AND user_id = $2 AND lao_day = $3
+`
+
+type CampaignPaidOnDayParams struct {
+	CampaignID pgtype.UUID
+	UserID     string
+	LaoDay     pgtype.Date
+}
+
+func (q *Queries) CampaignPaidOnDay(ctx context.Context, arg CampaignPaidOnDayParams) (int32, error) {
+	row := q.db.QueryRow(ctx, campaignPaidOnDay, arg.CampaignID, arg.UserID, arg.LaoDay)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const closeEntryTotals = `-- name: CloseEntryTotals :many
 
 SELECT type, sum(amount)::bigint AS total
@@ -276,6 +344,25 @@ func (q *Queries) CountUserExpiries(ctx context.Context, userID string) (int32, 
 	return column_1, err
 }
 
+const creditEndSlice = `-- name: CreditEndSlice :exec
+
+UPDATE account_slices SET balance = balance + $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint
+`
+
+type CreditEndSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// End-account slices (intent 0036): the shadow moves the end account an entry's moves reach.
+// Lock order: wallet → funder accounts → budget slice → this one end slice.
+func (q *Queries) CreditEndSlice(ctx context.Context, arg CreditEndSliceParams) error {
+	_, err := q.db.Exec(ctx, creditEndSlice, arg.Amount, arg.AccountID, arg.Slice)
+	return err
+}
+
 const creditFunderAccount = `-- name: CreditFunderAccount :exec
 INSERT INTO funder_accounts (user_id, funder, lao_day, balance, spendable_after)
 VALUES ($1, $2, $3, $4::int, $5::timestamptz)
@@ -303,6 +390,23 @@ func (q *Queries) CreditFunderAccount(ctx context.Context, arg CreditFunderAccou
 		arg.Amount,
 		arg.SpendableAfter,
 	)
+	return err
+}
+
+const debitEndSlice = `-- name: DebitEndSlice :exec
+UPDATE account_slices SET balance = balance - $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint
+`
+
+type DebitEndSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// The caller holds the slice locks and takes at most what the slice holds (ledger.TakeEnd).
+func (q *Queries) DebitEndSlice(ctx context.Context, arg DebitEndSliceParams) error {
+	_, err := q.db.Exec(ctx, debitEndSlice, arg.Amount, arg.AccountID, arg.Slice)
 	return err
 }
 
@@ -391,6 +495,67 @@ func (q *Queries) EarnToTakeBack(ctx context.Context, arg EarnToTakeBackParams) 
 		&i.TakenBack,
 	)
 	return i, err
+}
+
+const endAccountMismatches = `-- name: EndAccountMismatches :many
+SELECT account_id, slices, moves_net, gaps FROM v_end_account_mismatch ORDER BY account_id
+`
+
+func (q *Queries) EndAccountMismatches(ctx context.Context) ([]VEndAccountMismatch, error) {
+	rows, err := q.db.Query(ctx, endAccountMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VEndAccountMismatch
+	for rows.Next() {
+		var i VEndAccountMismatch
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.Slices,
+			&i.MovesNet,
+			&i.Gaps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endSliceGaps = `-- name: EndSliceGaps :many
+SELECT entry_id, account_id, missing FROM end_slice_gaps
+WHERE created_at >= $1::timestamptz
+ORDER BY entry_id
+`
+
+type EndSliceGapsRow struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+}
+
+func (q *Queries) EndSliceGaps(ctx context.Context, since pgtype.Timestamptz) ([]EndSliceGapsRow, error) {
+	rows, err := q.db.Query(ctx, endSliceGaps, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EndSliceGapsRow
+	for rows.Next() {
+		var i EndSliceGapsRow
+		if err := rows.Scan(&i.EntryID, &i.AccountID, &i.Missing); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ensureWallet = `-- name: EnsureWallet :exec
@@ -600,6 +765,19 @@ func (q *Queries) FunderShadowGaps(ctx context.Context, since pgtype.Timestamptz
 	return items, nil
 }
 
+const gateSponsorSlices = `-- name: GateSponsorSlices :exec
+SELECT slice FROM account_slices WHERE account_id = $1 AND slice = 0 FOR KEY SHARE
+`
+
+// An earn holds slice 0 of the sponsor account FOR KEY SHARE before it reads the campaign's status:
+// ending locks the slices FOR UPDATE after the campaign row, so it waits for earns in flight (their
+// draws are in the refund) and an earn after it sees the end. Earn draws (no key update) do not
+// conflict with each other's gate.
+func (q *Queries) GateSponsorSlices(ctx context.Context, accountID string) error {
+	_, err := q.db.Exec(ctx, gateSponsorSlices, accountID)
+	return err
+}
+
 const getInboundEvent = `-- name: GetInboundEvent :one
 SELECT result, payload_sha256 FROM inbound_events WHERE event_id = $1
 `
@@ -659,6 +837,53 @@ func (q *Queries) InsertBudgetDraw(ctx context.Context, arg InsertBudgetDrawPara
 		arg.Slice,
 		arg.Amount,
 	)
+	return err
+}
+
+const insertCampaignDecision = `-- name: InsertCampaignDecision :exec
+INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, entry_id, slice, event_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+`
+
+type InsertCampaignDecisionParams struct {
+	UserID     string
+	ActivityID string
+	CampaignID pgtype.UUID
+	LaoDay     pgtype.Date
+	Outcome    string
+	Amount     int32
+	EntryID    pgtype.Int8
+	Slice      pgtype.Int2
+	EventID    string
+}
+
+func (q *Queries) InsertCampaignDecision(ctx context.Context, arg InsertCampaignDecisionParams) error {
+	_, err := q.db.Exec(ctx, insertCampaignDecision,
+		arg.UserID,
+		arg.ActivityID,
+		arg.CampaignID,
+		arg.LaoDay,
+		arg.Outcome,
+		arg.Amount,
+		arg.EntryID,
+		arg.Slice,
+		arg.EventID,
+	)
+	return err
+}
+
+const insertEndSliceGap = `-- name: InsertEndSliceGap :exec
+INSERT INTO end_slice_gaps (entry_id, account_id, missing) VALUES ($1, $2, $3)
+`
+
+type InsertEndSliceGapParams struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+}
+
+func (q *Queries) InsertEndSliceGap(ctx context.Context, arg InsertEndSliceGapParams) error {
+	_, err := q.db.Exec(ctx, insertEndSliceGap, arg.EntryID, arg.AccountID, arg.Missing)
 	return err
 }
 
@@ -933,6 +1158,37 @@ func (q *Queries) InsertWriteOff(ctx context.Context, arg InsertWriteOffParams) 
 	return err
 }
 
+const lockEndSlices = `-- name: LockEndSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE
+`
+
+type LockEndSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+// two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
+func (q *Queries) LockEndSlices(ctx context.Context, accountID string) ([]LockEndSlicesRow, error) {
+	rows, err := q.db.Query(ctx, lockEndSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockEndSlicesRow
+	for rows.Next() {
+		var i LockEndSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFunderAccounts = `-- name: LockFunderAccounts :many
 
 SELECT funder, lao_day, balance, spendable_after
@@ -984,6 +1240,37 @@ SELECT pg_advisory_xact_lock(hashtextextended('period_closes', 0))
 func (q *Queries) LockPeriodCloses(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockPeriodCloses)
 	return err
+}
+
+const lockSponsorSlices = `-- name: LockSponsorSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR NO KEY UPDATE
+`
+
+type LockSponsorSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// When no single slice holds an earn: lock every slice in slice order (NO KEY UPDATE, so the gates
+// above do not block it) and take the fullest first.
+func (q *Queries) LockSponsorSlices(ctx context.Context, accountID string) ([]LockSponsorSlicesRow, error) {
+	rows, err := q.db.Query(ctx, lockSponsorSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockSponsorSlicesRow
+	for rows.Next() {
+		var i LockSponsorSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockWallet = `-- name: LockWallet :one
@@ -1162,6 +1449,23 @@ func (q *Queries) SumCountingEarnOnDay(ctx context.Context, arg SumCountingEarnO
 	var earned int32
 	err := row.Scan(&earned)
 	return earned, err
+}
+
+const takeSponsorSlices = `-- name: TakeSponsorSlices :exec
+UPDATE account_slices AS s SET balance = s.balance - u.amount, updated_at = now()
+FROM unnest($2::bigint[]) WITH ORDINALITY AS u(amount, ord)
+WHERE s.account_id = $1::text AND s.slice = u.ord - 1 AND u.amount > 0
+`
+
+type TakeSponsorSlicesParams struct {
+	AccountID string
+	Amounts   []int64
+}
+
+// amounts[i] leaves slice i-1; the caller holds the slice locks and never takes more than a slice holds.
+func (q *Queries) TakeSponsorSlices(ctx context.Context, arg TakeSponsorSlicesParams) error {
+	_, err := q.db.Exec(ctx, takeSponsorSlices, arg.AccountID, arg.Amounts)
+	return err
 }
 
 const upsertEarnEligibility = `-- name: UpsertEarnEligibility :execrows

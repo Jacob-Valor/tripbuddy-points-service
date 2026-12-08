@@ -165,6 +165,7 @@ type campaignBody struct {
 	SponsorAccount  string    `json:"sponsor_account"`
 	Activity        string    `json:"activity"`
 	QuotaPerUserDay int       `json:"quota_per_user_day"`
+	PointsPerAction int       `json:"points_per_action"`
 	StartsAt        time.Time `json:"starts_at"`
 	EndsAt          time.Time `json:"ends_at"`
 }
@@ -175,7 +176,7 @@ func (h Staff) CreateCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := h.Issues.CreateCampaign(r.Context(), issue.NewCampaign{SponsorAccount: b.SponsorAccount, Activity: b.Activity,
-		QuotaPerUserDay: b.QuotaPerUserDay, StartsAt: b.StartsAt, EndsAt: b.EndsAt, CreatedBy: auth.Staff(r.Context()).Subject})
+		QuotaPerUserDay: b.QuotaPerUserDay, PointsPerAction: b.PointsPerAction, StartsAt: b.StartsAt, EndsAt: b.EndsAt, CreatedBy: auth.Staff(r.Context()).Subject})
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return
@@ -218,6 +219,8 @@ func (h Staff) Account(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccess(w, r, http.StatusOK, a, "Account retrieved successfully")
 }
 
+// Campaign is one campaign with what it paid and refused (intent 0037), its sponsor's balance and
+// the refund requests ending it made (intent 0038).
 func (h Staff) Campaign(w http.ResponseWriter, r *http.Request) {
 	c, err := h.Issues.Campaign(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {

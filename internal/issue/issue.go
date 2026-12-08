@@ -134,7 +134,7 @@ type Repo interface {
 	Campaigns(ctx context.Context, status string, limit int) ([]Campaign, error)
 	// Account is a budget or sponsor account; false when there is none with that id.
 	Account(ctx context.Context, id string) (AccountDetail, bool, error)
-	// Campaign is one campaign with its sponsor's balance and refund requests; false when unknown.
+	// Campaign is one campaign with its summary, sponsor's balance and refund requests; false when unknown.
 	Campaign(ctx context.Context, id string) (CampaignDetail, bool, error)
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 }

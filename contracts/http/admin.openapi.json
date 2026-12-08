@@ -689,6 +689,11 @@
             "type": "integer",
             "minimum": 1
           },
+          "points_per_action": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "points per completed activity (intent 0037), at most quota_per_user_day; absent for a campaign made before campaign earns (it pays nothing)"
+          },
           "starts_at": {
             "type": "string",
             "format": "date-time"
@@ -735,10 +740,39 @@
           {
             "type": "object",
             "required": [
+              "summary",
               "sponsor_balance",
               "refunds"
             ],
             "properties": {
+              "summary": {
+                "type": "object",
+                "required": [
+                  "paid_points",
+                  "paid_users",
+                  "refused"
+                ],
+                "properties": {
+                  "paid_points": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "points paid by awarded actions"
+                  },
+                  "paid_users": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "users paid at least once"
+                  },
+                  "refused": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "description": "decided actions per refusing outcome (paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty); absent outcomes had none"
+                  }
+                }
+              },
               "sponsor_balance": {
                 "type": "integer",
                 "minimum": 0,
@@ -2845,6 +2879,7 @@
                   "sponsor_account",
                   "activity",
                   "quota_per_user_day",
+                  "points_per_action",
                   "starts_at",
                   "ends_at"
                 ],
@@ -2862,6 +2897,12 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 10000
+                  },
+                  "points_per_action": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000,
+                    "description": "points per completed activity, at most quota_per_user_day"
                   },
                   "starts_at": {
                     "type": "string",
@@ -2974,7 +3015,7 @@
     "/api/v1/admin/campaigns/{id}": {
       "get": {
         "operationId": "getCampaign",
-        "description": "Needs `bp.read` in the token's bp claim. One campaign with its sponsor account's balance and the refund requests ending it made (intent 0038). First stores every stale pending request as expired.",
+        "description": "Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037), its sponsor account's balance and the refund requests ending it made (intent 0038). First stores every stale pending request as expired.",
         "parameters": [
           {
             "name": "id",

@@ -77,6 +77,7 @@ func (f *issuesFake) Campaign(_ context.Context, id string) (issue.CampaignDetai
 		return issue.CampaignDetail{}, apperr.New(apperr.NotFound, "NOT_FOUND", "campaign not found")
 	}
 	return issue.CampaignDetail{Campaign: issue.Campaign{ID: id, Status: issue.CampaignEnded, RefundIDs: []string{"i-9"}}, SponsorBalance: 1000,
+		Summary: issue.CampaignSummary{PaidPoints: 30, PaidUsers: 2, Refused: map[string]int{"sponsor_empty": 1}},
 		Refunds: []issue.Request{{ID: "i-9", Kind: issue.KindRefund, Amount: -1000, Status: issue.StatusPending}}}, nil
 }
 
@@ -135,7 +136,7 @@ func TestIssueRoutes(t *testing.T) {
 func TestCampaignRoutes(t *testing.T) {
 	f := &fake{}
 	h := newRouter(f)
-	body := `{"sponsor_account":"sponsor:s_cola","activity":"post","quota_per_user_day":20,"starts_at":"2026-12-08T00:00:00+07:00","ends_at":"2027-01-08T00:00:00+07:00"}`
+	body := `{"sponsor_account":"sponsor:s_cola","activity":"post","quota_per_user_day":20,"points_per_action":5,"starts_at":"2026-12-08T00:00:00+07:00","ends_at":"2027-01-08T00:00:00+07:00"}`
 	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/campaigns", "reader", body); status != http.StatusForbidden {
 		t.Errorf("reader create: %d %v", status, env)
 	}
@@ -152,6 +153,18 @@ func TestCampaignRoutes(t *testing.T) {
 	}
 	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/campaigns?status=active", "reader", ""); status != http.StatusOK {
 		t.Errorf("list: %d %v", status, env)
+	}
+	if f.issues.campaign.PointsPerAction != 5 {
+		t.Errorf("points_per_action not passed on: %+v", f.issues.campaign)
+	}
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/campaigns/c-1", "adjuster", ""); status != http.StatusForbidden {
+		t.Errorf("summary without bp.read: %d %v", status, env)
+	}
+	status, env = call(t, h, http.MethodGet, "/api/v1/admin/campaigns/c-1", "reader", "")
+	data, _ := env["data"].(map[string]any)
+	summary, _ := data["summary"].(map[string]any)
+	if status != http.StatusOK || summary["paid_points"] != float64(30) || data["sponsor_balance"] != float64(1000) || summary["sponsor_balance"] != nil {
+		t.Errorf("summary: %d %v", status, env)
 	}
 }
 

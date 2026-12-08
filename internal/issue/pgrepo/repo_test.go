@@ -345,7 +345,7 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
 	s, sp := service(), sponsor()
-	n := issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, StartsAt: at, EndsAt: at.Add(720 * time.Hour), CreatedBy: "bd_a"}
+	n := issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, PointsPerAction: 10, StartsAt: at, EndsAt: at.Add(720 * time.Hour), CreatedBy: "bd_a"}
 	if _, err := s.CreateCampaign(ctx, n); code(err) != "VALIDATION_ERROR" {
 		t.Fatalf("campaign before the sponsor account exists: %v", err)
 	}
@@ -360,7 +360,7 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 	if _, err := s.CreateCampaign(ctx, n); code(err) != "CAMPAIGN_RUNNING" {
 		t.Fatalf("second active campaign: %v", err)
 	}
-	// Stands for the campaign earns (their producer is not built): 40 points left two slices.
+	// Stands for campaign earns: 40 points left two slices.
 	if _, err := owner.Exec(ctx, `UPDATE account_slices SET balance = balance - 20 WHERE account_id = $1 AND slice IN (3, 9)`, sp); err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +450,7 @@ func TestCampaignEndAboveTheCapOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, err := s.CreateCampaign(ctx, issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, StartsAt: at, EndsAt: at.Add(time.Hour), CreatedBy: "bd_a"})
+	c, err := s.CreateCampaign(ctx, issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, PointsPerAction: 10, StartsAt: at, EndsAt: at.Add(time.Hour), CreatedBy: "bd_a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,6 +472,50 @@ func TestCampaignEndAboveTheCapOnPostgres(t *testing.T) {
 	}
 	if n := mismatches(t, sp); n != 0 {
 		t.Errorf("account check: %d mismatches", n)
+	}
+}
+
+// TestCampaignSummaryOnPostgres: GET /campaigns/{id} counts the decisions (as points_admin): points
+// and users paid, refused actions per outcome, and what the sponsor account holds.
+func TestCampaignSummaryOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	s, sp := service(), sponsor()
+	buy := request(t, s, issue.NewRequest{Kind: issue.KindIssue, AccountID: sp, Amount: 1000, RequestedBy: "bd_a"})
+	if _, err := s.Approve(ctx, buy.ID, "finance_a"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.CreateCampaign(ctx, issue.NewCampaign{SponsorAccount: sp, Activity: "kiosk_checkin", QuotaPerUserDay: 20,
+		PointsPerAction: 10, StartsAt: at, EndsAt: at.Add(time.Hour), CreatedBy: "bd_a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := s.Campaign(ctx, c.ID)
+	if err != nil || empty.PointsPerAction != 10 || empty.SponsorBalance != 1000 || empty.Summary.PaidPoints != 0 || len(empty.Summary.Refused) != 0 {
+		t.Fatalf("new campaign view = %+v %v", empty, err)
+	}
+	for i, u := range []string{"u1", "u1", "u2"} {
+		key := fmt.Sprintf("campaign:%s-%d:earn:%s:1", c.ID, i, u)
+		if _, err := owner.Exec(ctx, `WITH e AS (INSERT INTO point_entries (user_id, type, category, amount, rule_key, action_day, funded_by, reason, source_type, source_id, created_at)
+			VALUES ($1, 'earn', 'play', 10, $2, '2026-12-08', $3, 'Sponsor campaign', 'campaign', $4, now()) RETURNING id)
+			INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, entry_id, slice, event_id)
+			SELECT $1, $4, $5, '2026-12-08', 'awarded', 10, id, 0, 'e' FROM e`, u, key, sp, fmt.Sprint(c.ID, "-", i), c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, outcome := range []string{"daily_quota_reached", "daily_quota_reached", "paused"} {
+		if _, err := owner.Exec(ctx, `INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, event_id)
+			VALUES ('u3', $1, $2, '2026-12-08', $3, 0, 'e')`, fmt.Sprint(c.ID, "-r", i), c.ID, outcome); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := s.Campaign(ctx, c.ID)
+	if err != nil || v.Summary.PaidPoints != 30 || v.Summary.PaidUsers != 2 || v.Summary.Refused["daily_quota_reached"] != 2 ||
+		v.Summary.Refused["paused"] != 1 || len(v.Summary.Refused) != 2 {
+		t.Errorf("summary = %+v %v", v.Summary, err)
+	}
+	if _, err := s.Campaign(ctx, "00000000-0000-4000-8000-000000000000"); code(err) != "NOT_FOUND" {
+		t.Errorf("unknown campaign: %v", err)
 	}
 }
 
@@ -499,7 +543,7 @@ func TestAccountSlicesOnPostgres(t *testing.T) {
 	if sum != a.Balance {
 		t.Errorf("slices sum %d, balance %d", sum, a.Balance)
 	}
-	c, err := s.CreateCampaign(ctx, issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, StartsAt: at, EndsAt: at.Add(time.Hour), CreatedBy: "bd_a"})
+	c, err := s.CreateCampaign(ctx, issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, PointsPerAction: 10, StartsAt: at, EndsAt: at.Add(time.Hour), CreatedBy: "bd_a"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,12 +43,13 @@
   "campaigns.activity": "Activity",
   "campaigns.sponsor": "Sponsor account",
   "campaigns.quota": "Quota per user per day",
+  "campaigns.pointsHelp": "Points per completed activity (1 to the daily points)",
   "campaigns.quotaHelp": "Points per user per Lao day (1 to {max})",
   "campaigns.starts": "Starts",
   "campaigns.ends": "Ends",
   "campaigns.startsVientiane": "Starts (Vientiane time)",
   "campaigns.endsVientiane": "Ends (Vientiane time)",
-  "campaigns.invalid": "Check the fields: a sponsor account, an activity (a–z, 0–9, _), a quota from 1 to {max}, and an end after the start.",
+  "campaigns.invalid": "Check the fields: a sponsor account, an activity (a–z, 0–9, _), a quota from 1 to {max}, points per action from 1 to the quota, and an end after the start.",
   "campaigns.openRefund": "Open the pending refund",
   "campaigns.status.active": "Active",
   "campaigns.status.ended": "Ended",
@@ -76,5 +77,9 @@
   "statements.closing": "Held at the end",
   "statements.addsUp": "Adds up: start + given + returned − redeemed − expired − taken back = end.",
   "statements.gap": "Does not add up: {n} points apart. Report this to Finance and the service owner.",
-  "statements.shadowNote": "Statements cover only the time the funder shadow (ledger.funder_shadow) was on."
+  "statements.shadowNote": "Statements cover only the time the funder shadow (ledger.funder_shadow) was on.",
+  "campaigns.pointsPerAction": "Points per action",
+  "campaigns.paid": "Paid",
+  "campaigns.paidLine": "{n} points to {u} users",
+  "campaigns.refused": "Refused actions"
 }

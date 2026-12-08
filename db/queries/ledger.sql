@@ -286,12 +286,75 @@ WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::small
 -- name: InsertBudgetDraw :exec
 INSERT INTO budget_draws (entry_id, account_id, slice, amount) VALUES ($1, $2, $3, $4);
 
+-- Campaign earns (intent 0037).
+
+-- name: CampaignForEarn :one
+SELECT id, sponsor_account, activity, points_per_action, quota_per_user_day, starts_at, ends_at, status
+FROM campaigns WHERE id = $1;
+
+-- name: GateSponsorSlices :exec
+-- An earn holds slice 0 of the sponsor account FOR KEY SHARE before it reads the campaign's status:
+-- ending locks the slices FOR UPDATE after the campaign row, so it waits for earns in flight (their
+-- draws are in the refund) and an earn after it sees the end. Earn draws (no key update) do not
+-- conflict with each other's gate.
+SELECT slice FROM account_slices WHERE account_id = $1 AND slice = 0 FOR KEY SHARE;
+
+-- name: CampaignDecided :one
+SELECT EXISTS (SELECT 1 FROM campaign_decisions WHERE user_id = $1 AND activity_id = $2)::bool;
+
+-- name: CampaignPaidOnDay :one
+SELECT COALESCE(sum(amount), 0)::int FROM campaign_decisions
+WHERE campaign_id = $1 AND user_id = $2 AND lao_day = $3;
+
+-- name: InsertCampaignDecision :exec
+INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, entry_id, slice, event_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+
+-- name: LockSponsorSlices :many
+-- When no single slice holds an earn: lock every slice in slice order (NO KEY UPDATE, so the gates
+-- above do not block it) and take the fullest first.
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR NO KEY UPDATE;
+
+-- name: TakeSponsorSlices :exec
+-- amounts[i] leaves slice i-1; the caller holds the slice locks and never takes more than a slice holds.
+UPDATE account_slices AS s SET balance = s.balance - u.amount, updated_at = now()
+FROM unnest(sqlc.arg(amounts)::bigint[]) WITH ORDINALITY AS u(amount, ord)
+WHERE s.account_id = sqlc.arg(account_id)::text AND s.slice = u.ord - 1 AND u.amount > 0;
+
 -- name: AccountMismatches :many
 SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id;
 
 -- name: BudgetGaps :many
 SELECT entry_id, account_id, amount FROM budget_draws
 WHERE slice IS NULL AND created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;
+
+-- End-account slices (intent 0036): the shadow moves the end account an entry's moves reach.
+
+-- name: CreditEndSlice :exec
+-- Lock order: wallet → funder accounts → budget slice → this one end slice.
+UPDATE account_slices SET balance = balance + sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint;
+
+-- name: LockEndSlices :many
+-- Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+-- two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE;
+
+-- name: DebitEndSlice :exec
+-- The caller holds the slice locks and takes at most what the slice holds (ledger.TakeEnd).
+UPDATE account_slices SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint;
+
+-- name: InsertEndSliceGap :exec
+INSERT INTO end_slice_gaps (entry_id, account_id, missing) VALUES ($1, $2, $3);
+
+-- name: EndAccountMismatches :many
+SELECT account_id, slices, moves_net, gaps FROM v_end_account_mismatch ORDER BY account_id;
+
+-- name: EndSliceGaps :many
+SELECT entry_id, account_id, missing FROM end_slice_gaps
+WHERE created_at >= sqlc.arg(since)::timestamptz
 ORDER BY entry_id;
 
 -- Month close (intent 0031): cmd/close runs these as points_report.

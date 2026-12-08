@@ -353,7 +353,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. One campaign with its sponsor account's balance and the refund requests ending it made (intent 0038). First stores every stale pending request as expired. */
+        /** @description Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037), its sponsor account's balance and the refund requests ending it made (intent 0038). First stores every stale pending request as expired. */
         get: operations["getCampaign"];
         put?: never;
         post?: never;
@@ -615,6 +615,8 @@ export interface components {
             sponsor_account: string;
             activity: string;
             quota_per_user_day: number;
+            /** @description points per completed activity (intent 0037), at most quota_per_user_day; absent for a campaign made before campaign earns (it pays nothing) */
+            points_per_action?: number;
             /** Format: date-time */
             starts_at: string;
             /** Format: date-time */
@@ -631,6 +633,16 @@ export interface components {
             refund_ids?: string[];
         };
         CampaignDetail: components["schemas"]["Campaign"] & {
+            summary: {
+                /** @description points paid by awarded actions */
+                paid_points: number;
+                /** @description users paid at least once */
+                paid_users: number;
+                /** @description decided actions per refusing outcome (paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty); absent outcomes had none */
+                refused: {
+                    [key: string]: number;
+                };
+            };
             /** @description what the sponsor account holds now */
             sponsor_balance: number;
             /** @description the refund requests ending made, largest first, as stored now */
@@ -2068,6 +2080,8 @@ export interface operations {
                     sponsor_account: string;
                     activity: string;
                     quota_per_user_day: number;
+                    /** @description points per completed activity, at most quota_per_user_day */
+                    points_per_action: number;
                     /** Format: date-time */
                     starts_at: string;
                     /**

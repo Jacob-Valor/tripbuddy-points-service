@@ -6,6 +6,7 @@ const ok = {
   sponsor_account: "sponsor:s_cola",
   activity: "post",
   quota: "20",
+  points: "10",
   starts: "2026-12-08T00:00",
   ends: "2027-01-08T00:00",
 };
@@ -26,9 +27,14 @@ describe("new campaign form", () => {
       sponsor_account: "sponsor:s_cola",
       activity: "post",
       quota_per_user_day: 20,
+      points_per_action: 10,
       starts_at: "2026-12-07T17:00:00.000Z",
       ends_at: "2027-01-07T17:00:00.000Z",
     });
+  });
+  test("points per action from 1 to the quota", () => {
+    expect(schema.safeParse({ ...ok, points: "20" }).success).toBe(true);
+    for (const points of ["0", "21", ""]) expect(schema.safeParse({ ...ok, points }).success).toBe(false);
   });
   test("ends after starts", () => {
     expect(schema.safeParse({ ...ok, ends: ok.starts }).success).toBe(false);

@@ -113,6 +113,7 @@ var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (app
 	EventUserBanned:         (*Service).prepareUserStatus,
 	EventUserUnbanned:       (*Service).prepareUserStatus,
 	EventUserEarningChanged: (*Service).prepareEarnEligibility,
+	EventCampaignActivity:   (*Service).prepareCampaign,
 }
 
 // HandleEvent applies one inbound event in a single transaction. raw is stored for audit.

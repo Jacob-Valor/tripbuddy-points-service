@@ -120,3 +120,11 @@ e2e` (paste the list reporter output); screenshots of each new page (light, dark
   and `TestMeShowsPermissionsAndPolicy` extended, `TestAccountReadChecksTheID`,
   `TestCampaignReadShowsItsRefunds`, `TestAccountSlicesOnPostgres`. e2e: `issue-approve`,
   `campaign-end` (setup through `e2e/funds.ts`), `statement`, `pages` (Funds pages, en and lo).
+- Combined with intent 0037 (`feature/c-campaign-earns`, #64/#65 merged in): `GET /campaigns/{id}`
+  is one endpoint. `CampaignDetail` = campaign (with `points_per_action`) + 0037's `summary` (paid
+  points, paid users, refused per outcome) + `sponsor_balance` (top-level only; `summary` no longer
+  repeats it) + `refunds`, read by one `Repo.Campaign` in a read-only repeatable-read transaction.
+  0037's `CampaignView`, its handler and route, and the queries `GetCampaign` / `AccountBalance`
+  are gone. The create form asks `points_per_action` (1 to the quota); the campaign page shows it
+  and the summary. The new Lao strings (`campaigns.pointsHelp`, `pointsPerAction`, `paid`,
+  `paidLine`, `refused`) wait for a native speaker's review.
