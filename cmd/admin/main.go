@@ -14,6 +14,8 @@ import (
 	adjustpg "github.com/paperplanehq/tripbuddy-points-service/internal/adjust/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
+	issuepg "github.com/paperplanehq/tripbuddy-points-service/internal/issue/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -68,6 +70,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Staff:        staff.StaffAuth{RequireTOTP: cfg.StaffRequireTOTP, StepUpMaxAge: cfg.StepUpMaxAge},
 		Now:          time.Now,
 		Adjustments:  adj,
+		Issues:       issue.NewService(issuepg.New(pool), nil),
 		Policy:       staff.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
 		Wallets:      led,
 		KillSwitches: switches,

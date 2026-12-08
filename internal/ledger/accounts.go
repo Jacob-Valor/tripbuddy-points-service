@@ -41,6 +41,19 @@ const (
 	BudgetReserve = "reserve"
 )
 
+// The seven category budgets (design §2, intent 0030), seeded with the reserve by migration 00023.
+const (
+	BudgetWelcome = "welcome"
+	BudgetHabit   = "habit"
+	BudgetContent = "content"
+	BudgetVisits  = "visits"
+	BudgetSocial  = "social"
+	BudgetGames   = "games"
+	BudgetSystem  = "system"
+)
+
+var CategoryBudgets = []string{BudgetWelcome, BudgetHabit, BudgetContent, BudgetVisits, BudgetSocial, BudgetGames, BudgetSystem}
+
 var (
 	// The sponsor id grammar is funded_by's (migration 00014).
 	sponsorID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)

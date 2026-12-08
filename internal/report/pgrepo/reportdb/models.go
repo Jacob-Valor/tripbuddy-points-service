@@ -8,6 +8,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccountBalance struct {
+	AccountID string
+	Balance   int64
+	UpdatedAt pgtype.Timestamptz
+}
+
 type AdjustmentRequest struct {
 	ID             pgtype.UUID
 	UserID         string
@@ -99,6 +105,22 @@ type InboundEvent struct {
 	Payload       []byte
 	Result        []byte
 	PayloadSha256 []byte
+}
+
+type IssueLog struct {
+	ID             pgtype.UUID
+	Kind           string
+	AccountID      string
+	FromAccount    pgtype.Text
+	Amount         int32
+	LakPaid        int64
+	Reason         string
+	RequestedBy    string
+	CreatedAt      pgtype.Timestamptz
+	Status         string
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
 }
 
 type KillSwitch struct {
