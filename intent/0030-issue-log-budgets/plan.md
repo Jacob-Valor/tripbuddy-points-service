@@ -4,7 +4,7 @@ Status: built (PR a issue log; PR b slices, draws, campaigns, stacked on a). Acc
 ## Files that change
 PR a (`feature/c-issue-log` → develop), as built:
 - `intent/0030-issue-log-budgets/{intent,spec,plan}.md`.
-- `db/migrations/00023_issue_log.sql`: budget rows of `point_accounts` (reserve + 7), table
+- `db/migrations/00024_issue_log.sql`: budget rows of `point_accounts` (reserve + 7), table
   `account_balances` (one row per account, CHECK ≥ 0), table `issue_log` (kind/shape CHECKs,
   second person, withdrawn/expired, decided) with trigger `issue_log_guard` (no DELETE/TRUNCATE;
   UPDATE only pending → decision). `db/roles.sql`: `points_admin` gets the two tables and INSERT
@@ -62,6 +62,12 @@ PR b (`feature/c-budget-slices` → PR a), as built:
   decision, as `adjustment_requests`), with the CHECK on approved and rejected rows; PR a keeps
   one `account_balances` row per account, PR b splits it into slices; the reserve is sliced like
   the other budgets (design: unsliced) so every account has one shape.
+- Review fixes (PR a): only a purchase (`issue`) adds a sponsor account; a refund naming an
+  unknown one is refused 422 (the FK, mapped to `issue.ErrUnknownAccount`), no row added. CHECK
+  `issue_log_lak`: a sponsor row's `lak_paid` = |amount| × [12] (tied to `LAKPerSponsorPoint` by
+  the vocabulary test), 0 otherwise. The list's `status` filter is checked against the statuses (422).
+- Migration order (owner decision): 00022 (#46) → 00023 (#53) → 00024 issue log (this PR, #54)
+  → 00025 slices (#57) → 00026 (#55). Merge after #46 and #53.
 - PR b departures: intent 0029's entry moves are not on develop, so earn draws are recorded in
   their own append-only `budget_draws` (one row per earn, the slice or null) instead of being
   inferred from `point_entries` category/funded_by (that would break after a switch off/on, when
@@ -77,10 +83,10 @@ PR b (`feature/c-budget-slices` → PR a), as built:
 
 ## Proof
 `make check`; `TestPrepare`, `TestApprovalByTheRequesterIsRefused`, `TestMovesNeverGoBelowZero`,
-`TestRejectWithdrawAndExpire`, `TestReadsExpireStaleRequests`, `TestDeltasAreInAccountOrderAndAddUp`;
+`TestRejectWithdrawAndExpire`, `TestReadsExpireStaleRequests`, `TestRefundOfAnUnknownSponsorIsRefused`, `TestDeltasAreInAccountOrderAndAddUp`;
 on Postgres `TestSponsorPurchaseNeedsASecondPerson` (requester refused by the service and the
 CHECK; four concurrent approvals move once), `TestRefundNeverBelowZero`, `TestReserveTopupsRaceToZero`,
-`TestIssueLogIsAppendOnly`, `TestListAndExpireOnPostgres`; `TestIssueRoutes`, `TestEnumsMatchGo`,
+`TestIssueLogIsAppendOnly`, `TestListAndExpireOnPostgres`, `TestRefundOfAnUnknownSponsorOnPostgres` (also the LAK CHECK); `TestIssueRoutes`, `TestEnumsMatchGo`,
 `TestRoutesMatchContract`, `TestIssueLogVocabularyMatchesTheMigration`, `TestEveryTableHasRuntimeGrants`,
 `TestForbiddenEdges`, `TestMigrationsDownAndUpAgain`. PR b: `TestSpreadEvensOutTheSlices`,
 `TestTakeSlicesNeverBelowZero` (2,000 seeded cases), `TestCategoryBudget`, `TestEarnDrawsOneBudgetSlice`,

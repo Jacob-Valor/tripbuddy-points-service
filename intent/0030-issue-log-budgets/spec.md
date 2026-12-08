@@ -2,7 +2,7 @@
 Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
 
 ## Requirements
-1. Accounts (migration 00023): `point_accounts` gets `budget:reserve` and the seven category
+1. Accounts (migration 00024): `point_accounts` gets `budget:reserve` and the seven category
    budgets `budget:{welcome,habit,content,visits,social,games,system}` (no balance). A sponsor
    account `sponsor:{sid}` is added on its first issue request.
 2. Issue log kinds; `amount` in the request is the points moved, 1 to [10,000,000]:
@@ -53,7 +53,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
   - (PR b) `GET /campaigns`, `POST /campaigns` (`bp.adjust`), `POST /campaigns/{id}/end`
     (`bp.adjust`, `{reason}` → campaign + refund request; 409 `CAMPAIGN_ENDED`,
     `CAMPAIGN_RUNNING` for a second active campaign on one sponsor account).
-- Tables: 00023 `issue_log`, `account_balances` (one row per account, PR a); 00024
+- Tables: 00024 `issue_log`, `account_balances` (one row per account, PR a); 00025
   `account_slices` replaces it (rows spread from the old balances; `account_balances` becomes a
   view of the slice sums), `budget_draws` (entry_id, account, slice or null, amount; append-only),
   `campaigns`, view `v_account_mismatch`.

@@ -33,7 +33,7 @@ earn draws in shadow, campaigns, reconcile).
 
 ## Affected users and systems
 Finance and BD (dashboard staff API: issue log, accounts, campaigns), on-call (new reconcile
-finding), this service (new module `internal/issue`, ledger shadow, migrations 00023 and 00024).
+finding), this service (new module `internal/issue`, ledger shadow, migrations 00024 and 00025).
 App users, vendors and creators see nothing. tripbuddy-backend: no contract change.
 
 ## Constraints

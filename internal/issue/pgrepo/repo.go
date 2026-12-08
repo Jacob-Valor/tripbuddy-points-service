@@ -77,6 +77,9 @@ func (t tx) Insert(ctx context.Context, r issue.Request) (issue.Request, error) 
 		Kind: r.Kind, AccountID: r.AccountID, FromAccount: text(r.FromAccount), Amount: int32(r.Amount), //nolint:gosec // issue.Prepare caps |amount| at MaxAmount
 		LakPaid: r.LAKPaid, Reason: r.Reason, RequestedBy: r.RequestedBy, CreatedAt: ts(r.CreatedAt),
 	})
+	if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && pe.Code == "23503" { // foreign_key_violation: no such account
+		return issue.Request{}, issue.ErrUnknownAccount
+	}
 	return toRequest(row), err
 }
 

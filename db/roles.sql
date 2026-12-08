@@ -75,7 +75,7 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
--- Issue log (00023, intent 0030): staff request and decide issues (UPDATE only moves a pending row
+-- Issue log (00024, intent 0030): staff request and decide issues (UPDATE only moves a pending row
 -- to its decision, trigger issue_log_guard), add a sponsor's account on its first purchase and
 -- move budget and sponsor slices on approval (00024; account_balances is their sum, a view), and
 -- create and end campaigns. No DELETE anywhere.

@@ -54,6 +54,7 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 	s := svc(m, &now)
 	ctx := context.Background()
 	m.balances["sponsor:s_cola"] = 960 // 1,000 bought, 40 earned by users
+	m.sponsors["sponsor:s_cola"] = true
 	c, err := s.CreateCampaign(ctx, campaign("sponsor:s_cola"))
 	if err != nil {
 		t.Fatal(err)

@@ -73,9 +73,9 @@ func TestAdjustmentStatusesMatchTheCheck(t *testing.T) {
 		sqlList(t, migration(t, "00017_adjustment_expiry_withdraw.sql"), "status"))
 }
 
-// Issue log kinds and statuses (00023) and the budgets it seeds are the Go ones (intent 0030).
+// Issue log kinds and statuses (00024) and the budgets it seeds are the Go ones (intent 0030).
 func TestIssueLogVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00023_issue_log.sql")
+	sql := migration(t, "00024_issue_log.sql")
 	sameSet(t, "issue_log.kind", issuelog.Kinds, sqlList(t, sql, "kind"))
 	sameSet(t, "issue_log.status", issuelog.Statuses, sqlList(t, sql, "status"))
 	var seeded []string
@@ -85,6 +85,9 @@ func TestIssueLogVocabularyMatchesTheMigration(t *testing.T) {
 	sameSet(t, "seeded budgets", append([]string{ledger.BudgetReserve}, ledger.CategoryBudgets...), seeded)
 	if m := regexp.MustCompile(`char_length\(btrim\(reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(audit.MinReasonLen) {
 		t.Errorf("issue_log reason CHECK = %v, audit.MinReasonLen = %d", m, audit.MinReasonLen)
+	}
+	if m := regexp.MustCompile(`lak_paid = abs\(amount::bigint\) \* (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(issuelog.LAKPerSponsorPoint) {
+		t.Errorf("issue_log lak CHECK = %v, issue.LAKPerSponsorPoint = %d", m, issuelog.LAKPerSponsorPoint)
 	}
 }
 
