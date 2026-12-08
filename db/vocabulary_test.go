@@ -16,6 +16,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
 // The Go constants that mirror a migration CHECK stay (the database is the backstop), and this file
@@ -103,6 +104,17 @@ func TestAuditActionGrammarMatchesTheCheck(t *testing.T) {
 	}
 	if audit.ActionPattern != m[1] {
 		t.Errorf("audit action grammar: go %s, sql %s", audit.ActionPattern, m[1])
+	}
+}
+
+// A statement's sponsor id is the sid of entry_moves.funder sponsor:{sid} (00022, intent 0029).
+func TestStatementSponsorIDMatchesTheMovesCheck(t *testing.T) {
+	m := regexp.MustCompile(`funder ~ '\^\(tripbuddy\|sponsor:([^)]*)\)\$'`).FindStringSubmatch(migration(t, "00022_entry_moves.sql"))
+	if m == nil {
+		t.Fatal("no funder ~ '...' in the migration")
+	}
+	if want := "^" + m[1] + "$"; report.SponsorIDPattern != want {
+		t.Errorf("sponsor id grammar: go %s, sql %s", report.SponsorIDPattern, want)
 	}
 }
 

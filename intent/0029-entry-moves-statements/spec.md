@@ -59,8 +59,8 @@ PR-b, sponsor statements:
   moves (`creditSource`, `debitEnd`, `debitMoves`, `OpeningBudget`). `Reader.MoveMismatches`,
   `MoveMismatch`, `FunderSummary.MoveMismatches` (`reconcile.go`). Queries `InsertEntryMove`,
   `MoveMismatches` in `db/queries/ledger.sql`.
-- Report (PR-b): `report.Statement`, `report.Statements` port, `Service.SponsorStatement`;
-  `report/pgrepo` query `SponsorStatement` in `db/queries/report.sql`; `report/handler`
+- Report (PR-b): `report.Statement`, port `report.StatementStore`, service `report.Statements`
+  (`Sponsor`); `report/pgrepo` query `SponsorMoves` in `db/queries/report.sql`; `report/handler`
   `Staff.SponsorStatement`; route in `internal/server/staff` behind `bp.report`;
   `contracts/http/admin.openapi.json` → `make openapi`, web types regenerated.
 - No new env, no new kill-switch key, no event change.
