@@ -1,5 +1,5 @@
 # Plan: Points dashboard screens for option C (from spec.md 2026-12-08)
-Status: draft (docs only; no code yet). Accepted by: <product owner>, <web owner>, <date>.
+Status: built (feature/c-dashboard). Accepted by: <product owner>, <web owner>, <date>.
 
 ## Before the code starts
 - Must be on `develop` first: #54 (intent 0030, 00024: `/issues`, `/accounts`), #57 (00025:
@@ -89,3 +89,32 @@ tests re-check what the screen must show: a refusal below 0 stays pending, a sec
 `make check` (Go, PR a); `make openapi-diff`; `cd web && bun run types-diff && bun test && bun run
 typecheck && bun run lint && bun run build && bun run budget`; `make up` then `cd web && bun run
 e2e` (paste the list reporter output); screenshots of each new page (light, dark, en, lo) in the PR.
+
+## As built (feature/c-dashboard)
+- One PR, not two: the assignment named one branch, `feature/c-dashboard`, stacked on
+  `feature/c-integration` (owner waived the two-deep stack rule). Order of work followed: server,
+  then web, then e2e.
+- Server: `GET /accounts/{id}` and `GET /campaigns/{id}` (`bp.read`, read limit), `/me` settings
+  `issue_max_amount`, `sponsor_point_lak`, `campaign_max_quota_per_user_day`. Queries `GetAccount`,
+  `AccountSlices`, `CampaignByID`, `CampaignRefunds`. `Service.Campaign` first expires stale
+  requests, like `Get`. Found by e2e: clients send the account id's colon escaped (`%3A`) and chi
+  hands `URLParam` over raw, so the `Account` handler unescapes it (route test covers it).
+- Departure, first-screen budget: route stubs and texts of seven new pages took the first screen
+  from 146.1 KB to 154.7 KB (budget 150). Fixed without touching the budget: the seven pages are
+  TanStack lazy routes (`*.lazy.tsx`; `issues/index`, `campaigns/index` and `statements` keep a
+  tiny `.tsx` with `validateSearch` only), and their texts are a feature dictionary
+  (`features/funds/locales/{en,lo}.json`, `useFundsI18n`) loaded with them; only the five nav labels
+  are in the main locales. Result: 148.4 KB. Parity test for the funds dictionary added.
+- Departure: End campaign does not list the answer's refunds in the dialog; the campaign page is
+  read again and lists the refund requests (from `GET /campaigns/{id}`) with links.
+- Not built (fields not in the contract on `feature/c-integration`): intent 0037's
+  `points_per_action` and campaign `summary`, intent 0036's end accounts. The screens pick them up
+  once the contract has them.
+- Issue expiry on the request page uses `settings.approval_expiry_hours` (72, the same TTL as
+  `issue.RequestTTL`); no separate setting was added.
+- Unit tests: `features/issues/{schema,status}.test.ts`, `features/campaigns/schema.test.ts`,
+  `features/statements/addsUp.test.ts`, `features/accounts/accounts.test.ts`, `nav.test.ts`, funds
+  locales parity. Go: `TestAccountSlicesRoute`, `TestCampaignGetRoute`, `TestPermissionPerRoute`
+  and `TestMeShowsPermissionsAndPolicy` extended, `TestAccountReadChecksTheID`,
+  `TestCampaignReadShowsItsRefunds`, `TestAccountSlicesOnPostgres`. e2e: `issue-approve`,
+  `campaign-end` (setup through `e2e/funds.ts`), `statement`, `pages` (Funds pages, en and lo).
