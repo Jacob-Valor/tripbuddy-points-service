@@ -11,7 +11,7 @@ Status: built (PR `feature/c-month-close`). Accepted by: <product owner>, <tech 
 - `internal/ledger/pgrepo/close.go` (new).
 - `internal/platform/config/close.go` (new), `report.go` (`parseMonth` shared).
 - `cmd/close/main.go` (new).
-- `Dockerfile` (`/close`), `k8s/{uat,prod}/manifests.yaml` (CronJob `points-close`),
+- `Dockerfile` (`/close`), `k8s/uat/manifests.yaml` (CronJob `points-close`),
   `k8s/README.md`, `docker/compose.yaml` (`close`), `ops/close.md` (new), `ARCHITECTURE.md`,
   `README.md`.
 - Tests: `internal/ledger/trail_test.go`, `internal/ledger/close_test.go`,
@@ -39,6 +39,9 @@ Status: built (PR `feature/c-month-close`). Accepted by: <product owner>, <tech 
   and the second verifies.
 - Migration number 00025 assumes 00022-00024 land from the sibling step-3 PRs; goose then needs them
   applied in order (renumber if they slip).
+- Departure: `k8s/prod/manifests.yaml` is not changed (AGENTS.md: agents never touch production
+  unless the lead asks in writing). Production CronJob: for the lead to add to k8s/prod after UAT runs a close; the PR body
+  carries the exact snippet (same as uat).
 - Not taken: a new database role (one more secret for one table); hashing the whole month as one
   text (a per-row chain names the changed row); storing the trail (no reader yet; it is recomputed).
 - Departure from the assignment text: no `point_accounts` lines yet, because those accounts have no

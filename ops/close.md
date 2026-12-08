@@ -11,12 +11,15 @@ someone rewrote the whole chain. Nothing is ever updated or deleted (trigger on 
 
 | What | Value |
 |---|---|
-| When | the 1st of each month, [02:30] Lao time, after the report (`points-close` CronJob) |
+| When | the 1st of each month, [02:30] Lao time, after the report (`points-close` CronJob, uat only for now) |
 | Runs as | `points_report` (`REPORT_DATABASE_URL`): reads `point_entries` and `wallets`; appends `period_closes` |
 | Month | previous Lao month; `CLOSE_MONTH=YYYY-MM` for another finished month. Refused until [15 min] after the month ends in Lao time (an entry's `created_at` is taken before it commits) |
 | Order | months close in order: a month before one already closed is refused (the chain would break) |
 | Again | a month already closed is verified, never rewritten; `CLOSE_VERIFY=true` only verifies (exit 1 when the month is not closed) |
 | Exit 1 | P1: a stored row differs from its chain hash or from the ledger; funder accounts do not add up to the wallets; month not finished; or the job could not run |
+
+Production CronJob: for the lead to add to k8s/prod after UAT runs a close: the same `points-close` CronJob as in `k8s/uat/manifests.yaml` (snippet in PR #55). Agents do
+not change production manifests (AGENTS.md).
 
 Run by hand: `docker compose -f docker/compose.yaml run --rm -e CLOSE_MONTH=2026-11 close` (add
 `-e CLOSE_VERIFY=true` to verify), or from source `REPORT_DATABASE_URL=… go run ./cmd/close`.

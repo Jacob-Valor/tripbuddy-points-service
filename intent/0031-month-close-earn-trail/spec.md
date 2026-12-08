@@ -41,7 +41,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
   (`noAccessTables` for points_app). No new role: a new login secret for one table buys nothing.
 - `cmd/close` (wiring), `config.LoadClose` (`REPORT_DATABASE_URL`, `CLOSE_MONTH`, `CLOSE_VERIFY`,
   `LOG_LEVEL`), pool profile `pgutil.Report`. Image `/close`; CronJob `points-close` 02:30 Lao time
-  on the 1st (uat, prod); compose `close` (profile tools). Runbook `ops/close.md`.
+  on the 1st (uat; the lead adds it to prod after UAT runs a close); compose `close` (profile tools). Runbook `ops/close.md`.
 - No endpoint, event, contract or kill switch (read-only on the ledger).
 
 ## Money and security check
