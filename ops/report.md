@@ -59,8 +59,10 @@ finished Lao month: `opening_held`, `given`, `returned` (refunds and lifted take
 users), `redeemed`, `expired`, `taken_back`, `closing_held`, all integers, with
 `closing_held = opening_held + given + returned − redeemed − expired − taken_back`. It reads the
 funder-account moves (`entry_moves`, migration 00022), so unlike `v_sponsor_statement_monthly` it
-has a redeemed line. A month that has not ended in Vientiane is refused (`MONTH_NOT_FINISHED`), as
-the report job refuses it.
+has a redeemed line. A month is refused (`MONTH_NOT_FINISHED`) until 15 minutes after it ended in
+Vientiane (1st of the next month, 00:15 Lao time): a move carries its entry's `created_at`, taken
+before the commit, so a write in flight at midnight can still land in the month; once served, a
+statement does not change. Same grace as the month close.
 
 The moves are written only while `ledger.funder_shadow` is on: a statement is exact from the day it
 went on, starts again after a shadow restart (`ops/kill-switches.md`), and is a shadow number until

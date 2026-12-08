@@ -106,6 +106,11 @@ func TestSponsorStatementRoute(t *testing.T) {
 			t.Errorf("%s = %v, want %v", k, data[k], v)
 		}
 	}
+	// An escaped id is the same sponsor: chi passes the raw segment, the handler unescapes it.
+	if status, env := call(t, newRouter(&fake{}), http.MethodGet, "/api/v1/admin/sponsors/s%5Fcola/statement?month=2026-10", "full", ""); status != http.StatusOK ||
+		env["data"].(map[string]any)["sponsor_id"] != "s_cola" {
+		t.Errorf("escaped id: %d %v", status, env)
+	}
 	for p, code := range map[string]string{
 		"/api/v1/admin/sponsors/s_cola/statement?month=2026-11":   "MONTH_NOT_FINISHED",
 		"/api/v1/admin/sponsors/s_cola/statement?month=2026-1":    "VALIDATION_ERROR",

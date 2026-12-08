@@ -1,5 +1,5 @@
-// Package handler is the monthly report's staff routes (cmd/admin, behind auth.StaffGuard). It only
-// reads stored runs; cmd/report makes them.
+// Package handler is the report's staff routes (cmd/admin, behind auth.StaffGuard): stored monthly
+// runs (cmd/report makes them) and sponsor statements.
 package handler
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -54,7 +55,13 @@ func (h Staff) SponsorStatement(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, apperr.Validation("month must be YYYY-MM"))
 		return
 	}
-	st, err := h.Statements.Sponsor(r.Context(), chi.URLParam(r, "id"), month)
+	// chi hands over the raw path segment when the client escaped it (RawPath).
+	sid, err := url.PathUnescape(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, apperr.Validation("sponsor id is not a valid path segment"))
+		return
+	}
+	st, err := h.Statements.Sponsor(r.Context(), sid, month)
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return

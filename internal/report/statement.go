@@ -59,16 +59,22 @@ func NewStatements(st StatementStore, now func() time.Time) *Statements {
 	return &Statements{store: st, now: now}
 }
 
-// Sponsor is sid's statement for month (any day of it). A month that has not ended in Lao time is
-// refused, like cmd/report: a statement Finance bills from must not change after it is read.
+// StatementGrace is how long after the Lao month end a statement waits: a move carries its entry's
+// created_at, taken before the commit, so a write can still land inside a month just after it ended.
+// Same grace as the month close (ledger.CloseGrace).
+const StatementGrace = 15 * time.Minute
+
+// Sponsor is sid's statement for month (any day of it). A month is refused until StatementGrace
+// after it ended in Lao time, like cmd/report: a statement Finance bills from must not change after
+// it is read.
 func (s *Statements) Sponsor(ctx context.Context, sid string, month time.Time) (Statement, error) {
 	if !sponsorID.MatchString(sid) {
 		return Statement{}, apperr.Validation("sponsor id must be 1-64 of A-Z, a-z, 0-9, _ and -")
 	}
 	month = time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
 	start, end := earn.LaoMonthBounds(month)
-	if s.now().Before(end) {
-		return Statement{}, apperr.New(apperr.Invalid, "MONTH_NOT_FINISHED", "The month has not ended in Lao time")
+	if s.now().Before(end.Add(StatementGrace)) {
+		return Statement{}, apperr.New(apperr.Invalid, "MONTH_NOT_FINISHED", "The month has not ended in Lao time (plus a 15 minute grace)")
 	}
 	m, err := s.store.SponsorMoves(ctx, "sponsor:"+sid, start, end)
 	if err != nil {

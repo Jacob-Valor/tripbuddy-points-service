@@ -27,9 +27,9 @@ PR-b (`feature/c-sponsor-statements` → PR-a), as built:
   month's lines by far account, `others` for any account without a line) → `make sqlc` (`reportdb`).
 - `internal/report/statement.go`: `SponsorIDPattern`, `StatementMoves`, `Statement`,
   `StatementStore`, `Statements` / `NewStatements` / `Sponsor` (id check, Lao month bounds,
-  `MONTH_NOT_FINISHED` until the month ended in Vientiane, refuses `others` ≠ 0).
-  `internal/report/pgrepo/repo.go`: `SponsorMoves`. `internal/report/handler/staff.go`:
-  `Statements` port, `SponsorStatement` handler. `internal/server/staff/router.go`:
+  `MONTH_NOT_FINISHED` until `StatementGrace` [15 min] after the month ended in Vientiane, refuses
+  `others` ≠ 0). `internal/report/pgrepo/repo.go`: `SponsorMoves`. `internal/report/handler/staff.go`:
+  `Statements` port, `SponsorStatement` handler (unescapes the id). `internal/server/staff/router.go`:
   `Deps.Statements`, `GET /sponsors/{id}/statement` behind `bp.report` (read limit).
   `cmd/admin/main.go`: `report.NewStatements(reportpg.New(pool), nil)`.
 - `contracts/http/admin.openapi.json` (path + `SponsorStatement` schema) → `make openapi`
@@ -72,6 +72,11 @@ PR-b (`feature/c-sponsor-statements` → PR-a), as built:
 - PR-b: an empty sponsor (no moves) is a zero statement (200), not 404. A statement whose sponsor
   moved points with an account that has no line (none can be written today, e.g. future
   `end:converted`) is a 500 with a log line rather than a statement that does not add up.
+- PR-b, review of #56: a move carries its entry's `created_at`, taken before the commit, so a write
+  in flight at the Lao midnight could still land in a month already served; statements now wait
+  `StatementGrace` = 15 min after the month end (the month close's `CloseGrace`, #55; a copy, as
+  `report` may not import `ledger`). The handler unescapes the sponsor id (chi passes the raw
+  segment when the client escaped it) before validating.
 - PR-b not done: the AGENTS.md staff route list (agent configuration, `SDLC_TASK=config` only) still
   omits the new route; the dashboard screen and a CSV export.
 

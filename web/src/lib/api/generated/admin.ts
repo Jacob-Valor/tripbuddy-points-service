@@ -215,7 +215,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.report` in the token's bp claim. A finished Lao month only. */
+        /** @description Needs `bp.report` in the token's bp claim. A finished Lao month only: served from 15 minutes after its end (Asia/Vientiane midnight), so no late write can still change it. */
         get: operations["getSponsorStatement"];
         put?: never;
         post?: never;
@@ -1248,7 +1248,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description VALIDATION_ERROR (sponsor id or month), MONTH_NOT_FINISHED (the month has not ended in Lao time) */
+            /** @description VALIDATION_ERROR (sponsor id or month), MONTH_NOT_FINISHED (the month has not ended in Lao time, or ended less than 15 minutes ago) */
             422: {
                 headers: {
                     [name: string]: unknown;
