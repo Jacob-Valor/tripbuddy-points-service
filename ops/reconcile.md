@@ -81,3 +81,5 @@ Every write reads the switch inside its own transaction after the user's wallet 
 that started before the switch turned on cannot leave a user's accounts short. A user whose
 accounts were opened while the switch was on and who was written while it was off will disagree:
 before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`).
+
+Turning the shadow on in UAT, the nightly checks and the 14-night proof: `ops/funder-shadow.md`.

@@ -97,3 +97,6 @@ SELECT * FROM kill_switch_changes ORDER BY changed_at DESC LIMIT 50;
 ```
 
 Add each use to `docs/lessons.md` ("Kill switch used").
+
+`ledger.funder_shadow`: turning it on in UAT, the stop rules and the clear before a restart are in
+`ops/funder-shadow.md`.
