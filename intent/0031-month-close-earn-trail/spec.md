@@ -38,7 +38,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
   same tail). Queries in `db/queries/ledger.sql`: `CloseEntryTotals`, `CloseUsersAfter` (users by
   `wallets`, pages of [500]), `CloseTrailEntries`, `LockPeriodCloses`, `PeriodCloses`,
   `InsertPeriodClose`.
-- Migration 00025 `period_closes`. Role: `points_report` (already Finance's read role on
+- Migration 00026 `period_closes`. Role: `points_report` (already Finance's read role on
   `point_entries`, `wallets`) gets SELECT, INSERT on `period_closes`; no other role is granted
   (`noAccessTables` for points_app). No new role: a new login secret for one table buys nothing.
 - `cmd/close` (wiring), `config.LoadClose` (`REPORT_DATABASE_URL`, `CLOSE_MONTH`, `CLOSE_VERIFY`,

@@ -3,7 +3,7 @@ Status: built (PR `feature/c-month-close`). Accepted by: <product owner>, <tech 
 
 ## Files that change
 - `intent/0031-month-close-earn-trail/{intent,spec,plan}.md`.
-- `db/migrations/00025_period_closes.sql`; `db/roles.sql` (points_report SELECT, INSERT).
+- `db/migrations/00026_period_closes.sql`; `db/roles.sql` (points_report SELECT, INSERT).
 - `db/queries/ledger.sql` (six close queries) → `make sqlc` (`ledgerdb`; every package's
   `models.go` gains `PeriodClose`).
 - `internal/ledger/trail.go` (new), `internal/ledger/close.go` (new), `internal/ledger/spendrule.go`
@@ -41,8 +41,8 @@ Status: built (PR `feature/c-month-close`). Accepted by: <product owner>, <tech 
   `TestCloseChecksTheStoredChainBeforeAppending`.
 - Concurrency: the CronJob forbids overlap; two runs by hand still serialise on the advisory lock,
   and the second verifies.
-- Migration number 00025 is kept; merge order 00022 → 00023 → 00024 → 00025: this PR merges after #53
-  and the issue/budget PRs.
+- Migration number 00026 (owner decision: #46 takes 00022, so the C migrations shift by one). Merge
+  after #46, #53, #54, #57; order 00022 (#46) → 00023 (#53) → 00024 (#54) → 00025 (#57) → 00026 (#55).
 - Departure: `k8s/prod/manifests.yaml` is not changed (AGENTS.md: agents never touch production
   unless the lead asks in writing). Production CronJob: for the lead to add to k8s/prod after UAT runs a close; the PR body
   carries the exact snippet (same as uat).
