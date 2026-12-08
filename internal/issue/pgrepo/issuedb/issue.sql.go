@@ -11,38 +11,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const creditAccount = `-- name: CreditAccount :exec
-INSERT INTO account_balances (account_id, balance) VALUES ($1::text, $2::bigint)
-ON CONFLICT (account_id) DO UPDATE SET balance = account_balances.balance + EXCLUDED.balance, updated_at = now()
+const creditSlices = `-- name: CreditSlices :exec
+INSERT INTO account_slices (account_id, slice, balance)
+SELECT $1::text, (u.ord - 1)::smallint, u.amount
+FROM unnest($2::bigint[]) WITH ORDINALITY AS u(amount, ord)
+ON CONFLICT (account_id, slice) DO UPDATE SET balance = account_slices.balance + EXCLUDED.balance, updated_at = now()
 `
 
-type CreditAccountParams struct {
+type CreditSlicesParams struct {
 	AccountID string
-	Amount    int64
+	Amounts   []int64
 }
 
-func (q *Queries) CreditAccount(ctx context.Context, arg CreditAccountParams) error {
-	_, err := q.db.Exec(ctx, creditAccount, arg.AccountID, arg.Amount)
+// amounts[i] goes to slice i-1; missing slice rows are created (a new sponsor account).
+func (q *Queries) CreditSlices(ctx context.Context, arg CreditSlicesParams) error {
+	_, err := q.db.Exec(ctx, creditSlices, arg.AccountID, arg.Amounts)
 	return err
 }
 
-const debitAccount = `-- name: DebitAccount :execrows
-UPDATE account_balances SET balance = balance - $1::bigint, updated_at = now()
-WHERE account_id = $2::text AND balance >= $1::bigint
+const debitSlices = `-- name: DebitSlices :exec
+UPDATE account_slices AS s SET balance = s.balance - u.amount, updated_at = now()
+FROM unnest($2::bigint[]) WITH ORDINALITY AS u(amount, ord)
+WHERE s.account_id = $1::text AND s.slice = u.ord - 1 AND u.amount > 0
 `
 
-type DebitAccountParams struct {
-	Amount    int64
+type DebitSlicesParams struct {
 	AccountID string
+	Amounts   []int64
 }
 
-// No row changed: the account holds less than amount (it never goes below 0).
-func (q *Queries) DebitAccount(ctx context.Context, arg DebitAccountParams) (int64, error) {
-	result, err := q.db.Exec(ctx, debitAccount, arg.Amount, arg.AccountID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// amounts[i] leaves slice i-1; the caller holds the slice locks and never takes more than a slice holds.
+func (q *Queries) DebitSlices(ctx context.Context, arg DebitSlicesParams) error {
+	_, err := q.db.Exec(ctx, debitSlices, arg.AccountID, arg.Amounts)
+	return err
 }
 
 const decideIssue = `-- name: DecideIssue :one
@@ -83,6 +84,48 @@ func (q *Queries) DecideIssue(ctx context.Context, arg DecideIssueParams) (Issue
 		&i.DecidedBy,
 		&i.DecidedAt,
 		&i.DecisionReason,
+	)
+	return i, err
+}
+
+const endCampaign = `-- name: EndCampaign :one
+UPDATE campaigns
+SET status = 'ended', ended_by = $2, ended_at = $3, end_reason = $4, refund_id = $5
+WHERE id = $1 AND status = 'active'
+RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id
+`
+
+type EndCampaignParams struct {
+	ID        pgtype.UUID
+	EndedBy   pgtype.Text
+	EndedAt   pgtype.Timestamptz
+	EndReason pgtype.Text
+	RefundID  pgtype.UUID
+}
+
+func (q *Queries) EndCampaign(ctx context.Context, arg EndCampaignParams) (Campaign, error) {
+	row := q.db.QueryRow(ctx, endCampaign,
+		arg.ID,
+		arg.EndedBy,
+		arg.EndedAt,
+		arg.EndReason,
+		arg.RefundID,
+	)
+	var i Campaign
+	err := row.Scan(
+		&i.ID,
+		&i.SponsorAccount,
+		&i.Activity,
+		&i.QuotaPerUserDay,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.EndedBy,
+		&i.EndedAt,
+		&i.EndReason,
+		&i.RefundID,
 	)
 	return i, err
 }
@@ -172,6 +215,51 @@ func (q *Queries) GetIssue(ctx context.Context, id pgtype.UUID) (IssueLog, error
 	return i, err
 }
 
+const insertCampaign = `-- name: InsertCampaign :one
+INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id
+`
+
+type InsertCampaignParams struct {
+	SponsorAccount  string
+	Activity        string
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	CreatedBy       string
+	CreatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) InsertCampaign(ctx context.Context, arg InsertCampaignParams) (Campaign, error) {
+	row := q.db.QueryRow(ctx, insertCampaign,
+		arg.SponsorAccount,
+		arg.Activity,
+		arg.QuotaPerUserDay,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var i Campaign
+	err := row.Scan(
+		&i.ID,
+		&i.SponsorAccount,
+		&i.Activity,
+		&i.QuotaPerUserDay,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.EndedBy,
+		&i.EndedAt,
+		&i.EndReason,
+		&i.RefundID,
+	)
+	return i, err
+}
+
 const insertIssue = `-- name: InsertIssue :one
 INSERT INTO issue_log (kind, account_id, from_account, amount, lak_paid, reason, requested_by, created_at, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
@@ -252,6 +340,52 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, error) {
 	return items, nil
 }
 
+const listCampaigns = `-- name: ListCampaigns :many
+SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id FROM campaigns
+WHERE ($1::text IS NULL OR status = $1)
+ORDER BY created_at DESC, id
+LIMIT $2::int
+`
+
+type ListCampaignsParams struct {
+	Status   pgtype.Text
+	RowLimit int32
+}
+
+func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([]Campaign, error) {
+	rows, err := q.db.Query(ctx, listCampaigns, arg.Status, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Campaign
+	for rows.Next() {
+		var i Campaign
+		if err := rows.Scan(
+			&i.ID,
+			&i.SponsorAccount,
+			&i.Activity,
+			&i.QuotaPerUserDay,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Status,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.EndedBy,
+			&i.EndedAt,
+			&i.EndReason,
+			&i.RefundID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssues = `-- name: ListIssues :many
 SELECT id, kind, account_id, from_account, amount, lak_paid, reason, requested_by, created_at, status, decided_by, decided_at, decision_reason FROM issue_log
 WHERE ($1::text IS NULL OR status = $1)
@@ -300,6 +434,31 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]Issue
 	return items, nil
 }
 
+const lockCampaign = `-- name: LockCampaign :one
+SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id FROM campaigns WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockCampaign(ctx context.Context, id pgtype.UUID) (Campaign, error) {
+	row := q.db.QueryRow(ctx, lockCampaign, id)
+	var i Campaign
+	err := row.Scan(
+		&i.ID,
+		&i.SponsorAccount,
+		&i.Activity,
+		&i.QuotaPerUserDay,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.EndedBy,
+		&i.EndedAt,
+		&i.EndReason,
+		&i.RefundID,
+	)
+	return i, err
+}
+
 const lockIssue = `-- name: LockIssue :one
 SELECT id, kind, account_id, from_account, amount, lak_paid, reason, requested_by, created_at, status, decided_by, decided_at, decision_reason FROM issue_log WHERE id = $1 FOR UPDATE
 `
@@ -323,4 +482,34 @@ func (q *Queries) LockIssue(ctx context.Context, id pgtype.UUID) (IssueLog, erro
 		&i.DecisionReason,
 	)
 	return i, err
+}
+
+const lockSlices = `-- name: LockSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE
+`
+
+type LockSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// A staff move locks every slice of the account it takes from (account order, then slice order).
+func (q *Queries) LockSlices(ctx context.Context, accountID string) ([]LockSlicesRow, error) {
+	rows, err := q.db.Query(ctx, lockSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockSlicesRow
+	for rows.Next() {
+		var i LockSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 )
 
 // Accounts of ledger option C (intent 0028): every point lives in one account and every change is a
@@ -53,6 +55,25 @@ const (
 )
 
 var CategoryBudgets = []string{BudgetWelcome, BudgetHabit, BudgetContent, BudgetVisits, BudgetSocial, BudgetGames, BudgetSystem}
+
+// categoryBudgets maps an earn category to the budget its TripBuddy earns draw (intent 0030 open
+// question: the product owner confirms the mapping). admin is drawn by no earn yet.
+var categoryBudgets = map[string]string{
+	earn.CategoryDaily:  BudgetHabit,
+	earn.CategoryCreate: BudgetContent,
+	earn.CategoryVisit:  BudgetVisits,
+	earn.CategoryPlay:   BudgetGames,
+}
+
+// CategoryBudget is the budget account key ("budget:<name>") an earn of category draws; false when
+// none does.
+func CategoryBudget(category string) (string, bool) {
+	b, ok := categoryBudgets[category]
+	if !ok {
+		return "", false
+	}
+	return string(KindBudget) + ":" + b, true
+}
 
 var (
 	// The sponsor id grammar is funded_by's (migration 00014).

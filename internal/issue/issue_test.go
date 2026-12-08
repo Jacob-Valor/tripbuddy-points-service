@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -19,11 +20,12 @@ type mem struct {
 	balances map[string]int
 	audits   []audit.Entry
 	sponsors map[string]bool
+	camps    map[string]issue.Campaign
 	seq      int
 }
 
 func newMem() *mem {
-	return &mem{reqs: map[string]issue.Request{}, balances: map[string]int{}, sponsors: map[string]bool{}}
+	return &mem{reqs: map[string]issue.Request{}, balances: map[string]int{}, sponsors: map[string]bool{}, camps: map[string]issue.Campaign{}}
 }
 
 func (m *mem) Get(_ context.Context, id string) (issue.Request, bool, error) {
@@ -49,8 +51,20 @@ func (m *mem) Accounts(context.Context) ([]issue.Account, error) {
 	return out, nil
 }
 
+func (m *mem) Campaigns(_ context.Context, status string, limit int) ([]issue.Campaign, error) {
+	var out []issue.Campaign
+	for _, c := range m.camps {
+		if (status == "" || c.Status == status) && len(out) < limit {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 func (m *mem) InTx(_ context.Context, fn func(issue.Tx) error) error {
-	t := &memTx{m: &mem{reqs: map[string]issue.Request{}, balances: map[string]int{}, sponsors: map[string]bool{}, audits: append([]audit.Entry(nil), m.audits...), seq: m.seq}}
+	t := &memTx{m: newMem()}
+	t.m.audits, t.m.seq = append([]audit.Entry(nil), m.audits...), m.seq
+	maps.Copy(t.m.camps, m.camps)
 	for k, v := range m.reqs {
 		t.m.reqs[k] = v
 	}
@@ -126,6 +140,32 @@ func (t *memTx) Debit(_ context.Context, account string, amount int) (bool, erro
 	}
 	t.m.balances[account] -= amount
 	return true, nil
+}
+
+func (t *memTx) InsertCampaign(_ context.Context, c issue.Campaign) (issue.Campaign, error) {
+	for _, x := range t.m.camps {
+		if x.SponsorAccount == c.SponsorAccount && x.Status == issue.CampaignActive {
+			return issue.Campaign{}, issue.ErrCampaignRunning
+		}
+	}
+	t.m.seq++
+	c.ID = fmt.Sprintf("c%d", t.m.seq)
+	t.m.camps[c.ID] = c
+	return c, nil
+}
+
+func (t *memTx) LockCampaign(_ context.Context, id string) (issue.Campaign, bool, error) {
+	c, ok := t.m.camps[id]
+	return c, ok, nil
+}
+
+func (t *memTx) EndCampaign(_ context.Context, c issue.Campaign) (issue.Campaign, error) {
+	t.m.camps[c.ID] = c
+	return c, nil
+}
+
+func (t *memTx) Balance(_ context.Context, account string) (int, error) {
+	return t.m.balances[account], nil
 }
 
 var at = time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)

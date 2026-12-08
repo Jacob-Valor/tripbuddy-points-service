@@ -11,6 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountMismatches = `-- name: AccountMismatches :many
+SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id
+`
+
+func (q *Queries) AccountMismatches(ctx context.Context) ([]VAccountMismatch, error) {
+	rows, err := q.db.Query(ctx, accountMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VAccountMismatch
+	for rows.Next() {
+		var i VAccountMismatch
+		if err := rows.Scan(&i.AccountID, &i.Expected, &i.Held); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const applyToWallet = `-- name: ApplyToWallet :exec
 UPDATE wallets
 SET balance = balance + $2::int,
@@ -28,6 +52,68 @@ type ApplyToWalletParams struct {
 func (q *Queries) ApplyToWallet(ctx context.Context, arg ApplyToWalletParams) error {
 	_, err := q.db.Exec(ctx, applyToWallet, arg.UserID, arg.Amount, arg.ActivityAt)
 	return err
+}
+
+const budgetGaps = `-- name: BudgetGaps :many
+SELECT entry_id, account_id, amount FROM budget_draws
+WHERE slice IS NULL AND created_at >= $1::timestamptz
+ORDER BY entry_id
+`
+
+type BudgetGapsRow struct {
+	EntryID   int64
+	AccountID string
+	Amount    int32
+}
+
+func (q *Queries) BudgetGaps(ctx context.Context, since pgtype.Timestamptz) ([]BudgetGapsRow, error) {
+	rows, err := q.db.Query(ctx, budgetGaps, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BudgetGapsRow
+	for rows.Next() {
+		var i BudgetGapsRow
+		if err := rows.Scan(&i.EntryID, &i.AccountID, &i.Amount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const budgetSlices = `-- name: BudgetSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice
+`
+
+type BudgetSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// No lock: an earn draws one slice and DrawBudgetSlice re-checks it under that row's lock.
+func (q *Queries) BudgetSlices(ctx context.Context, accountID string) ([]BudgetSlicesRow, error) {
+	rows, err := q.db.Query(ctx, budgetSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BudgetSlicesRow
+	for rows.Next() {
+		var i BudgetSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const completeInboundEvent = `-- name: CompleteInboundEvent :exec
@@ -113,6 +199,26 @@ func (q *Queries) DebitFunderAccount(ctx context.Context, arg DebitFunderAccount
 		arg.LaoDay,
 		arg.Amount,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const drawBudgetSlice = `-- name: DrawBudgetSlice :execrows
+UPDATE account_slices SET balance = balance - $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint AND balance >= $1::bigint
+`
+
+type DrawBudgetSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// Lock order: wallet → the user's funder accounts → this one slice. No row: the slice no longer holds it.
+func (q *Queries) DrawBudgetSlice(ctx context.Context, arg DrawBudgetSliceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, drawBudgetSlice, arg.Amount, arg.AccountID, arg.Slice)
 	if err != nil {
 		return 0, err
 	}
@@ -322,6 +428,27 @@ func (q *Queries) GetWalletMigrationInputs(ctx context.Context, userID string) (
 		&i.CreatorLak,
 	)
 	return i, err
+}
+
+const insertBudgetDraw = `-- name: InsertBudgetDraw :exec
+INSERT INTO budget_draws (entry_id, account_id, slice, amount) VALUES ($1, $2, $3, $4)
+`
+
+type InsertBudgetDrawParams struct {
+	EntryID   int64
+	AccountID string
+	Slice     pgtype.Int2
+	Amount    int32
+}
+
+func (q *Queries) InsertBudgetDraw(ctx context.Context, arg InsertBudgetDrawParams) error {
+	_, err := q.db.Exec(ctx, insertBudgetDraw,
+		arg.EntryID,
+		arg.AccountID,
+		arg.Slice,
+		arg.Amount,
+	)
+	return err
 }
 
 const insertEntry = `-- name: InsertEntry :one

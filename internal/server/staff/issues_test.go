@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 )
@@ -15,6 +16,8 @@ type issuesFake struct {
 	rejectedReason   string
 	listed           *issue.Filter
 	accountsAnswered bool
+	campaign         *issue.NewCampaign
+	ended            string
 }
 
 func (f *issuesFake) Request(_ context.Context, n issue.NewRequest) (issue.Request, error) {
@@ -45,6 +48,18 @@ func (f *issuesFake) Accounts(context.Context) ([]issue.Account, error) {
 	f.accountsAnswered = true
 	return nil, nil
 }
+
+func (f *issuesFake) CreateCampaign(_ context.Context, n issue.NewCampaign) (issue.Campaign, error) {
+	f.campaign = &n
+	return issue.Campaign{ID: "c-1", SponsorAccount: n.SponsorAccount, Status: issue.CampaignActive}, nil
+}
+
+func (f *issuesFake) EndCampaign(_ context.Context, id, actor, _ string) (issue.Ended, error) {
+	f.ended, f.by = id, actor
+	return issue.Ended{Campaign: issue.Campaign{ID: id, Status: issue.CampaignEnded}}, nil
+}
+
+func (f *issuesFake) Campaigns(context.Context, string) ([]issue.Campaign, error) { return nil, nil }
 
 // TestIssueRoutes: the requester and approver are the token's subject (never the body), each route
 // has its permission, and approve/reject need a fresh sign-in.
@@ -92,5 +107,28 @@ func TestIssueRoutes(t *testing.T) {
 	}
 	if !f.issues.accountsAnswered {
 		t.Error("accounts not asked")
+	}
+}
+
+func TestCampaignRoutes(t *testing.T) {
+	f := &fake{}
+	h := newRouter(f)
+	body := `{"sponsor_account":"sponsor:s_cola","activity":"post","quota_per_user_day":20,"starts_at":"2026-12-08T00:00:00+07:00","ends_at":"2027-01-08T00:00:00+07:00"}`
+	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/campaigns", "reader", body); status != http.StatusForbidden {
+		t.Errorf("reader create: %d %v", status, env)
+	}
+	status, env := call(t, h, http.MethodPost, "/api/v1/admin/campaigns", "full", body)
+	if status != http.StatusCreated || f.issues.campaign == nil || f.issues.campaign.CreatedBy != "staff-a" ||
+		!f.issues.campaign.StartsAt.Equal(time.Date(2026, 12, 7, 17, 0, 0, 0, time.UTC)) {
+		t.Fatalf("create: %d %v %+v", status, env, f.issues.campaign)
+	}
+	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/campaigns/c-1/end", "reader", `{"reason":"campaign over"}`); status != http.StatusForbidden {
+		t.Errorf("reader end: %d %v", status, env)
+	}
+	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/campaigns/c-1/end", "approver", `{"reason":"campaign over"}`); status != http.StatusOK || f.issues.ended != "c-1" || f.issues.by != "staff-b" {
+		t.Errorf("end: %d %v", status, env)
+	}
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/campaigns?status=active", "reader", ""); status != http.StatusOK {
+		t.Errorf("list: %d %v", status, env)
 	}
 }

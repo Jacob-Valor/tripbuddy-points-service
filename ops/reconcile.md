@@ -81,3 +81,16 @@ Every write reads the switch inside its own transaction after the user's wallet 
 that started before the switch turned on cannot leave a user's accounts short. A user whose
 accounts were opened while the switch was on and who was written while it was off will disagree:
 before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`).
+
+### Budget and sponsor accounts (intent 0030)
+
+Every run (switch on or off) also checks, through the view `v_account_mismatch`, that each budget
+and sponsor account's 16 `account_slices` hold what the approved `issue_log` moved in minus out,
+minus the points earns drew (`budget_draws` with a slice). A difference logs `account mismatch`
+(account, expected, held) and exits 1 `budget and sponsor accounts disagree with the issue log`:
+slices changed outside an approval or a draw. Nothing users hold depends on them yet; the first
+action is turning `ledger.funder_shadow` off (earns stop drawing), then finding the write.
+
+`budget gap` lines (last 24 h) are earns no slice of their budget could pay (hard stop in C; A paid
+them). They are not a mismatch: nothing was drawn. Finance tops the budget up with an approved
+`reserve_topup` or `issue` request (staff API `/issues`).

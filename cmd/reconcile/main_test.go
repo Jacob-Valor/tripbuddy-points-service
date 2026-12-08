@@ -107,4 +107,25 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); err != nil {
 		t.Fatalf("switch on, consistent: %v", err)
 	}
+
+	// Budgets (intent 0030): slices = approved issue log − earn draws; a gap draws nothing.
+	exec(`INSERT INTO issue_log (kind, account_id, amount, lak_paid, reason, requested_by, created_at, status, decided_by, decided_at)
+	      VALUES ('issue', 'budget:content', 160, 0, 'December budget', 'finance_a', now(), 'approved', 'staff_b', now())`)
+	exec(`INSERT INTO account_slices (account_id, slice, balance) SELECT 'budget:content', s, 10 FROM generate_series(0, 15) s
+	      ON CONFLICT (account_id, slice) DO UPDATE SET balance = 10`)
+	exec(`UPDATE account_slices SET balance = 0 WHERE account_id = 'budget:content' AND slice = 3`)
+	exec(`INSERT INTO budget_draws (entry_id, account_id, slice, amount) SELECT id, 'budget:content', 3, 10 FROM point_entries WHERE rule_key = 'r1'`)
+	if err := run(ctx, quiet, nil); err != nil {
+		t.Fatalf("budget consistent: %v", err)
+	}
+	exec(`UPDATE account_slices SET balance = 11 WHERE account_id = 'budget:content' AND slice = 4`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
+		t.Fatalf("budget holds 1 more than issued: err = %v, want errAccountMismatch", err)
+	}
+	exec(`UPDATE account_slices SET balance = 10 WHERE account_id = 'budget:content' AND slice = 4`)
+	exec(`UPDATE kill_switches SET off = true WHERE key = 'ledger.funder_shadow'`)
+	exec(`UPDATE account_slices SET balance = 9 WHERE account_id = 'budget:content' AND slice = 5`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
+		t.Fatalf("switch off, budget short: err = %v, want errAccountMismatch", err)
+	}
 }

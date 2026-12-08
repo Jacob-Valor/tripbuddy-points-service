@@ -88,6 +88,14 @@ func TestIssueLogVocabularyMatchesTheMigration(t *testing.T) {
 	}
 }
 
+func TestCampaignStatusesMatchTheCheck(t *testing.T) {
+	sql := migration(t, "00024_account_slices.sql")
+	sameSet(t, "campaigns.status", issuelog.CampaignStatuses, sqlList(t, sql, "status"))
+	if m := regexp.MustCompile(`char_length\(btrim\(end_reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(audit.MinReasonLen) {
+		t.Errorf("campaigns end_reason CHECK = %v, audit.MinReasonLen = %d", m, audit.MinReasonLen)
+	}
+}
+
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
 func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 	b, err := os.ReadFile("queries/report.sql")

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -26,6 +27,9 @@ type Issues interface {
 	Get(ctx context.Context, id string) (issue.Request, error)
 	List(ctx context.Context, f issue.Filter) ([]issue.Request, error)
 	Accounts(ctx context.Context) ([]issue.Account, error)
+	CreateCampaign(ctx context.Context, n issue.NewCampaign) (issue.Campaign, error)
+	EndCampaign(ctx context.Context, id, actor, reason string) (issue.Ended, error)
+	Campaigns(ctx context.Context, status string) ([]issue.Campaign, error)
 }
 
 type Staff struct {
@@ -133,4 +137,53 @@ func (h Staff) Accounts(w http.ResponseWriter, r *http.Request) {
 		list = []issue.Account{}
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, list, "Accounts retrieved successfully")
+}
+
+func (h Staff) Campaigns(w http.ResponseWriter, r *http.Request) {
+	list, err := h.Issues.Campaigns(r.Context(), r.URL.Query().Get("status"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	if list == nil {
+		list = []issue.Campaign{}
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, list, "Campaigns retrieved successfully")
+}
+
+type campaignBody struct {
+	SponsorAccount  string    `json:"sponsor_account"`
+	Activity        string    `json:"activity"`
+	QuotaPerUserDay int       `json:"quota_per_user_day"`
+	StartsAt        time.Time `json:"starts_at"`
+	EndsAt          time.Time `json:"ends_at"`
+}
+
+func (h Staff) CreateCampaign(w http.ResponseWriter, r *http.Request) {
+	var b campaignBody
+	if !httpx.Decode(w, r, h.Log, &b) {
+		return
+	}
+	c, err := h.Issues.CreateCampaign(r.Context(), issue.NewCampaign{SponsorAccount: b.SponsorAccount, Activity: b.Activity,
+		QuotaPerUserDay: b.QuotaPerUserDay, StartsAt: b.StartsAt, EndsAt: b.EndsAt, CreatedBy: auth.Staff(r.Context()).Subject})
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusCreated, c, "Campaign created")
+}
+
+// EndCampaign ends it and asks for the refund of the sponsor's unused points (a second person
+// approves that refund through /issues/{id}/approve).
+func (h Staff) EndCampaign(w http.ResponseWriter, r *http.Request) {
+	var b reasonBody
+	if !httpx.Decode(w, r, h.Log, &b) {
+		return
+	}
+	e, err := h.Issues.EndCampaign(r.Context(), chi.URLParam(r, "id"), auth.Staff(r.Context()).Subject, b.Reason)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, e, "Campaign ended")
 }

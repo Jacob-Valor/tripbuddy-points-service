@@ -1,5 +1,5 @@
 # Plan: Issue log, budgets, reserve, campaigns and reclass (from spec.md 2026-12-08)
-Status: PR a built; PR b next (stacked on a). Accepted by: <product owner>, <tech lead>, <date>.
+Status: built (PR a issue log; PR b slices, draws, campaigns, stacked on a). Accepted by: <product owner>, <tech lead>, <date>.
 
 ## Files that change
 PR a (`feature/c-issue-log` → develop), as built:
@@ -21,7 +21,31 @@ PR a (`feature/c-issue-log` → develop), as built:
   `internal/server/staff/issues_test.go`, `contract_test.go` (enums), `db/vocabulary_test.go`,
   `internal/ledger/pgrepo/e2e_test.go` (`noAccessTables`).
 
-PR b (`feature/c-budget-slices` → PR a): see below once built.
+PR b (`feature/c-budget-slices` → PR a), as built:
+- `db/migrations/00024_account_slices.sql`: `account_slices` (16 per budget and sponsor account,
+  CHECK ≥ 0) filled by spreading PR a's balances, `account_balances` dropped and recreated as the
+  view of slice sums; `budget_draws` (entry_id PK, slice or null for a gap; append-only trigger);
+  view `v_account_mismatch`; `campaigns` (one active per sponsor account, partial unique index).
+  `db/roles.sql`: `points_app` reads/updates slices, appends draws, reads the view; `points_admin`
+  slices and campaigns, reads the balance view.
+- `db/queries/issue.sql` (slice credit/debit/lock, campaigns), `db/queries/ledger.sql`
+  (`BudgetSlices`, `DrawBudgetSlice`, `InsertBudgetDraw`, `AccountMismatches`, `BudgetGaps`) → `make sqlc`.
+- `internal/ledger/slices.go`: `Spread`, `TakeSlices` (fullest first), `ErrSlicesShort`;
+  `accounts.go`: `CategoryBudget` (create → content, daily → habit, visit → visits, play → games);
+  `shadow.go`: `FunderTx` gains `BudgetSlices`, `DrawSlice`, `InsertBudgetDraw`; `drawBudget`
+  after the funder credit of an earn; `repo.go`/`reconcile.go`: `AccountMismatches`, `BudgetGaps`,
+  `ReconcileAccounts`. `internal/ledger/pgrepo/repo.go` implements them.
+- `internal/issue/campaign.go` (`CreateCampaign`, `EndCampaign`, `Campaigns`, `CampaignTx`);
+  `issue.go` (`Tx` embeds `CampaignTx`, `Repo.Campaigns`); `pgrepo/repo.go` (credits and debits on
+  slices, campaigns); `handler/staff.go` and `internal/server/staff/router.go`
+  (`GET/POST /campaigns`, `POST /campaigns/{id}/end`, `bp.adjust` to write).
+- `cmd/reconcile/main.go`: account check on every run (exit 1 on a mismatch, gaps logged).
+- `contracts/http/admin.openapi.json` (+ generated), `ARCHITECTURE.md`, `ops/reconcile.md`,
+  `ops/kill-switches.md`.
+- Tests: `internal/ledger/budget_test.go`, `memrepo_test.go`; `internal/ledger/pgrepo/budget_test.go`;
+  `internal/issue/campaign_test.go`, `issue_test.go`; `internal/issue/pgrepo/repo_test.go`;
+  `internal/server/staff/issues_test.go`, `contract_test.go`; `cmd/reconcile/main_test.go`;
+  `db/vocabulary_test.go`; `internal/ledger/pgrepo/e2e_test.go` (`noAccessTables`).
 
 ## Order of work
 1. PR a: migration, grants, queries, module, routes, contract, tests.
@@ -38,6 +62,16 @@ PR b (`feature/c-budget-slices` → PR a): see below once built.
   decision, as `adjustment_requests`), with the CHECK on approved and rejected rows; PR a keeps
   one `account_balances` row per account, PR b splits it into slices; the reserve is sliced like
   the other budgets (design: unsliced) so every account has one shape.
+- PR b departures: intent 0029's entry moves are not on develop, so earn draws are recorded in
+  their own append-only `budget_draws` (one row per earn, the slice or null) instead of being
+  inferred from `point_entries` category/funded_by (that would break after a switch off/on, when
+  earns in between drew nothing); reconcile reads them through `v_account_mismatch`. The account
+  check runs on every reconcile, not only while the switch is on: with it off nothing draws, so
+  the slices must equal the issue log. A draw reads the 16 slices unlocked and updates one with a
+  conditional UPDATE (re-picks up to 16 times if another earn emptied it), so earns never wait on
+  all slices; staff moves lock all 16 of an account. End accounts are not sliced yet (spend
+  producers are not built). A campaign's end refund is a pending request (a second person
+  approves it); one active campaign per sponsor account makes that refund exactly its unused points.
 - Not taken: auto-applying small issues without a second person (every issue creates value);
   storing budget moves in `point_entries` (no user is involved and `user_id` is required there).
 
@@ -48,4 +82,13 @@ on Postgres `TestSponsorPurchaseNeedsASecondPerson` (requester refused by the se
 CHECK; four concurrent approvals move once), `TestRefundNeverBelowZero`, `TestReserveTopupsRaceToZero`,
 `TestIssueLogIsAppendOnly`, `TestListAndExpireOnPostgres`; `TestIssueRoutes`, `TestEnumsMatchGo`,
 `TestRoutesMatchContract`, `TestIssueLogVocabularyMatchesTheMigration`, `TestEveryTableHasRuntimeGrants`,
-`TestForbiddenEdges`, `TestMigrationsDownAndUpAgain`.
+`TestForbiddenEdges`, `TestMigrationsDownAndUpAgain`. PR b: `TestSpreadEvensOutTheSlices`,
+`TestTakeSlicesNeverBelowZero` (2,000 seeded cases), `TestCategoryBudget`, `TestEarnDrawsOneBudgetSlice`,
+`TestEmptyBudgetIsAGapNotARefusal`, `TestDrawPicksAgainWhenAnotherEarnTookTheSlice`,
+`TestOnlyTripBuddyEarnsDrawWhileTheSwitchIsOn`, `TestDrawFailureRollsTheEarnBack`,
+`TestReconcileAccounts`, `TestCreateCampaignChecks`, `TestCampaignEndRefundsExactlyTheUnusedPoints`
+(unit and on Postgres); on Postgres as points_app `TestEarnDrawsOneBudgetSliceOnPostgres`,
+`TestEmptyBudgetIsAGapOnPostgres`, `TestShadowOffDrawsNothingOnPostgres`,
+`TestSlicesAndDrawsHoldTheMoneyRules`, `TestApprovedMovesKeepTheSlicesEven`; `cmd/reconcile`
+`TestReconcile` (account mismatch exits 1, switch on or off); `TestCampaignRoutes`,
+`TestCampaignStatusesMatchTheCheck`.

@@ -35,17 +35,45 @@ WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
 ORDER BY created_at DESC, id
 LIMIT sqlc.arg(row_limit)::int;
 
--- name: CreditAccount :exec
-INSERT INTO account_balances (account_id, balance) VALUES (sqlc.arg(account_id)::text, sqlc.arg(amount)::bigint)
-ON CONFLICT (account_id) DO UPDATE SET balance = account_balances.balance + EXCLUDED.balance, updated_at = now();
+-- name: LockSlices :many
+-- A staff move locks every slice of the account it takes from (account order, then slice order).
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE;
 
--- name: DebitAccount :execrows
--- No row changed: the account holds less than amount (it never goes below 0).
-UPDATE account_balances SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
-WHERE account_id = sqlc.arg(account_id)::text AND balance >= sqlc.arg(amount)::bigint;
+-- name: CreditSlices :exec
+-- amounts[i] goes to slice i-1; missing slice rows are created (a new sponsor account).
+INSERT INTO account_slices (account_id, slice, balance)
+SELECT sqlc.arg(account_id)::text, (u.ord - 1)::smallint, u.amount
+FROM unnest(sqlc.arg(amounts)::bigint[]) WITH ORDINALITY AS u(amount, ord)
+ON CONFLICT (account_id, slice) DO UPDATE SET balance = account_slices.balance + EXCLUDED.balance, updated_at = now();
+
+-- name: DebitSlices :exec
+-- amounts[i] leaves slice i-1; the caller holds the slice locks and never takes more than a slice holds.
+UPDATE account_slices AS s SET balance = s.balance - u.amount, updated_at = now()
+FROM unnest(sqlc.arg(amounts)::bigint[]) WITH ORDINALITY AS u(amount, ord)
+WHERE s.account_id = sqlc.arg(account_id)::text AND s.slice = u.ord - 1 AND u.amount > 0;
 
 -- name: ListAccounts :many
 SELECT a.id, a.kind, COALESCE(b.balance, 0)::bigint AS balance
 FROM point_accounts a LEFT JOIN account_balances b ON b.account_id = a.id
 WHERE a.kind IN ('budget', 'sponsor')
 ORDER BY a.id;
+
+-- name: InsertCampaign :one
+INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+RETURNING *;
+
+-- name: LockCampaign :one
+SELECT * FROM campaigns WHERE id = $1 FOR UPDATE;
+
+-- name: EndCampaign :one
+UPDATE campaigns
+SET status = 'ended', ended_by = $2, ended_at = $3, end_reason = $4, refund_id = $5
+WHERE id = $1 AND status = 'active'
+RETURNING *;
+
+-- name: ListCampaigns :many
+SELECT * FROM campaigns
+WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
+ORDER BY created_at DESC, id
+LIMIT sqlc.arg(row_limit)::int;

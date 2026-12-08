@@ -228,3 +228,23 @@ INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $
 -- name: ShadowSwitchOn :one
 -- Read inside the write transaction after the wallet lock; a key with no row is on.
 SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = sqlc.arg(key)::text), true)::bool AS on;
+
+-- name: BudgetSlices :many
+-- No lock: an earn draws one slice and DrawBudgetSlice re-checks it under that row's lock.
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice;
+
+-- name: DrawBudgetSlice :execrows
+-- Lock order: wallet → the user's funder accounts → this one slice. No row: the slice no longer holds it.
+UPDATE account_slices SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint AND balance >= sqlc.arg(amount)::bigint;
+
+-- name: InsertBudgetDraw :exec
+INSERT INTO budget_draws (entry_id, account_id, slice, amount) VALUES ($1, $2, $3, $4);
+
+-- name: AccountMismatches :many
+SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id;
+
+-- name: BudgetGaps :many
+SELECT entry_id, account_id, amount FROM budget_draws
+WHERE slice IS NULL AND created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;

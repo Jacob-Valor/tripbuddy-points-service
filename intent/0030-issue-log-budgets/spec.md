@@ -35,8 +35,9 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6).
    `starts_at` < `ends_at`); at most one active campaign per sponsor account. Ending it records a
    pending `refund` request of exactly the points the sponsor account holds at that moment
    (none when it holds 0); a second person approves it like any refund.
-9. (PR b) `cmd/reconcile`: for every budget and sponsor account, sum of slices = approved issue log
-   in − out − points drawn by earns; any difference exits 1. Budget gaps of the last [24 h] are logged.
+9. (PR b) `cmd/reconcile`, on every run: for every budget and sponsor account, sum of slices =
+   approved issue log in − out − points drawn by earns (`budget_draws`); any difference exits 1.
+   Budget gaps of the last [24 h] are logged.
 
 ## Design
 - Module `internal/issue` (pure: `Prepare`, `Service`, `Deltas`; campaigns in PR b), `handler/`

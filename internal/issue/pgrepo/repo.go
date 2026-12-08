@@ -7,12 +7,15 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	auditpg "github.com/paperplanehq/tripbuddy-points-service/internal/audit/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue/pgrepo/issuedb"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
@@ -111,13 +114,38 @@ func (t tx) Expire(ctx context.Context, now time.Time, ttl time.Duration, reason
 	return toRequests(rows), nil
 }
 
+// Credit spreads amount over the account's 16 slices (ledger.Spread).
 func (t tx) Credit(ctx context.Context, account string, amount int) error {
-	return t.q.CreditAccount(ctx, issuedb.CreditAccountParams{AccountID: account, Amount: int64(amount)})
+	return t.q.CreditSlices(ctx, issuedb.CreditSlicesParams{AccountID: account, Amounts: amounts(ledger.Spread(amount))})
 }
 
+// Debit locks the account's slices and takes amount from the fullest first (ledger.TakeSlices);
+// false, nothing changed, when they hold less.
 func (t tx) Debit(ctx context.Context, account string, amount int) (bool, error) {
-	n, err := t.q.DebitAccount(ctx, issuedb.DebitAccountParams{AccountID: account, Amount: int64(amount)})
-	return n == 1, err
+	rows, err := t.q.LockSlices(ctx, account)
+	if err != nil {
+		return false, err
+	}
+	var balances [ledger.Slices]int
+	for _, r := range rows {
+		balances[r.Slice] = int(r.Balance)
+	}
+	take, err := ledger.TakeSlices(balances, amount)
+	if errors.Is(err, ledger.ErrSlicesShort) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, t.q.DebitSlices(ctx, issuedb.DebitSlicesParams{AccountID: account, Amounts: amounts(take)})
+}
+
+func amounts(s [ledger.Slices]int) []int64 {
+	out := make([]int64, len(s))
+	for i, v := range s {
+		out[i] = int64(v)
+	}
+	return out
 }
 
 // get reads one request; an id that is not a UUID is simply not found.
@@ -162,4 +190,99 @@ func text(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} 
 // ts is how every instant reaches Postgres, which keeps microseconds.
 func ts(t time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: t.Truncate(time.Microsecond), Valid: true}
+}
+
+func (r *Repo) Campaigns(ctx context.Context, status string, limit int) ([]issue.Campaign, error) {
+	rows, err := r.q.ListCampaigns(ctx, issuedb.ListCampaignsParams{Status: text(status), RowLimit: int32(limit)}) //nolint:gosec // issue.MaxListLimit
+	if err != nil {
+		return nil, pgutil.Busy(ctx, err)
+	}
+	out := make([]issue.Campaign, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toCampaign(row))
+	}
+	return out, nil
+}
+
+var errNoSponsorAccount = apperr.Validation("sponsor_account does not exist: record the sponsor's first purchase (issue) before its campaign")
+
+func (t tx) InsertCampaign(ctx context.Context, c issue.Campaign) (issue.Campaign, error) {
+	row, err := t.q.InsertCampaign(ctx, issuedb.InsertCampaignParams{
+		SponsorAccount: c.SponsorAccount, Activity: c.Activity, QuotaPerUserDay: int32(c.QuotaPerUserDay), //nolint:gosec // issue caps it at MaxQuotaPerUserDay
+		StartsAt: ts(c.StartsAt), EndsAt: ts(c.EndsAt), CreatedBy: c.CreatedBy, CreatedAt: ts(c.CreatedAt),
+	})
+	var pe *pgconn.PgError
+	switch {
+	case errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "campaigns_one_active":
+		return issue.Campaign{}, issue.ErrCampaignRunning
+	case errors.As(err, &pe) && pe.Code == "23503":
+		return issue.Campaign{}, errNoSponsorAccount
+	case err != nil:
+		return issue.Campaign{}, err
+	}
+	return toCampaign(row), nil
+}
+
+func (t tx) LockCampaign(ctx context.Context, id string) (issue.Campaign, bool, error) {
+	var uid pgtype.UUID
+	if err := uid.Scan(id); err != nil {
+		return issue.Campaign{}, false, nil
+	}
+	row, err := t.q.LockCampaign(ctx, uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return issue.Campaign{}, false, nil
+	}
+	if err != nil {
+		return issue.Campaign{}, false, err
+	}
+	return toCampaign(row), true, nil
+}
+
+func (t tx) EndCampaign(ctx context.Context, c issue.Campaign) (issue.Campaign, error) {
+	var id, refund pgtype.UUID
+	if err := id.Scan(c.ID); err != nil {
+		return issue.Campaign{}, err
+	}
+	if c.RefundID != "" {
+		if err := refund.Scan(c.RefundID); err != nil {
+			return issue.Campaign{}, err
+		}
+	}
+	p := issuedb.EndCampaignParams{ID: id, EndedBy: text(c.EndedBy), EndReason: text(c.EndReason), RefundID: refund}
+	if c.EndedAt != nil {
+		p.EndedAt = ts(*c.EndedAt)
+	}
+	row, err := t.q.EndCampaign(ctx, p)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return issue.Campaign{}, errors.New("campaign was not active")
+	}
+	if err != nil {
+		return issue.Campaign{}, err
+	}
+	return toCampaign(row), nil
+}
+
+func (t tx) Balance(ctx context.Context, account string) (int, error) {
+	rows, err := t.q.LockSlices(ctx, account)
+	n := 0
+	for _, r := range rows {
+		n += int(r.Balance)
+	}
+	return n, err
+}
+
+func toCampaign(r issuedb.Campaign) issue.Campaign {
+	out := issue.Campaign{
+		ID: r.ID.String(), SponsorAccount: r.SponsorAccount, Activity: r.Activity, QuotaPerUserDay: int(r.QuotaPerUserDay),
+		StartsAt: r.StartsAt.Time.UTC(), EndsAt: r.EndsAt.Time.UTC(), Status: r.Status, CreatedBy: r.CreatedBy,
+		CreatedAt: r.CreatedAt.Time.UTC(), EndedBy: r.EndedBy.String, EndReason: r.EndReason.String,
+	}
+	if r.EndedAt.Valid {
+		t := r.EndedAt.Time.UTC()
+		out.EndedAt = &t
+	}
+	if r.RefundID.Valid {
+		out.RefundID = r.RefundID.String()
+	}
+	return out
 }

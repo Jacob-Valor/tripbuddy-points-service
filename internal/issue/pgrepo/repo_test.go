@@ -181,7 +181,7 @@ func TestRefundNeverBelowZero(t *testing.T) {
 	if balance(t, sp) != 0 {
 		t.Fatalf("balance = %d", balance(t, sp))
 	}
-	if _, err := owner.Exec(ctx, `UPDATE account_balances SET balance = -1 WHERE account_id = $1`, sp); code(err) != "23514" {
+	if _, err := owner.Exec(ctx, `UPDATE account_slices SET balance = -1 WHERE account_id = $1 AND slice = 0`, sp); code(err) != "23514" {
 		t.Fatalf("negative balance: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO issue_log (kind, account_id, amount, lak_paid, reason, requested_by, created_at, status)
@@ -280,5 +280,132 @@ func TestListAndExpireOnPostgres(t *testing.T) {
 	}
 	if _, err := muchLater.Reject(ctx, pending.ID, "staff_b", "too late now"); code(err) != "ISSUE_EXPIRED" {
 		t.Errorf("reject expired: %v", err)
+	}
+}
+
+func slices(t *testing.T, account string) [16]int {
+	t.Helper()
+	var out [16]int
+	rows, err := owner.Query(context.Background(), `SELECT slice, balance FROM account_slices WHERE account_id = $1`, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s, b int
+		if err := rows.Scan(&s, &b); err != nil {
+			t.Fatal(err)
+		}
+		out[s] = b
+	}
+	return out
+}
+
+func mismatches(t *testing.T, account string) int {
+	t.Helper()
+	var n int
+	if err := owner.QueryRow(context.Background(), `SELECT count(*) FROM v_account_mismatch WHERE account_id = $1`, account).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestApprovedMovesKeepTheSlicesEven: an approved issue spreads over the 16 slices, a refund takes
+// the fullest first, and the slices always hold what the issue log says (v_account_mismatch).
+func TestApprovedMovesKeepTheSlicesEven(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	s, sp := service(), sponsor()
+	buy := request(t, s, issue.NewRequest{Kind: issue.KindIssue, AccountID: sp, Amount: 1000})
+	if _, err := s.Approve(ctx, buy.ID, "staff_b"); err != nil {
+		t.Fatal(err)
+	}
+	got := slices(t, sp)
+	for i, b := range got {
+		if want := 62 + map[bool]int{true: 1}[i < 8]; b != want {
+			t.Fatalf("slices after 1000 = %v", got)
+		}
+	}
+	refund := request(t, s, issue.NewRequest{Kind: issue.KindRefund, AccountID: sp, Amount: 8})
+	if _, err := s.Approve(ctx, refund.ID, "staff_b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices(t, sp); got != [16]int{62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62} {
+		t.Errorf("slices after refunding 8 = %v, want 62 each (the fullest gave)", got)
+	}
+	if n := mismatches(t, sp); n != 0 {
+		t.Errorf("account check: %d mismatches", n)
+	}
+}
+
+// TestCampaignEndRefundsExactlyTheUnusedPoints: S_cola buys 1,000, users earn 40 through the
+// campaign, ending it asks for a refund of exactly 960 (11,520 LAK) that only a second person can
+// approve; after it the sponsor account is empty and no slice went below 0.
+func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	s, sp := service(), sponsor()
+	n := issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, StartsAt: at, EndsAt: at.Add(720 * time.Hour), CreatedBy: "bd_a"}
+	if _, err := s.CreateCampaign(ctx, n); code(err) != "VALIDATION_ERROR" {
+		t.Fatalf("campaign before the sponsor account exists: %v", err)
+	}
+	buy := request(t, s, issue.NewRequest{Kind: issue.KindIssue, AccountID: sp, Amount: 1000, RequestedBy: "bd_a"})
+	if _, err := s.Approve(ctx, buy.ID, "finance_a"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.CreateCampaign(ctx, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateCampaign(ctx, n); code(err) != "CAMPAIGN_RUNNING" {
+		t.Fatalf("second active campaign: %v", err)
+	}
+	// Stands for the campaign earns (their producer is not built): 40 points left two slices.
+	if _, err := owner.Exec(ctx, `UPDATE account_slices SET balance = balance - 20 WHERE account_id = $1 AND slice IN (3, 9)`, sp); err != nil {
+		t.Fatal(err)
+	}
+	end, err := s.EndCampaign(ctx, c.ID, "bd_a", "campaign over")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := end.Refund
+	if r == nil || r.Amount != -960 || r.LAKPaid != 11_520 || r.Status != issue.StatusPending || end.Campaign.RefundID != r.ID ||
+		end.Campaign.Status != issue.CampaignEnded || end.Campaign.EndedBy != "bd_a" {
+		t.Fatalf("ended = %+v, refund %+v", end.Campaign, r)
+	}
+	if _, err := s.EndCampaign(ctx, c.ID, "bd_a", "campaign over"); code(err) != "CAMPAIGN_ENDED" {
+		t.Errorf("end twice: %v", err)
+	}
+	if _, err := s.Approve(ctx, r.ID, "bd_a"); code(err) != "SAME_APPROVER" {
+		t.Fatalf("refund approved by who ended the campaign: %v", err)
+	}
+	if balance(t, sp) != 960 {
+		t.Fatal("points left before the refund was approved")
+	}
+	if _, err := s.Approve(ctx, r.ID, "finance_a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices(t, sp); got != [16]int{} {
+		t.Errorf("slices after the refund = %v, want all 0", got)
+	}
+	list, err := s.Campaigns(ctx, issue.CampaignEnded)
+	found := false
+	for _, x := range list {
+		found = found || x.ID == c.ID && x.RefundID == r.ID
+	}
+	if err != nil || !found {
+		t.Errorf("ended campaigns = %+v %v", list, err)
+	}
+	var audits int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE subject_type = 'campaign' AND subject_id = $1`, c.ID).Scan(&audits); err != nil || audits != 2 {
+		t.Errorf("campaign audit rows = %d %v", audits, err)
+	}
+	// A new campaign on the emptied account ends with nothing to refund.
+	c2, err := s.CreateCampaign(ctx, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end, err := s.EndCampaign(ctx, c2.ID, "bd_a", "nothing left"); err != nil || end.Refund != nil {
+		t.Errorf("empty end: %+v %v", end, err)
 	}
 }

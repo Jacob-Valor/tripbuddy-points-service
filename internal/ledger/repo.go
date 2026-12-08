@@ -27,6 +27,11 @@ type Reader interface {
 	FunderMismatches(ctx context.Context) ([]FunderMismatch, error)
 	// ShadowGaps lists shadow debits recorded at or after since that fell short or hit locked points.
 	ShadowGaps(ctx context.Context, since time.Time) ([]ShadowGap, error)
+	// AccountMismatches lists budget and sponsor accounts whose slices do not hold what the approved
+	// issue log put in minus what earns drew out (intent 0030).
+	AccountMismatches(ctx context.Context) ([]AccountMismatch, error)
+	// BudgetGaps lists earns recorded at or after since that no budget slice could pay.
+	BudgetGaps(ctx context.Context, since time.Time) ([]BudgetDraw, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no
