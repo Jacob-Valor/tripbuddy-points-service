@@ -100,6 +100,9 @@ func TestFunderShadowOffWritesNothing(t *testing.T) {
 	if rows := funderRows(t, u); len(rows) != 0 {
 		t.Fatalf("switch off wrote funder accounts: %+v", rows)
 	}
+	if rows := moveRows(t, u); len(rows) != 0 {
+		t.Fatalf("switch off wrote entry moves: %+v", rows)
+	}
 }
 
 // TestFunderShadowMoves: switch on, an earn from TripBuddy and one from a sponsor, a spend paid
@@ -310,6 +313,9 @@ func TestWalletImportMovesFunderShadow(t *testing.T) {
 	if m := funderMismatch(t, u); m != nil {
 		t.Fatalf("reconcile: %+v", *m)
 	}
+	if m := moveMismatches(t, u); len(m) != 0 {
+		t.Fatalf("funder accounts disagree with their moves: %+v", m)
+	}
 	day := earn.LaoDay(migratedAt).Format(time.DateOnly)
 	var imported int
 	for _, r := range funderRows(t, u) {
@@ -332,5 +338,8 @@ func TestWalletImportShadowOffWritesNothing(t *testing.T) {
 	}
 	if rows := funderRows(t, u); len(rows) != 0 {
 		t.Fatalf("switch off wrote funder accounts: %+v", rows)
+	}
+	if rows := moveRows(t, u); len(rows) != 0 {
+		t.Fatalf("switch off wrote entry moves: %+v", rows)
 	}
 }

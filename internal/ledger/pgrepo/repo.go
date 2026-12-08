@@ -316,6 +316,27 @@ func (t txRepo) InsertShadowGap(ctx context.Context, g ledger.ShadowGap) error {
 	return t.q.InsertFunderShadowGap(ctx, ledgerdb.InsertFunderShadowGapParams{EntryID: g.EntryID, UserID: g.UserID, Reason: g.Reason, Missing: missing})
 }
 
+func (t txRepo) InsertEntryMoves(ctx context.Context, entryID int64, at time.Time, moves []ledger.EntryMove) error {
+	for i, m := range moves {
+		amount, err := int4(m.Amount)
+		if err != nil {
+			return err
+		}
+		p := ledgerdb.InsertEntryMoveParams{EntryID: entryID, Seq: int16(i + 1), FromAccount: m.From.String(), ToAccount: m.To.String(),
+			Funder: m.Funder, Amount: amount, CreatedAt: ts(at)}
+		if v := m.RuleVersion; v != 0 {
+			if !v.Valid() {
+				return fmt.Errorf("%w: %d", ledger.ErrRuleVersion, v)
+			}
+			p.RuleVersion = pgtype.Int2{Int16: int16(v), Valid: true} //nolint:gosec // Valid: 1 or 2
+		}
+		if err := t.q.InsertEntryMove(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r reader) FunderMismatches(ctx context.Context) ([]ledger.FunderMismatch, error) {
 	rows, err := r.q.FunderMismatches(ctx)
 	if err != nil {
@@ -326,6 +347,18 @@ func (r reader) FunderMismatches(ctx context.Context) ([]ledger.FunderMismatch, 
 		out = append(out, ledger.FunderMismatch{
 			UserID: row.UserID, WalletBalance: int(row.WalletBalance), FunderBalance: int(row.FunderBalance), NegativeAccounts: int(row.NegativeAccounts),
 		})
+	}
+	return out, nil
+}
+
+func (r reader) MoveMismatches(ctx context.Context) ([]ledger.MoveMismatch, error) {
+	rows, err := r.q.MoveMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.MoveMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.MoveMismatch{UserID: row.UserID, Funder: row.Funder, AccountBalance: int(row.AccountBalance), MovesNet: int(row.MovesNet)})
 	}
 	return out, nil
 }
