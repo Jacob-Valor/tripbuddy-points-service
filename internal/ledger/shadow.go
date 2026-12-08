@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -41,6 +42,91 @@ type FunderTx interface {
 	// DrawSlice takes amount from one slice when it still holds it; false when it no longer does.
 	DrawSlice(ctx context.Context, account string, slice, amount int) (bool, error)
 	InsertBudgetDraw(ctx context.Context, d BudgetDraw) error
+	// CreditEndSlice adds amount to one slice of an end account (intent 0036); never refused.
+	CreditEndSlice(ctx context.Context, account string, slice, amount int) error
+	// DebitEndSliceIfHeld takes amount from one slice when it holds all of it; false when it does
+	// not (nothing taken, the row is not locked).
+	DebitEndSliceIfHeld(ctx context.Context, account string, slice, amount int) (bool, error)
+	// LockEndSlices locks every slice of an end account in slice order and reads them.
+	LockEndSlices(ctx context.Context, account string) ([Slices]int, error)
+	// DebitEndSlice takes amount from a slice locked by LockEndSlices that holds it.
+	DebitEndSlice(ctx context.Context, account string, slice, amount int) error
+	InsertEndSliceGap(ctx context.Context, g EndSliceGap) error
+}
+
+// EndSliceGap is a move out of an end account its slices could not give (intent 0036): points that
+// reached the end before the shadow kept its slices. A's write is never refused or changed for it.
+type EndSliceGap struct {
+	EntryID int64
+	Account string
+	Missing int
+}
+
+// ErrTwoEndAccounts: an entry's moves reach two end accounts. No flow does that; the write fails
+// rather than guess which end account changed.
+var ErrTwoEndAccounts = errors.New("an entry's moves reach two end accounts")
+
+// EndChange is what an entry's moves do to the one end account they reach (intent 0036 req. 3):
+// moves into it minus moves out of it. A zero Account and 0 when no move reaches an end account.
+func EndChange(moves []EntryMove) (Account, int, error) {
+	var (
+		end    Account
+		change int
+	)
+	add := func(acct Account, amount int) error {
+		if acct.Kind != KindEnd {
+			return nil
+		}
+		if end.Kind == KindEnd && end != acct {
+			return fmt.Errorf("%w: %s and %s", ErrTwoEndAccounts, end, acct)
+		}
+		end, change = acct, change+amount
+		return nil
+	}
+	for _, m := range moves {
+		if err := add(m.To, m.Amount); err != nil {
+			return Account{}, 0, err
+		}
+		if err := add(m.From, -m.Amount); err != nil {
+			return Account{}, 0, err
+		}
+	}
+	return end, change, nil
+}
+
+// applyEndSlice moves the end account the entry's moves reach (intent 0036), last in the lock order
+// (wallet → funder accounts → budget slice → end slice). A credit goes to the user's home slice. A
+// debit takes the home slice when it holds all of it, else locks the account's 16 slices and takes
+// what they hold (TakeEnd); the rest is a gap. A slice never goes below 0 and A is never refused.
+func applyEndSlice(ctx context.Context, tx FunderTx, e NewEntry, entryID int64, moves []EntryMove) error {
+	end, change, err := EndChange(moves)
+	if err != nil || change == 0 {
+		return err
+	}
+	account, home := end.String(), HomeSlice(e.UserID)
+	if change > 0 {
+		return tx.CreditEndSlice(ctx, account, home, change)
+	}
+	need := -change
+	if taken, err := tx.DebitEndSliceIfHeld(ctx, account, home, need); err != nil || taken {
+		return err
+	}
+	balances, err := tx.LockEndSlices(ctx, account)
+	if err != nil {
+		return err
+	}
+	take, missing := TakeEnd(balances, home, need)
+	for s, n := range take {
+		if n > 0 {
+			if err := tx.DebitEndSlice(ctx, account, s, n); err != nil {
+				return err
+			}
+		}
+	}
+	if missing > 0 {
+		return tx.InsertEndSliceGap(ctx, EndSliceGap{EntryID: entryID, Account: account, Missing: missing})
+	}
+	return nil
 }
 
 // BudgetDraw is the budget slice an earn entry was paid from (intent 0030); Slice nil is a gap: no
@@ -148,7 +234,10 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 		if err := tx.InsertEntryMoves(ctx, entryID, e.CreatedAt, moves); err != nil {
 			return err
 		}
-		return drawBudget(ctx, tx, e, entryID)
+		if err := drawBudget(ctx, tx, e, entryID); err != nil {
+			return err
+		}
+		return applyEndSlice(ctx, tx, e, entryID, moves)
 	}
 	need := -e.Amount
 	var (
@@ -197,6 +286,9 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 	}
 	if len(moves) > 0 {
 		if err := tx.InsertEntryMoves(ctx, entryID, e.CreatedAt, moves); err != nil {
+			return err
+		}
+		if err := applyEndSlice(ctx, tx, e, entryID, moves); err != nil {
 			return err
 		}
 	}
