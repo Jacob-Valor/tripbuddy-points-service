@@ -304,7 +304,7 @@ export interface paths {
         /** @description Needs `bp.read` in the token's bp claim. Campaigns newest first (at most 200), optionally of one status. */
         get: operations["listCampaigns"];
         put?: never;
-        /** @description Needs `bp.adjust` in the token's bp claim. Records an active campaign that pays users of one activity from a sponsor account, at most quota_per_user_day points per user per Lao day (intent 0030). The sponsor account must exist (its first purchase request adds it); one active campaign per sponsor account. */
+        /** @description Needs `bp.adjust` in the token's bp claim. Records an active campaign that pays users of one activity from a sponsor account, at most quota_per_user_day points per user per Lao day (intent 0030). The sponsor account must exist (its first purchase request adds it); one active campaign per sponsor account. Refused while a refund of the sponsor account is pending. */
         post: operations["createCampaign"];
         delete?: never;
         options?: never;
@@ -321,7 +321,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.adjust` in the token's bp claim. Ends an active campaign and, when its sponsor account still holds points, records a pending `refund` issue request of exactly that balance, requested by the caller: a second person approves it through approveIssue (LAK back = points × 12). */
+        /** @description Needs `bp.adjust` in the token's bp claim. Ends an active campaign and, when its sponsor account still holds points, records pending `refund` issue requests of exactly that balance (at most 10,000,000 points each, largest first), requested by the caller: a second person approves each through approveIssue (LAK back = points × 12). */
         post: operations["endCampaign"];
         delete?: never;
         options?: never;
@@ -513,7 +513,7 @@ export interface components {
             balance: number;
         };
         /**
-         * @description active until ended (by staff); ended keeps refund_id, the refund request of the unused sponsor points, when there were any.
+         * @description active until ended (by staff); ended keeps refund_ids, the refund requests of the unused sponsor points, when there were any.
          * @enum {unknown}
          */
         CampaignStatus: "active" | "ended";
@@ -535,13 +535,13 @@ export interface components {
             /** Format: date-time */
             ended_at?: string;
             end_reason?: string;
-            /** Format: uuid */
-            refund_id?: string;
+            /** @description the refund requests ending made, largest first (one per 10,000,000 points); absent when none */
+            refund_ids?: string[];
         };
         CampaignEnd: {
             campaign: components["schemas"]["Campaign"];
-            /** @description the pending refund request; null when the sponsor account held nothing */
-            refund: components["schemas"]["IssueRequest"] | null;
+            /** @description pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing */
+            refunds: components["schemas"]["IssueRequest"][];
         };
     };
     responses: never;
@@ -1875,7 +1875,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description CAMPAIGN_RUNNING (the sponsor account already has an active campaign) */
+            /** @description CAMPAIGN_RUNNING (the sponsor account already has an active campaign), REFUND_PENDING (a refund of the sponsor account waits for its decision) */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -128,4 +128,14 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
 		t.Fatalf("switch off, budget short: err = %v, want errAccountMismatch", err)
 	}
+
+	// One run reports every failing check: a corrupted wallet no longer hides the others.
+	exec(`UPDATE kill_switches SET off = false WHERE key = 'ledger.funder_shadow'`)
+	exec(`UPDATE wallets SET balance = 15 WHERE user_id = 'u1'`)
+	err = run(ctx, quiet, nil)
+	for _, want := range []error{errMismatch, errAccountMismatch, errFunderMismatch} {
+		if !errors.Is(err, want) {
+			t.Errorf("all three failing: err = %v, want it to include %v", err, want)
+		}
+	}
 }

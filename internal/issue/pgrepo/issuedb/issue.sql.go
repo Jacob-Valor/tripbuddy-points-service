@@ -90,9 +90,9 @@ func (q *Queries) DecideIssue(ctx context.Context, arg DecideIssueParams) (Issue
 
 const endCampaign = `-- name: EndCampaign :one
 UPDATE campaigns
-SET status = 'ended', ended_by = $2, ended_at = $3, end_reason = $4, refund_id = $5
+SET status = 'ended', ended_by = $2, ended_at = $3, end_reason = $4
 WHERE id = $1 AND status = 'active'
-RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id
+RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason
 `
 
 type EndCampaignParams struct {
@@ -100,7 +100,6 @@ type EndCampaignParams struct {
 	EndedBy   pgtype.Text
 	EndedAt   pgtype.Timestamptz
 	EndReason pgtype.Text
-	RefundID  pgtype.UUID
 }
 
 func (q *Queries) EndCampaign(ctx context.Context, arg EndCampaignParams) (Campaign, error) {
@@ -109,7 +108,6 @@ func (q *Queries) EndCampaign(ctx context.Context, arg EndCampaignParams) (Campa
 		arg.EndedBy,
 		arg.EndedAt,
 		arg.EndReason,
-		arg.RefundID,
 	)
 	var i Campaign
 	err := row.Scan(
@@ -125,7 +123,6 @@ func (q *Queries) EndCampaign(ctx context.Context, arg EndCampaignParams) (Campa
 		&i.EndedBy,
 		&i.EndedAt,
 		&i.EndReason,
-		&i.RefundID,
 	)
 	return i, err
 }
@@ -215,10 +212,21 @@ func (q *Queries) GetIssue(ctx context.Context, id pgtype.UUID) (IssueLog, error
 	return i, err
 }
 
+const hasPendingRefund = `-- name: HasPendingRefund :one
+SELECT EXISTS (SELECT 1 FROM issue_log WHERE account_id = $1 AND kind = 'refund' AND status = 'pending')::bool
+`
+
+func (q *Queries) HasPendingRefund(ctx context.Context, accountID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPendingRefund, accountID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertCampaign = `-- name: InsertCampaign :one
 INSERT INTO campaigns (sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at)
 VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
-RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id
+RETURNING id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason
 `
 
 type InsertCampaignParams struct {
@@ -255,9 +263,22 @@ func (q *Queries) InsertCampaign(ctx context.Context, arg InsertCampaignParams) 
 		&i.EndedBy,
 		&i.EndedAt,
 		&i.EndReason,
-		&i.RefundID,
 	)
 	return i, err
+}
+
+const insertCampaignRefund = `-- name: InsertCampaignRefund :exec
+INSERT INTO campaign_refunds (issue_id, campaign_id) VALUES ($1, $2)
+`
+
+type InsertCampaignRefundParams struct {
+	IssueID    pgtype.UUID
+	CampaignID pgtype.UUID
+}
+
+func (q *Queries) InsertCampaignRefund(ctx context.Context, arg InsertCampaignRefundParams) error {
+	_, err := q.db.Exec(ctx, insertCampaignRefund, arg.IssueID, arg.CampaignID)
+	return err
 }
 
 const insertIssue = `-- name: InsertIssue :one
@@ -341,9 +362,12 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, error) {
 }
 
 const listCampaigns = `-- name: ListCampaigns :many
-SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id FROM campaigns
-WHERE ($1::text IS NULL OR status = $1)
-ORDER BY created_at DESC, id
+SELECT c.id, c.sponsor_account, c.activity, c.quota_per_user_day, c.starts_at, c.ends_at, c.status, c.created_by, c.created_at, c.ended_by, c.ended_at, c.end_reason,
+       ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
+             WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
+FROM campaigns c
+WHERE ($1::text IS NULL OR c.status = $1)
+ORDER BY c.created_at DESC, c.id
 LIMIT $2::int
 `
 
@@ -352,15 +376,31 @@ type ListCampaignsParams struct {
 	RowLimit int32
 }
 
-func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([]Campaign, error) {
+type ListCampaignsRow struct {
+	ID              pgtype.UUID
+	SponsorAccount  string
+	Activity        string
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	Status          string
+	CreatedBy       string
+	CreatedAt       pgtype.Timestamptz
+	EndedBy         pgtype.Text
+	EndedAt         pgtype.Timestamptz
+	EndReason       pgtype.Text
+	RefundIds       []pgtype.UUID
+}
+
+func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([]ListCampaignsRow, error) {
 	rows, err := q.db.Query(ctx, listCampaigns, arg.Status, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Campaign
+	var items []ListCampaignsRow
 	for rows.Next() {
-		var i Campaign
+		var i ListCampaignsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.SponsorAccount,
@@ -374,7 +414,7 @@ func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([
 			&i.EndedBy,
 			&i.EndedAt,
 			&i.EndReason,
-			&i.RefundID,
+			&i.RefundIds,
 		); err != nil {
 			return nil, err
 		}
@@ -435,7 +475,7 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]Issue
 }
 
 const lockCampaign = `-- name: LockCampaign :one
-SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason, refund_id FROM campaigns WHERE id = $1 FOR UPDATE
+SELECT id, sponsor_account, activity, quota_per_user_day, starts_at, ends_at, status, created_by, created_at, ended_by, ended_at, end_reason FROM campaigns WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockCampaign(ctx context.Context, id pgtype.UUID) (Campaign, error) {
@@ -454,7 +494,6 @@ func (q *Queries) LockCampaign(ctx context.Context, id pgtype.UUID) (Campaign, e
 		&i.EndedBy,
 		&i.EndedAt,
 		&i.EndReason,
-		&i.RefundID,
 	)
 	return i, err
 }

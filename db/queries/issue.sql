@@ -68,12 +68,21 @@ SELECT * FROM campaigns WHERE id = $1 FOR UPDATE;
 
 -- name: EndCampaign :one
 UPDATE campaigns
-SET status = 'ended', ended_by = $2, ended_at = $3, end_reason = $4, refund_id = $5
+SET status = 'ended', ended_by = $2, ended_at = $3, end_reason = $4
 WHERE id = $1 AND status = 'active'
 RETURNING *;
 
+-- name: InsertCampaignRefund :exec
+INSERT INTO campaign_refunds (issue_id, campaign_id) VALUES ($1, $2);
+
+-- name: HasPendingRefund :one
+SELECT EXISTS (SELECT 1 FROM issue_log WHERE account_id = $1 AND kind = 'refund' AND status = 'pending')::bool;
+
 -- name: ListCampaigns :many
-SELECT * FROM campaigns
-WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
-ORDER BY created_at DESC, id
+SELECT c.*,
+       ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
+             WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
+FROM campaigns c
+WHERE (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status))
+ORDER BY c.created_at DESC, c.id
 LIMIT sqlc.arg(row_limit)::int;

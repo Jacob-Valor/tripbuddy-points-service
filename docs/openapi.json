@@ -206,9 +206,13 @@
             "minimum": 1,
             "type": "integer"
           },
-          "refund_id": {
-            "format": "uuid",
-            "type": "string"
+          "refund_ids": {
+            "description": "the refund requests ending made, largest first (one per 10,000,000 points); absent when none",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
           },
           "sponsor_account": {
             "type": "string"
@@ -239,26 +243,22 @@
           "campaign": {
             "$ref": "#/components/schemas/Campaign"
           },
-          "refund": {
-            "description": "the pending refund request; null when the sponsor account held nothing",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/IssueRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "refunds": {
+            "description": "pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing",
+            "items": {
+              "$ref": "#/components/schemas/IssueRequest"
+            },
+            "type": "array"
           }
         },
         "required": [
           "campaign",
-          "refund"
+          "refunds"
         ],
         "type": "object"
       },
       "CampaignStatus": {
-        "description": "active until ended (by staff); ended keeps refund_id, the refund request of the unused sponsor points, when there were any.",
+        "description": "active until ended (by staff); ended keeps refund_ids, the refund requests of the unused sponsor points, when there were any.",
         "enum": [
           "active",
           "ended"
@@ -1605,7 +1605,7 @@
         ]
       },
       "post": {
-        "description": "Needs `bp.adjust` in the token's bp claim. Records an active campaign that pays users of one activity from a sponsor account, at most quota_per_user_day points per user per Lao day (intent 0030). The sponsor account must exist (its first purchase request adds it); one active campaign per sponsor account.",
+        "description": "Needs `bp.adjust` in the token's bp claim. Records an active campaign that pays users of one activity from a sponsor account, at most quota_per_user_day points per user per Lao day (intent 0030). The sponsor account must exist (its first purchase request adds it); one active campaign per sponsor account. Refused while a refund of the sponsor account is pending.",
         "operationId": "createCampaign",
         "requestBody": {
           "content": {
@@ -1699,7 +1699,7 @@
                 }
               }
             },
-            "description": "CAMPAIGN_RUNNING (the sponsor account already has an active campaign)"
+            "description": "CAMPAIGN_RUNNING (the sponsor account already has an active campaign), REFUND_PENDING (a refund of the sponsor account waits for its decision)"
           },
           "422": {
             "content": {
@@ -1750,7 +1750,7 @@
     },
     "/api/v1/admin/campaigns/{id}/end": {
       "post": {
-        "description": "Needs `bp.adjust` in the token's bp claim. Ends an active campaign and, when its sponsor account still holds points, records a pending `refund` issue request of exactly that balance, requested by the caller: a second person approves it through approveIssue (LAK back = points × 12).",
+        "description": "Needs `bp.adjust` in the token's bp claim. Ends an active campaign and, when its sponsor account still holds points, records pending `refund` issue requests of exactly that balance (at most 10,000,000 points each, largest first), requested by the caller: a second person approves each through approveIssue (LAK back = points × 12).",
         "operationId": "endCampaign",
         "parameters": [
           {

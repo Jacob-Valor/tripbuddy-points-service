@@ -368,10 +368,16 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := end.Refund
-	if r == nil || r.Amount != -960 || r.LAKPaid != 11_520 || r.Status != issue.StatusPending || end.Campaign.RefundID != r.ID ||
-		end.Campaign.Status != issue.CampaignEnded || end.Campaign.EndedBy != "bd_a" {
+	if len(end.Refunds) != 1 {
+		t.Fatalf("refunds = %+v", end.Refunds)
+	}
+	r := end.Refunds[0]
+	if r.Amount != -960 || r.LAKPaid != 11_520 || r.Status != issue.StatusPending || len(end.Campaign.RefundIDs) != 1 ||
+		end.Campaign.RefundIDs[0] != r.ID || end.Campaign.Status != issue.CampaignEnded || end.Campaign.EndedBy != "bd_a" {
 		t.Fatalf("ended = %+v, refund %+v", end.Campaign, r)
+	}
+	if _, err := s.CreateCampaign(ctx, n); code(err) != "REFUND_PENDING" {
+		t.Fatalf("new campaign while the refund is pending: %v", err)
 	}
 	if _, err := s.EndCampaign(ctx, c.ID, "bd_a", "campaign over"); code(err) != "CAMPAIGN_ENDED" {
 		t.Errorf("end twice: %v", err)
@@ -391,7 +397,7 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 	list, err := s.Campaigns(ctx, issue.CampaignEnded)
 	found := false
 	for _, x := range list {
-		found = found || x.ID == c.ID && x.RefundID == r.ID
+		found = found || x.ID == c.ID && len(x.RefundIDs) == 1 && x.RefundIDs[0] == r.ID
 	}
 	if err != nil || !found {
 		t.Errorf("ended campaigns = %+v %v", list, err)
@@ -405,7 +411,7 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if end, err := s.EndCampaign(ctx, c2.ID, "bd_a", "nothing left"); err != nil || end.Refund != nil {
+	if end, err := s.EndCampaign(ctx, c2.ID, "bd_a", "nothing left"); err != nil || len(end.Refunds) != 0 {
 		t.Errorf("empty end: %+v %v", end, err)
 	}
 }
@@ -429,5 +435,42 @@ func TestRefundOfAnUnknownSponsorOnPostgres(t *testing.T) {
 		VALUES ('refund', $1, -10, 100, 'wrong price', 'a', now(), 'pending')`, buy.AccountID)
 	if code(err) != "23514" {
 		t.Fatalf("wrong refund lak_paid: %v", err)
+	}
+}
+
+// TestCampaignEndAboveTheCapOnPostgres: 20,000,001 unused points end the campaign as refunds of
+// 10,000,000 + 10,000,000 + 1, all linked to it; approved, they empty the account exactly.
+func TestCampaignEndAboveTheCapOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	s, sp := service(), sponsor()
+	for _, points := range []int{issue.MaxAmount, issue.MaxAmount, 1} {
+		buy := request(t, s, issue.NewRequest{Kind: issue.KindIssue, AccountID: sp, Amount: points, RequestedBy: "bd_a"})
+		if _, err := s.Approve(ctx, buy.ID, "finance_a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := s.CreateCampaign(ctx, issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, StartsAt: at, EndsAt: at.Add(time.Hour), CreatedBy: "bd_a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, err := s.EndCampaign(ctx, c.ID, "bd_a", "campaign over")
+	if err != nil || len(end.Refunds) != 3 {
+		t.Fatalf("end: %+v %v", end.Refunds, err)
+	}
+	for _, r := range end.Refunds {
+		if _, err := s.Approve(ctx, r.ID, "finance_a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b := balance(t, sp); b != 0 {
+		t.Errorf("balance after the refunds = %d", b)
+	}
+	var linked int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM campaign_refunds WHERE campaign_id = $1`, c.ID).Scan(&linked); err != nil || linked != 3 {
+		t.Errorf("linked refunds = %d %v", linked, err)
+	}
+	if n := mismatches(t, sp); n != 0 {
+		t.Errorf("account check: %d mismatches", n)
 	}
 }

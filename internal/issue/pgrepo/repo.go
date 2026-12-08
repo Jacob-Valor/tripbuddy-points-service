@@ -202,7 +202,13 @@ func (r *Repo) Campaigns(ctx context.Context, status string, limit int) ([]issue
 	}
 	out := make([]issue.Campaign, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toCampaign(row))
+		c := toCampaign(issuedb.Campaign{ID: row.ID, SponsorAccount: row.SponsorAccount, Activity: row.Activity,
+			QuotaPerUserDay: row.QuotaPerUserDay, StartsAt: row.StartsAt, EndsAt: row.EndsAt, Status: row.Status,
+			CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, EndedBy: row.EndedBy, EndedAt: row.EndedAt, EndReason: row.EndReason})
+		for _, id := range row.RefundIds {
+			c.RefundIDs = append(c.RefundIDs, id.String())
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -241,17 +247,27 @@ func (t tx) LockCampaign(ctx context.Context, id string) (issue.Campaign, bool, 
 	return toCampaign(row), true, nil
 }
 
+func (t tx) AddCampaignRefund(ctx context.Context, campaignID, issueID string) error {
+	var c, i pgtype.UUID
+	if err := c.Scan(campaignID); err != nil {
+		return err
+	}
+	if err := i.Scan(issueID); err != nil {
+		return err
+	}
+	return t.q.InsertCampaignRefund(ctx, issuedb.InsertCampaignRefundParams{IssueID: i, CampaignID: c})
+}
+
+func (t tx) PendingRefund(ctx context.Context, account string) (bool, error) {
+	return t.q.HasPendingRefund(ctx, account)
+}
+
 func (t tx) EndCampaign(ctx context.Context, c issue.Campaign) (issue.Campaign, error) {
-	var id, refund pgtype.UUID
+	var id pgtype.UUID
 	if err := id.Scan(c.ID); err != nil {
 		return issue.Campaign{}, err
 	}
-	if c.RefundID != "" {
-		if err := refund.Scan(c.RefundID); err != nil {
-			return issue.Campaign{}, err
-		}
-	}
-	p := issuedb.EndCampaignParams{ID: id, EndedBy: text(c.EndedBy), EndReason: text(c.EndReason), RefundID: refund}
+	p := issuedb.EndCampaignParams{ID: id, EndedBy: text(c.EndedBy), EndReason: text(c.EndReason)}
 	if c.EndedAt != nil {
 		p.EndedAt = ts(*c.EndedAt)
 	}
@@ -283,9 +299,6 @@ func toCampaign(r issuedb.Campaign) issue.Campaign {
 	if r.EndedAt.Valid {
 		t := r.EndedAt.Time.UTC()
 		out.EndedAt = &t
-	}
-	if r.RefundID.Valid {
-		out.RefundID = r.RefundID.String()
 	}
 	return out
 }

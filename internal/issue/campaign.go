@@ -31,7 +31,7 @@ var activityRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // Campaign pays users from one sponsor account for one activity, at most QuotaPerUserDay points per
 // user per Lao day (the campaign earn that pays it is a later producer). Ending it asks for the
-// refund of what the sponsor account still holds (RefundID).
+// refund of what the sponsor account still holds (RefundIDs: one request per MaxAmount points).
 type Campaign struct {
 	ID              string     `json:"id"`
 	SponsorAccount  string     `json:"sponsor_account"`
@@ -45,7 +45,7 @@ type Campaign struct {
 	EndedBy         string     `json:"ended_by,omitempty"`
 	EndedAt         *time.Time `json:"ended_at,omitempty"`
 	EndReason       string     `json:"end_reason,omitempty"`
-	RefundID        string     `json:"refund_id,omitempty"`
+	RefundIDs       []string   `json:"refund_ids,omitempty"`
 }
 
 type NewCampaign struct {
@@ -57,11 +57,11 @@ type NewCampaign struct {
 	CreatedBy       string
 }
 
-// Ended is what ending a campaign did: the campaign as stored and the refund request it made (nil
-// when the sponsor account held nothing).
+// Ended is what ending a campaign did: the campaign as stored and the refund requests it made,
+// largest first (none when the sponsor account held nothing).
 type Ended struct {
-	Campaign Campaign `json:"campaign"`
-	Refund   *Request `json:"refund"`
+	Campaign Campaign  `json:"campaign"`
+	Refunds  []Request `json:"refunds"`
 }
 
 // CampaignTx is the part of a transaction the campaigns need, next to Tx (one transaction for the
@@ -72,8 +72,12 @@ type CampaignTx interface {
 	InsertCampaign(ctx context.Context, c Campaign) (Campaign, error)
 	LockCampaign(ctx context.Context, id string) (Campaign, bool, error)
 	EndCampaign(ctx context.Context, c Campaign) (Campaign, error)
+	// AddCampaignRefund links refund request issueID to the campaign that asked for it.
+	AddCampaignRefund(ctx context.Context, campaignID, issueID string) error
 	// Balance locks account's slices and returns what they hold.
 	Balance(ctx context.Context, account string) (int, error)
+	// PendingRefund reports whether a refund out of account still waits for its decision.
+	PendingRefund(ctx context.Context, account string) (bool, error)
 }
 
 var (
@@ -81,11 +85,14 @@ var (
 	// unused points (intent 0030 open question).
 	ErrCampaignRunning = apperr.New(apperr.Conflict, "CAMPAIGN_RUNNING", "this sponsor account already has an active campaign")
 	errCampaignEnded   = apperr.New(apperr.Conflict, "CAMPAIGN_ENDED", "this campaign has already ended")
-	errNoCampaign      = apperr.New(apperr.NotFound, "NOT_FOUND", "campaign not found")
+	// errRefundPending: a new campaign would spend points a pending refund is about to take back.
+	errRefundPending = apperr.New(apperr.Conflict, "REFUND_PENDING", "a refund of this sponsor account is still pending: decide it first")
+	errNoCampaign    = apperr.New(apperr.NotFound, "NOT_FOUND", "campaign not found")
 )
 
 // CreateCampaign records an active campaign for a sponsor account that exists (it is added by the
-// first purchase request).
+// first purchase request) and has no refund pending: that refund was sized on a balance the new
+// campaign would start spending, so it could take points twice.
 func (s *Service) CreateCampaign(ctx context.Context, n NewCampaign) (Campaign, error) {
 	acct, err := ledger.ParseAccount(n.SponsorAccount)
 	switch {
@@ -103,9 +110,19 @@ func (s *Service) CreateCampaign(ctx context.Context, n NewCampaign) (Campaign, 
 	now := s.now().UTC()
 	c := Campaign{SponsorAccount: acct.String(), Activity: n.Activity, QuotaPerUserDay: n.QuotaPerUserDay,
 		StartsAt: n.StartsAt.UTC(), EndsAt: n.EndsAt.UTC(), Status: CampaignActive, CreatedBy: n.CreatedBy, CreatedAt: now}
+	// A stale pending refund is expired first, so it does not block.
+	if err := s.expireStale(ctx); err != nil {
+		return Campaign{}, err
+	}
 	var out Campaign
 	err = s.repo.InTx(ctx, func(tx Tx) error {
-		var err error
+		pending, err := tx.PendingRefund(ctx, c.SponsorAccount)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return errRefundPending
+		}
 		if out, err = tx.InsertCampaign(ctx, c); err != nil {
 			return err
 		}
@@ -114,9 +131,10 @@ func (s *Service) CreateCampaign(ctx context.Context, n NewCampaign) (Campaign, 
 	return out, err
 }
 
-// EndCampaign ends an active campaign and, when its sponsor account still holds points, records a
-// pending refund of exactly that balance, requested by the actor: a second person approves it
-// like any refund, so the LAK goes back only then.
+// EndCampaign ends an active campaign and, when its sponsor account still holds points, records
+// pending refunds of exactly that balance, requested by the actor, at most MaxAmount points each
+// (a balance above it is split, so no campaign is ever unable to end): a second person approves
+// each like any refund, so the LAK goes back only then.
 func (s *Service) EndCampaign(ctx context.Context, id, actor, reason string) (Ended, error) {
 	if err := audit.ValidReason(reason); err != nil {
 		return Ended{}, err
@@ -143,8 +161,12 @@ func (s *Service) EndCampaign(ctx context.Context, id, actor, reason string) (En
 		}
 		before := c
 		c.Status, c.EndedBy, c.EndedAt, c.EndReason = CampaignEnded, actor, &now, reason
-		if unused > 0 {
-			r, err := Prepare(NewRequest{Kind: KindRefund, AccountID: c.SponsorAccount, Amount: unused,
+		if out.Campaign, err = tx.EndCampaign(ctx, c); err != nil {
+			return err
+		}
+		out.Refunds = []Request{}
+		for _, points := range RefundChunks(unused) {
+			r, err := Prepare(NewRequest{Kind: KindRefund, AccountID: c.SponsorAccount, Amount: points,
 				Reason: "campaign " + c.ID + " ended: " + reason, RequestedBy: actor})
 			if err != nil {
 				return err
@@ -153,13 +175,14 @@ func (s *Service) EndCampaign(ctx context.Context, id, actor, reason string) (En
 			if r, err = tx.Insert(ctx, r); err != nil {
 				return err
 			}
+			if err := tx.AddCampaignRefund(ctx, c.ID, r.ID); err != nil {
+				return err
+			}
 			if err := tx.Audit(ctx, entry(r, actor, "issue.requested", r.Reason, nil, now)); err != nil {
 				return err
 			}
-			out.Refund, c.RefundID = &r, r.ID
-		}
-		if out.Campaign, err = tx.EndCampaign(ctx, c); err != nil {
-			return err
+			out.Refunds = append(out.Refunds, r)
+			out.Campaign.RefundIDs = append(out.Campaign.RefundIDs, r.ID)
 		}
 		return tx.Audit(ctx, campaignEntry(out.Campaign, actor, "campaign.ended", reason, &before, now))
 	})
@@ -167,6 +190,15 @@ func (s *Service) EndCampaign(ctx context.Context, id, actor, reason string) (En
 		return Ended{}, err
 	}
 	return out, nil
+}
+
+// RefundChunks splits points into refund amounts of at most MaxAmount, largest first; none for 0.
+func RefundChunks(points int) []int {
+	var out []int
+	for ; points > 0; points -= MaxAmount {
+		out = append(out, min(points, MaxAmount))
+	}
+	return out
 }
 
 // Campaigns lists campaigns newest first, optionally of one status.

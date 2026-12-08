@@ -172,6 +172,22 @@ func (t *memTx) Balance(_ context.Context, account string) (int, error) {
 	return t.m.balances[account], nil
 }
 
+func (t *memTx) AddCampaignRefund(_ context.Context, campaignID, issueID string) error {
+	c := t.m.camps[campaignID]
+	c.RefundIDs = append(c.RefundIDs, issueID)
+	t.m.camps[campaignID] = c
+	return nil
+}
+
+func (t *memTx) PendingRefund(_ context.Context, account string) (bool, error) {
+	for _, r := range t.m.reqs {
+		if r.AccountID == account && r.Kind == issue.KindRefund && r.Status == issue.StatusPending {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 var at = time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
 
 func svc(m *mem, now *time.Time) *issue.Service {

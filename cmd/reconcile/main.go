@@ -72,6 +72,18 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
+	// Every check runs even when an earlier one failed, so one run reports all of them; any failure
+	// still exits 1.
+	errs := []error{reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo)}
+	if shadow {
+		errs = append(errs, reconcileFunders(ctx, log, repo))
+	} else {
+		log.Info("reconcile funder accounts skipped: switch " + ledger.ShadowSwitchKey + " is off")
+	}
+	return errors.Join(errs...)
+}
+
+func reconcileWallets(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {
 	sum, err := ledger.Reconcile(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("reconcile: %w", err)
@@ -86,14 +98,7 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if !sum.OK() {
 		return fmt.Errorf("%w: %d wallets", errMismatch, len(sum.Mismatches))
 	}
-	if err := reconcileAccounts(ctx, log, repo); err != nil {
-		return err
-	}
-	if !shadow {
-		log.Info("reconcile funder accounts skipped: switch " + ledger.ShadowSwitchKey + " is off")
-		return nil
-	}
-	return reconcileFunders(ctx, log, repo)
+	return nil
 }
 
 func reconcileFunders(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {

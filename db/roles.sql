@@ -81,6 +81,7 @@ GRANT SELECT ON monitor_alerts TO points_admin;
 -- create and end campaigns. No DELETE anywhere.
 GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_admin;
 GRANT SELECT ON account_balances TO points_admin;
+GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 

@@ -91,6 +91,9 @@ minus the points earns drew (`budget_draws` with a slice). A difference logs `ac
 slices changed outside an approval or a draw. Nothing users hold depends on them yet; the first
 action is turning `ledger.funder_shadow` off (earns stop drawing), then finding the write.
 
+Every check (wallets, accounts, and funder accounts while the switch is on) runs on each run even
+when an earlier one fails; the exit-1 error lists every failing check.
+
 `budget gap` lines (last 24 h) are earns no slice of their budget could pay (hard stop in C; A paid
 them). They are not a mismatch: nothing was drawn. Finance tops the budget up with an approved
 `reserve_topup` or `issue` request (staff API `/issues`).

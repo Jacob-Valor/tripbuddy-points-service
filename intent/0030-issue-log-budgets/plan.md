@@ -25,7 +25,8 @@ PR b (`feature/c-budget-slices` → PR a), as built:
 - `db/migrations/00025_account_slices.sql`: `account_slices` (16 per budget and sponsor account,
   CHECK ≥ 0) filled by spreading PR a's balances, `account_balances` dropped and recreated as the
   view of slice sums; `budget_draws` (entry_id PK, slice or null for a gap; append-only trigger);
-  view `v_account_mismatch`; `campaigns` (one active per sponsor account, partial unique index).
+  view `v_account_mismatch`; `campaigns` (one active per sponsor account, partial unique index);
+  `campaign_refunds` (the refund requests an end made).
   `db/roles.sql`: `points_app` reads/updates slices, appends draws, reads the view; `points_admin`
   slices and campaigns, reads the balance view.
 - `db/queries/issue.sql` (slice credit/debit/lock, campaigns), `db/queries/ledger.sql`
@@ -76,8 +77,19 @@ PR b (`feature/c-budget-slices` → PR a), as built:
   the slices must equal the issue log. A draw reads the 16 slices unlocked and updates one with a
   conditional UPDATE (re-picks up to 16 times if another earn emptied it), so earns never wait on
   all slices; staff moves lock all 16 of an account. End accounts are not sliced yet (spend
-  producers are not built). A campaign's end refund is a pending request (a second person
-  approves it); one active campaign per sponsor account makes that refund exactly its unused points.
+  producers are not built). A campaign's end refund is pending requests (a second person
+  approves each); one active campaign per sponsor account makes them exactly its unused points.
+- Review fixes (PR b): an end with more than `MaxAmount` unused points splits the refund into
+  requests of at most 10,000,000 (`RefundChunks`), all linked in the new table `campaign_refunds`
+  (`Campaign.refund_ids`, `Ended.refunds`; replaces `campaigns.refund_id`), so every campaign can
+  end. `CreateCampaign` is refused (409 `REFUND_PENDING`) while a refund of the sponsor account is
+  pending (stale ones are expired first), so a refund sized on the balance never competes with a
+  new campaign. `cmd/reconcile` runs every check (wallets, accounts, funder accounts while on) and
+  returns them joined: one run reports all failures, still exit 1.
+- Lock waits: a staff approval that moves points out of an account locks all 16 of its slices
+  until it commits; an earn drawing a slice of that budget waits on that row, at most the pool's
+  `lock_timeout`, then fails as a retryable 503 (`pgutil.Busy`) and the backend's outbox retries
+  it. Approvals are rare and short; earns never lock more than one slice.
 - Not taken: auto-applying small issues without a second person (every issue creates value);
   storing budget moves in `point_entries` (no user is involved and `user_id` is required there).
 
@@ -92,7 +104,8 @@ CHECK; four concurrent approvals move once), `TestRefundNeverBelowZero`, `TestRe
 `TestTakeSlicesNeverBelowZero` (2,000 seeded cases), `TestCategoryBudget`, `TestEarnDrawsOneBudgetSlice`,
 `TestEmptyBudgetIsAGapNotARefusal`, `TestDrawPicksAgainWhenAnotherEarnTookTheSlice`,
 `TestOnlyTripBuddyEarnsDrawWhileTheSwitchIsOn`, `TestDrawFailureRollsTheEarnBack`,
-`TestReconcileAccounts`, `TestCreateCampaignChecks`, `TestCampaignEndRefundsExactlyTheUnusedPoints`
+`TestReconcileAccounts`, `TestCreateCampaignChecks`, `TestCampaignEndSplitsARefundAboveTheCap`,
+`TestCampaignEndAboveTheCapOnPostgres`, `TestNoCampaignWhileARefundIsPending`, `TestCampaignEndRefundsExactlyTheUnusedPoints`
 (unit and on Postgres); on Postgres as points_app `TestEarnDrawsOneBudgetSliceOnPostgres`,
 `TestEmptyBudgetIsAGapOnPostgres`, `TestShadowOffDrawsNothingOnPostgres`,
 `TestSlicesAndDrawsHoldTheMoneyRules`, `TestApprovedMovesKeepTheSlicesEven`; `cmd/reconcile`

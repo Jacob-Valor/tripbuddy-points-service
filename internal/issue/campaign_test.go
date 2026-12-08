@@ -66,9 +66,12 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := end.Refund
-	if r == nil || r.Kind != issue.KindRefund || r.Amount != -960 || r.LAKPaid != 960*issue.LAKPerSponsorPoint ||
-		r.Status != issue.StatusPending || r.RequestedBy != "bd_a" || end.Campaign.RefundID != r.ID || end.Campaign.Status != issue.CampaignEnded {
+	if len(end.Refunds) != 1 {
+		t.Fatalf("refunds = %+v", end.Refunds)
+	}
+	r := end.Refunds[0]
+	if r.Kind != issue.KindRefund || r.Amount != -960 || r.LAKPaid != 960*issue.LAKPerSponsorPoint || r.Status != issue.StatusPending ||
+		r.RequestedBy != "bd_a" || len(end.Campaign.RefundIDs) != 1 || end.Campaign.RefundIDs[0] != r.ID || end.Campaign.Status != issue.CampaignEnded {
 		t.Fatalf("ended = %+v refund %+v", end.Campaign, r)
 	}
 	if m.balances["sponsor:s_cola"] != 960 {
@@ -98,7 +101,72 @@ func TestCampaignEndRefundsExactlyTheUnusedPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	end, err = s.EndCampaign(ctx, c2.ID, "bd_a", "budget used up")
-	if err != nil || end.Refund != nil || end.Campaign.RefundID != "" {
+	if err != nil || len(end.Refunds) != 0 || len(end.Campaign.RefundIDs) != 0 {
 		t.Errorf("empty end: %+v %v", end, err)
+	}
+}
+
+// TestCampaignEndSplitsARefundAboveTheCap: more unused points than one request may move still end
+// the campaign, as several refunds of at most MaxAmount that add up to exactly the unused points.
+func TestCampaignEndSplitsARefundAboveTheCap(t *testing.T) {
+	m, now := newMem(), at
+	s := svc(m, &now)
+	ctx := context.Background()
+	unused := 2*issue.MaxAmount + 1
+	m.balances["sponsor:s_big"], m.sponsors["sponsor:s_big"] = unused, true
+	c, err := s.CreateCampaign(ctx, campaign("sponsor:s_big"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, err := s.EndCampaign(ctx, c.ID, "bd_a", "campaign over")
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for i, r := range end.Refunds {
+		total -= r.Amount
+		if want := []int{issue.MaxAmount, issue.MaxAmount, 1}[i]; -r.Amount != want || r.LAKPaid != int64(want)*issue.LAKPerSponsorPoint {
+			t.Errorf("refund %d = %+v", i, r)
+		}
+		if _, err := s.Approve(ctx, r.ID, "finance_a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(end.Refunds) != 3 || total != unused || len(m.camps[c.ID].RefundIDs) != 3 || m.balances["sponsor:s_big"] != 0 {
+		t.Fatalf("refunds %d total %d, campaign %+v, balance %d", len(end.Refunds), total, m.camps[c.ID], m.balances["sponsor:s_big"])
+	}
+	if got := issue.RefundChunks(0); len(got) != 0 {
+		t.Errorf("RefundChunks(0) = %v", got)
+	}
+}
+
+// TestNoCampaignWhileARefundIsPending: a pending refund was sized on the balance; a new campaign
+// spending it first could make the account pay twice, so creation waits for the decision.
+func TestNoCampaignWhileARefundIsPending(t *testing.T) {
+	m, now := newMem(), at
+	s := svc(m, &now)
+	ctx := context.Background()
+	m.balances["sponsor:s_cola"], m.sponsors["sponsor:s_cola"] = 100, true
+	r, err := s.Request(ctx, issue.NewRequest{Kind: issue.KindRefund, AccountID: "sponsor:s_cola", Amount: 100, Reason: "contract ended", RequestedBy: "bd_a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateCampaign(ctx, campaign("sponsor:s_cola")); code(err) != "REFUND_PENDING" {
+		t.Fatalf("campaign with a pending refund: %v", err)
+	}
+	if _, err := s.Reject(ctx, r.ID, "finance_a", "keep the points"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateCampaign(ctx, campaign("sponsor:s_cola")); err != nil {
+		t.Fatalf("after the refund was decided: %v", err)
+	}
+	// A refund nobody decided within 72 h expires and no longer blocks.
+	m.balances["sponsor:s_air"], m.sponsors["sponsor:s_air"] = 5, true
+	if _, err := s.Request(ctx, issue.NewRequest{Kind: issue.KindRefund, AccountID: "sponsor:s_air", Amount: 5, Reason: "contract ended", RequestedBy: "bd_a"}); err != nil {
+		t.Fatal(err)
+	}
+	now = at.Add(issue.RequestTTL)
+	if _, err := s.CreateCampaign(ctx, campaign("sponsor:s_air")); err != nil {
+		t.Fatalf("after the refund expired: %v", err)
 	}
 }

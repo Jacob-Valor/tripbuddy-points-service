@@ -68,7 +68,11 @@ type Campaign struct {
 	EndedBy         pgtype.Text
 	EndedAt         pgtype.Timestamptz
 	EndReason       pgtype.Text
-	RefundID        pgtype.UUID
+}
+
+type CampaignRefund struct {
+	IssueID    pgtype.UUID
+	CampaignID pgtype.UUID
 }
 
 type CreatorEarning struct {

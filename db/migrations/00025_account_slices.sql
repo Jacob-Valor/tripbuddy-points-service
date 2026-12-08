@@ -75,8 +75,8 @@ FULL JOIN expected e ON e.account_id = h.account_id
 WHERE COALESCE(e.expected, 0) <> COALESCE(h.held, 0);
 
 -- A sponsor's campaign (design §5). Ending it asks for the refund of what the sponsor account still
--- holds (refund_id, an issue_log refund a second person approves). One active campaign per sponsor
--- account, so that refund is exactly this campaign's unused points.
+-- holds (campaign_refunds: issue_log refunds of at most 10,000,000 points each, approved by a second
+-- person). One active campaign per sponsor account, so those refunds are exactly its unused points.
 CREATE TABLE campaigns (
     id                 uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     sponsor_account    text        NOT NULL REFERENCES point_accounts (id) CHECK (sponsor_account ~ '^sponsor:'),
@@ -90,15 +90,23 @@ CREATE TABLE campaigns (
     ended_by           text        NULL,
     ended_at           timestamptz NULL,
     end_reason         text        NULL CHECK (char_length(btrim(end_reason)) >= 5),
-    refund_id          uuid        NULL REFERENCES issue_log (id),
     CONSTRAINT campaigns_dates CHECK (ends_at > starts_at),
-    CONSTRAINT campaigns_ended CHECK ((status = 'ended') = (ended_by IS NOT NULL AND ended_at IS NOT NULL AND end_reason IS NOT NULL)),
-    CONSTRAINT campaigns_refund CHECK (status = 'ended' OR refund_id IS NULL)
+    CONSTRAINT campaigns_ended CHECK ((status = 'ended') = (ended_by IS NOT NULL AND ended_at IS NOT NULL AND end_reason IS NOT NULL))
 );
 
 CREATE UNIQUE INDEX campaigns_one_active ON campaigns (sponsor_account) WHERE status = 'active';
 
+-- The refund requests an ended campaign made (several when its unused points exceed one request's
+-- cap). Written in the same transaction as the end; no role updates or deletes them.
+CREATE TABLE campaign_refunds (
+    issue_id    uuid PRIMARY KEY REFERENCES issue_log (id),
+    campaign_id uuid NOT NULL REFERENCES campaigns (id)
+);
+
+CREATE INDEX campaign_refunds_campaign_idx ON campaign_refunds (campaign_id);
+
 -- +goose Down
+DROP TABLE campaign_refunds;
 DROP TABLE campaigns;
 DROP VIEW v_account_mismatch;
 DROP TABLE budget_draws;
