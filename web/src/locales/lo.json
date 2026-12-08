@@ -270,5 +270,10 @@
   "wallet.rejectedBy": "ປະຕິເສດໂດຍ {who} · {when}",
   "wallet.waitingPill": "ລໍຖ້າອະນຸມັດ {n}",
   "wallet.liveAll": "ການເຄື່ອນໄຫວສະແດງ {r} ຈາກ {n} ລາຍການ",
-  "wallet.liveOne": "ການເຄື່ອນໄຫວສະແດງ {f}: {r} ຈາກ {n} ລາຍການ"
+  "wallet.liveOne": "ການເຄື່ອນໄຫວສະແດງ {f}: {r} ຈາກ {n} ລາຍການ",
+  "nav.issues": "ບັນທຶກການອອກຄະແນນ",
+  "nav.accounts": "ບັນຊີ",
+  "nav.campaigns": "ແຄມເປນ",
+  "nav.statements": "ໃບແຈ້ງຍອດຜູ້ສະໜັບສະໜູນ",
+  "nav.group.funds": "ກອງທຶນ"
 }

@@ -13,7 +13,11 @@ const keyFile = resolve(import.meta.dirname, `../../../docker/.test-keys/${kid}.
 
 const b64 = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 
-export function staffToken(sub: string, bp: string[], ttlSeconds = 900): string {
+// authAgeSeconds: how long ago the person signed in (auth_time); over STEP_UP_MAX_AGE [5 min] the
+// server refuses step-up actions with STEP_UP_REQUIRED.
+export type TokenOptions = { ttlSeconds?: number; authAgeSeconds?: number };
+
+export function staffToken(sub: string, bp: string[], { ttlSeconds = 900, authAgeSeconds = 0 }: TokenOptions = {}): string {
   const now = Math.floor(Date.now() / 1000);
   const head = b64({ alg: "EdDSA", typ: "JWT", kid });
   const body = b64({
@@ -24,7 +28,7 @@ export function staffToken(sub: string, bp: string[], ttlSeconds = 900): string 
     bp,
     sid: `e2e-${sub}`,
     amr: ["pwd", "totp"],
-    auth_time: now,
+    auth_time: now - authAgeSeconds,
     iat: now,
     exp: now + ttlSeconds,
   });
@@ -32,12 +36,14 @@ export function staffToken(sub: string, bp: string[], ttlSeconds = 900): string 
   return `${head}.${body}.${sig.toString("base64url")}`;
 }
 
-export async function signIn(page: Page, sub: string, bp: string[]): Promise<void> {
+export async function signIn(page: Page, sub: string, bp: string[], opts: TokenOptions = {}): Promise<void> {
   const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
   await page.route("**/api/v1/auth/login", (r) =>
     r.fulfill(ok({ access_token: `backend-${sub}`, refresh_token: "r", expires_in: 3600, refresh_expires_in: 86400 })),
   );
-  await page.route("**/api/v1/auth/staff-token", (r) => r.fulfill(ok({ access_token: staffToken(sub, bp), expires_in: 900 })));
+  await page.route("**/api/v1/auth/staff-token", (r) =>
+    r.fulfill(ok({ access_token: staffToken(sub, bp, opts), expires_in: 900 })),
+  );
   await page.goto("/login");
   await page.getByLabel(/Email|ອີເມວ/).fill(`${sub}@tripbuddy.la`);
   await page.getByLabel(/^(Password|ລະຫັດຜ່ານ)$/).fill("dev-password");

@@ -13,8 +13,17 @@ const as = (permissions: string[]): Session => ({
 const paths = (s: Session | null) => visibleNav(s).flatMap((g) => g.items.map((i) => i.to));
 
 describe("visibleNav", () => {
-  test("a reader sees every page except the monthly report", () => {
-    expect(paths(as(["bp.read"]))).toEqual(["/", "/alerts", "/adjustments", "/wallets", "/kill-switches"]);
+  test("a reader sees every page except the monthly report and the sponsor statements", () => {
+    expect(paths(as(["bp.read"]))).toEqual([
+      "/",
+      "/alerts",
+      "/adjustments",
+      "/wallets",
+      "/issues",
+      "/accounts",
+      "/campaigns",
+      "/kill-switches",
+    ]);
   });
 
   test("the monthly report appears with bp.report", () => {
@@ -22,7 +31,15 @@ describe("visibleNav", () => {
   });
 
   test("a group with no visible page is dropped", () => {
-    expect(visibleNav(as(["bp.report"])).map((g) => g.key)).toEqual(["points"]);
+    expect(visibleNav(as(["bp.report"])).map((g) => g.key)).toEqual(["points", "funds"]);
+  });
+
+  test("in Funds, a bp.report-only person sees only the sponsor statements", () => {
+    expect(
+      visibleNav(as(["bp.report"]))
+        .find((g) => g.key === "funds")
+        ?.items.map((i) => i.to),
+    ).toEqual(["/statements"]);
   });
 
   test("no session sees nothing", () => {
@@ -35,6 +52,7 @@ describe("groupOf", () => {
     expect(groupOf("/")).toBe("monitor");
     expect(groupOf("/wallets/u_1")).toBe("points");
     expect(groupOf("/kill-switches")).toBe("controls");
+    expect(groupOf("/accounts/sponsor:s_cola")).toBe("funds");
     expect(groupOf("/profile")).toBeUndefined();
   });
 });
