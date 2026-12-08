@@ -104,7 +104,7 @@ func TestReconcile(t *testing.T) {
 		t.Fatalf("switch on, 7 of 10: err = %v, want errFunderMismatch", err)
 	}
 	exec(`UPDATE funder_accounts SET balance = 10 WHERE user_id = 'u1'`)
-	// The wallet agrees, but no entry move explains the 10 points (intent 0029).
+	// The wallet agrees, but no entry move explains the 10 points (intent 0033).
 	if err := run(ctx, quiet, nil); !errors.Is(err, errFunderMismatch) {
 		t.Fatalf("switch on, account without moves: err = %v, want errFunderMismatch", err)
 	}

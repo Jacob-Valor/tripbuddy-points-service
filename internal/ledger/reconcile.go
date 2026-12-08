@@ -68,7 +68,7 @@ type FunderMismatch struct {
 }
 
 // MoveMismatch is a user funder account (user, funder; its Lao days together) whose balance is not
-// what its entry moves add up to: moves in minus moves out (intent 0029).
+// what its entry moves add up to: moves in minus moves out (intent 0033).
 type MoveMismatch struct {
 	UserID         string
 	Funder         string
@@ -80,7 +80,7 @@ type MoveMismatch struct {
 // on (intent 0028): with it off the accounts are not kept and would differ by design.
 type FunderSummary struct {
 	Mismatches []FunderMismatch
-	// MoveMismatches: funder accounts that disagree with their entry moves (intent 0029).
+	// MoveMismatches: funder accounts that disagree with their entry moves (intent 0033).
 	MoveMismatches []MoveMismatch
 	// Gaps recorded since the cutoff, logged for the investigation. A short gap needs no check of
 	// its own: the shadow can only fall short when its accounts already disagreed with the wallet.

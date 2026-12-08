@@ -16,7 +16,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.wheel`, `game.sponsor.<id>` | stored only | lucky wheel / one sponsor's games, when they ship |
-| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0029). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them; off writes nothing. Turning it on again after an off period: the schema owner clears both tables first (below, "Restarting the funder shadow"), or reconcile reports the users written while off |
+| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them; off writes nothing. Turning it on again after an off period: the schema owner clears both tables first (below, "Restarting the funder shadow"), or reconcile reports the users written while off |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.
 
@@ -105,13 +105,13 @@ COMMIT;
 Shadow data only (A's ledger and wallets are untouched); sponsor statements built from the moves
 start again from that point.
 
-### Deploying migration 00022 (entry moves, intent 0029)
+### Deploying migration 00023 (entry moves, intent 0033)
 
-Funder accounts opened before 00022 have no entry moves, so with `ledger.funder_shadow` on every
+Funder accounts opened before 00023 have no entry moves, so with `ledger.funder_shadow` on every
 such user fails reconcile's moves check (exit 1). Seeded off, nothing to do. If it is **on**:
 
-1. Turn `ledger.funder_shadow` off (reason "deploy 00022") before `make migrate`.
-2. Apply 00022 and roll out the release that writes moves; wait until no old pod runs (an old pod
+1. Turn `ledger.funder_shadow` off (reason "deploy 00023") before `make migrate`.
+2. Apply 00023 and roll out the release that writes moves; wait until no old pod runs (an old pod
    would write funder accounts without moves).
 3. Run the restart SQL above as the schema owner.
 4. Turn the switch on again; the next reconcile checks the reopened accounts against their moves.

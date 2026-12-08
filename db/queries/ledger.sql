@@ -208,13 +208,13 @@ WHERE f.total <> COALESCE(w.balance, 0) OR f.negatives > 0
 ORDER BY f.user_id;
 
 -- name: InsertEntryMove :exec
--- One funder-account move of a ledger entry, written with it while the shadow is on (00022).
+-- One funder-account move of a ledger entry, written with it while the shadow is on (00023).
 INSERT INTO entry_moves (entry_id, seq, from_account, to_account, funder, amount, rule_version, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, sqlc.narg(rule_version)::smallint, $7);
 
 -- name: MoveMismatches :many
 -- User funder accounts (user, funder; Lao days together) whose balance is not moves in minus moves
--- out. The user is the entry's; the user side of a move is the one starting with 'user:' (00022).
+-- out. The user is the entry's; the user side of a move is the one starting with 'user:' (00023).
 WITH moved AS (
     SELECT e.user_id, m.funder,
            sum(CASE WHEN m.to_account LIKE 'user:%' THEN m.amount ELSE -m.amount END) AS net

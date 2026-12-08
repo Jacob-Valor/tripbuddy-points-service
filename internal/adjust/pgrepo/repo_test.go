@@ -477,7 +477,7 @@ func TestLockTimeoutIsBusy(t *testing.T) {
 
 // TestApprovedAdjustmentMovesInShadow: with ledger.funder_shadow on, an approved staff credit,
 // written as points_admin, moves budget:admin -> the user's TripBuddy account in its transaction
-// (intent 0029).
+// (intent 0033).
 func TestApprovedAdjustmentMovesInShadow(t *testing.T) {
 	testpg.DSN(t)
 	ctx := context.Background()
