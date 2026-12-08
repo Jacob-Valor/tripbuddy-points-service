@@ -55,6 +55,9 @@ reads to C.
 - Finance + tech lead: points held before the shadow opened a user's accounts come from
   `budget:opening` (TripBuddy). Statements of a sponsor are exact only from the day the switch went
   on; a restart of the shadow (runbook) clears the moves and restarts the statements.
+- Product owner + Finance: staff credits and the old-wallet import (category admin) are moved from
+  `budget:system`; the earn categories from the named budgets of intent 0030 (daily → habit, create
+  → content, visit → visits, play → games), mapping confirmed with 0030.
 - Finance + tech lead: relation of `sponsor:{sid}` points to intent 0026's LAK sponsor pool.
 
 Acceptance: the product owner accepts intent, spec and plan together with the code in PR-a (as

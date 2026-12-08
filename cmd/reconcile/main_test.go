@@ -109,7 +109,7 @@ func TestReconcile(t *testing.T) {
 		t.Fatalf("switch on, account without moves: err = %v, want errFunderMismatch", err)
 	}
 	exec(`INSERT INTO entry_moves (entry_id, seq, from_account, to_account, funder, amount, created_at)
-	      SELECT id, 1, 'budget:create', 'user:u1:tripbuddy', 'tripbuddy', 10, created_at FROM point_entries WHERE rule_key = 'r1'`)
+	      SELECT id, 1, 'budget:content', 'user:u1:tripbuddy', 'tripbuddy', 10, created_at FROM point_entries WHERE rule_key = 'r1'`)
 	if err := run(ctx, quiet, nil); err != nil {
 		t.Fatalf("switch on, consistent: %v", err)
 	}

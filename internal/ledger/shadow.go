@@ -183,8 +183,10 @@ func shadowUserAccount(userID string) func(funder string) (Account, error) {
 }
 
 // creditSource is where a credit's points come from (design §6): a sponsor-funded earn or staff
-// credit from the sponsor's account, a TripBuddy one from the budget of its category; a credit
-// that undoes an end (a refunded spend, a lifted take-back or expiry) from that end account.
+// credit from the sponsor's account; a TripBuddy one from the budget its category draws
+// (CategoryBudget, the names intent 0030 seeds), or budget:system for a category no earn budget
+// pays (admin: staff credits and the wallet import); a credit that undoes an end (a refunded
+// spend, a lifted take-back or expiry) from that end account.
 func creditSource(e NewEntry) Account {
 	switch e.Type {
 	case TypeSpend, TypeRefund:
@@ -197,7 +199,10 @@ func creditSource(e NewEntry) Account {
 	if sid, ok := strings.CutPrefix(e.FundedBy, sponsorPrefix); ok {
 		return Account{Kind: KindSponsor, Name: sid}
 	}
-	return Account{Kind: KindBudget, Name: e.Category}
+	if b, ok := categoryBudgets[e.Category]; ok { // CategoryBudget's map, as an Account
+		return Account{Kind: KindBudget, Name: b}
+	}
+	return Account{Kind: KindBudget, Name: BudgetSystem}
 }
 
 // debitEnd is where a debit's points finish (design §6): a spend is redeemed, an expiry expired;

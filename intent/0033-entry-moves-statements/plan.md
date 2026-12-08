@@ -51,6 +51,11 @@ PR-b (`feature/c-sponsor-statements` → PR-a):
   day split is covered only by the wallet check. Chosen because the design's key has no day.
 - The opening balance has no category; it comes from `budget:opening` (a budget key no category
   uses). Departure from the design, which does not name the opening's source.
+- Departure: budget accounts by name, shared with intent 0030 (#54/#57 seed and draw them): a
+  TripBuddy credit comes from `CategoryBudget(category)` (daily → habit, create → content, visit →
+  visits, play → games); the block in `accounts.go` is copied verbatim from
+  `feature/c-budget-slices` so the later merge is identical text. Category admin (staff credits, the
+  wallet import) has no earn budget and comes from `budget:system`: owner question (intent.md).
 - A shadow restart (switch off, then on) needs the moves cleared with the funder accounts, or
   reconcile reports every reopened user (the reopening move would count twice). The trigger refuses
   TRUNCATE for every role, so the runbook disables it for one statement as the schema owner;
