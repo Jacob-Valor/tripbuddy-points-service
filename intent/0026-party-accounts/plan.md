@@ -76,5 +76,22 @@ Departures while building:
   `TestDisputeAndStatementOnPostgres`, `TestReconcileAndReportOnPostgres`; `TestReconcileVendors`,
   `TestPayables`, `TestVendorPayableRoutes`, `TestVendorStatementCSV`,
   `TestVendorPayableVocabularyMatchesTheMigrations`.
-- Web: `bun run typecheck && bun run lint && bun test && bun run types-diff`.
+- Rules without a test after the first build, added (`internal/payable/payable_test.go` unless noted):
+  `TestExpiredRequestCannotBeDecided` (approve, reject and withdraw at 72 h − 1 s, 72 h and later:
+  stored expired by system at created_at + 72 h with its audit row, every later decision 409
+  `VENDOR_PAYMENT_EXPIRED`, no line); `TestRefusalsWriteNothing` (no approver / actor / requester,
+  short reasons, unknown request, vendor and dispute → 422 or 404, nothing written);
+  `TestGetAndVendorsExpireStale`; `TestListFilters` (limit 50 default, 200 cap, month, vendor and
+  status per list); `TestPostOwedStopsWhenCancelled`; `TestStatementRefusalsAndReadiness` (15 min
+  grace, ready from the 3rd at Lao midnight); `TestStatementCSV` (voucher, dispute and payment rows,
+  quoting); Postgres: `TestExpiryAndLookupsOnPostgres` (the SQL read expiry at exactly 72 h, decision
+  expiry, unknown and non-UUID ids); routes: `TestVendorPayableErrorMappings` (status and
+  `error.code` of every route's refusals, 500 without the storage text, 503 `SERVICE_BUSY`),
+  `TestVendorPaymentWithdrawMessage`. Per-file coverage (full suite, `-coverpkg` over
+  `internal/...` and `cmd/...`): see the PR body. The `return err` lines for storage failures stay
+  uncovered: the in-memory repo has no failure injection.
+- Web: `bun run typecheck && bun run lint && bun test && bun run types-diff`; `bun run build && bun run budget`:
+  the vendor pages are lazy routes (`vendors/index.lazy.tsx`, `vendors/$vendorId.lazy.tsx`, own
+  chunks); the first screen carries only their route entries, the nav item and its icon (+0.7 KB gzip
+  against `develop` at 4b62b38: 148.5 → 149.2 KB of 150 KB).
 - `make plan-sync BASE=develop` with the PR body naming this intent.
