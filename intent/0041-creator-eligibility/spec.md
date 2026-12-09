@@ -109,28 +109,25 @@ creator cash requests; ledger (0046) the one-off return.
 
 ### The rule
 7. Pure function in a new module `internal/creator`: `EligibleOn(s *Snapshot, day) Eligibility`
-   with `Eligible`, `Basis` (`founding`, `target` or `none`), `Reason` (`not_creator`,
-   `not_payout_ready` or empty) and the snapshot's `Version`. The adapter passes the **snapshot in
-   force on day d**: the highest `version` among the user's rows with `effective_on` ≤ d (none →
-   nil → not eligible, `not_creator`).
+   with `Eligible`, `Basis` (`founding`, `target` or `none`), `Reason` (`not_creator` or empty)
+   and the snapshot's `Version`. The adapter passes the **snapshot in force on day d**: the highest
+   `version` among the user's rows with `effective_on` ≤ d (none → nil → not eligible,
+   `not_creator`).
    - `Basis` = `founding` when `founding_from` ≤ d ≤ `founding_until`; else `target` when `target`
      is not null and `met`; else `none`.
-   - `Eligible` = `Basis` ≠ `none` AND `payout_ready` **[proposal: intent open question 3, still
-     open; the owner decides]**. Two outcomes:
-     - **(A) Earning gate** (this default). Support: Business §6.1 `:227` ("All creators: 18+,
-       verified identity, bank account in their own name, Creator Terms accepted") and Spec §3.3
-       `:206` ("Creator earnings: 18+"). Effect: a post made before `payout_ready` is true never
-       earns, even after the check passes; a Founding Creator verified on 3 January loses that
-       month's guarantee (0044).
-     - **(B) Payout-only gate** (Spec §5.1 `:247`: "Identity check before the first payout"; flow
-       39, `BuddyPoint_Sequences_draft_16.md:2250-2252`). Effect: `payout_ready` drops out of this
-       line and nothing else here changes; cash accrues, and 0043's rule `not_payout_ready` holds
-       the money until the check passes.
+   - `Eligible` = `Basis` ≠ `none`. **`payout_ready` does not gate earning: decided by the owner
+     2026-12-09, payout-only** (Spec §5.1 `:247`: "Identity check before the first payout"; flow
+     39, `BuddyPoint_Sequences_draft_16.md:2250-2252`, carries an unverified creator's amount
+     over). Cash accrues whatever `payout_ready` says; `payout_ready` is read only by 0043 (rule
+     `not_payout_ready` holds the cash until it passes) and 0046 (`payout_ready_first_at`). It
+     was a question because Business §6.1 `:227` lists "All creators: 18+, verified identity,
+     bank account in their own name, Creator Terms accepted" under "Who can earn" and Spec §3.3
+     `:206` says "Creator earnings: 18+".
    - A Founding Creator needs no target (Business `:222`): `target` is ignored inside the window.
 8. Use by intent 0042: the post's creator eligibility is `EligibleOn` for the Lao day of its
    `posted_at`, decided once per post; a post allowed on that day earns to its day 60 whatever
    later snapshots say (Business `:227`: "content already earning continues to its day 60"). The
-   same holds when a Founding window or `payout_ready` ends **[proposal: open question 10]**. 0042
+   same holds when a Founding window ends **[proposal: open question 10]**. 0042
    stores the result on `creator_posts` (`eligible`, `eligibility_basis`, `eligibility_version`)
    with the post's first count and reuses it for later days, so a dispute can show which snapshot
    applied.
@@ -311,10 +308,11 @@ creator cash requests; ledger (0046) the one-off return.
   in the history with its `event_id`.
 
 ## Areas of concern
-- **Does `payout_ready` gate earning (A) or only payout (B)?** Still open (req. 7, intent open
-  question 3); Main asks the owner. Under (A), a Founding Creator earns nothing until a reviewer
-  verifies them, so their KYC should be done before launch (a go / no-go item); under (B) cash
-  accrues for people who may never pass, held by 0043. Owner: product owner + Legal.
+- **Cash accrues before the identity check** (owner decision 2026-12-09, payout-only; req. 7).
+  Creators who never pass the check still have cash owed in `creator_earnings`; 0043 holds it
+  (`not_payout_ready`) and 0046 decides what happens to migrated cash. Business §6.1 `:227` and
+  Spec §3.3 `:206` read as an earning gate; the spec text should follow the decision. Owner:
+  product owner + Legal (KYC, Business §11.1 `:466`).
 - **Two systems must build first.** Nothing earns until identity has the `creator_payout` level,
   the Creator Terms consent, the producer and a signed HTTP relay to points (it publishes only to
   Redis `idn:events` today), and the backend has the month-close check. Owner: identity lead,
@@ -347,8 +345,8 @@ creator cash requests; ledger (0046) the one-off return.
 1. Sender of the event: identity (default) or backend. Tech lead + identity lead + backend lead.
 2. Who computes the targets and where the result is stored: backend computes, identity stores
    (default). Tech lead + backend lead.
-3. Identity check gates earning (A, default; Business §6.1 `:227`, Spec §3.3 `:206`) or only payout
-   (B; Spec §5.1 `:247`). Still open. Product owner + Legal.
+3. Identity check gates earning or only payout: **decided by the owner 2026-12-09: payout-only**
+   (Spec §5.1 `:247`). It was a question because of Business §6.1 `:227` and Spec §3.3 `:206`.
 4. The value of `CREATOR_LAUNCH_DAY` (planned 2026-12-17). Product owner.
 5. Views target counts Reel views only (default) or photo clicks too. BD (decision #4).
 6. Followers counted at the check, phone verified then (default). BD.
@@ -357,7 +355,7 @@ creator cash requests; ledger (0046) the one-off return.
 8. First check at the 31 Dec 2026 close with the floor targets (default). BD.
 9. Only backend `creator_status = APPROVED` creators are checked; an invite implies approval
    (default). Product owner + backend lead.
-10. A post allowed on its publication day earns to day 60 after a Founding window or
-    `payout_ready` ends (default). Product owner.
+10. A post allowed on its publication day earns to day 60 after a Founding window ends
+    (default). Product owner.
 11. `payout_ready_first_at` never cleared or moved later: passing once is enough (default; 0046
     open question 2). Product owner.

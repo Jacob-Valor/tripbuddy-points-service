@@ -54,7 +54,8 @@ today:
 - **Points decides per Lao day.** From the snapshot in force on a Lao day, points answers "may new
   content posted by this user on this day earn, and on what basis (founding or target)". 0042 asks
   this once per post, for the Lao day the post was published; a post that may earn keeps earning to
-  its day 60 whatever happens later (Business §6.1 `:227`).
+  its day 60 whatever happens later (Business §6.1 `:227`). `payout_ready` does not gate earning
+  (owner decision 2026-12-09, payout-only); it gates payout (0043).
 - **Points keeps the record.** Every snapshot is kept for good (finance and disputes need to see
   why a post did or did not earn). One row per creator holds the latest state and the first time
   the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0043, 0045 and 0046
@@ -130,16 +131,12 @@ Each has a proposed default the spec uses until someone decides.
    backend computes both the quarterly targets and each creator's numbers, and records the result
    in identity (`account_roles` role `creator`, source `target_met`; identity's
    `granted_by = 'points'` comment changes to the backend). Points only stores what it receives.
-3. **Does earning need the identity check, or only payout** (product owner + Legal; still open,
-   Main asks the owner). Business §6.1 lists verified identity for all creators (`:227`) and Spec
-   §3.3 gates "Creator earnings: 18+" (`BuddyPoint_Spec_draft_16.md:206`); Spec §5.1 says "Identity
-   check before the first payout" (`:247`) and flow 39 carries unverified amounts over. Both
-   outcomes:
-   - **(A) Earning gate** (the spec's default): no new content earns until `payout_ready` is true.
-     A post made before the check passes never earns; a Founding Creator verified on 3 January
-     loses that month's guarantee (0044).
-   - **(B) Payout-only gate** (Spec §5.1 `:247`): eligibility ignores `payout_ready`; cash accrues,
-     and 0043's rule `not_payout_ready` holds the money until the check passes.
+3. **Does earning need the identity check, or only payout.** **Decided by the owner 2026-12-09:
+   payout-only** (Spec §5.1 `:247`: "Identity check before the first payout"; flow 39 carries
+   unverified amounts over). Earning ignores `payout_ready`; cash accrues, and 0043's rule
+   `not_payout_ready` holds it until the check passes; 0046 reads `payout_ready_first_at`. It was
+   a question because Business §6.1 lists verified identity for all creators (`:227`) and Spec
+   §3.3 gates "Creator earnings: 18+" (`BuddyPoint_Spec_draft_16.md:206`).
 4. **The value of `CREATOR_LAUNCH_DAY`** (product owner). Definition decided across the 0b
    intents: the later of the 0b switch-on in production and identity's `creator_payout` KYC and
    Creator Terms go-live. Planned value: 2026-12-17, the first launch day (Business `:60`)
@@ -159,9 +156,8 @@ Each has a proposed default the spec uses until someone decides.
 9. **Does backend `creator_status = APPROVED` gate cash** (product owner + backend lead). Default:
    the backend runs the target check only for APPROVED creators; a SUSPENDED creator's next check
    fails. A Founding Creator invite implies approval.
-10. **Content made in a Founding window or while `payout_ready`, after it ends** (product owner).
-    Default: like a failed target, a post that was allowed to earn on its publication day earns to
-    its day 60.
+10. **Content made in a Founding window, after it ends** (product owner). Default: like a failed
+    target, a post that was allowed to earn on its publication day earns to its day 60.
 11. **Is passing the basics once enough** (product owner; 0046 open question 2). Default:
     `payout_ready_first_at` is never cleared or moved later **[proposal]**, so a creator who was
     once `payout_ready` counts as qualified for 0046 even if the flag turns false later.
