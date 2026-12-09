@@ -260,7 +260,7 @@ func (x *Vouchers) issueState(ctx context.Context, tx VoucherTx, userID string, 
 	if err != nil {
 		return st, err
 	}
-	st.Spendable = max(0, w.Balance-max(min(w.Balance, locked), 0))
+	st.Spendable = max(w.Balance-locked, 0)
 	return st, nil
 }
 
@@ -378,54 +378,70 @@ func (x *Vouchers) Redeem(ctx context.Context, r RedeemRequest) (RedeemResult, e
 	}
 	var res RedeemResult
 	err = x.repo.InVoucherTx(ctx, func(tx VoucherTx) error {
-		if stored, ok, err := x.storedScan(ctx, tx, r.ScanID, sha); err != nil || ok {
+		stored, ok, err := x.storedScan(ctx, tx, r.ScanID, sha)
+		if err != nil || ok {
 			res = stored
 			return err
 		}
-		st := ScanState{RedeemOff: len(off) > 0}
-		if !st.RedeemOff {
-			if st.Staff, err = tx.VendorStaffActive(ctx, r.VendorID, r.StaffUserID); err != nil {
-				return err
-			}
-		}
-		if !st.RedeemOff && st.Staff {
-			if st.Voucher, st.Found, err = tx.LockVoucherByCode(ctx, r.Code); err != nil {
-				return err
-			}
-		}
-		now := x.now().UTC()
-		s := Scan{
-			ScanID: r.ScanID, RequestSHA256: sha, Code: r.Code, VendorID: r.VendorID, StaffUserID: r.StaffUserID,
-			DeviceID: r.DeviceID, ScannedAt: r.ScannedAt, ReceivedAt: now, Result: ScanResult(st, r.VendorID, r.BillAmountLAK, now),
-		}
-		if st.Found {
-			s.VoucherID = &st.Voucher.ID
-		}
-		if s.Result == ScanRedeemed {
-			bill := r.BillAmountLAK
-			s.BillAmountLAK = &bill
-		}
-		inserted, err := tx.InsertVoucherScan(ctx, s)
+		st, err := scanState(ctx, tx, r, len(off) > 0)
 		if err != nil {
 			return err
 		}
-		if !inserted { // a concurrent retry stored it first
-			res, _, err = x.storedScan(ctx, tx, r.ScanID, sha)
-			return err
-		}
-		res.Scan = s
-		if s.Result == ScanRedeemed {
-			v, err := tx.RedeemVoucher(ctx, st.Voucher.ID, s)
-			if err != nil {
-				return err
-			}
-			res.Voucher = &v
-		} else if st.Found {
-			res.Voucher = &st.Voucher
-		}
-		return nil
+		res, err = x.answerScan(ctx, tx, r, sha, st)
+		return err
 	})
 	return res, err
+}
+
+// scanState reads what ScanResult decides on; the voucher is locked only for a staff scan while
+// redeeming is on.
+func scanState(ctx context.Context, tx VoucherTx, r RedeemRequest, redeemOff bool) (ScanState, error) {
+	st := ScanState{RedeemOff: redeemOff}
+	if redeemOff {
+		return st, nil
+	}
+	var err error
+	if st.Staff, err = tx.VendorStaffActive(ctx, r.VendorID, r.StaffUserID); err != nil || !st.Staff {
+		return st, err
+	}
+	st.Voucher, st.Found, err = tx.LockVoucherByCode(ctx, r.Code)
+	return st, err
+}
+
+// answerScan stores the scan with its result and, on "redeemed", redeems the voucher.
+func (x *Vouchers) answerScan(ctx context.Context, tx VoucherTx, r RedeemRequest, sha []byte, st ScanState) (RedeemResult, error) {
+	now := x.now().UTC()
+	s := Scan{
+		ScanID: r.ScanID, RequestSHA256: sha, Code: r.Code, VendorID: r.VendorID, StaffUserID: r.StaffUserID,
+		DeviceID: r.DeviceID, ScannedAt: r.ScannedAt, ReceivedAt: now, Result: ScanResult(st, r.VendorID, r.BillAmountLAK, now),
+	}
+	if st.Found {
+		s.VoucherID = &st.Voucher.ID
+	}
+	if s.Result == ScanRedeemed {
+		bill := r.BillAmountLAK
+		s.BillAmountLAK = &bill
+	}
+	inserted, err := tx.InsertVoucherScan(ctx, s)
+	if err != nil {
+		return RedeemResult{}, err
+	}
+	if !inserted { // a concurrent retry stored it first
+		res, _, err := x.storedScan(ctx, tx, r.ScanID, sha)
+		return res, err
+	}
+	res := RedeemResult{Scan: s}
+	switch {
+	case s.Result == ScanRedeemed:
+		v, err := tx.RedeemVoucher(ctx, st.Voucher.ID, s)
+		if err != nil {
+			return RedeemResult{}, err
+		}
+		res.Voucher = &v
+	case st.Found:
+		res.Voucher = &st.Voucher
+	}
+	return res, nil
 }
 
 // storedScan returns the stored answer of scanID: the same body is a retry, another body is refused.
@@ -504,19 +520,14 @@ func (x *Vouchers) ExpireVouchers(ctx context.Context, maxVouchers int) (ExpireR
 	}
 	now := x.now().UTC()
 	var after int64
-	for run.Expired+run.Skipped < maxVouchers {
-		ids, err := x.repo.ExpiredOpenVouchers(ctx, now, after, min(ExpiryBatchSize, maxVouchers-run.Expired-run.Skipped))
+	for left := maxVouchers; left > 0; left = maxVouchers - run.Expired - run.Skipped {
+		ids, err := x.repo.ExpiredOpenVouchers(ctx, now, after, min(ExpiryBatchSize, left))
 		if err != nil || len(ids) == 0 {
 			return run, err
 		}
 		for _, id := range ids {
 			after = id
-			v, done, err := x.closeOne(ctx, id, func(v Voucher) (VoucherClose, string, time.Duration, bool) {
-				// Listed as expired at the run's start, so now is past expires_at (the 00014 CHECK).
-				closedAt := x.now().UTC()
-				return VoucherClose{Status: VoucherExpired, ClosedAt: closedAt}, ReasonVoucherExpired, x.settings.RefundLock,
-					!closedAt.Before(v.ExpiresAt)
-			})
+			v, done, err := x.expireOne(ctx, id)
 			if err != nil {
 				return run, fmt.Errorf("voucher %d: %w", id, err)
 			}
@@ -531,9 +542,9 @@ func (x *Vouchers) ExpireVouchers(ctx context.Context, maxVouchers int) (ExpireR
 	return run, nil
 }
 
-// closeOne locks voucher id's wallet and row in one transaction and refunds it with what decide
-// returns; done is false when the voucher was no longer issued (or decide declined).
-func (x *Vouchers) closeOne(ctx context.Context, id int64, decide func(Voucher) (VoucherClose, string, time.Duration, bool)) (Voucher, bool, error) {
+// expireOne expires voucher id and refunds it, locked for RefundLock, in one transaction; done is
+// false when it was no longer issued once locked (redeemed or cancelled since the list).
+func (x *Vouchers) expireOne(ctx context.Context, id int64) (Voucher, bool, error) {
 	var out Voucher
 	done := false
 	err := x.repo.InVoucherTx(ctx, func(tx VoucherTx) error {
@@ -541,11 +552,9 @@ func (x *Vouchers) closeOne(ctx context.Context, id int64, decide func(Voucher) 
 		if err != nil || !ok || v.Status != VoucherIssued {
 			return err
 		}
-		c, reason, lock, ok := decide(v)
-		if !ok {
-			return nil
-		}
-		if out, err = x.svc.refundVoucher(ctx, tx, v, c, reason, lock); err != nil {
+		// Listed as expired at the run's start, so now is past expires_at (the 00014 CHECK).
+		c := VoucherClose{Status: VoucherExpired, ClosedAt: x.now().UTC()}
+		if out, err = x.svc.refundVoucher(ctx, tx, v, c, ReasonVoucherExpired, x.settings.RefundLock); err != nil {
 			return err
 		}
 		done = true
