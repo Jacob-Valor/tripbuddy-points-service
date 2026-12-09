@@ -62,6 +62,9 @@ func TestWriteError(t *testing.T) {
 	e := httpx.NewError(http.StatusConflict, "CONFLICT", "Already there")
 	e.Fields = []httpx.FieldError{{Field: "event_id", Message: "taken"}}
 	e.Details = map[string]string{"hint": "retry"}
+	if got := e.Error(); got != "CONFLICT: Already there" { // what a wrapped error shows in a log line
+		t.Errorf("Error() = %q", got)
+	}
 	w, body := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, e)
 	}, "req-2")

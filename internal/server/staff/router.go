@@ -62,6 +62,7 @@ type Deps struct {
 	KillSwitches killswitchhttp.Switches
 	Alerts       monitorhttp.Alerts
 	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
+	Statements   reporthttp.Statements
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -74,7 +75,7 @@ func NewRouter(d Deps) http.Handler {
 	switches := killswitchhttp.Staff{Switches: d.KillSwitches, Guard: g, Log: d.Log}
 	wallets := ledgerhttp.Staff{Wallets: d.Wallets, Log: d.Log}
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
-	reports := reporthttp.Staff{Reports: d.Reports, Log: d.Log}
+	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -96,6 +97,7 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermRead)).Get("/alerts", alerts.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports", reports.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports/{month}.csv", reports.Download)
+		r.With(g.Need(auth.PermReport)).Get("/sponsors/{id}/statement", reports.SponsorStatement)
 	})
 	return r
 }
