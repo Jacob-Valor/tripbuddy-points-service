@@ -49,6 +49,12 @@ type ReviewSettings struct {
 	Lock                                                time.Duration // from writing (Spec B.1)
 	DuplicateTextWindow                                 time.Duration
 	SpotCheckPercent                                    int
+	// FlaggedDueAfter: a flagged review is due for a staff decision this long after it was queued;
+	// past it the item is escalated (Spec §4.4 "If items wait > 48 h … the rest are escalated").
+	FlaggedDueAfter time.Duration
+	// SpotCheckDueAfter: a spot-check item is due this long after the review was written, so a
+	// rejection still hits locked points (Spec §4.4 "within [5] days of writing"; Lock is 7 days).
+	SpotCheckDueAfter time.Duration
 	// MaxMedia caps each hash list of one event.
 	MaxMedia int
 }
@@ -58,7 +64,7 @@ var DefaultReview = ReviewSettings{
 	StarsPoints: 5, TextPoints: 10, MediaPoints: 15, VisitedPoints: 10,
 	MinTextLength: 30, MinPhotos: 4, PerDay: 3,
 	PlaceWindow: 30 * 24 * time.Hour, Lock: 7 * 24 * time.Hour, DuplicateTextWindow: 30 * 24 * time.Hour,
-	SpotCheckPercent: 10, MaxMedia: 20,
+	SpotCheckPercent: 10, FlaggedDueAfter: 48 * time.Hour, SpotCheckDueAfter: 5 * 24 * time.Hour, MaxMedia: 20,
 }
 
 // ReviewCreated is the data of a review.created event. The backend sends hashes, never content.

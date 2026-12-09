@@ -202,3 +202,47 @@ func containsReview(list []ledger.Review, id string) bool {
 	}
 	return false
 }
+
+// TestReviewQueueSortedByDueOnPostgres: ReviewQueue orders by the due time (flagged: queued_at +
+// 48 h, spot-check: written_at + 5 days), not by queued_at, and Reviews marks the overdue ones. The
+// rows are dated 2001 so other tests' queue items, all due later, never come first.
+func TestReviewQueueSortedByDueOnPostgres(t *testing.T) {
+	requireDB(t)
+	u := user(t)
+	now := time.Date(2001, 3, 10, 12, 0, 0, 0, time.UTC)
+	insert := func(id, status string, spot bool, written, queued time.Time) {
+		t.Helper()
+		outcome := earn.OutcomeHeldForReview
+		if status != ledger.ReviewFlagged {
+			outcome = earn.OutcomeAwarded
+		}
+		if _, err := pool.Exec(context.Background(), `INSERT INTO reviews (review_id, user_id, place_id, written_at, action_day, stars,
+			text_length, photo_count, video_count, visited, qualified, points, outcome, status, spot_check, queued_at, event_id)
+			VALUES ($1, $2, 'pl-'||$1, $3::timestamptz, ($3::timestamptz AT TIME ZONE 'UTC')::date, 5, 0, 0, 0, false, true, 5, $4, $5, $6, $7, 'ev-'||$1)`,
+			id, u, written, outcome, status, spot, queued); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Queued order is flagged-new, spot-soon, flagged-old, spot-late; due order is the reverse pairs.
+	insert(u+"-flagged-new", ledger.ReviewFlagged, false, now.Add(-time.Hour), now.Add(-time.Hour))                   // due now+47 h
+	insert(u+"-spot-soon", ledger.ReviewApproved, true, now.Add(-119*time.Hour), now.Add(-2*time.Hour))               // due now+1 h
+	insert(u+"-flagged-old", ledger.ReviewFlagged, false, now.Add(-50*time.Hour), now.Add(-50*time.Hour))             // due now-2 h
+	insert(u+"-spot-late", ledger.ReviewApproved, true, now.Add(-6*24*time.Hour), now.Add(-6*24*time.Hour+time.Hour)) // due now-1 day
+	list, err := service(now).Reviews(context.Background(), ledger.ReviewFilter{Limit: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{u + "-spot-late", u + "-flagged-old", u + "-spot-soon", u + "-flagged-new"}
+	wantOverdue := []bool{true, true, false, false}
+	if len(list) != len(want) {
+		t.Fatalf("list = %d items", len(list))
+	}
+	for i, r := range list {
+		if r.ReviewID != want[i] || r.Overdue != wantOverdue[i] || r.DueAt == nil {
+			t.Errorf("item %d = %s overdue %v due %v, want %s overdue %v", i, r.ReviewID, r.Overdue, r.DueAt, want[i], wantOverdue[i])
+		}
+	}
+	if n := countRows(t, `SELECT count(*) FROM v_review_queue WHERE review_id LIKE $1 AND written_at < $2`, u+"-%", now.Add(-5*24*time.Hour)); n != 1 {
+		t.Errorf("v_review_queue written_at: %d rows written over 5 days ago, want 1", n)
+	}
+}

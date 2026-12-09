@@ -27,12 +27,13 @@ func (r reader) Review(ctx context.Context, reviewID string) (ledger.Review, boo
 	return oneReview(r.q.GetReview(ctx, reviewID))
 }
 
-func (r reader) ReviewQueue(ctx context.Context, kind string, limit int) ([]ledger.Review, error) {
-	n, err := int4(limit)
+func (r reader) ReviewQueue(ctx context.Context, q ledger.ReviewQueueQuery) ([]ledger.Review, error) {
+	n, err := int4(q.Limit)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ReviewQueue(ctx, ledgerdb.ReviewQueueParams{Kind: kind, RowLimit: n})
+	rows, err := r.q.ReviewQueue(ctx, ledgerdb.ReviewQueueParams{Kind: q.Kind, RowLimit: n,
+		FlaggedDue: interval(q.FlaggedDueAfter), SpotCheckDue: interval(q.SpotCheckDueAfter)})
 	if err != nil {
 		return nil, err
 	}
@@ -160,4 +161,8 @@ func int4s(vs ...int) ([]int32, error) {
 		out[i] = n
 	}
 	return out, nil
+}
+
+func interval(d time.Duration) pgtype.Interval {
+	return pgtype.Interval{Microseconds: d.Microseconds(), Valid: true}
 }

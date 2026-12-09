@@ -1274,6 +1274,11 @@
           "decision_reason": {
             "type": "string"
           },
+          "due_at": {
+            "description": "When a queue item is due for a staff decision (Spec §4.4): flagged, queued_at + [48 h] (past it the item is escalated); spot-check, written_at + [5 days] (points unlock at written_at + 7 days). Absent when the review waits in no queue.",
+            "format": "date-time",
+            "type": "string"
+          },
           "entry_id": {
             "type": "integer"
           },
@@ -1286,6 +1291,10 @@
           "outcome": {
             "description": "The earn outcome (docs/events.md §6 review.created)",
             "type": "string"
+          },
+          "overdue": {
+            "description": "The response time is after due_at; false when there is no due_at",
+            "type": "boolean"
           },
           "paid": {
             "description": "Points paid (earn entry)",
@@ -1375,7 +1384,8 @@
           "spot_check",
           "paid",
           "taken_back",
-          "written_off"
+          "written_off",
+          "overdue"
         ],
         "type": "object"
       },
@@ -5362,7 +5372,7 @@
     },
     "/api/v1/admin/reviews": {
       "get": {
-        "description": "Needs `bp.read` in the token's bp claim. The review queue (intent 0050), oldest queued first: flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked.",
+        "description": "Needs `bp.read` in the token's bp claim. The review queue (intent 0039), earliest due first (due_at, then review_id): flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked.",
         "operationId": "listReviews",
         "parameters": [
           {
@@ -5374,7 +5384,7 @@
             }
           },
           {
-            "description": "Page size, oldest first. Missing: the default 50. Above the maximum: clamped to 200, not refused; below 1: VALIDATION_ERROR.",
+            "description": "Page size, earliest due first. Missing: the default 50. Above the maximum: clamped to 200, not refused; below 1: VALIDATION_ERROR.",
             "in": "query",
             "name": "limit",
             "schema": {

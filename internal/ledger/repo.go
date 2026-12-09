@@ -47,8 +47,9 @@ type Reader interface {
 	// EndAccountMismatches lists end accounts whose slices differ from their entry moves plus
 	// their gaps (intent 0036).
 	EndAccountMismatches(ctx context.Context) ([]EndMismatch, error)
-	// ReviewQueue lists pending staff review items of kind ("" both), oldest queued first.
-	ReviewQueue(ctx context.Context, kind string, limit int) ([]Review, error)
+	// ReviewQueue lists pending staff review items of q.Kind ("" both), earliest due first
+	// (Review.Due with q's durations), then by review id.
+	ReviewQueue(ctx context.Context, q ReviewQueueQuery) ([]Review, error)
 	// Review reads one review row; ok is false when none has that id.
 	Review(ctx context.Context, reviewID string) (Review, bool, error)
 	// EndSliceGaps lists moves out of end accounts recorded at or after since that the slices

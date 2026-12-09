@@ -85,7 +85,11 @@ type Review struct {
 	DecidedBy      string     `json:"decided_by,omitempty"`
 	DecidedAt      *time.Time `json:"decided_at,omitempty"`
 	DecisionReason string     `json:"decision_reason,omitempty"`
-	EventID        string     `json:"-"`
+	// DueAt and Overdue are computed when the review is read (WithDue), never stored: when a queue
+	// item is due for a staff decision and whether that time has passed. DueAt is nil out of the queue.
+	DueAt   *time.Time `json:"due_at,omitempty"`
+	Overdue bool       `json:"overdue"`
+	EventID string     `json:"-"`
 	// Media are the file hashes of the event; written to review_media with the row, never read back.
 	Media []string `json:"-"`
 }
@@ -99,6 +103,33 @@ func (r Review) Queue() string {
 		return QueueSpotCheck
 	}
 	return ""
+}
+
+// Due is when a queue item is due for a staff decision (Spec §4.4): a flagged review FlaggedDueAfter
+// after it was queued (past it, escalated), a spot-check item SpotCheckDueAfter after the review was
+// written (so a rejection still hits locked points). Nil when the review waits in no queue.
+func (r Review) Due(s earn.ReviewSettings) *time.Time {
+	var due time.Time
+	switch r.Queue() {
+	case QueueFlagged:
+		if r.QueuedAt == nil {
+			return nil
+		}
+		due = r.QueuedAt.Add(s.FlaggedDueAfter)
+	case QueueSpotCheck:
+		due = r.WrittenAt.Add(s.SpotCheckDueAfter)
+	default:
+		return nil
+	}
+	return &due
+}
+
+// WithDue sets DueAt and Overdue at now: overdue once now is after the due time (the monitor's
+// review_escalated and review_spotcheck_late use the same strict "more than").
+func (r Review) WithDue(s earn.ReviewSettings, now time.Time) Review {
+	r.DueAt = r.Due(s)
+	r.Overdue = r.DueAt != nil && now.After(*r.DueAt)
+	return r
 }
 
 // ReviewTx is what the review rules read and write inside the event or staff transaction.

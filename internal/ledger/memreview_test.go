@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
@@ -94,21 +95,22 @@ func (m *memRepo) ActiveVendorStaff(_ context.Context, vendorID, userID string) 
 	return m.staff[vendorID+"|"+userID], m.fail("ActiveVendorStaff")
 }
 
-func (m *memRepo) ReviewQueue(_ context.Context, kind string, limit int) ([]ledger.Review, error) {
+func (m *memRepo) ReviewQueue(_ context.Context, q ledger.ReviewQueueQuery) ([]ledger.Review, error) {
 	var out []ledger.Review
 	for _, r := range m.reviews {
-		if q := r.Queue(); q != "" && (kind == "" || kind == q) {
+		if k := r.Queue(); k != "" && (q.Kind == "" || q.Kind == k) {
 			out = append(out, r)
 		}
 	}
+	due := earn.ReviewSettings{FlaggedDueAfter: q.FlaggedDueAfter, SpotCheckDueAfter: q.SpotCheckDueAfter}
 	slices.SortFunc(out, func(a, b ledger.Review) int {
-		if c := a.QueuedAt.Compare(*b.QueuedAt); c != 0 {
+		if c := a.Due(due).Compare(*b.Due(due)); c != 0 {
 			return c
 		}
 		return strings.Compare(a.ReviewID, b.ReviewID)
 	})
-	if len(out) > limit {
-		out = out[:limit]
+	if len(out) > q.Limit {
+		out = out[:q.Limit]
 	}
 	return out, m.fail("ReviewQueue")
 }

@@ -593,11 +593,14 @@ SELECT EXISTS (
 ) AS staff;
 
 -- name: ReviewQueue :many
--- Pending staff items, oldest first: flagged, and sampled approved reviews not yet checked.
+-- Pending staff items, earliest due first (ledger.Review.Due): flagged ones are due flagged_due after
+-- they were queued, sampled approved reviews not yet checked spot_check_due after they were written.
 SELECT * FROM reviews
 WHERE (status = 'flagged' AND sqlc.arg(kind)::text IN ('', 'flagged'))
    OR (status = 'approved' AND spot_check AND spot_checked_at IS NULL AND sqlc.arg(kind)::text IN ('', 'spot_check'))
-ORDER BY queued_at, review_id
+ORDER BY CASE WHEN status = 'flagged' THEN queued_at + sqlc.arg(flagged_due)::interval
+              ELSE written_at + sqlc.arg(spot_check_due)::interval END,
+         review_id
 LIMIT sqlc.arg(row_limit)::int;
 
 -- Daily streak (intent 0051): one append-only streak_days row per user and decided Lao day.
