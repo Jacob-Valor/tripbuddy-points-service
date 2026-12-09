@@ -7,7 +7,7 @@ import { SessionProvider, useAuth } from "./features/auth/SessionProvider";
 import { afterSessionChange } from "./features/auth/signout";
 import { clearRecentWallets } from "./features/wallets/recent";
 import { loadConfig } from "./lib/config";
-import { I18nProvider } from "./lib/i18n";
+import { I18nProvider, loadDict, savedLang } from "./lib/i18n";
 import { queryClient } from "./lib/query-client";
 import { routeTree } from "./routeTree.gen";
 
@@ -35,13 +35,14 @@ function App() {
   return <RouterProvider router={router} context={{ auth, queryClient }} />;
 }
 
-await loadConfig();
+const lang = savedLang(localStorage);
+const [, dict] = await Promise.all([loadConfig(), loadDict(lang)]);
 const root = document.getElementById("root");
 if (!root) throw new Error("#root missing");
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <I18nProvider>
+      <I18nProvider lang={lang} dict={dict}>
         <SessionProvider>
           <App />
         </SessionProvider>
