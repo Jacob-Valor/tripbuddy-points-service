@@ -30,9 +30,11 @@ run before it.
 | Again | a month already closed writes nothing and exits 0 (`creator cash month already closed` in the log) |
 | Exit 1 | a setting missing or invalid (no budget, a rate ≤ 0, a floor above its rate, more than 4 decimals per unit, two different floor ratios); before 02:00 Lao time on the 15th of M+1; the database could not be reached or the transaction failed. Nothing is written |
 
-There is no CronJob yet: the lead adds a `points-creator-close` CronJob (schedule `0 19 14 * *`,
-UTC) with the env above, and `cmd/creatorclose` to the image build. Agents do not change `k8s/` or
-the `Dockerfile` (AGENTS.md).
+The image carries `/creatorclose`. CronJob `points-creator-close` (`k8s/uat/manifests.yaml`, UAT
+only, like `points-close`): `0 2 15 * *` Asia/Vientiane, `points_app`, `CREATOR_MONTHLY_BUDGET_LAK`
+from `points-secrets`. It ships with `suspend: true` because budget X is not set yet. To start it:
+Finance gives X, the lead seals `CREATOR_MONTHLY_BUDGET_LAK` into `points-secrets` and sets
+`suspend: false`. The lead adds it to `k8s/prod` after UAT has run a close.
 
 Run by hand from source:
 

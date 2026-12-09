@@ -105,8 +105,11 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0041 (PR #78).
 - **AGENTS.md** (env, commands and module lists) is not updated: the repo hook allows it only in a
   configuration task (`SDLC_TASK=config`); `ARCHITECTURE.md`, `.env.example`, `docs/` and the
   runbook carry it (as 0041).
-- **No CronJob, no image build of `cmd/creatorclose`**: `k8s/` and the `Dockerfile` are the lead's
-  (PR body, "not done").
+- **CronJob and image build**: the `Dockerfile` builds `cmd/creatorclose` into the api image
+  (`/creatorclose`), as 0031 and 0035 did for theirs. `k8s/uat` has CronJob `points-creator-close`
+  (`0 2 15 * *` Asia/Vientiane, `points_app`) with `suspend: true` until Finance sets budget X;
+  `CREATOR_MONTHLY_BUDGET_LAK` comes from `points-secrets` with no default (the pod cannot start
+  without it). UAT only, like `points-close`; the lead adds it to prod after a UAT close.
 
 ## Risks
 - `creator.earn` is seeded off: nothing earns until a person turns it on after Legal (#10, #11).
