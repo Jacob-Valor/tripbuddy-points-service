@@ -1,5 +1,5 @@
 # Spec: Vouchers meet the account lifecycle (from intent.md 2026-12-09)
-Status: draft. Skills applied: ledger-money-rules. Builds on intents 0034 and 0041-0043.
+Status: draft. Skills applied: ledger-money-rules. Builds on intents 0034 and 0052-0054.
 
 ## Requirements
 1. **Issue refusals.** `Vouchers.Issue` reads `SpendRefusal(user, reward.min_age, LaoDay(now))`
@@ -7,9 +7,9 @@ Status: draft. Skills applied: ledger-money-rules. Builds on intents 0034 and 00
    `user_banned` → 403 `USER_BANNED`, `not_eligible` → 403 `NOT_ELIGIBLE`, `deletion_pending` →
    403 `DELETION_PENDING`, `under_age` → 403 `UNDER_AGE`, `age_unknown` → 403 `AGE_UNKNOWN`. The
    user's own state wins over the reward's limits (stock, vendor limit, points). Nothing is written.
-2. **`min_age` 13–18 only.** Points holds only the 13th and 18th birthdays (intent 0041), so
+2. **`min_age` 13–18 only.** Points holds only the 13th and 18th birthdays (intent 0052), so
    `reward.upserted` with `min_age` > 18 is refused (422) instead of failing at spend. 14–18 is
-   checked against the 18th birthday (intent 0041).
+   checked against the 18th birthday (intent 0052).
    - **Assumed, to confirm (product owner + backend lead):** no 1a reward needs an age above 18.
 3. **Deletion cancels open vouchers.** In `cmd/deletion`'s per-user transaction, after the request
    is re-read under the wallet lock and before the forfeit: each `issued` voucher of the user is

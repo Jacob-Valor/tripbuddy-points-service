@@ -172,7 +172,7 @@ const (
 // IssueState is what the issue transaction read under the wallet and reward locks.
 type IssueState struct {
 	// UserRefusal is Service.SpendRefusal's outcome: "" or user_banned, not_eligible,
-	// deletion_pending, under_age, age_unknown (account lifecycle, intents 0041-0043).
+	// deletion_pending, under_age, age_unknown (account lifecycle, intents 0052-0054).
 	UserRefusal   string
 	VendorStaff   bool // the user is active staff of the reward's vendor
 	LiveOfReward  int  // issued or redeemed vouchers of the reward

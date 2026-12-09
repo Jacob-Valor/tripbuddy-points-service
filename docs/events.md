@@ -329,7 +329,7 @@ Effect (intent 0018):
 - No points move and no ledger entry is written, so the pull feed (§8) shows nothing.
 - **1a spending (intent 0034, built):** a voucher issue refuses a user whose `earn_eligibility`
   row has `can_earn = false` with 403 `NOT_ELIGIBLE`, read after the wallet lock; `USER_BANNED`
-  wins when both apply. Since intent 0047 the issue runs the whole `SpendRefusal` order: ban,
+  wins when both apply. Since intent 0058 the issue runs the whole `SpendRefusal` order: ban,
   eligibility, pending deletion, age.
 - Points earned before the change stay in the wallet.
 
@@ -419,7 +419,7 @@ Effect: one row per user in `user_ages` under the version guard (`applied` / `st
 earn compares the event's Lao day with the dates: before the 13th birthday → `under_age`; a sponsor
 campaign action before the 18th → `under_age`; no row or null dates → `age_unknown` while
 `EARN_AGE_UNKNOWN=refuse` (cmd/api default), else allowed. A voucher issue calls
-`ledger.Service.SpendRefusal` with the reward's `min_age` (intent 0047): 403 `UNDER_AGE` or
+`ledger.Service.SpendRefusal` with the reward's `min_age` (intent 0058): 403 `UNDER_AGE` or
 `AGE_UNKNOWN`; `reward.upserted` accepts `min_age` 13–18 only. **Before launch with `refuse`, the
 producer must send the event for every existing user**, or nobody earns.
 
@@ -433,7 +433,7 @@ Schemas: `contracts/events/user.deletion_requested.v1.schema.json`,
 - `occurred_at` of `user.deletion_requested` is when the user asked: the [30-day] grace counts from
   it. One row per user in `account_deletions` under the version guard.
 - While the request stands, every earn answers `deletion_pending` and a voucher issue answers 403
-  `DELETION_PENDING` (`SpendRefusal`, intent 0047). After a newer `user.deletion_cancelled`,
+  `DELETION_PENDING` (`SpendRefusal`, intent 0058). After a newer `user.deletion_cancelled`,
   earning and spending resume.
 - After the grace, `cmd/deletion` first cancels and refunds the user's open vouchers
   (`cancel_reason` `user_deleted`), then removes the whole balance (`ops/deletion.md`); the pull
@@ -554,7 +554,7 @@ voucher at issue (intent 0034, migration 00014). Schema:
 | `tripbuddy_share_lak` | required, 0–`face_value_lak`; equal to it when `funded_by` = `tripbuddy` |
 | `funded_by` | required, `tripbuddy`, `vendor_split` or `sponsor:<id>` |
 | `min_bill_lak` | required, 0–1,000,000,000 ([3×] the face value, Spec Appendix A) |
-| `min_age` | required, 13–18 (points knows only the 13th and 18th birthdays, intent 0041; 14–18 is checked against the 18th) |
+| `min_age` | required, 13–18 (points knows only the 13th and 18th birthdays, intent 0052; 14–18 is checked against the 18th) |
 | `stock_limit` | integer ≥ 0 or null (no limit): most issued + redeemed vouchers at one time |
 | `hidden_from` | RFC 3339 or null: no new vouchers from this instant (withdrawn, vendor notice day, Spec §5.2) |
 | `version` | required, ≥ 1, only goes up per reward (T37) |

@@ -529,7 +529,7 @@ func TestVoucherRepoFailures(t *testing.T) {
 	}
 }
 
-// TestVoucherIssueLifecycleRefusals: the account lifecycle (intents 0041-0042) refuses a spend
+// TestVoucherIssueLifecycleRefusals: the account lifecycle (intents 0052-0053) refuses a spend
 // after the wallet lock like a ban: a pending deletion and an age under the reward's min_age.
 func TestVoucherIssueLifecycleRefusals(t *testing.T) {
 	cases := map[string]struct {

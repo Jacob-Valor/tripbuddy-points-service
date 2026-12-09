@@ -81,7 +81,7 @@
           "type": "integer",
           "minimum": 13,
           "maximum": 18,
-          "description": "13 or 14-18 (checked against the 18th birthday); points holds only the 13th and 18th birthdays (intent 0041)"
+          "description": "13 or 14-18 (checked against the 18th birthday); points holds only the 13th and 18th birthdays (intent 0052)"
         },
         "stock_limit": {
           "type": [

@@ -20,7 +20,7 @@ const (
 	OutcomeVouchersRefunded = "vouchers_refunded"
 
 	// The reward_snapshots CHECK allows 13-99, but points holds only the 13th and 18th birthdays
-	// (intent 0041), so a higher age could not be checked at spend: refuse it at the snapshot.
+	// (intent 0052), so a higher age could not be checked at spend: refuse it at the snapshot.
 	minRewardAge, maxRewardAge = 13, 18
 	maxRewardCostPoints        = 1_000_000
 	maxRewardFaceValueLAK      = int64(1_000_000_000)
