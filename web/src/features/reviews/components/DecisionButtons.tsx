@@ -8,23 +8,26 @@ import { Dialog } from "../../../components/ui/dialog";
 import { Label, Textarea } from "../../../components/ui/input";
 import { ApiError, errorText } from "../../../lib/api/errors";
 import { useSettings } from "../../auth/me";
-import { useCan } from "../../auth/SessionProvider";
+import { useAuth, useCan } from "../../auth/SessionProvider";
 import { type Review, useApproveReview, useRejectReview } from "../api";
 import { type ReviewsKey, type ReviewsTranslate, useReviewsI18n as useI18n } from "../i18n";
 import { type ApproveReasonInput, approveReasonSchema } from "../schema";
-import { approveEffect, decisionMessage, isDecidable, refusalHint, rejectEffect } from "../status";
+import { approveEffect, decisionMessage, isDecidable, ownReview, refusalHint, rejectEffect } from "../status";
 
 // The contract's minimum for a review decision's reason, until /me has answered.
 const CONTRACT_MIN_REASON = 5;
 
-// Approve / reject a queued review. Shown with bp.adjust only; the server checks it anyway.
+// Approve / reject a queued review. Shown with bp.adjust only, never on the staff member's own
+// review (SELF_ADJUSTMENT); the server checks both anyway.
 export function DecisionButtons({ r }: { r: Review }) {
   const { t } = useI18n();
+  const { session } = useAuth();
   const mayDecide = useCan("bp.adjust");
   const reject = useRejectReview();
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   if (!isDecidable(r) || !mayDecide) return null;
+  if (ownReview(r, session)) return <p className="text-sm text-muted">{t("rev.ownReview")}</p>;
   const summary = (effect: ReviewsKey) => (
     <span className="grid gap-1">
       <span>

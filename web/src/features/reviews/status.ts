@@ -1,4 +1,5 @@
 import type { Tone } from "../../components/ui/pill";
+import type { Session } from "../auth/session";
 import type { Review, ReviewDecision, ReviewQueue, ReviewStatus } from "./api";
 import type { ReviewsKey } from "./i18n";
 
@@ -34,6 +35,12 @@ export function reviewsQuery(kind: ReviewQueue | undefined, limit: number = LIST
 // (REVIEW_NOT_IN_QUEUE).
 export function isDecidable(r: Pick<Review, "queue">): boolean {
   return r.queue !== undefined;
+}
+
+// The signed-in staff member wrote this review (by sub or the pass's app_sub): another person
+// decides it; the server refuses both decisions anyway (SELF_ADJUSTMENT, intent 0029).
+export function ownReview(r: Pick<Review, "user_id">, s: Pick<Session, "subject" | "appUser"> | null): boolean {
+  return !!s && (r.user_id === s.subject || (s.appUser !== "" && r.user_id === s.appUser));
 }
 
 // What Approve and Reject will do to this review, said before staff confirm.

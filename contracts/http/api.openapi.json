@@ -568,7 +568,8 @@
             }
           },
           "voucher": {
-            "$ref": "#/components/schemas/Voucher"
+            "$ref": "#/components/schemas/Voucher",
+            "description": "Only when scan.result is redeemed (also on its replay); every other result carries scan alone"
           },
           "duplicate": {
             "type": "boolean"
@@ -1453,7 +1454,7 @@
       },
       "post": {
         "operationId": "issueVoucher",
-        "description": "Spend spendable points on a reward (Spec §2.1). Refused for banned (USER_BANNED) and not-eligible (NOT_ELIGIBLE) users, the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
+        "description": "Spend spendable points on a reward (Spec §2.1). Refused while the redeem.issue kill switch is off (ISSUE_PAUSED; a replayed request_id still returns its voucher), for banned (USER_BANNED) and not-eligible (NOT_ELIGIBLE) users, the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
         "security": [
           {
             "UserToken": []
@@ -1543,7 +1544,7 @@
             }
           },
           "409": {
-            "description": "REWARD_UNAVAILABLE, OUT_OF_STOCK, VENDOR_LIMIT_REACHED, INSUFFICIENT_POINTS",
+            "description": "ISSUE_PAUSED, REWARD_UNAVAILABLE, OUT_OF_STOCK, VENDOR_LIMIT_REACHED, INSUFFICIENT_POINTS",
             "content": {
               "application/json": {
                 "schema": {

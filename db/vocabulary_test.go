@@ -155,8 +155,8 @@ func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 }
 
 func TestKillSwitchKeyGrammarMatchesTheCheck(t *testing.T) {
-	// 00021 (intent 0028) last set the CHECK; its Up section comes first in the file.
-	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00021_funder_accounts.sql"))
+	// 00062 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
+	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00062_voucher_issue_switch.sql"))
 	if m == nil {
 		t.Fatal("no key ~ '...' in the migration")
 	}

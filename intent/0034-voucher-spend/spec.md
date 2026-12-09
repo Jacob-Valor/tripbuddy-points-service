@@ -18,7 +18,13 @@ review of this PR or names the change; each is one constant, one check or one li
 2. **Issue** (`POST /api/v1/buddy-points/vouchers`, user token; body `request_id` UUID,
    `reward_id`, optional `device_id`, Spec §0). One transaction, in this order:
    wallet lock → stored request (same `request_id` and same body: return the first voucher, 200;
-   other body: 422 `REQUEST_ID_REUSED`) → reward lock → refusals → spend entry → voucher → request row.
+   other body: 422 `REQUEST_ID_REUSED`) → `redeem.issue` off (read before the transaction): 409
+   `ISSUE_PAUSED` → reward lock → refusals → spend entry → voucher → request row.
+   - **[proposal] (review of #82; product owner):** kill switch `redeem.issue` is the emergency stop
+     for issue, the spend path; migration 00062 seeds it **on**. Off refuses a new request with 409
+     `ISSUE_PAUSED` and moves nothing; a replayed `request_id` still returns its voucher (a retry
+     never pays twice and never loses its answer). It sits under `redeem.` because issue is the first
+     half of a redemption; `redeem.all` keeps meaning scans only, so neither switch changes the other.
    Refusals, first match wins, nothing written:
    | Check | Code |
    |---|---|
@@ -48,16 +54,21 @@ review of this PR or names the change; each is one constant, one check or one li
    `redeem.vendor.<id>` off, read before the transaction) → `not_staff` → `unknown_code` →
    `wrong_vendor` → `already_redeemed` → `voucher_closed` (cancelled, expired, refused, or now ≥
    `expires_at` before the job ran) → `bill_too_low` (< `min_bill_lak`, [3×] face value) →
-   `redeemed`. A redeem moves no points.
-   - **Assumed, to confirm (product owner):** `redeem.*` stops redeems only; issue keeps working.
+   `redeemed`. A redeem moves no points. Only a `redeemed` answer (and its replay) carries the
+   voucher; every other result is `scan` alone, so staff never see another vendor's voucher, its
+   owner or its code (review of #82).
+   - **Assumed, to confirm (product owner):** `redeem.all` / `redeem.vendor.<id>` stop redeems
+     only; issue has its own switch, `redeem.issue` (req. 2).
    - **Assumed, to confirm (product owner + tech lead):** a redeem does not check the ban
      (`docs/events.md` §6 corrected); a voucher issued before a timed ban stays usable (Spec §3.2).
 4. **Cancel** (`POST /api/v1/buddy-points/vouchers/{id}/cancel`): owner only (else 404
    `VOUCHER_NOT_FOUND`), within [24 h] of issue (else 409 `CANCEL_WINDOW_EXPIRED`); cancelled with
    reason `user`; a second cancel returns the voucher; any other closed state → 409
    `VOUCHER_CLOSED`. Refund per req. 7, locked [24 h].
-5. **Expire** (`cmd/expire-vouchers`, hourly in UAT): every `issued` voucher past `expires_at` →
-   `expired`, refund per req. 7 locked [24 h]; one transaction per voucher; rerun is a no-op.
+5. **Expire** (`cmd/expire-vouchers`, hourly in UAT and production): every `issued` voucher past
+   `expires_at` → `expired`, refund per req. 7 locked [24 h]; one transaction per voucher; rerun is
+   a no-op. A voucher whose transaction fails rolls back, stays `issued`, is logged and counted, and
+   the run goes on; the job exits 1 at the end when any failed (review of #82).
 6. **Vendor closed suddenly** (`vendor.closed`, Spec §5.2): in the event's transaction every
    `issued` voucher of the vendor → `cancelled`, reason `vendor_closed`, refund spendable at once.
 7. **Refund** (Spec §2.2): once per voucher (`rule_key` `voucher:{id}:refund:{user}:1`, voucher
@@ -85,6 +96,8 @@ review of this PR or names the change; each is one constant, one check or one li
   `write_off_recoveries`, index `vouchers_user_vendor_idx`; append-only triggers on both tables.
   00014 is unchanged; its triggers still hold every voucher write (issue only against its own
   spend entry, close once, redeem only with its own scan).
+- **Migration 00062:** re-adds `kill_switches_key_check` with `redeem.issue` (`killswitch.KeyPattern`
+  and its vocabulary test follow) and seeds the switch on with its audit row.
 - **Funder shadow:** spend and refund go through `Service.PostEntry`, so with
   `ledger.funder_shadow` on the spend rule v1 (sponsor first, `end:redeemed`) and the refund
   credit apply unchanged; reconcile stays clean (tested).

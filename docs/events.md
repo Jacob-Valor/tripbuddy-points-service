@@ -554,7 +554,7 @@ review text or files.
 Checks, in order (one transaction under the wallet lock; Spec §1.3, §4.4):
 
 1. **`already_processed`**: a review row exists (an edit, or a `review.deleted` that came first).
-2. **`paused`**: `earn.rule.review` or `earn.category.create` was off.
+2. **`paused`**: `earn.rule.review` (seeded **off**, migration 00063) or `earn.category.create` was off.
 3. **`user_banned`**, then **`not_eligible`**: as for posts.
 4. **`phone_unverified`**.
 5. **`own_venue`**: the author is active staff of `vendor_id`.
