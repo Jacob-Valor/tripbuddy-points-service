@@ -72,7 +72,11 @@ the schema before its own migration.
    this order. The first rule that matches leaves the creator out with that reason; the build
    screen lists them:
    1. `not_payout_ready`: no `creators` row, or `payout_ready` is false (0041; Spec:247 identity
-      check before the first payout). A creator with no row is not locked and no row is inserted
+      check before the first payout). **This is the only identity gate on creator cash** (owner
+      decision 2026-12-09 on M1, payout-only gate): creators earn before the check passes
+      (0042), and this rule keeps their owed cash out of every batch until `payout_ready` is true.
+      The cash is carried, never lost: the first batch after the check passes pays all of it
+      (with req. 2 for migrated cash). A creator with no row is not locked and no row is inserted
       **[proposal: nothing is written for that creator, so there is nothing to race]**.
    2. `open_line`: the creator is on an open line of another batch (req. 7). This runs before
       Owed(M) is read; the unique open-line index backs it.
@@ -295,7 +299,7 @@ the schema before its own migration.
   | `POST /api/v1/admin/payouts/{id}/approve`, `/reject` | `bp.payout` + `bp.approve`, step-up | batch |
   | `GET /api/v1/admin/payouts/{id}/export.csv` | `bp.payout`, step-up | file |
   | `POST /api/v1/admin/payouts/{id}/lines/{user_id}/paid`, `/failed` | `bp.payout` (after a hold: + `bp.approve`, step-up) | line |
-  | `GET /api/v1/admin/payouts/holds`, `POST /api/v1/admin/payouts/holds`, `POST /api/v1/admin/payouts/holds/{id}/release` | `bp.payout` | holds |
+  | `GET /api/v1/admin/payouts/holds`, `POST /api/v1/admin/payouts/holds`, `POST /api/v1/admin/payouts/holds/{id}/release` | `bp.payout` | holds, plus every creator left out as `not_payout_ready` with Owed (latest closed month) and the Lao date of their oldest unpaid row |
 
 - **Export file** **[proposal, open question 3]**. UTF-8 CSV with a header row and LAK as
   integers. Columns: `batch_id`, `period_month` (YYYY-MM), `line_no`, `user_id`, `bank`,
@@ -320,7 +324,9 @@ the schema before its own migration.
      **Paid** also on a failed line; **Paid after hold** for an approver. Progress shows paid,
      failed, cancelled and open counts.
   5. **Held list**: open holds by kind, ban end time, "review due" from `review_due_at`. **Place
-     fraud hold** and **Release** (outcome `released`, or `cancelled` with the 0045 request).
+     fraud hold** and **Release** (outcome `released`, or `cancelled` with the 0045 request). A
+     second section, **Waiting for the identity check**, lists creators left out as
+     `not_payout_ready` with their owed cash and since when, largest first, and the total.
 - **Settings**: `LoadAdmin` (`internal/platform/config/admin.go`) reads `PAYOUT_MINIMUM_LAK`
   [100000], `PAYOUT_DELETION_MINIMUM_LAK` [20000], `PAYOUT_CARRY_MONTHS` [6], `PAYOUT_BUILD_DAY`
   [21] **[proposal]**, `PAYOUT_BATCH_EXPIRY` [72h], and 0041's `CREATOR_LAUNCH_DAY`. `config.Load`
@@ -351,6 +357,10 @@ the schema before its own migration.
   Export is step-up and audited with the file hash.
 
 ## Areas of concern
+- Owed cash builds up for creators who never pass the identity check (payout-only gate, req. 4.1):
+  it stays in `creator_earnings` and is never paid. The held list shows each creator and the total
+  (req. 21, screen 5). Migrated cash of such creators goes back to points after the deadline
+  (0046); earned cash has no such rule. Owner: Finance (whether to remind, report or write off).
 - Spec:247 says a monthly export is "of approved amounts", while Seq:2273 checks the total at
   export. This spec stores the approved total, checks the file it writes at export, and checks
   lines and payouts on the loop. Owner: tech lead.
