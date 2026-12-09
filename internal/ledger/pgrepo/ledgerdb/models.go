@@ -68,6 +68,20 @@ type Campaign struct {
 	EndedBy         pgtype.Text
 	EndedAt         pgtype.Timestamptz
 	EndReason       pgtype.Text
+	PointsPerAction pgtype.Int4
+}
+
+type CampaignDecision struct {
+	UserID     string
+	ActivityID string
+	CampaignID pgtype.UUID
+	LaoDay     pgtype.Date
+	Outcome    string
+	Amount     int32
+	EntryID    pgtype.Int8
+	Slice      pgtype.Int2
+	EventID    string
+	CreatedAt  pgtype.Timestamptz
 }
 
 type CampaignRefund struct {

@@ -116,6 +116,74 @@ func (q *Queries) BudgetSlices(ctx context.Context, accountID string) ([]BudgetS
 	return items, nil
 }
 
+const campaignDecided = `-- name: CampaignDecided :one
+SELECT EXISTS (SELECT 1 FROM campaign_decisions WHERE user_id = $1 AND activity_id = $2)::bool
+`
+
+type CampaignDecidedParams struct {
+	UserID     string
+	ActivityID string
+}
+
+func (q *Queries) CampaignDecided(ctx context.Context, arg CampaignDecidedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, campaignDecided, arg.UserID, arg.ActivityID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const campaignForEarn = `-- name: CampaignForEarn :one
+
+SELECT id, sponsor_account, activity, points_per_action, quota_per_user_day, starts_at, ends_at, status
+FROM campaigns WHERE id = $1
+`
+
+type CampaignForEarnRow struct {
+	ID              pgtype.UUID
+	SponsorAccount  string
+	Activity        string
+	PointsPerAction pgtype.Int4
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	Status          string
+}
+
+// Campaign earns (intent 0037).
+func (q *Queries) CampaignForEarn(ctx context.Context, id pgtype.UUID) (CampaignForEarnRow, error) {
+	row := q.db.QueryRow(ctx, campaignForEarn, id)
+	var i CampaignForEarnRow
+	err := row.Scan(
+		&i.ID,
+		&i.SponsorAccount,
+		&i.Activity,
+		&i.PointsPerAction,
+		&i.QuotaPerUserDay,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+	)
+	return i, err
+}
+
+const campaignPaidOnDay = `-- name: CampaignPaidOnDay :one
+SELECT COALESCE(sum(amount), 0)::int FROM campaign_decisions
+WHERE campaign_id = $1 AND user_id = $2 AND lao_day = $3
+`
+
+type CampaignPaidOnDayParams struct {
+	CampaignID pgtype.UUID
+	UserID     string
+	LaoDay     pgtype.Date
+}
+
+func (q *Queries) CampaignPaidOnDay(ctx context.Context, arg CampaignPaidOnDayParams) (int32, error) {
+	row := q.db.QueryRow(ctx, campaignPaidOnDay, arg.CampaignID, arg.UserID, arg.LaoDay)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const closeEntryTotals = `-- name: CloseEntryTotals :many
 
 SELECT type, sum(amount)::bigint AS total
@@ -702,6 +770,19 @@ func (q *Queries) FunderShadowGaps(ctx context.Context, since pgtype.Timestamptz
 	return items, nil
 }
 
+const gateSponsorSlices = `-- name: GateSponsorSlices :exec
+SELECT slice FROM account_slices WHERE account_id = $1 AND slice = 0 FOR KEY SHARE
+`
+
+// An earn holds slice 0 of the sponsor account FOR KEY SHARE before it reads the campaign's status:
+// ending locks the slices FOR UPDATE after the campaign row, so it waits for earns in flight (their
+// draws are in the refund) and an earn after it sees the end. Earn draws (no key update) do not
+// conflict with each other's gate.
+func (q *Queries) GateSponsorSlices(ctx context.Context, accountID string) error {
+	_, err := q.db.Exec(ctx, gateSponsorSlices, accountID)
+	return err
+}
+
 const getInboundEvent = `-- name: GetInboundEvent :one
 SELECT result, payload_sha256 FROM inbound_events WHERE event_id = $1
 `
@@ -760,6 +841,38 @@ func (q *Queries) InsertBudgetDraw(ctx context.Context, arg InsertBudgetDrawPara
 		arg.AccountID,
 		arg.Slice,
 		arg.Amount,
+	)
+	return err
+}
+
+const insertCampaignDecision = `-- name: InsertCampaignDecision :exec
+INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, entry_id, slice, event_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+`
+
+type InsertCampaignDecisionParams struct {
+	UserID     string
+	ActivityID string
+	CampaignID pgtype.UUID
+	LaoDay     pgtype.Date
+	Outcome    string
+	Amount     int32
+	EntryID    pgtype.Int8
+	Slice      pgtype.Int2
+	EventID    string
+}
+
+func (q *Queries) InsertCampaignDecision(ctx context.Context, arg InsertCampaignDecisionParams) error {
+	_, err := q.db.Exec(ctx, insertCampaignDecision,
+		arg.UserID,
+		arg.ActivityID,
+		arg.CampaignID,
+		arg.LaoDay,
+		arg.Outcome,
+		arg.Amount,
+		arg.EntryID,
+		arg.Slice,
+		arg.EventID,
 	)
 	return err
 }
@@ -1134,6 +1247,37 @@ func (q *Queries) LockPeriodCloses(ctx context.Context) error {
 	return err
 }
 
+const lockSponsorSlices = `-- name: LockSponsorSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR NO KEY UPDATE
+`
+
+type LockSponsorSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// When no single slice holds an earn: lock every slice in slice order (NO KEY UPDATE, so the gates
+// above do not block it) and take the fullest first.
+func (q *Queries) LockSponsorSlices(ctx context.Context, accountID string) ([]LockSponsorSlicesRow, error) {
+	rows, err := q.db.Query(ctx, lockSponsorSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockSponsorSlicesRow
+	for rows.Next() {
+		var i LockSponsorSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockWallet = `-- name: LockWallet :one
 SELECT user_id, balance, last_activity_at, updated_at
 FROM wallets WHERE user_id = $1
@@ -1310,6 +1454,23 @@ func (q *Queries) SumCountingEarnOnDay(ctx context.Context, arg SumCountingEarnO
 	var earned int32
 	err := row.Scan(&earned)
 	return earned, err
+}
+
+const takeSponsorSlices = `-- name: TakeSponsorSlices :exec
+UPDATE account_slices AS s SET balance = s.balance - u.amount, updated_at = now()
+FROM unnest($2::bigint[]) WITH ORDINALITY AS u(amount, ord)
+WHERE s.account_id = $1::text AND s.slice = u.ord - 1 AND u.amount > 0
+`
+
+type TakeSponsorSlicesParams struct {
+	AccountID string
+	Amounts   []int64
+}
+
+// amounts[i] leaves slice i-1; the caller holds the slice locks and never takes more than a slice holds.
+func (q *Queries) TakeSponsorSlices(ctx context.Context, arg TakeSponsorSlicesParams) error {
+	_, err := q.db.Exec(ctx, takeSponsorSlices, arg.AccountID, arg.Amounts)
+	return err
 }
 
 const upsertEarnEligibility = `-- name: UpsertEarnEligibility :execrows

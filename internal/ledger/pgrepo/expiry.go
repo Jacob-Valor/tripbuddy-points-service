@@ -32,7 +32,7 @@ func (r *Repo) ExpiryCandidates(ctx context.Context, before time.Time, afterUser
 
 func (r *Repo) InExpiryTx(ctx context.Context, fn func(ledger.ExpiryTx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(txRepo{q: ledgerdb.New(t)})
+		return fn(txRepo{q: ledgerdb.New(t), tx: t})
 	}))
 }
 

@@ -52,6 +52,10 @@ GRANT SELECT, INSERT ON entry_moves TO points_app;
 GRANT SELECT, UPDATE ON account_slices TO points_app;
 GRANT SELECT, INSERT ON budget_draws TO points_app;
 GRANT SELECT ON v_account_mismatch TO points_app;
+-- Campaign earns (00028, intent 0037): an earn reads its campaign, gates and draws sponsor slices and
+-- appends its decision (append-only).
+GRANT SELECT ON campaigns TO points_app;
+GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- End-account slices (00027, intent 0036): the shadow moves end slices in place (UPDATE above, no
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
@@ -99,6 +103,8 @@ GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_a
 GRANT SELECT ON account_balances TO points_admin;
 GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
+-- Campaign summaries (intent 0037) read the decisions.
+GRANT SELECT ON campaign_decisions TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 
 -- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It

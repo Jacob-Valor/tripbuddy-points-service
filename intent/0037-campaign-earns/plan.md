@@ -1,5 +1,6 @@
 # Plan: Campaign earns with a per-user daily quota (from spec.md 2026-12-08)
-Status: draft (docs only; no code yet). Accepted by: <product owner>, <tech lead>, <date>.
+Status: built on `feature/c-campaign-earns` (#64, stacked on #65 `feature/c-end-slices`); see "As
+built". Accepted by: <product owner>, <tech lead>, <date>.
 
 ## Before the code starts
 - On `develop` already: #46 (00022) and #53 (00023, the shadow mirror's moves for statements).
@@ -108,3 +109,59 @@ integration test through the HTTP endpoint)
 types-diff`; against the compose stack: a purchase approved, a campaign created, the switch turned
 on, `scripts/sign.sh POST /internal/v1/events <body>` twice (awarded, then duplicate), quota reached
 on the third, `go run ./cmd/reconcile` exit 0.
+
+## As built (departures from the plan above)
+- Branch `feature/c-campaign-earns` stacked on `feature/c-end-slices` (#65: `develop` + intent
+  0036), not on `develop`; migration **00028** (00027 is intent 0036's).
+- Campaign end vs earn (spec req. 8, "Design" lock order): the earn does **not** read the campaign
+  `FOR SHARE`. A locking read needs UPDATE on `campaigns`, which `points_app` must not have. Instead
+  the earn takes slice 0 of the sponsor account `FOR KEY SHARE` (`GateSponsorSlices`; `points_app`
+  already UPDATEs `account_slices`) and then reads the campaign plainly. Ending locks the campaign
+  row `FOR NO KEY UPDATE` (#57's `LockCampaign` changed from `FOR UPDATE`) and then every slice
+  `FOR UPDATE` (`LockSlices`), so it waits for earns in flight and an earn after it sees `ended`:
+  the refund is exactly the unused points. `FOR UPDATE` on the campaign deadlocked: the end waits
+  on slice 0 (the earn's gate) while the earn's `campaign_decisions` insert takes `FOR KEY SHARE`
+  on the campaign row (its foreign key); ending changes no key column, so `NO KEY UPDATE` is
+  enough and does not block that check (`TestCampaignEndWaitsForAnEarnInFlight` in
+  `internal/issue/pgrepo` drives that interleaving deterministically; `TestCampaignEndRacesEarnOnPostgres`
+  races 40 earns against an end). The earn's all-slice fallback locks `FOR NO KEY UPDATE`, so it
+  does not wait on other earns' gates. Earn against earn: the single-slice draw (`DrawSlice`, a
+  conditional UPDATE) runs in a savepoint that is rolled back when its re-check fails. Under READ
+  COMMITTED a failed re-check keeps the row locked, and two earns each left holding a different
+  home slice deadlocked (40P01) once both fell back to locking 0→15
+  (`TestCampaignFallbackDrawNeverDeadlocks` drives that interleaving deterministically). The
+  TripBuddy budget draw uses the same `DrawSlice`, so it gets the savepoint too. Lock order:
+  wallet → sponsor slice 0 (key share) → sponsor slice(s) → the user's funder accounts → end slice
+  (intent 0036). Grants: `points_app` SELECT on `campaigns` only.
+- Port names: `Tx` gains a `CampaignTx` (`GateSponsor`, `Campaign`, `CampaignDecided`,
+  `CampaignPaidOnDay`, `InsertCampaignDecision`, `LockSponsorSlices`, `TakeSponsorSlices`); the
+  single-slice draw reuses `FunderTx.BudgetSlices`/`DrawSlice` (their queries take any account), so
+  there is no `SponsorSlices`/`DrawSponsorSlice`. `Repo` gains `Campaign` (a pool read: the 422
+  checks and the `game.sponsor.{sid}` key need the campaign before the transaction).
+- `drawSponsor` lives in `internal/ledger/campaign.go` (not `slices.go`); it reuses `PickSlice` and
+  `TakeSlices`.
+- Issue side: `CampaignByID` + `CampaignSummary` are `GetCampaign`, `CampaignSummary` and
+  `AccountBalance` (`db/queries/issue.sql`), read in one read-only REPEATABLE READ transaction;
+  `Service.CampaignView` answers `GET /api/v1/admin/campaigns/{id}` (`CampaignView` schema:
+  the campaign plus `summary`). Intent 0038 had not added the route on this base.
+- Vector test is `TestCampaignActivityVectors` (this service owns the schema as the consumer, like
+  `post.deleted`; nothing is pinned from upstream yet).
+- `TestCampaignOutcomesMatchTheCheck` also checks that the seeded key fits the key grammar; the
+  key CHECK and `TestKillSwitchKeyGrammarMatchesTheCheck` are unchanged.
+- Not run here: the compose-stack proof (purchase, campaign, switch on, `scripts/sign.sh` twice,
+  quota, `cmd/reconcile`); `TestCampaignEventThroughHTTP` and the Postgres tests cover the same
+  path through the signed endpoint against Postgres.
+- 00028's `v_account_mismatch` Up keeps 0036's end-account exclusion on `held` and adds the
+  awarded decisions; its Down restores 00027's view (with the exclusion), not 00025's. Merge order:
+  0036, then 0037.
+- Operating default (spec "Areas of concern", review of #62; no code): `ledger.funder_shadow` is
+  on, and its 14-night proof has started, before `earn.rule.sponsor_activity` is turned on.
+  `ops/kill-switches.md` "Turning on sponsor campaign earns" checks it next to the Legal answer.
+  The code does not enforce it: the rule's key is read like any earn switch, and the sponsor draw
+  stays independent of the shadow.
+- Dashboard: `earn.rule.sponsor_activity` joins `ledger.funder_shadow` in the switches that are
+  off by default (`web/src/features/kill-switches/incident.ts`). Seeded off, it otherwise counted
+  as an incident: every screen showed "1 switched off" in the sidebar and the overview tile, and
+  the dashboard e2e (`web/e2e/smoke.spec.ts`) could not find the "Kill switches" nav link, whose
+  accessible name had become "Kill switches, 1 switched off". Turned off again after it was on, it
+  is not counted either (the same trade-off as the shadow).

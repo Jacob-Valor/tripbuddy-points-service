@@ -329,6 +329,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/campaigns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037). */
+        get: operations["getCampaign"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/campaigns/{id}/end": {
         parameters: {
             query?: never;
@@ -569,6 +586,8 @@ export interface components {
             sponsor_account: string;
             activity: string;
             quota_per_user_day: number;
+            /** @description points per completed activity (intent 0037), at most quota_per_user_day; absent for a campaign made before campaign earns (it pays nothing) */
+            points_per_action?: number;
             /** Format: date-time */
             starts_at: string;
             /** Format: date-time */
@@ -588,6 +607,20 @@ export interface components {
             campaign: components["schemas"]["Campaign"];
             /** @description pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing */
             refunds: components["schemas"]["IssueRequest"][];
+        };
+        CampaignView: components["schemas"]["Campaign"] & {
+            summary: {
+                /** @description points paid by awarded actions */
+                paid_points: number;
+                /** @description users paid at least once */
+                paid_users: number;
+                /** @description decided actions per refusing outcome (paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty); absent outcomes had none */
+                refused: {
+                    [key: string]: number;
+                };
+                /** @description what the sponsor account's slices hold now */
+                sponsor_balance: number;
+            };
         };
     };
     responses: never;
@@ -1954,6 +1987,8 @@ export interface operations {
                     sponsor_account: string;
                     activity: string;
                     quota_per_user_day: number;
+                    /** @description points per completed activity, at most quota_per_user_day */
+                    points_per_action: number;
                     /** Format: date-time */
                     starts_at: string;
                     /**
@@ -2026,6 +2061,68 @@ export interface operations {
             /** @description SERVICE_BUSY */
             503: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CampaignView"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

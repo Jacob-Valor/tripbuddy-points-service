@@ -203,7 +203,7 @@ func (r *Repo) Campaigns(ctx context.Context, status string, limit int) ([]issue
 	out := make([]issue.Campaign, 0, len(rows))
 	for _, row := range rows {
 		c := toCampaign(issuedb.Campaign{ID: row.ID, SponsorAccount: row.SponsorAccount, Activity: row.Activity,
-			QuotaPerUserDay: row.QuotaPerUserDay, StartsAt: row.StartsAt, EndsAt: row.EndsAt, Status: row.Status,
+			QuotaPerUserDay: row.QuotaPerUserDay, PointsPerAction: row.PointsPerAction, StartsAt: row.StartsAt, EndsAt: row.EndsAt, Status: row.Status,
 			CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, EndedBy: row.EndedBy, EndedAt: row.EndedAt, EndReason: row.EndReason})
 		for _, id := range row.RefundIds {
 			c.RefundIDs = append(c.RefundIDs, id.String())
@@ -213,12 +213,61 @@ func (r *Repo) Campaigns(ctx context.Context, status string, limit int) ([]issue
 	return out, nil
 }
 
+// CampaignView reads the campaign, its decisions per outcome and its sponsor balance in one
+// snapshot.
+func (r *Repo) CampaignView(ctx context.Context, id string) (issue.CampaignView, bool, error) {
+	var uid pgtype.UUID
+	if err := uid.Scan(id); err != nil {
+		return issue.CampaignView{}, false, nil
+	}
+	var (
+		v  issue.CampaignView
+		ok bool
+	)
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
+		q := r.q.WithTx(t)
+		row, err := q.GetCampaign(ctx, uid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ok = true
+		v.Campaign = toCampaign(issuedb.Campaign{ID: row.ID, SponsorAccount: row.SponsorAccount, Activity: row.Activity,
+			QuotaPerUserDay: row.QuotaPerUserDay, PointsPerAction: row.PointsPerAction, StartsAt: row.StartsAt, EndsAt: row.EndsAt,
+			Status: row.Status, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, EndedBy: row.EndedBy, EndedAt: row.EndedAt,
+			EndReason: row.EndReason})
+		for _, id := range row.RefundIds {
+			v.RefundIDs = append(v.RefundIDs, id.String())
+		}
+		rows, err := q.CampaignSummary(ctx, uid)
+		if err != nil {
+			return err
+		}
+		v.Summary.Refused = map[string]int{}
+		for _, s := range rows {
+			if s.Outcome == "awarded" {
+				v.Summary.PaidPoints, v.Summary.PaidUsers = int(s.Points), int(s.Users)
+				continue
+			}
+			v.Summary.Refused[s.Outcome] = int(s.Actions)
+		}
+		balance, err := q.AccountBalance(ctx, row.SponsorAccount)
+		v.Summary.SponsorBalance = int(balance)
+		return err
+	})
+	return v, ok, pgutil.Busy(ctx, err)
+}
+
 var errNoSponsorAccount = apperr.Validation("sponsor_account does not exist: record the sponsor's first purchase (issue) before its campaign")
 
 func (t tx) InsertCampaign(ctx context.Context, c issue.Campaign) (issue.Campaign, error) {
 	row, err := t.q.InsertCampaign(ctx, issuedb.InsertCampaignParams{
 		SponsorAccount: c.SponsorAccount, Activity: c.Activity, QuotaPerUserDay: int32(c.QuotaPerUserDay), //nolint:gosec // issue caps it at MaxQuotaPerUserDay
-		StartsAt: ts(c.StartsAt), EndsAt: ts(c.EndsAt), CreatedBy: c.CreatedBy, CreatedAt: ts(c.CreatedAt),
+		PointsPerAction: pgtype.Int4{Int32: int32(c.PointsPerAction), Valid: c.PointsPerAction > 0}, //nolint:gosec // at most the quota
+		StartsAt:        ts(c.StartsAt), EndsAt: ts(c.EndsAt), CreatedBy: c.CreatedBy, CreatedAt: ts(c.CreatedAt),
 	})
 	var pe *pgconn.PgError
 	switch {
@@ -293,7 +342,8 @@ func (t tx) Balance(ctx context.Context, account string) (int, error) {
 func toCampaign(r issuedb.Campaign) issue.Campaign {
 	out := issue.Campaign{
 		ID: r.ID.String(), SponsorAccount: r.SponsorAccount, Activity: r.Activity, QuotaPerUserDay: int(r.QuotaPerUserDay),
-		StartsAt: r.StartsAt.Time.UTC(), EndsAt: r.EndsAt.Time.UTC(), Status: r.Status, CreatedBy: r.CreatedBy,
+		PointsPerAction: int(r.PointsPerAction.Int32),
+		StartsAt:        r.StartsAt.Time.UTC(), EndsAt: r.EndsAt.Time.UTC(), Status: r.Status, CreatedBy: r.CreatedBy,
 		CreatedAt: r.CreatedAt.Time.UTC(), EndedBy: r.EndedBy.String, EndReason: r.EndReason.String,
 	}
 	if r.EndedAt.Valid {

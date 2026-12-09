@@ -45,6 +45,7 @@ var staffTokens = tokens{
 	"approver": staffToken("staff-b", now, "pwd"),
 	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}, SessionID: "sess-r"},
 	"totp":     staffToken("staff-t", now, "pwd", "totp"),
+	"adjuster": {Subject: "staff-j", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.adjust"}, SessionID: "sess-j"},
 	"stale":    staffToken("staff-s", now.Add(-5*time.Minute-time.Second), "pwd", "totp"),
 	// auth_time ahead of this clock: within the token leeway it is clock drift; beyond it, refused.
 	"skewed": staffToken("staff-k", now.Add(auth.Leeway), "pwd", "totp"),

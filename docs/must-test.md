@@ -84,6 +84,19 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | `post.deleted` before its `post.created` decides the post; the late `post.created` earns nothing | `TestHTTPPostDeletedBeforeCreated` (integration), `TestPostDeletedBeforeCreated` (`internal/ledger`) |
 | Bad `post_id` / `user_id` → 422; a failed write rolls back and the retry takes back once; schema and vectors match the payload and the real validation | `TestPostDeletedRejects`, `TestPostDeletedFailureRollsBack`, `TestUserEventSchemasMatchPayload`, `TestPostDeletedVectors` (`internal/ledger`) |
 
+## Campaign earns (intent 0037)
+
+| Path / rule | Proven by |
+|---|---|
+| Signed `campaign.activity_completed` → `awarded` from the sponsor's slices, entry `play` / `sponsor:{sid}` / spendable now; redelivery replays; same action under a new `event_id` → `already_processed`; quota per Lao day, last action partial (rule 3, 6) | `TestCampaignEventThroughHTTP` (integration), `TestCampaignRetryPaysOnce`, `TestCampaignQuotaPerLaoDay` (`internal/ledger`), `TestDecideCampaign`, `TestCampaignQuotaDayIsLao` (`internal/earn`) |
+| 50 users race a sponsor holding 95 at 10 per action: exactly 9 awarded, every slice ≥ 0, 5 left; no partial pay (rule 2) | `TestCampaignSponsorNeverBelowZeroOnPostgres` (as `points_app`), `TestCampaignSponsorEmptyIsDecidedNeverPaidLater`, `TestCampaignDrawsSeveralSlicesWhenNoneHoldsIt` (`internal/ledger`) |
+| Ending a campaign while users earn: the refund is exactly what the slices hold, no award after the end | `TestCampaignEndRacesEarnOnPostgres` |
+| Each of the three switches → `paused`, decided, never paid later; banned / not eligible; ended / outside the window | `TestCampaignPausedByEachSwitch`, `TestCampaignBannedAndNotEligible`, `TestCampaignEndedAndOutsideWindow` (`internal/ledger`) |
+| Shadow on: `user:{u}:sponsor:{sid}` credited from `sponsor:{sid}`, no budget draw; shadow off: the sponsor draw still happens | `TestCampaignEarnShadowMirrors`, `TestCampaignEarnShadowOffStillDrawsSponsor` (`internal/ledger`) |
+| `campaign_decisions` append-only, awarded ⇔ entry; reconcile fails on an award without its draw; outcomes match the CHECK, the switch is seeded off | `TestCampaignDecisionsAreAppendOnly`, `TestReconcile` (`cmd/reconcile`), `TestCampaignOutcomesMatchTheCheck` (`db`) |
+| Configuration bugs (unknown campaign, other activity, no `points_per_action`) → 422, nothing stored; vectors run through the real validation | `TestCampaignEventRejects`, `TestCampaignActivityVectors` (`internal/ledger`) |
+| `points_per_action` 1..quota on create; `GET /campaigns/{id}` needs `bp.read` and sums the decisions | `TestCreateCampaignChecks` (`internal/issue`), `TestCampaignSummaryOnPostgres` (`internal/issue/pgrepo`), `TestCampaignRoutes` (`internal/server/staff`) |
+
 ## Kill switches (intent 0002)
 
 | Path / rule | Proven by |

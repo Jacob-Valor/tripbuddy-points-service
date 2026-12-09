@@ -125,6 +125,8 @@ type Repo interface {
 	List(ctx context.Context, f Filter) ([]Request, error)
 	Accounts(ctx context.Context) ([]Account, error)
 	Campaigns(ctx context.Context, status string, limit int) ([]Campaign, error)
+	// CampaignView reads one campaign and its summary; ok is false when none has that id.
+	CampaignView(ctx context.Context, id string) (CampaignView, bool, error)
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 }
 

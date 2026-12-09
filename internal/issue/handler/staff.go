@@ -32,6 +32,7 @@ type Issues interface {
 	CreateCampaign(ctx context.Context, n issue.NewCampaign) (issue.Campaign, error)
 	EndCampaign(ctx context.Context, id, actor, reason string) (issue.Ended, error)
 	Campaigns(ctx context.Context, status string) ([]issue.Campaign, error)
+	CampaignView(ctx context.Context, id string) (issue.CampaignView, error)
 }
 
 type Staff struct {
@@ -158,10 +159,21 @@ func (h Staff) Campaigns(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccess(w, r, http.StatusOK, list, "Campaigns retrieved successfully")
 }
 
+// Campaign is one campaign with what it paid and refused (intent 0037).
+func (h Staff) Campaign(w http.ResponseWriter, r *http.Request) {
+	v, err := h.Issues.CampaignView(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, v, "Campaign retrieved successfully")
+}
+
 type campaignBody struct {
 	SponsorAccount  string    `json:"sponsor_account"`
 	Activity        string    `json:"activity"`
 	QuotaPerUserDay int       `json:"quota_per_user_day"`
+	PointsPerAction int       `json:"points_per_action"`
 	StartsAt        time.Time `json:"starts_at"`
 	EndsAt          time.Time `json:"ends_at"`
 }
@@ -172,7 +184,7 @@ func (h Staff) CreateCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := h.Issues.CreateCampaign(r.Context(), issue.NewCampaign{SponsorAccount: b.SponsorAccount, Activity: b.Activity,
-		QuotaPerUserDay: b.QuotaPerUserDay, StartsAt: b.StartsAt, EndsAt: b.EndsAt, CreatedBy: auth.Staff(r.Context()).Subject})
+		QuotaPerUserDay: b.QuotaPerUserDay, PointsPerAction: b.PointsPerAction, StartsAt: b.StartsAt, EndsAt: b.EndsAt, CreatedBy: auth.Staff(r.Context()).Subject})
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return

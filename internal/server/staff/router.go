@@ -102,6 +102,7 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermRead)).Get("/accounts", issues.Accounts)
 		r.With(g.Need(auth.PermRead)).Get("/campaigns", issues.Campaigns)
 		r.With(g.Need(auth.PermAdjust)).Post("/campaigns", issues.CreateCampaign)
+		r.With(g.Need(auth.PermRead)).Get("/campaigns/{id}", issues.Campaign)
 		r.With(g.Need(auth.PermAdjust)).Post("/campaigns/{id}/end", issues.EndCampaign)
 		r.With(g.Need(auth.PermRead)).Get("/kill-switches", switches.List)
 		r.With(g.Need(auth.PermKillSwitch)).Put("/kill-switches/{key}", switches.Put)

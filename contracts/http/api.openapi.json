@@ -141,7 +141,7 @@
           },
           "outcome": {
             "type": "string",
-            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; user events: applied or stale_version",
+            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; user events: applied or stale_version",
             "enum": [
               "awarded",
               "phone_unverified",
@@ -158,12 +158,16 @@
               "stale_version",
               "taken_back",
               "not_earned",
-              "unlocked"
+              "unlocked",
+              "campaign_ended",
+              "outside_window",
+              "daily_quota_reached",
+              "sponsor_empty"
             ]
           },
           "amount": {
             "type": "integer",
-            "description": "Points moved, signed: positive for post.created, zero or negative for post.deleted"
+            "description": "Points moved, signed: positive for post.created and an awarded campaign.activity_completed, zero or negative for post.deleted"
           },
           "rule_key": {
             "type": "string"
@@ -353,7 +357,7 @@
             "Signed": []
           }
         ],
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed and campaign.activity_completed in contracts/events/",
         "parameters": [
           {
             "name": "X-Event-Id",
@@ -402,6 +406,9 @@
                   },
                   {
                     "$ref": "../events/user.earning_changed.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../events/campaign.activity_completed.v1.schema.json"
                   }
                 ]
               }

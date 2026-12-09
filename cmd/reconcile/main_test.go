@@ -183,4 +183,15 @@ func TestReconcile(t *testing.T) {
 			t.Fatalf("TRUNCATE %s allowed after the runbook: trigger left disabled", table)
 		}
 	}
+
+	// Campaign earns (intent 0037): an awarded decision draws its sponsor's slices; one without its
+	// draw leaves the account holding more than the issue log minus the awards.
+	exec(`INSERT INTO point_accounts (id, kind, unit) VALUES ('sponsor:s_cola', 'sponsor', 'points')`)
+	exec(`INSERT INTO campaigns (id, sponsor_account, activity, quota_per_user_day, points_per_action, starts_at, ends_at, status, created_by, created_at)
+	      VALUES ('6f1c2b7e-2d1a-4c55-8f0e-5b8f1d2a9c10', 'sponsor:s_cola', 'kiosk_checkin', 25, 10, now(), now() + interval '1 day', 'active', 'bd_a', now())`)
+	exec(`INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, entry_id, slice, event_id)
+	      SELECT 'u1', 'chk_1', '6f1c2b7e-2d1a-4c55-8f0e-5b8f1d2a9c10', '2026-11-23', 'awarded', 10, id, 3, 'e1' FROM point_entries WHERE rule_key = 'r1'`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
+		t.Fatalf("awarded decision without its slice draw: err = %v, want errAccountMismatch", err)
+	}
 }
