@@ -206,3 +206,35 @@ func TestAdminSince(t *testing.T) {
 		t.Errorf("AdminSince = %v, want %v", got, want)
 	}
 }
+
+// review_queue_old: P2 when the oldest pending review queue item waited more than 36 h (Spec §6).
+func TestEvaluateReviewQueue(t *testing.T) {
+	quiet := Metrics{LastEventAt: monday10} // events flowing: only the review rule can fire
+	for _, tc := range []struct {
+		name   string
+		oldest time.Time
+		breach bool
+	}{
+		{"empty queue", time.Time{}, false},
+		{"35 h", monday10.Add(-35 * time.Hour), false},
+		{"exactly 36 h", monday10.Add(-36 * time.Hour), false},
+		{"36 h 1 min", monday10.Add(-36*time.Hour - time.Minute), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := quiet
+			m.ReviewQueueOldest, m.ReviewQueuePending = tc.oldest, 4
+			var got *Breach
+			for _, b := range Default.Evaluate(monday10, m).Breaches {
+				if b.Rule == RuleReviewQueueOld {
+					got = &b
+				}
+			}
+			if (got != nil) != tc.breach {
+				t.Fatalf("breach %+v, want %v", got, tc.breach)
+			}
+			if got != nil && (got.Severity != P2 || got.Fingerprint != RuleReviewQueueOld || !strings.Contains(got.Summary, "4 items pending")) {
+				t.Errorf("breach = %+v", got)
+			}
+		})
+	}
+}

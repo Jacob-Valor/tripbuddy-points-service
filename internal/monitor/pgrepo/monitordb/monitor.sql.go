@@ -370,7 +370,8 @@ type MonitorEarnBetweenParams struct {
 	ToAt   pgtype.Timestamptz
 }
 
-// The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018),
+// The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
+// v_review_queue in 00032),
 // plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
@@ -418,6 +419,24 @@ func (q *Queries) MonitorMismatchedWallets(ctx context.Context) (int32, error) {
 	var mismatched int32
 	err := row.Scan(&mismatched)
 	return mismatched, err
+}
+
+const monitorReviewQueue = `-- name: MonitorReviewQueue :one
+SELECT min(queued_at)::timestamptz AS oldest_queued_at, count(*)::int AS pending
+FROM v_review_queue
+`
+
+type MonitorReviewQueueRow struct {
+	OldestQueuedAt pgtype.Timestamptz
+	Pending        int32
+}
+
+// The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0039).
+func (q *Queries) MonitorReviewQueue(ctx context.Context) (MonitorReviewQueueRow, error) {
+	row := q.db.QueryRow(ctx, monitorReviewQueue)
+	var i MonitorReviewQueueRow
+	err := row.Scan(&i.OldestQueuedAt, &i.Pending)
+	return i, err
 }
 
 const releaseMonitorLock = `-- name: ReleaseMonitorLock :one

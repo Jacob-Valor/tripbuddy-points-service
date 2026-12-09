@@ -102,8 +102,9 @@ func TestBandsMatchRules(t *testing.T) {
 func TestRulesListsEveryRule(t *testing.T) {
 	all := Metrics{
 		EarnSpikeWindow: 5000, MismatchedWallets: 1, EarnToday: 5000, LastEventAt: monday10.AddDate(0, 0, -1),
-		CappedDays:   map[string][]time.Time{"u": {date(2026, 11, 21), date(2026, 11, 22), date(2026, 11, 23)}},
-		AdminEntries: []AdminEntry{{EntryID: 1, Amount: 5000, CreatedAt: monday10, RequestedBy: "staff", Problem: "no_approval_id"}},
+		CappedDays:        map[string][]time.Time{"u": {date(2026, 11, 21), date(2026, 11, 22), date(2026, 11, 23)}},
+		AdminEntries:      []AdminEntry{{EntryID: 1, Amount: 5000, CreatedAt: monday10, RequestedBy: "staff", Problem: "no_approval_id"}},
+		ReviewQueueOldest: monday10.Add(-40 * time.Hour), ReviewQueuePending: 3,
 	}
 	var raised []string
 	for _, b := range Default.Evaluate(monday10, all).Breaches {
@@ -162,6 +163,7 @@ func bandThresholds(s Settings) map[string]string {
 		RuleUnapprovedAdminChange: fmt.Sprintf("an admin entry above %d points (either direction) without a second person's approval, read over today and the previous %d Lao days",
 			s.ApprovalThreshold, s.AdminLookbackDays),
 		RuleAdminAdjustDayHigh: fmt.Sprintf("> %d points (either direction) of one admin's applied adjustments in a Lao day", s.AdminDayHighPoints),
+		RuleReviewQueueOld:     fmt.Sprintf("the oldest review queue item (flagged or spot-check) waited more than %d h", int(s.ReviewQueueMaxAge.Hours())),
 		// Detected by tripbuddy-backend (Spec §6 P1, Appendix A "P1 dead-letter age"), not a Settings value.
 		RuleDeadLetter: "any item dead-lettered more than 1 h ago",
 	}

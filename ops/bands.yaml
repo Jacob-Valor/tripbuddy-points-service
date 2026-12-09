@@ -4,7 +4,8 @@
 # monitor.Default; the second-approver threshold from ADJUST_APPROVAL_THRESHOLD, as the staff API),
 # every MONITOR_INTERVAL (5 min). Its rules:
 #   points_spike (P1), wallet_ledger_mismatch (P1), unapproved_admin_change (P1),
-#   points_day_high (P2), cap_streak (P2), events_stalled (P2), admin_adjust_day_high (P2).
+#   points_day_high (P2), cap_streak (P2), events_stalled (P2), admin_adjust_day_high (P2),
+#   review_queue_old (P2).
 # External rules (monitor.External): another system detects and reports them on cmd/api
 # `POST /internal/v1/alerts` (docs/events.md §9); cmd/monitor delivers them like its own:
 #   dead_letter (P1, from tripbuddy-backend).
@@ -80,6 +81,13 @@ metrics:
     live_in: cmd/monitor
     rule: admin_adjust_day_high           # P2, one alert per admin and Lao day
     playbook: "ops/monitor.md admin_adjust_day_high"
+  - metric: review_queue_oldest_age      # flagged reviews and spot-checks waiting for staff (intent 0039)
+    source: "v_review_queue (reviews waiting in the staff queue)"
+    query: "SELECT kind, count(*), min(queued_at) FROM v_review_queue GROUP BY 1"
+    threshold: "the oldest review queue item (flagged or spot-check) waited more than 36 h"
+    live_in: cmd/monitor
+    rule: review_queue_old                # P2
+    playbook: "ops/monitor.md review_queue_old"
   - metric: earn_outcomes_per_hour        # awarded vs each refusal reason
     source: post_decisions
     query: "SELECT date_trunc('hour', created_at), outcome, count(*) FROM post_decisions GROUP BY 1, 2"

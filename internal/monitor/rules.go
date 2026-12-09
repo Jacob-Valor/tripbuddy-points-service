@@ -30,6 +30,7 @@ const (
 	RuleEventsStalled         = "events_stalled"
 	RuleUnapprovedAdminChange = "unapproved_admin_change"
 	RuleAdminAdjustDayHigh    = "admin_adjust_day_high"
+	RuleReviewQueueOld        = "review_queue_old"
 )
 
 // Settings holds the bracketed values of spec requirement 6 and the timing of 5, 8 and 9.
@@ -77,6 +78,10 @@ type Settings struct {
 	// a P2 opened on a Friday evening is still open when the P2 window opens on Monday.
 	AdminLookbackDays int
 
+	// review_queue_old: the oldest review queue item (flagged or spot-check, v_review_queue) has
+	// waited more than ReviewQueueMaxAge (Spec §6 P2, Appendix A "review queue 36 h"; intent 0039).
+	ReviewQueueMaxAge time.Duration
+
 	// An open alert of an External rule not re-sent for ExternalStaleAfter resolves (3× the
 	// [10 min] re-send interval the reporting service keeps while the rule fires), so a sender that
 	// died cannot leave it open forever.
@@ -106,6 +111,7 @@ var Default = Settings{
 	ApprovalThreshold:  1000,
 	AdminDayHighPoints: 3000,
 	AdminLookbackDays:  7,
+	ReviewQueueMaxAge:  36 * time.Hour,
 	ExternalStaleAfter: 30 * time.Minute,
 }
 
@@ -164,6 +170,10 @@ type Metrics struct {
 	LastEventAt time.Time
 	// AdminEntries are the admin-initiated ledger entries created since AdminSince.
 	AdminEntries []AdminEntry
+	// ReviewQueueOldest is when the oldest pending review queue item was queued; zero when none.
+	ReviewQueueOldest time.Time
+	// ReviewQueuePending counts the pending review queue items.
+	ReviewQueuePending int
 }
 
 // AdminEntry is one admin-initiated ledger entry (v_admin_entries).
@@ -210,6 +220,7 @@ var Rules = []Rule{
 	{RuleUnapprovedAdminChange, "ops/monitor.md unapproved_admin_change"},
 	{RuleAdminAdjustDayHigh, "ops/monitor.md admin_adjust_day_high"},
 	{RuleDeadLetter, "§4.6 dead_letter"},
+	{RuleReviewQueueOld, "ops/monitor.md review_queue_old"},
 }
 
 // Playbook is the playbook reference of rule; "" for a rule the monitor no longer has.
@@ -304,6 +315,11 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 				fmt.Sprintf("One admin applied %d points of manual adjustments (both directions) on %s (Lao), above %d (admin id withheld; see monitor_alerts).",
 					sum, day, s.AdminDayHighPoints))
 		}
+	}
+
+	if !m.ReviewQueueOldest.IsZero() && now.Sub(m.ReviewQueueOldest) > s.ReviewQueueMaxAge {
+		add(RuleReviewQueueOld, P2, "", fmt.Sprintf("The oldest review queue item has waited %s (more than %d h); %d items pending.",
+			now.Sub(m.ReviewQueueOldest).Truncate(time.Minute), int(s.ReviewQueueMaxAge.Hours()), m.ReviewQueuePending), "")
 	}
 
 	if h := now.In(earn.Lao).Hour(); h < s.StallFromHour || h >= s.StallToHour {

@@ -10,7 +10,7 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 `monitor_state`. `cmd/api` (also `points_app`) writes `monitor_alerts` too, for alerts other
 systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
-It reads the ledger only through read-only views (migrations 00006 and 00018, `SELECT` granted in
+It reads the ledger only through read-only views (migrations 00006, 00018 and 00032, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
@@ -19,6 +19,7 @@ It reads the ledger only through read-only views (migrations 00006 and 00018, `S
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
+| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0039) | `review_queue_old` |
 
 `db/queries/monitor.sql` may name only `v_*` views and `monitor_*` tables; a test in
 `internal/monitor/pgrepo` fails otherwise.
@@ -37,6 +38,7 @@ are Lao time (Asia/Vientiane, UTC+7).
 | `events_stalled` | P2 | events arrived in the last 7 days but none in the last [2 h], checked 07:00–23:00 (an open stall stays open overnight) | — |
 | `unapproved_admin_change` | P1 | an admin entry above `ADJUST_APPROVAL_THRESHOLD` [1,000] points (either direction) whose `approval_id` is not a second person's approved request for that entry, created today or in the previous [7] Lao days | ledger entry id (one alert per entry) |
 | `admin_adjust_day_high` | P2 | one admin's applied manual adjustments (as requester, both directions, with or without a second approver) > [3,000] points in a Lao day, today or the previous [7] Lao days | admin id and Lao date (one alert per admin and day) |
+| `review_queue_old` | P2 | the oldest pending review queue item (flagged, or an approved review sampled for the [10%] spot-check) was queued more than [36 h] ago (Spec §6, App. A) | — |
 | `dead_letter` (external) | P1 | tripbuddy-backend has an outbox item dead-lettered more than [1 h] ago (Spec §6 P1); reported on `POST /internal/v1/alerts` | caller's optional `subject` |
 
 Both admin rules cover manual adjustments only: write-offs and manual refunds do not go through
@@ -71,6 +73,7 @@ does not list. A new rule ships with its playbook, or CI stays red.
 | `unapproved_admin_change` | ops/monitor.md unapproved_admin_change |
 | `admin_adjust_day_high` | ops/monitor.md admin_adjust_day_high |
 | `dead_letter` | §4.6 dead_letter |
+| `review_queue_old` | ops/monitor.md review_queue_old |
 | `/reconcile` exit 1 (`cmd/reconcile`) | §4.4 reconcile exit 1 |
 
 Kill switch on / off is §4.5. When the later rules above ship, their playbooks exist already:
@@ -139,6 +142,23 @@ Playbooks has no section for this rule yet (Spec §6, App. A: one admin's manual
 | Switch back | None (no switch); give the permission back once cleared. The alert resolves when that Lao day leaves the [7]-day window |
 | Who to tell | Incident channel; the admin's lead; finance if entries were reversed |
 | After | Frequent planned runs: the product owner reviews the [3,000] limit (`AdminDayHighPoints` in `monitor.Settings`, P4) |
+
+### review_queue_old
+
+Playbooks has no section for this rule yet (Spec §6 P2 "oldest review item > [36 h]"; the moderator
+SOP is SLA/SOP §3.2.2). The review check promises a decision within [48 h] (Spec §1.3); this alert
+fires 12 h before that.
+
+| Step | What |
+|---|---|
+| Trigger | The oldest pending item of the review queue (`v_review_queue`: a flagged review waiting for a decision, or an approved review sampled for the [10%] spot-check and not yet checked) was queued more than [36 h] ago (`ReviewQueueMaxAge` in `monitor.Settings`). One alert; the message gives the age and how many items wait |
+| Impact | Flagged reviews stay unpaid past the promised 48 h; spot-checks drift past the [5]-day window, after which a rejection hits unlocked points (still taken back, but more is written off). No money moves wrongly |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it. Open the dashboard → Reviews (oldest first), or: `SELECT kind, count(*), min(queued_at) FROM v_review_queue GROUP BY 1;` |
+| Diagnose | Moderators absent or overloaded (over [300] items a day per moderator, Spec §4.4)? A burst of `duplicate_text` flags (one copied text, a spam wave: `SELECT text_sha256, count(*) FROM reviews WHERE status = 'flagged' GROUP BY 1 ORDER BY 2 DESC LIMIT 10;`)? Approvals refused with `EARN_PAUSED` because `earn.rule.review` or `earn.category.create` is off? |
+| Fix | Ask the moderator on duty (backup: support) to work the queue oldest first (SLA/SOP §3.2.2). A spam wave: reject the copies with one reason; if it keeps coming, turn `earn.rule.review` off (`ops/kill-switches.md`): new reviews are `paused`, the queue stops growing. Switch off on purpose: decide whether to wait or reject |
+| Switch back | If a switch went off: on again once the wave is over (step-up). The alert resolves when the oldest item is younger than [36 h] |
+| Who to tell | P2 group; the PM if the queue cannot be cleared (SLA/SOP §3.2.2); tech lead if items look like abuse |
+| After | Repeated: the PM reviews moderator staffing (Spec §4.4 "1 reviewer per 300 items a day") |
 ## External alerts (POST /internal/v1/alerts)
 
 Some alerts are detected by another system, which has no Telegram or SMS secrets (Tech stack §9.3,
