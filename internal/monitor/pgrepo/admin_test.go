@@ -65,7 +65,7 @@ func TestAdminEntryMetrics(t *testing.T) {
 		if err != nil || !r.NeedsApproval {
 			t.Fatalf("request %d: %+v %v", amount, r, err)
 		}
-		if r, err = staff.Approve(ctx, r.ID, "staff-b"); err != nil || r.EntryID == nil {
+		if r, err = staff.Approve(ctx, r.ID, "staff-b", ""); err != nil || r.EntryID == nil {
 			t.Fatalf("approve: %+v %v", r, err)
 		}
 		return r

@@ -43,6 +43,7 @@ var allPerms = []string{"bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", 
 var staffTokens = tokens{
 	"full":     staffToken("staff-a", now, "pwd"),
 	"approver": staffToken("staff-b", now, "pwd"),
+	"own-app":  withAppUser(staffToken("staff-c", now, "pwd"), "u-own"), // pass naming its holder's app account
 	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}, SessionID: "sess-r"},
 	"report":   {Subject: "staff-f", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.report"}, SessionID: "sess-f"},
 	"totp":     staffToken("staff-t", now, "pwd", "totp"),
@@ -58,6 +59,11 @@ var staffTokens = tokens{
 	"payments": {Subject: "staff-p", Audience: []string{"payments-admin"}, Permissions: allPerms, SessionID: "sess-p"}, // other service's staff token
 }
 
+func withAppUser(c auth.Claims, appUser string) auth.Claims {
+	c.AppUser = appUser
+	return c
+}
+
 func staffToken(sub string, authTime time.Time, amr ...string) auth.Claims {
 	return auth.Claims{Subject: sub, Audience: []string{"points-dashboard"}, Permissions: allPerms, SessionID: "sess-" + sub,
 		AMR: amr, AuthTime: authTime}
@@ -67,6 +73,7 @@ type fake struct {
 	newReq    *adjust.NewRequest
 	approved  string
 	approver  string
+	appUser   string // the approver's app_sub as Approve received it
 	rejected  string
 	change    *killswitch.Change
 	before    int64
@@ -85,8 +92,8 @@ func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, 
 	f.newReq = &n
 	return adjust.Request{ID: "adj-1", UserID: n.UserID, Amount: n.Amount, Status: adjust.StatusPending, RequestedAt: now}, f.adjustErr
 }
-func (f *fake) Approve(_ context.Context, id, approver string) (adjust.Request, error) {
-	f.approved, f.approver = id, approver
+func (f *fake) Approve(_ context.Context, id, approver, approverAppUser string) (adjust.Request, error) {
+	f.approved, f.approver, f.appUser = id, approver, approverAppUser
 	return adjust.Request{ID: id, Status: adjust.StatusApproved}, f.adjustErr
 }
 func (f *fake) Reject(_ context.Context, id, approver, reason string) (adjust.Request, error) {
@@ -250,8 +257,26 @@ func TestApproveUsesTokenSubject(t *testing.T) {
 	if status, env := call(t, newRouter(f), http.MethodPost, "/api/v1/admin/adjustments/adj-7/approve", "approver", `{}`); status != http.StatusOK {
 		t.Fatalf("%d %v", status, env)
 	}
-	if f.approved != "adj-7" || f.approver != "staff-b" {
-		t.Errorf("approved %q by %q", f.approved, f.approver)
+	if f.approved != "adj-7" || f.approver != "staff-b" || f.appUser != "" {
+		t.Errorf("approved %q by %q (app %q)", f.approved, f.approver, f.appUser)
+	}
+}
+
+// The pass's app_sub reaches the own-wallet rule on both calls (intent 0029).
+func TestAdjustmentsPassTheAppAccount(t *testing.T) {
+	f := &fake{}
+	if status, env := call(t, newRouter(f), http.MethodPost, "/api/v1/admin/adjustments", "own-app",
+		`{"user_id":"u-own","amount":5,"reason":"fix my streak"}`); status != http.StatusCreated {
+		t.Fatalf("%d %v", status, env)
+	}
+	if f.newReq == nil || f.newReq.RequestedBy != "staff-c" || f.newReq.RequesterAppUser != "u-own" {
+		t.Errorf("request = %+v", f.newReq)
+	}
+	if status, env := call(t, newRouter(f), http.MethodPost, "/api/v1/admin/adjustments/adj-7/approve", "own-app", `{}`); status != http.StatusOK {
+		t.Fatalf("%d %v", status, env)
+	}
+	if f.approver != "staff-c" || f.appUser != "u-own" {
+		t.Errorf("approve by %q app %q", f.approver, f.appUser)
 	}
 }
 

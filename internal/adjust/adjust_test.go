@@ -2,6 +2,7 @@ package adjust_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -266,7 +267,7 @@ func pending(t *testing.T, w *world) adjust.Request {
 func TestApproveBySecondPerson(t *testing.T) {
 	w := newWorld()
 	r := pending(t, w)
-	got, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b")
+	got, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +286,7 @@ func TestApproveBySecondPerson(t *testing.T) {
 func TestApproveBySameStaffRejected(t *testing.T) {
 	w := newWorld()
 	r := pending(t, w)
-	_, err := newSvc(w).Approve(context.Background(), r.ID, "staff-a")
+	_, err := newSvc(w).Approve(context.Background(), r.ID, "staff-a", "")
 	if code(err) != "SAME_APPROVER" {
 		t.Fatalf("err = %v", err)
 	}
@@ -294,14 +295,68 @@ func TestApproveBySameStaffRejected(t *testing.T) {
 	}
 }
 
-func TestApproveIsIdempotent(t *testing.T) {
+// A staff member's own app wallet (claim app_sub) never moves on one person's word, however small.
+func TestOwnWalletNeedsASecondPerson(t *testing.T) {
 	w := newWorld()
-	r := pending(t, w)
-	first, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b")
+	own := adjust.NewRequest{UserID: "u-self", Amount: 5, Reason: "fix my streak", RequestedBy: "staff-a", RequesterAppUser: "u-self"}
+	r, err := newSvc(w).Request(context.Background(), own)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b")
+	if !r.NeedsApproval || r.Status != adjust.StatusPending || len(w.entries) != 0 {
+		t.Fatalf("own 5 points applied at once: %+v %v", r, w.entries)
+	}
+	if row, err := json.Marshal(w.audits[len(w.audits)-1].After); err != nil || !strings.Contains(string(row), `"actor_app_user":"u-self"`) {
+		t.Errorf("request audit row = %s %v", row, err)
+	}
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-a", "u-self"); code(err) != "SAME_APPROVER" {
+		t.Errorf("requester approves own: %v", err)
+	}
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", "u-self"); code(err) != "SELF_ADJUSTMENT" {
+		t.Errorf("wallet owner signed in as another staff account approves: %v", err)
+	}
+	if len(w.entries) != 0 || w.requests[r.ID].Status != adjust.StatusPending {
+		t.Errorf("refused approvals changed state: %v %+v", w.entries, w.requests[r.ID])
+	}
+	got, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", "u-other")
+	if err != nil || got.Status != adjust.StatusApproved || w.balance["u-self"] != 5 {
+		t.Errorf("second person: %+v %v balance %d", got, err, w.balance["u-self"])
+	}
+	row, err := json.Marshal(w.audits[len(w.audits)-1].After)
+	if err != nil || !strings.Contains(string(row), `"actor_app_user":"u-other"`) || !strings.Contains(string(row), `"user_id":"u-self"`) {
+		t.Errorf("approval audit row = %s %v", row, err)
+	}
+
+	other, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 5, Reason: "fix a streak",
+		RequestedBy: "staff-a", RequesterAppUser: "u-self"})
+	if err != nil || other.NeedsApproval || other.Status != adjust.StatusApproved {
+		t.Errorf("someone else's wallet under the threshold: %+v %v", other, err)
+	}
+
+	// Intent 0029's case: the staff sub is itself the wallet's user id (no app_sub needed).
+	bySub, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "staff-c", Amount: 3, Reason: "own credit",
+		RequestedBy: "staff-c"})
+	if err != nil || !bySub.NeedsApproval || bySub.Status != adjust.StatusPending {
+		t.Errorf("own wallet by sub applied at once: %+v %v", bySub, err)
+	}
+	forC, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "staff-c", Amount: 2000, Reason: "prize for c",
+		RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newSvc(w).Approve(context.Background(), forC.ID, "staff-c", ""); code(err) != "SELF_ADJUSTMENT" {
+		t.Errorf("wallet owner by sub approves: %v", err)
+	}
+}
+
+func TestApproveIsIdempotent(t *testing.T) {
+	w := newWorld()
+	r := pending(t, w)
+	first, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,14 +367,14 @@ func TestApproveIsIdempotent(t *testing.T) {
 
 func TestApproveUnknownOrRejected(t *testing.T) {
 	w := newWorld()
-	if _, err := newSvc(w).Approve(context.Background(), "nope", "staff-b"); code(err) != "NOT_FOUND" {
+	if _, err := newSvc(w).Approve(context.Background(), "nope", "staff-b", ""); code(err) != "NOT_FOUND" {
 		t.Errorf("unknown: %v", err)
 	}
 	r := pending(t, w)
 	if _, err := newSvc(w).Reject(context.Background(), r.ID, "staff-b", "not eligible"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-c"); code(err) != "ALREADY_DECIDED" {
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-c", ""); code(err) != "ALREADY_DECIDED" {
 		t.Errorf("approve after reject: %v", err)
 	}
 }
@@ -347,7 +402,7 @@ func TestRejectNeedsReasonAndPending(t *testing.T) {
 func TestRejectAfterApproveRefused(t *testing.T) {
 	w := newWorld()
 	r := pending(t, w)
-	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b"); err != nil {
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", ""); err != nil {
 		t.Fatal(err)
 	}
 	audits := len(w.audits)
@@ -370,7 +425,7 @@ func TestApproveDebitBelowZeroKeepsRequestPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.balance["u1"] = 100 // spent meanwhile
-	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b"); code(err) != "INSUFFICIENT_BALANCE" {
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", ""); code(err) != "INSUFFICIENT_BALANCE" {
 		t.Fatalf("err = %v", err)
 	}
 	if w.requests[r.ID].Status != adjust.StatusPending {
@@ -429,11 +484,11 @@ func svcAt(w *world, d time.Duration) *adjust.Service {
 func TestDecisionAfterRequestTTLExpiresIt(t *testing.T) {
 	decisions := map[string]func(*adjust.Service, string) error{
 		"approve by a second person": func(s *adjust.Service, id string) error {
-			_, err := s.Approve(context.Background(), id, "staff-b")
+			_, err := s.Approve(context.Background(), id, "staff-b", "")
 			return err
 		},
 		"approve by the requester": func(s *adjust.Service, id string) error {
-			_, err := s.Approve(context.Background(), id, "staff-a")
+			_, err := s.Approve(context.Background(), id, "staff-a", "")
 			return err
 		},
 		"reject": func(s *adjust.Service, id string) error {
@@ -478,7 +533,7 @@ func TestDecisionAfterRequestTTLExpiresIt(t *testing.T) {
 func TestDecisionJustBeforeRequestTTL(t *testing.T) {
 	w := newWorld()
 	r := pending(t, w)
-	got, err := svcAt(w, adjust.RequestTTL-time.Microsecond).Approve(context.Background(), r.ID, "staff-b")
+	got, err := svcAt(w, adjust.RequestTTL-time.Microsecond).Approve(context.Background(), r.ID, "staff-b", "")
 	if err != nil || got.Status != adjust.StatusApproved || w.balance["u1"] != 2000 {
 		t.Fatalf("approve at 72 h - 1 µs: %+v %v", got, err)
 	}
@@ -540,7 +595,7 @@ func TestRequesterRejectIsWithdrawal(t *testing.T) {
 		t.Errorf("ledger moved: %+v", w.entries)
 	}
 	for _, actor := range []string{"staff-a", "staff-b"} {
-		if _, err := newSvc(w).Approve(context.Background(), r.ID, actor); code(err) != "ALREADY_DECIDED" {
+		if _, err := newSvc(w).Approve(context.Background(), r.ID, actor, ""); code(err) != "ALREADY_DECIDED" {
 			t.Errorf("approve by %s after withdrawal: %v", actor, err)
 		}
 		if _, err := newSvc(w).Reject(context.Background(), r.ID, actor, "not eligible"); code(err) != "ALREADY_DECIDED" {
@@ -553,7 +608,7 @@ func TestRequesterRejectIsWithdrawal(t *testing.T) {
 func TestDecidedRequestCannotBeWithdrawn(t *testing.T) {
 	for name, decide := range map[string]func(*adjust.Service, string) error{
 		"approved": func(s *adjust.Service, id string) error {
-			_, err := s.Approve(context.Background(), id, "staff-b")
+			_, err := s.Approve(context.Background(), id, "staff-b", "")
 			return err
 		},
 		"rejected": func(s *adjust.Service, id string) error {
@@ -591,7 +646,7 @@ func TestClosedRequestsDoNotCount(t *testing.T) {
 func TestDecisionNeedsApprover(t *testing.T) {
 	w := newWorld()
 	r := pending(t, w)
-	if _, err := newSvc(w).Approve(context.Background(), r.ID, ""); code(err) != "VALIDATION_ERROR" {
+	if _, err := newSvc(w).Approve(context.Background(), r.ID, "", ""); code(err) != "VALIDATION_ERROR" {
 		t.Errorf("approve: %v", err)
 	}
 	if _, err := newSvc(w).Reject(context.Background(), r.ID, "", "not eligible"); code(err) != "VALIDATION_ERROR" {

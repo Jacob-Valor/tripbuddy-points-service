@@ -103,7 +103,7 @@ func TestApproveFlowOnPostgres(t *testing.T) {
 	if r.ID == "" || r.Status != adjust.StatusPending || !r.RequestedAt.Equal(at) {
 		t.Fatalf("request = %+v", r)
 	}
-	got, err := svc.Approve(ctx, r.ID, "staff-b")
+	got, err := svc.Approve(ctx, r.ID, "staff-b", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestAuditFailureRollsBackOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken := adjust.NewService(failingAudit{newRepo()}, adjust.Settings{ApprovalThreshold: 1000}, func() time.Time { return at })
-	if _, err := broken.Approve(ctx, r.ID, "staff-b"); err == nil {
+	if _, err := broken.Approve(ctx, r.ID, "staff-b", ""); err == nil {
 		t.Fatal("approve without audit succeeded")
 	}
 	if n := count(t, `SELECT count(*) FROM point_entries WHERE user_id = $1`, u); n != 0 {
@@ -176,7 +176,7 @@ func TestConcurrentApprovalsPostOneEntry(t *testing.T) {
 	errs := make(chan error, 8)
 	for i := range 8 {
 		wg.Go(func() {
-			_, err := svc.Approve(ctx, r.ID, fmt.Sprintf("staff-%d", i+2))
+			_, err := svc.Approve(ctx, r.ID, fmt.Sprintf("staff-%d", i+2), "")
 			errs <- err
 		})
 	}
@@ -304,7 +304,7 @@ func TestDecisionsOnClosedRequestsOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = servicesAt(adjust.RequestTTL).Approve(ctx, old.ID, "staff-b")
+	_, err = servicesAt(adjust.RequestTTL).Approve(ctx, old.ID, "staff-b", "")
 	if ae, ok := apperr.As(err); !ok || ae.Code != "ADJUSTMENT_EXPIRED" {
 		t.Fatalf("approve at 72 h: %v", err)
 	}
@@ -323,7 +323,7 @@ func TestDecisionsOnClosedRequestsOnPostgres(t *testing.T) {
 	if err != nil || got.Status != adjust.StatusWithdrawn {
 		t.Fatalf("withdraw: %+v %v", got, err)
 	}
-	if _, err := services().Approve(ctx, r.ID, "staff-b"); err == nil {
+	if _, err := services().Approve(ctx, r.ID, "staff-b", ""); err == nil {
 		t.Error("approving a withdrawn request succeeded")
 	}
 	if n := count(t, `SELECT count(*) FROM point_entries WHERE user_id = $1`, u); n != 0 {
@@ -377,7 +377,7 @@ func TestDecideRefusesDecidedRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	approved, err := svc.Approve(ctx, r.ID, "staff-b")
+	approved, err := svc.Approve(ctx, r.ID, "staff-b", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestApprovedEntryCarriesApprovalID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+	if _, err := svc.Approve(ctx, r.ID, "staff-b", ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, `SELECT count(*) FROM point_entries WHERE rule_key = $1 AND approval_id = $2`, "adjustment:"+r.ID, r.ID); n != 1 {
@@ -469,7 +469,7 @@ func TestLockTimeoutIsBusy(t *testing.T) {
 	}
 	svc := adjust.NewService(pgrepo.New(fast, ledger.NewService(ledgerpg.New(fast), nil, earn.Default, nil)),
 		adjust.Settings{ApprovalThreshold: 1000}, nil)
-	_, err = svc.Approve(ctx, r.ID, "staff-b")
+	_, err = svc.Approve(ctx, r.ID, "staff-b", "")
 	if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.Busy {
 		t.Fatalf("err = %v, want apperr.Busy", err)
 	}
@@ -499,7 +499,7 @@ func TestApprovedAdjustmentMovesInShadow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+	if _, err := svc.Approve(ctx, r.ID, "staff-b", ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, `SELECT count(*) FROM entry_moves m JOIN point_entries e ON e.id = m.entry_id
@@ -544,7 +544,7 @@ func TestApprovedDebitMovesEndSlice(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := slice()
-		if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+		if _, err := svc.Approve(ctx, r.ID, "staff-b", ""); err != nil {
 			t.Fatal(err)
 		}
 		if want := before + max(-amount, 0); slice() != want {
