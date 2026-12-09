@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/dashboard"
 )
@@ -281,5 +282,33 @@ func TestViteBuildLayoutMatchesHandler(t *testing.T) {
 		if !strings.Contains(c.text, c.want) {
 			t.Errorf("%s no longer contains %q: internal/dashboard serves assets/ as immutable and expects .br/.gz siblings", c.file, c.want)
 		}
+	}
+}
+
+// An identity that accepts the call and never answers is cut off at the deadline with the outage
+// answer, instead of holding the sign-in until the server's own timeout drops it.
+func TestSilentIdentityTimesOut(t *testing.T) {
+	release := make(chan struct{})
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer identity.Close()
+	defer close(release)
+	h, err := dashboard.NewHandler(files, cfg, identity.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = dashboard.WithIdentityTimeout(h, 100*time.Millisecond)
+	start := time.Now()
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader("{}")))
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("silent identity held the call %v", took)
+	}
+	if res.Code != http.StatusBadGateway || !strings.Contains(res.Body.String(), `"code":"IDENTITY_UNAVAILABLE"`) {
+		t.Errorf("silent identity = %d %s, want 502 IDENTITY_UNAVAILABLE", res.Code, res.Body.String())
 	}
 }

@@ -6,6 +6,7 @@ package dashboard
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,8 +34,9 @@ type RuntimeConfig struct {
 const (
 	cacheImmutable = "public, max-age=31536000, immutable"
 	cacheNo        = "no-cache"
-	// identityTimeout bounds the wait for identity's answer headers; maxIdentityBody caps a sign-in
-	// body (an email, a password or a code is a few hundred bytes).
+	// identityTimeout bounds a whole identity call (connect, answer, body), well inside the
+	// server's 30 s WriteTimeout so staff see the outage text; maxIdentityBody caps a sign-in body
+	// (an email, a password or a code is a few hundred bytes).
 	identityTimeout = 10 * time.Second
 	maxIdentityBody = 64 << 10
 )
@@ -54,6 +56,7 @@ type handler struct {
 	headers  map[string]string
 	config   []byte
 	identity http.Handler
+	timeout  time.Duration // identityTimeout; tests shorten it
 }
 
 // NewHandler serves files (the dist folder) and forwards identityPaths to identityURL. The CSP
@@ -78,7 +81,7 @@ func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handle
 		"Cross-Origin-Resource-Policy": "same-origin",
 		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=()",
 	}
-	return &handler{files: files, config: conf, identity: forward(u, own), headers: own}, nil
+	return &handler{files: files, config: conf, identity: forward(u, own), headers: own, timeout: identityTimeout}, nil
 }
 
 // forward sends a request to identity with the host's name and the caller's address chain. An
@@ -86,10 +89,7 @@ func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handle
 // sends no cookie and no query here, so none is passed on; identity's cookies and security headers
 // stay off this origin (own: the headers this host sets).
 func forward(identity *url.URL, own map[string]string) http.Handler {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = identityTimeout
 	return &httputil.ReverseProxy{
-		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(identity)
 			r.Out.URL.RawQuery = ""
@@ -126,7 +126,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-		h.identity.ServeHTTP(w, r)
+		ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
+		defer cancel()
+		h.identity.ServeHTTP(w, r.WithContext(ctx))
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

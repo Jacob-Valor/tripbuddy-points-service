@@ -39,7 +39,8 @@ bun run build && bun run budget`; compose stack + `make smoke` + `bun run e2e` (
 issue-approve.spec.ts step-up); `go test ./internal/dashboard/ -run TestForwardsSignInCallsToIdentity`.
 
 ## Changes after review (independent verdict on #69)
-- Forwarder: waits at most 10 s for identity's answer headers; reads a sign-in body whole up to
+- Forwarder: bounds the whole identity call (connect, answer, body) at 10 s, inside the server's
+  30 s WriteTimeout (`TestSilentIdentityTimesOut`); reads a sign-in body whole up to
   64 KiB first and refuses a larger one with 413 `REQUEST_TOO_LARGE` before identity sees it; drops
   the browser's `Cookie` and query; drops identity's `Set-Cookie` and its copies of this host's
   security headers; identity down answers 502 `IDENTITY_UNAVAILABLE` in the API envelope, shown as
