@@ -159,7 +159,8 @@ Each has a proposed default; the owner is named.
 12. **A line nobody reviews.** Default **[proposal]**: it stays pending, never expires, and joins the
     payout batch after it is approved. Owner: Finance.
 13. **Does `payout_ready` gate earning?** **Decided by the owner 2026-12-09: payout-only gate**
-    (Spec §5.1, `BuddyPoint_Spec_draft_16.md:247`, "Identity check before the first payout"). A
+    (Business #22, `BuddyPoint_RewardMechanism_draft_16.md:458` at tripbuddy-point ae8e7fc; Spec
+    §5.1, `BuddyPoint_Spec_draft_16.md:247`, "Identity check before the first payout"). A
     Founding Creator's month counts for the guarantee whether or not `payout_ready` is true in that
     month. The top-up is owed cash, and intent 0043's rule `not_payout_ready` holds it until the
     check passes. A Founding Creator verified on 3 January keeps the January guarantee. The

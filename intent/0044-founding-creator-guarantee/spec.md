@@ -127,8 +127,9 @@ below is a small dashboard PR on top of 0041; Part 2 follows 0043 and is built o
     (req. 18, the hold-release writer) carries this rule, and intent 0045 allows an approved
     release with entry NULL.
 
-### `payout_ready` gates payout, not the guarantee (owner decision 2026-12-09)
-Intent 0041 open question 3 is decided: **payout-only gate** (Spec §5.1,
+### `payout_ready` gates payout, not the guarantee (Business #22, owner decision 2026-12-09)
+Intent 0041 open question 3 is decided: **payout-only gate** (Business #22,
+`BuddyPoint_RewardMechanism_draft_16.md:458` at tripbuddy-point ae8e7fc; Spec §5.1,
 `BuddyPoint_Spec_draft_16.md:247`, "Identity check before the first payout"). For this intent:
 - A Founding Creator's month counts for the guarantee whether or not `payout_ready` is true on any
   day of it. `cmd/guarantee` never reads `payout_ready`, and no outcome depends on it.
