@@ -156,14 +156,15 @@ the schema before its own migration.
       - each download first cancels the open lines of creators held or banned since (cause
         `hold`).
       Every line left out counts on the "not in the file" side of the total check. The new hash
-      is stored, and the screen names each line left out. Lines already recorded `paid` stay in a
-      re-download, and the screen marks them "already paid: do not transfer again".
-    - **Bank check.** For each row the server reads the account number from identity. If the last
-      4 digits differ from the line's, that one line is cancelled (cause `bank_changed`, audit
-      `payout_line.cancelled`) and left out; it counts on the "not in the file" side and its
-      amount stays owed for a later batch. The rest of the file is sent **[proposal: the approver
-      approved that account; one changed account must not block every other creator in the
-      batch]**.
+      is stored, and the screen names each line left out. Lines already recorded `paid` are
+      written as recorded and marked "already paid: do not transfer again"; there is no `paid` →
+      `cancelled`.
+    - **Bank check, on `open` rows only.** For each `open` row the server reads the account
+      number from identity. If the last 4 digits differ from the line's, that one line is
+      cancelled (cause `bank_changed`, audit `payout_line.cancelled`) and left out; it counts on
+      the "not in the file" side and its amount stays owed for a later batch. The rest of the file
+      is sent **[proposal: the approver approved that account; one changed account must not block
+      every other creator in the batch]**. A `paid` row is never re-checked.
     - **Total check, from the file itself.** The server parses the bytes it is about to send:
       `file_gross_lak` = Σ `gross_lak` of the file rows, `file_net_lak` = Σ `net_lak`. It is a
       match when every row's `gross_lak` and `net_lak` equal its line's, and `file_gross_lak` + Σ
@@ -350,10 +351,12 @@ the schema before its own migration.
   the staff routes; `payout/pgrepo` (sqlc `payoutdb`, `db/queries/payout.sql`) inserts `payout`
   rows (its only `creator_earnings` kind) and writes its own tables. It calls
   `creator/pgrepo.LockCreator` (adapter → adapter is allowed) and `creator.Deadline` (req. 2).
-  The `user.banned` and `user.unbanned` handlers reach holds through a port `ledger.BanHolds`.
-  `cmd/api` passes `ledgerpg.New` a factory `func(pgx.Tx) ledger.BanHolds`, implemented by
-  `payout/pgrepo`; the ledger's transaction repo calls it with its own `pgx.Tx`, so the port runs
-  in the event transaction. `ledger/pgrepo` never imports `payout`: `TestForbiddenEdges` checks
+  The `user.banned` and `user.unbanned` handlers reach holds through a port `ledger.BanHolds`,
+  whose methods use builtin types only (as `Switches` does), so `payout/pgrepo` does not import
+  `ledger`. `cmd/api` wraps the `payout/pgrepo` constructor in a closure and passes it to
+  `ledgerpg.New` as the factory `func(pgx.Tx) ledger.BanHolds`; the ledger's transaction repo
+  calls it with its own `pgx.Tx`, so the port runs in the event transaction. `ledger/pgrepo`
+  never imports `payout`: `TestForbiddenEdges` checks
   edges transitively (`internal/arch_test.go:78-80`), and `payout/pgrepo` writes audit rows,
   which the existing row ledger ↛ audit forbids (`internal/arch_test.go:122`). The 0b edge table
   shared by 0041-0046, copied verbatim
