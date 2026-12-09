@@ -1,10 +1,10 @@
 # Intent: Who earns creator cash, and from when (step 0b, creator eligibility)
 Author: points service (Paper Plane), from the owner's decisions of 2026-12-09 on step 0b "Creators:
 cash, not points". Origin: idea (Business §6.1, Spec §5.1, decision C1). Record: none. Status:
-draft.
+draft. Spec source: `tripbuddy-point` `origin/main` `ae8e7fc` (draft 16, with decision #22).
 
 ## Problem
-Creators earn cash in LAK, never points (Decisions C1, decided 2026-11-27, `Decisions.md:150`;
+Creators earn cash in LAK, never points (Decisions C1, decided 2026-11-27, `Decisions.md:151`;
 Spec §5.1 `BuddyPoint_Spec_draft_16.md:238-240`). The points service has the cash ledger
 (`creator_earnings`, `db/migrations/00014_spend_and_creator_cash.sql:209-229`) and the old-wallet
 migration writes opening cash rows into it (`internal/ledger/migration.go`, intent 0025). Nothing
@@ -26,9 +26,11 @@ The rules (Business §6.1, `BuddyPoint_RewardMechanism_draft_16.md:216-227`):
   are recalculated on the first day of each quarter from the previous month. Each creator's own
   numbers are checked at every month close; passing → eligible from the next day, failing → new
   content stops earning from the next day" (`:223`; Spec A `:422`; HowItWorks `:69`).
-- **All creators**: "18+, verified identity, bank account in their own name, Creator Terms
-  accepted. Falling below the target stops new content from earning; content already earning
-  continues to its day 60" (`:227`; Spec §3.3 `:206`).
+- **All creators**: "Before the first payout every creator must be 18+, have a verified identity
+  and a bank account in their own name, and have accepted the Creator Terms (`payout_ready`).
+  This gates payout only, not earning (#22, owner 2026-12-09): creators earn from day 1 and owed
+  cash is held until the check passes. Falling below the target stops new content from earning;
+  content already earning continues to its day 60" (`:227`; Spec §3.3 `:206`, §5.1 `:247`).
 
 The facts behind these rules live in two other systems, neither of which tells points anything
 today:
@@ -55,7 +57,7 @@ today:
   content posted by this user on this day earn, and on what basis (founding or target)". 0042 asks
   this once per post, for the Lao day the post was published; a post that may earn keeps earning to
   its day 60 whatever happens later (Business §6.1 `:227`). `payout_ready` does not gate earning
-  (owner decision 2026-12-09, payout-only); it gates payout (0043).
+  (Business #22, `BuddyPoint_RewardMechanism_draft_16.md:458`); it gates payout (0043).
 - **Points keeps the record.** Every snapshot is kept for good (finance and disputes need to see
   why a post did or did not earn). One row per creator holds the latest state and the first time
   the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0043, 0045 and 0046
@@ -103,7 +105,7 @@ today:
 - No personal data in the event or in points: no name, date of birth, ID number or bank account.
   Only booleans, dates of the creator windows and counts.
 - Committed migrations are never edited: the tables come in a new migration.
-- Legal (Business §11.1 `:465-467`): creator cash as e-money, creator KYC, tax all block 0b; this
+- Legal (Business §11.1 `:466-468`): creator cash as e-money, creator KYC, tax all block 0b; this
   intent records eligibility only and pays nothing.
 - Phase: one launch 17–23 Dec 2026 (Business `:60`). Written after the launch freeze; code after
   the owner accepts this intent. Needs the identity and backend producers before anything earns.
@@ -131,12 +133,13 @@ Each has a proposed default the spec uses until someone decides.
    backend computes both the quarterly targets and each creator's numbers, and records the result
    in identity (`account_roles` role `creator`, source `target_met`; identity's
    `granted_by = 'points'` comment changes to the backend). Points only stores what it receives.
-3. **Does earning need the identity check, or only payout.** **Decided by the owner 2026-12-09:
-   payout-only** (Spec §5.1 `:247`: "Identity check before the first payout"; flow 39 carries
-   unverified amounts over). Earning ignores `payout_ready`; cash accrues, and 0043's rule
-   `not_payout_ready` holds it until the check passes; 0046 reads `payout_ready_first_at`. It was
-   a question because Business §6.1 lists verified identity for all creators (`:227`) and Spec
-   §3.3 gates "Creator earnings: 18+" (`BuddyPoint_Spec_draft_16.md:206`).
+3. **Does earning need the identity check, or only payout.** **Decided: Business #22** (owner
+   2026-12-09, `BuddyPoint_RewardMechanism_draft_16.md:458`): the check gates payout only.
+   Earning ignores `payout_ready`; cash accrues, and 0043's rule `not_payout_ready` holds it until
+   the check passes; 0046 reads `payout_ready_first_at`. Business §6.1 `:227`, Spec §3.3 `:206`
+   and §5.1 `:247` now say the same. It was a question because, before #22, §6.1 listed verified
+   identity under "Who can earn" and §3.3 said "Creator earnings: 18+" (`tripbuddy-point`
+   `30587ae`).
 4. **The value of `CREATOR_LAUNCH_DAY`** (product owner). Definition decided across the 0b
    intents: the later of the 0b switch-on in production and identity's `creator_payout` KYC and
    Creator Terms go-live. Planned value: 2026-12-17, the first launch day (Business `:60`)

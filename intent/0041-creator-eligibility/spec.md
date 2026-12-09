@@ -2,9 +2,9 @@
 Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6: this change writes no
 money, the rules are checked below); intents 0017 and 0018 (per-user version guard, the
 `user.earning_changed` pattern); `docs/events.md` §3–§6. Sources and short names as in intent.md
-(`docs/spec-source.md`, draft 16). A value in [brackets] is a setting from the product spec; a
-value marked **[proposal]** is not in the spec and says why it was chosen; each one is also an
-open question in intent.md.
+(`docs/spec-source.md`, draft 16 at `tripbuddy-point` `origin/main` `ae8e7fc`, with decision #22).
+A value in [brackets] is a setting from the product spec; a value marked **[proposal]** is not in
+the spec and says why it was chosen; each one is also an open question in intent.md.
 
 Contract with the other 0b intents: 0042 (pay from views) calls the rule of req. 7 with the Lao day
 of `posted_at`; 0043 (payout) reads `creators.payout_ready`; 0044 (Founding Creator guarantee)
@@ -115,14 +115,13 @@ creator cash requests; ledger (0046) the one-off return.
    `not_creator`).
    - `Basis` = `founding` when `founding_from` ≤ d ≤ `founding_until`; else `target` when `target`
      is not null and `met`; else `none`.
-   - `Eligible` = `Basis` ≠ `none`. **`payout_ready` does not gate earning: decided by the owner
-     2026-12-09, payout-only** (Spec §5.1 `:247`: "Identity check before the first payout"; flow
-     39, `BuddyPoint_Sequences_draft_16.md:2250-2252`, carries an unverified creator's amount
-     over). Cash accrues whatever `payout_ready` says; `payout_ready` is read only by 0043 (rule
-     `not_payout_ready` holds the cash until it passes) and 0046 (`payout_ready_first_at`). It
-     was a question because Business §6.1 `:227` lists "All creators: 18+, verified identity,
-     bank account in their own name, Creator Terms accepted" under "Who can earn" and Spec §3.3
-     `:206` says "Creator earnings: 18+".
+   - `Eligible` = `Basis` ≠ `none`. **`payout_ready` does not gate earning: Business #22** (owner
+     2026-12-09, `BuddyPoint_RewardMechanism_draft_16.md:458`; Business §6.1 `:227`, Spec §3.3
+     `:206` and §5.1 `:247` now say the same: "creators earn from day 1 and owed cash is held
+     until the check passes"). `payout_ready` is read only by 0043 (rule `not_payout_ready` holds
+     the cash until it passes) and 0046 (`payout_ready_first_at`). It was a question because,
+     before #22, §6.1 `:227` listed verified identity under "Who can earn" and §3.3 `:206` said
+     "Creator earnings: 18+" (`tripbuddy-point` `30587ae`).
    - A Founding Creator needs no target (Business `:222`): `target` is ignored inside the window.
 8. Use by intent 0042: the post's creator eligibility is `EligibleOn` for the Lao day of its
    `posted_at`, decided once per post; a post allowed on that day earns to its day 60 whatever
@@ -308,11 +307,10 @@ creator cash requests; ledger (0046) the one-off return.
   in the history with its `event_id`.
 
 ## Areas of concern
-- **Cash accrues before the identity check** (owner decision 2026-12-09, payout-only; req. 7).
-  Creators who never pass the check still have cash owed in `creator_earnings`; 0043 holds it
-  (`not_payout_ready`) and 0046 decides what happens to migrated cash. Business §6.1 `:227` and
-  Spec §3.3 `:206` read as an earning gate; the spec text should follow the decision. Owner:
-  product owner + Legal (KYC, Business §11.1 `:466`).
+- **Cash accrues before the identity check** (Business #22, `:458`; req. 7). Creators who never
+  pass the check still have cash owed in `creator_earnings`; 0043 holds it (`not_payout_ready`)
+  and 0046 decides what happens to migrated cash. Owner: product owner + Legal (KYC, Business
+  §11.1 `:467`).
 - **Two systems must build first.** Nothing earns until identity has the `creator_payout` level,
   the Creator Terms consent, the producer and a signed HTTP relay to points (it publishes only to
   Redis `idn:events` today), and the backend has the month-close check. Owner: identity lead,
@@ -338,15 +336,15 @@ creator cash requests; ledger (0046) the one-off return.
 - **T41** (owner 2026-11-27): a creator can never also be a vendor or sponsor member; identity's
   trigger enforces it (`00007:28-48`). Points does not cross-check `earn_eligibility` for cash.
   Owner: identity lead.
-- **Legal** (Business §11.1 `:465-467`): e-money status of creator cash, creator KYC and tax block
+- **Legal** (Business §11.1 `:466-468`): e-money status of creator cash, creator KYC and tax block
   0b. Nothing here pays. Owner: Legal + Finance.
 
 ## Open questions carried from intent.md
 1. Sender of the event: identity (default) or backend. Tech lead + identity lead + backend lead.
 2. Who computes the targets and where the result is stored: backend computes, identity stores
    (default). Tech lead + backend lead.
-3. Identity check gates earning or only payout: **decided by the owner 2026-12-09: payout-only**
-   (Spec §5.1 `:247`). It was a question because of Business §6.1 `:227` and Spec §3.3 `:206`.
+3. Identity check gates earning or only payout: **decided, Business #22** (owner 2026-12-09,
+   `:458`): payout only. Business §6.1 `:227`, Spec §3.3 `:206` and §5.1 `:247` now say the same.
 4. The value of `CREATOR_LAUNCH_DAY` (planned 2026-12-17). Product owner.
 5. Views target counts Reel views only (default) or photo clicks too. BD (decision #4).
 6. Followers counted at the check, phone verified then (default). BD.
