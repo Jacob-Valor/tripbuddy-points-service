@@ -89,7 +89,7 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
    |---|---|---|---|---|
    | `adjustment` | disputes (this intent), other corrections | ≠ 0 | one `adjustment` row | `adjustment:<request id>` |
    | `fraud_deduction` | fraud found later (0043) | < 0 (00014:232) | one `fraud_deduction` row | `fraud_deduction:<request id>` |
-   | `hold_release` | budget hold (0042) | the hold's `amount_lak` | one `hold_release` row (kind from 0042's migration) | `hold_release:<hold_id>` |
+   | `hold_release` | budget hold (0042) | the hold's `amount_lak` H | one `hold_release` row (kind from 0042's migration), netted by 0044 (req. 10) | `hold_release:<hold_id>` |
    | `cancel_hold` | budget hold (0042) | the hold's `amount_lak` (shown, never paid) | **no money row** | none |
 
    `hold_id` (FK to 0042's `creator_budget_holds.id`) is set exactly for `hold_release` and
@@ -113,8 +113,9 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
      transaction.
    - With `hold_id`: the hold must exist for the same `user_id` (422 `VALIDATION_ERROR`), have no
      `approved` request (409 `HOLD_DECIDED`) and no `pending` one (409 `HOLD_PENDING`). The server
-     sets `amount` to the hold's `amount_lak`; a body `amount` that differs is 422. The whole hold
-     is decided, never part of it (0042).
+     sets `amount` to the hold's `amount_lak` H; a body `amount` that differs is 422. The whole hold
+     is decided, never part of it (0042). The request keeps H even when the release is netted
+     (req. 10 step 4).
    - The `reason` of `adjustment`, `fraud_deduction` and `hold_release` is shown to the creator
      (Spec :308: "the user's History shows the reason only"). The dashboard says so next to the
      field.
@@ -131,8 +132,14 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     3. lock the linked dispute, if any;
     4. unless `cancel_hold`: insert the `creator_earnings` row through `creatorcash/pgrepo`'s
        insert (0042): `kind` = `creator_kind`, `amount_lak` = `amount`, key as in req. 8,
-       `approval_id` = request id, `reason` = the request's reason, `created_by` = the approver;
-    5. store the request `approved`, with `creator_entry_id` (NULL for `cancel_hold`);
+       `approval_id` = request id, `reason` = the request's reason, `created_by` = the approver.
+       For `hold_release` the `creatorcash` writer applies 0044's netting (0044 req. 13, 0042
+       req. 18, **[proposal]** of 0044): when month M of the hold has an approved Founding
+       Creator guarantee line with top-up T, it writes H − min(H, T), and writes **no row** when
+       that is 0. While M's guarantee line is pending it refuses: 409 `GUARANTEE_PENDING`, nothing
+       written, the request stays `pending`;
+    5. store the request `approved`, with `creator_entry_id` (NULL for `cancel_hold` and for a
+       `hold_release` netted to 0);
     6. store the linked dispute `corrected` (`resolved_by` = approver, `resolved_at` = now,
        `resolution_reason` = the request's reason);
     7. write the audit rows (`adjustment.approved`, `creator_dispute.corrected`).
@@ -218,9 +225,12 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
       NULL))`,
       `CHECK (creator_kind NOT IN ('hold_release', 'cancel_hold') OR amount > 0)`.
     - `adjustment_entry` (00007:21) redefined. Approved means an entry, except an approved
-      `cancel_hold`, which has none:
-      `(status = 'approved' AND creator_kind IS DISTINCT FROM 'cancel_hold') =
-      (entry_id IS NOT NULL OR creator_entry_id IS NOT NULL)`,
+      `cancel_hold`, which never has one, and an approved `hold_release`, which has none when 0044's
+      netting leaves 0 (req. 10 step 4):
+      `NOT (status = 'approved' AND COALESCE(creator_kind NOT IN ('cancel_hold', 'hold_release'),
+      true)) OR entry_id IS NOT NULL OR creator_entry_id IS NOT NULL`,
+      `status = 'approved' OR (entry_id IS NULL AND creator_entry_id IS NULL)`,
+      `creator_kind IS DISTINCT FROM 'cancel_hold' OR creator_entry_id IS NULL`,
       `entry_id IS NULL OR target = 'wallet'`,
       `creator_entry_id IS NULL OR target = 'creator_cash'`.
     - Unique index on `hold_id WHERE status IN ('pending', 'approved')`: a hold has at most one
@@ -229,7 +239,8 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     (00018:1-3): every `creator_earnings` row of kind `adjustment`, `fraud_deduction` or
     `hold_release` with no `adjustment_requests` row where `target = 'creator_cash'`, `status =
     'approved'`, `creator_entry_id` = the row's id, `id::text` = its `approval_id`, the same
-    `user_id`, `creator_kind` and `amount`, and `decided_by <> requested_by`.
+    `user_id` and `creator_kind`, the same `amount` (for `hold_release`: the row's amount is
+    between 1 and the request's H, because of the netting), and `decided_by <> requested_by`.
 - **Grants** (`db/roles.sql`):
   - `points_admin`: SELECT, INSERT on `creator_disputes`, UPDATE (`answered_by`, `answered_at`,
     `status`, `adjustment_request_id`, `resolved_by`, `resolved_at`, `resolution_reason`). It
@@ -258,7 +269,8 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     money bug, the existing meaning).
 - **Contract**: `contracts/http/admin.openapi.json` adds the dispute paths, the `CreatorDispute`
   schema, the new error codes (`DISPUTE_OPEN`, `DISPUTE_CLOSED`, `CORRECTION_PENDING`,
-  `HOLD_DECIDED`, `HOLD_PENDING`) and the request fields; `make openapi`.
+  `HOLD_DECIDED`, `HOLD_PENDING`, and `GUARANTEE_PENDING` on approve) and the request fields;
+  `make openapi`.
 - **Events**: none. The backend sends nothing new.
 - **Kill switches**: none new **[proposal]**: a dispute and a creator cash request pay nothing by
   themselves; money leaves only through a payout batch, which `payout.all` stops (0043).
