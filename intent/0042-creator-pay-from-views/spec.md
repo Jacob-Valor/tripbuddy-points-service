@@ -258,16 +258,29 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
         different `bp.approve` approver, step-up, [72 h] expiry, withdraw, `SAME_APPROVER` and
         `SELF_ADJUSTMENT`. The `creators` row is locked first (M5).
     - A hold is **open** while no approved request with its `hold_id` exists.
-    - An approved `hold_release` writes one `creator_earnings` row, through `creatorcash/pgrepo`'s
-      insert query (edge `adjust → creatorcash`):
-      - kind `hold_release`, `amount_lak` = the whole hold (> 0);
+    - An approved `hold_release` writes at most one `creator_earnings` row, through
+      `creatorcash/pgrepo`'s hold-release writer (edge `adjust → creatorcash`):
+      - kind `hold_release`, `amount_lak` = the netted amount below (> 0 when written);
       - `approval_id` = the request id, a reason of ≥ 5 characters;
       - key `hold_release:<hold_id>`.
 
       Payout pays it like any owed row. The unique key lets a hold be released at most once
       **[proposal: a new kind rather than `adjustment`, whose key is free]**.
+    - The netting comes from intent 0044 (req. 13) and lives in the same writer, so a creator is
+      not paid twice for one month:
+      - The writer works from the hold H of month M and an approved guarantee line for M with
+        top-up T.
+      - With such a line, the release pays H − min(H, T).
+      - Without a line, it pays H.
+      - When the netted amount is 0, no money row is written. The request is still approved as
+        the release decision, with no entry. 0045 allows this as it does for `cancel_hold`.
+      - While M's guarantee line is pending, the release is refused with 409
+        `GUARANTEE_PENDING`.
+
+      This order is 0044's **[proposal]**.
     - An approved `cancel_hold` writes no money row.
-    - A hold is released or cancelled whole, never in part **[proposal]**.
+    - A hold is released or cancelled whole, never in part **[proposal]**. Only the netting
+      above lowers what a release pays.
 
 ### Read routes
 19. App route `GET /api/v1/creator-cash/months/{YYYY-MM}` (Bearer JWT, user = `sub`)
