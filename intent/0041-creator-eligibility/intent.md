@@ -36,13 +36,13 @@ today:
   approver for invites (`architecture/identity-schema/00005_roles_orgs.sql:13-33`); KYC level
   `creator_payout`, 18+, "name matches the bank account", verified only by a person
   (`00006_launch_fixes.sql:24-31,51`); consent `creator_terms` (`00006:80-82`). The built
-  identity (`tripbuddy-auth/internal/auth/kyc.go:67-70,190-196`, local checkout) has only KYC
+  identity (`tripbuddy-auth/internal/auth/kyc.go:67-70,190-196`, same on
+  `origin/feature/identity-service`) has only KYC
   `level_1` and `level_2`.
-- **Backend** (local checkout, branch `fix/request-id-propagation`): followers (`social_follows`,
-  `app/db/models/social.py:208-215`), phone verification (`users.phone_number_verified`,
-  `app/db/models/user.py:65`), the creator program (`users.creator_status`: NONE, PENDING,
-  APPROVED, REJECTED, SUSPENDED, `user.py:71`), and from 0042 the qualified views (owner,
-  2026-12-09: the backend qualifies views).
+- **Backend** (`origin/develop`): followers (`social_follows`, `app/db/models/social.py:208-215`),
+  phone verification (`users.phone_number_verified`, `app/db/models/user.py:66`), the creator
+  program (`users.creator_status`: NONE, PENDING, APPROVED, REJECTED, SUSPENDED, `user.py:72`),
+  and from 0042 the qualified views (owner, 2026-12-09: the backend qualifies views).
 
 ## Proposed outcome
 - **One event tells points each creator's state.** Points learns eligibility from a new signed
@@ -57,14 +57,24 @@ today:
   its day 60 whatever happens later (Business §6.1 `:227`).
 - **Points keeps the record.** Every snapshot is kept for good (finance and disputes need to see
   why a post did or did not earn). One row per creator holds the latest state and the first time
-  the creator was `payout_ready`, never cleared. 0043 and 0046 lock this row.
+  the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0043, 0045 and 0046
+  lock this row before anything else.
+- **One launch day for all of 0b.** A points setting `CREATOR_LAUNCH_DAY` (a Lao date, no default)
+  is the "Phase 0b launch" of Business §6.1 (`:222`) and §6.3 (`:245`): the later of the day 0b is
+  switched on in production and the day identity's `creator_payout` KYC and Creator Terms consent
+  go live. Planned 2026-12-17 **[proposal]**. 0043, 0044 and 0046 use this one setting and its
+  6-month deadline; nothing else defines the launch day.
 - **Staff see it.** The points dashboard gets a read-only creators list and creator page: basis
   and eligibility today, Founding window, last target check (followers and views against their
   targets), `payout_ready` and its first date, and the history of changes.
 - **Others compute, points pays** [proposal]: the backend computes the targets and each creator's
   numbers at the month close (it owns followers, qualified views and monthly users); identity
-  holds the roles, KYC and consents and sends the event (it already sends `user.earning_changed`
-  with the same version counter). Points never computes followers or views itself.
+  holds the roles, KYC and consents and sends the event. Identity's design already has the
+  pattern (`user.earning_changed`, `00007_earn_eligibility.sql:52-82`, transport ID22), but it is
+  not built: the built identity has no `earning_changed` producer and publishes its outbox to the
+  Redis stream `idn:events` (`tripbuddy-auth` `origin/feature/identity-service`,
+  `internal/events/envelope.go:1,12`), not to points' signed HTTP endpoint. Points never computes
+  followers or views itself.
 
 ## Affected users and systems
 - Creators: whether their new content earns cash, from which day; Founding Creators from their
@@ -72,9 +82,11 @@ today:
 - Finance and BD: the creators list and page in the points dashboard (read-only).
 - Identity (**new producer work**): a creator eligibility view over `account_roles`,
   `kyc_requests` (`creator_payout`) and `consents` (`creator_terms`); the outbox row on every
-  change, with `accounts.status_version` bumped (as `00007_earn_eligibility.sql` does for
-  `user.earning_changed`); the `creator_payout` KYC level and Creator Terms consent built; an
-  identity call the backend uses to record each month-close target result.
+  change, with `accounts.status_version` bumped (as the design `00007_earn_eligibility.sql` does
+  for `user.earning_changed`); delivery of those rows to `POST /internal/v1/events` over the
+  signed HTTP relay (today it publishes only to Redis `idn:events`); the `creator_payout` KYC level
+  and Creator Terms consent built; an identity call the backend uses to record each month-close
+  target result; the same `CREATOR_LAUNCH_DAY` value for `founding_from`.
 - tripbuddy-backend (**new work**): the quarterly targets and the month-close check per creator,
   sent to identity (data shape in spec.md).
 - This service: event handler, a new migration (two tables), a pure rule, two staff routes, the
@@ -94,11 +106,13 @@ today:
   intent records eligibility only and pays nothing.
 - Phase: one launch 17–23 Dec 2026 (Business `:60`). Written after the launch freeze; code after
   the owner accepts this intent. Needs the identity and backend producers before anything earns.
+- Build order of the 0b intents: 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each takes the next free
+  migration number at build time, renumbers on rebase and runs `make check` after every rebase.
 
 ## Out of scope
 - Paying views and clicks (0042), payout batches and the bank account (0043), the Founding Creator
   guarantee (0044), disputes (0045), migrated creator cash and its conversion back to points (0046).
-- Holding creator cash on a ban (Spec §3.2 `:194-197`): eligibility does not change on a ban; the
+- Holding creator cash on a ban (Spec §3.2 `:194-198`): eligibility does not change on a ban; the
   hold belongs to payout (0043).
 - The identity and backend producers themselves (other repos; this intent states what points
   needs from them).
@@ -109,18 +123,27 @@ today:
 ## Open questions
 Each has a proposed default the spec uses until someone decides.
 1. **Who sends the event** (tech lead + identity lead + backend lead). Default: identity, because it
-   holds roles, KYC and consents and already sends `user.earning_changed` with the per-user version.
-   Alternative: the backend sends it and asks identity for KYC and consents.
+   holds roles, KYC and consents and its design already has `user.earning_changed` with the
+   per-user version (not built; see "Proposed outcome"). Alternative: the backend sends it and
+   asks identity for KYC and consents.
 2. **Who computes the targets and stores the result** (tech lead + backend lead). Default: the
    backend computes both the quarterly targets and each creator's numbers, and records the result
    in identity (`account_roles` role `creator`, source `target_met`; identity's
    `granted_by = 'points'` comment changes to the backend). Points only stores what it receives.
-3. **Does earning need the identity check, or only payout** (product owner + Legal). Business §6.1
-   lists verified identity for all creators; Spec §5.1 says "Identity check before the first
-   payout" and flow 39 carries unverified amounts over. Default: Business §6.1 as written: no new
-   content earns until `payout_ready` is true.
-4. **The 0b launch day** for "later of Phase 0b launch or invite date" (product owner). Default:
-   2026-12-17, the first launch day (Business `:60`).
+3. **Does earning need the identity check, or only payout** (product owner + Legal; still open,
+   Main asks the owner). Business §6.1 lists verified identity for all creators (`:227`) and Spec
+   §3.3 gates "Creator earnings: 18+" (`BuddyPoint_Spec_draft_16.md:206`); Spec §5.1 says "Identity
+   check before the first payout" (`:247`) and flow 39 carries unverified amounts over. Both
+   outcomes:
+   - **(A) Earning gate** (the spec's default): no new content earns until `payout_ready` is true.
+     A post made before the check passes never earns; a Founding Creator verified on 3 January
+     loses that month's guarantee (0044).
+   - **(B) Payout-only gate** (Spec §5.1 `:247`): eligibility ignores `payout_ready`; cash accrues,
+     and 0043's rule `not_payout_ready` holds the money until the check passes.
+4. **The value of `CREATOR_LAUNCH_DAY`** (product owner). Definition decided across the 0b
+   intents: the later of the 0b switch-on in production and identity's `creator_payout` KYC and
+   Creator Terms go-live. Planned value: 2026-12-17, the first launch day (Business `:60`)
+   **[proposal]**.
 5. **Which views count for the views target** (BD, decision #4 open). Default: Reel qualified views
    only, as written ("qualified views"); photo clicks do not count. A photo-only creator can then
    qualify only as a Founding Creator.
@@ -139,6 +162,9 @@ Each has a proposed default the spec uses until someone decides.
 10. **Content made in a Founding window or while `payout_ready`, after it ends** (product owner).
     Default: like a failed target, a post that was allowed to earn on its publication day earns to
     its day 60.
+11. **Is passing the basics once enough** (product owner; 0046 open question 2). Default:
+    `payout_ready_first_at` is never cleared or moved later **[proposal]**, so a creator who was
+    once `payout_ready` counts as qualified for 0046 even if the flag turns false later.
 
 Acceptance: the product owner merges this PR. The spec is in the same PR so 0042–0046 can cite its
 contract; it is a money-adjacent change, so the tech lead reviews it.
