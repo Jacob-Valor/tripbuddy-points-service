@@ -62,7 +62,8 @@ migration number at build time, renumbers on rebase, and runs `make check` after
      req. 13): the cash is held, for example for fraud review, and points spendable at once would
      defeat the hold. `points_app` has SELECT on that table (0043 spec, Grants, in
      `db/roles.sql`);
-   - they have no open payout line (0043's batch, pending or approved, transfer not recorded);
+   - they have no open payout line (0043's batch, pending or approved, transfer not recorded; read
+     from `creator_payout_lines`);
    - the amount of req. 6 is above 0.
 
    `earn_eligibility.can_earn = false` does not stop a return **[proposal]**: the user gets back
@@ -181,8 +182,9 @@ migration number at build time, renumbers on rebase, and runs `make check` after
   `points_report` gets SELECT on it (finance). `points_app` already has INSERT on
   `creator_earnings` (`db/roles.sql:139`), on the ledger, and SELECT, INSERT, UPDATE on
   `user_status` (`db/roles.sql:35`, which covers 0043's new `deleted_at` column). It relies on
-  0041's `db/roles.sql` grants on `creators` (req. 4) and 0043's SELECT on
-  `creator_payout_holds`.
+  0041's `db/roles.sql` grants on `creators` (req. 4) and on 0043's `db/roles.sql` SELECT grants
+  to `points_app` on `creator_payout_holds` (open holds) and `creator_payout_lines` (open payout
+  lines, req. 5) (0043 spec, Grants).
 - **Code** (tech lead decides, intent.md question 9; proposed): the ledger module, next to
   `Migrator` (`internal/ledger/migration.go`). It has a pure `PlanReturn(migrationLAK, balanceLAK)
   (returnedLAK, points)` with table tests, and `Returner.Run(ctx, opts{LaunchDay, Apply})`. It
