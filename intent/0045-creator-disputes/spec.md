@@ -38,7 +38,9 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
    - `resolve_due`: 00:00 on the 25th of M+1, before the payment day (SLA :167); for a `late`
      dispute, 00:00 on the 25th of the month after the Lao month of `received_at` **[proposal]**:
      the next payment it can still reach.
-   - `overdue`: `first_answer_due` passed with no first answer, or `resolve_due` passed while
+   - `first_answer_at`: `answered_at`, or `resolved_at` when no answer was marked (closing a
+     dispute answers it).
+   - `overdue`: `first_answer_due` passed with no `first_answer_at`, or `resolve_due` passed while
      `open`.
    - `pay_by` (only when `corrected`): for an on-time dispute, the later of the end of the 25th of
      M+1 and 18:00 on the second working day after the correction's approval (SLA :266, late
@@ -49,8 +51,7 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
    `DISPUTE_CLOSED` when the dispute is not `open`.
 5. `POST /api/v1/admin/creator-disputes/{id}/no-change` (`bp.adjust`, body `reason`, 5+
    characters) closes it as `no_change`. 409 `DISPUTE_CLOSED` when not `open`; 409
-   `CORRECTION_PENDING` while its linked request is `pending`. If no first answer was recorded,
-   `answered_at` = `resolved_at`.
+   `CORRECTION_PENDING` while its linked request is `pending`.
 6. `GET /api/v1/admin/creator-disputes` (`bp.read`): filters `status`, `period_month`, `user_id`,
    `overdue=true`; newest `received_at` first; `limit` as the adjustments list (50, max 200).
    `GET /api/v1/admin/creator-disputes/{id}` (`bp.read`) adds the creator's statement for M (req.
@@ -93,7 +94,9 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
     A unique violation on `idempotency_key` means already applied: return the stored request.
 11. Reject, withdraw and expiry are unchanged. They write nothing to the dispute. A dispute whose
     linked request is no longer `pending` and not `approved` is `open` again for a new decision; the
-    dispute shows the linked request's status, so the two never disagree.
+    dispute shows the linked request's status, so the two never disagree. Expiry is lazy today
+    (`internal/adjust/adjust.go:222-249`), so every dispute read and the `CORRECTION_PENDING` check
+    expire stale requests first, as the adjustments list does.
 12. `GET /api/v1/admin/adjustments` gains a `target` filter and returns `target`, `creator_kind`,
     `creator_entry_id`. `GET /api/v1/admin/me` `settings` gains `creator_max_amount_lak`.
 
@@ -137,7 +140,7 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
       `adjustment_request_id uuid NULL REFERENCES adjustment_requests (id)`, `resolved_by text
       NULL`, `resolved_at timestamptz NULL`, `resolution_reason text NULL`.
     - `CHECK ((status = 'open') = (resolved_at IS NULL AND resolved_by IS NULL AND
-      resolution_reason IS NULL))`, `CHECK (status = 'open' OR answered_at IS NOT NULL)`,
+      resolution_reason IS NULL))`,
       `CHECK (status <> 'corrected' OR adjustment_request_id IS NOT NULL)`,
       `CHECK (resolution_reason IS NULL OR char_length(btrim(resolution_reason)) >= 5)`.
     - `UNIQUE (user_id, period_month) WHERE status = 'open'` (partial unique index, req. 2);
