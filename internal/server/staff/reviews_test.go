@@ -33,10 +33,11 @@ func (r *reviewsFake) Reviews(_ context.Context, f ledger.ReviewFilter) ([]ledge
 }
 
 func (r *reviewsFake) ReviewByID(_ context.Context, id string) (ledger.Review, error) {
-	if id != "r1" {
+	author, ok := map[string]string{"r1": "u1", "r-own": "u-own", "r-sub": "staff-b"}[id]
+	if !ok {
 		return ledger.Review{}, apperr.New(apperr.NotFound, ledger.CodeReviewNotFound, "Review not found")
 	}
-	return ledger.Review{ReviewID: "r1", Status: ledger.ReviewApproved}, nil
+	return ledger.Review{ReviewID: id, UserID: author, Status: ledger.ReviewApproved}, nil
 }
 
 func (r *reviewsFake) ReviewPaused(context.Context) (bool, error) { return false, nil }
@@ -57,8 +58,9 @@ func (r *reviewsFake) Audit(_ context.Context, e audit.Entry) error {
 	return nil
 }
 
-// TestReviewQueueRoutes: bp.read lists and reads; bp.adjust decides, as the token's subject, with
-// an audit row; a rejection needs a reason; errors keep their codes.
+// TestReviewQueueRoutes: bp.read lists and reads; bp.adjust with a fresh sign-in decides, as the
+// token's subject, with an audit row, never on their own review; a rejection needs a reason;
+// errors keep their codes.
 func TestReviewQueueRoutes(t *testing.T) {
 	f := &fake{reviews: &reviewsFake{}}
 	h := newRouter(f)
@@ -80,31 +82,47 @@ func TestReviewQueueRoutes(t *testing.T) {
 	if code, _ := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/approve", "reader", ""); code != http.StatusForbidden {
 		t.Errorf("approve as reader: %d", code)
 	}
-	if code, env := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/approve", "adjuster", ""); code != http.StatusOK ||
+	// Step-up, as every staff approve and reject: bp.adjust without a fresh sign-in is refused.
+	for _, path := range []string{"/api/v1/admin/reviews/r1/approve", "/api/v1/admin/reviews/r1/reject"} {
+		if code, env := call(t, h, http.MethodPost, path, "adjuster", `{"reason":"copied text"}`); code != http.StatusForbidden ||
+			errCode(env) != "STEP_UP_REQUIRED" {
+			t.Errorf("%s without step-up: %d %v", path, code, env)
+		}
+	}
+	if code, env := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/approve", "full", ""); code != http.StatusOK ||
 		env["data"].(map[string]any)["amount"] != float64(40) {
 		t.Fatalf("approve: %d %v", code, env)
 	}
-	if code, env := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/reject", "adjuster", `{}`); code != http.StatusUnprocessableEntity ||
+	if code, env := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/reject", "full", `{}`); code != http.StatusUnprocessableEntity ||
 		errCode(env) != "REASON_REQUIRED" {
 		t.Errorf("reject without reason: %d %v", code, env)
 	}
-	if code, _ := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/reject", "adjuster", `{"reason":"copied text"}`); code != http.StatusOK {
+	if code, _ := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/reject", "full", `{"reason":"copied text"}`); code != http.StatusOK {
 		t.Errorf("reject: %d", code)
 	}
-	if code, _ := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/reject", "adjuster", `{"reason":`); code != http.StatusUnprocessableEntity &&
+	if code, _ := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/reject", "full", `{"reason":`); code != http.StatusUnprocessableEntity &&
 		code != http.StatusBadRequest {
 		t.Errorf("bad body: %d", code)
 	}
+	// Nobody decides their own review: its author is the token's sub or its app account (intent 0029).
+	for _, c := range []struct{ token, id string }{{"approver", "r-sub"}, {"own-app", "r-own"}} {
+		for _, op := range []string{"approve", "reject"} {
+			code, env := call(t, h, http.MethodPost, "/api/v1/admin/reviews/"+c.id+"/"+op, c.token, `{"reason":"looks fine"}`)
+			if code != http.StatusForbidden || errCode(env) != review.CodeSelfDecision {
+				t.Errorf("%s %s %s: %d %v", c.token, op, c.id, code, env)
+			}
+		}
+	}
 	d, a := f.reviews.decided, f.reviews.audits
-	if len(d) != 2 || !d[0].Approve || d[0].Actor != "staff-j" || d[0].Reason != review.DefaultApproveReason || d[1].Approve || d[1].Reason != "copied text" {
+	if len(d) != 2 || !d[0].Approve || d[0].Actor != "staff-a" || d[0].Reason != review.DefaultApproveReason || d[1].Approve || d[1].Reason != "copied text" {
 		t.Fatalf("decisions = %+v", d)
 	}
 	if len(a) != 2 || a[0].Action != review.ActionApproved || a[1].Action != review.ActionRejected || a[1].SubjectID != "r1" ||
-		a[1].SubjectType != "review" || a[1].Actor != "staff-j" || !a[1].At.Equal(now) {
+		a[1].SubjectType != "review" || a[1].Actor != "staff-a" || !a[1].At.Equal(now) {
 		t.Errorf("audits = %+v", a)
 	}
 	f.reviews.err = apperr.New(apperr.Conflict, ledger.CodeReviewNotInQueue, "This review is not waiting for a decision")
-	if code, env := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/approve", "adjuster", ""); code != http.StatusConflict ||
+	if code, env := call(t, h, http.MethodPost, "/api/v1/admin/reviews/r1/approve", "full", ""); code != http.StatusConflict ||
 		errCode(env) != ledger.CodeReviewNotInQueue {
 		t.Errorf("not queued: %d %v", code, env)
 	}

@@ -23,7 +23,9 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
    since the last streak day are walked oldest first: each is saved by the free freeze of its ISO
    week (Monday–Sunday on Lao dates) when that week's is unused, else by a bought freeze (held,
    max [2]); a saved day is a streak day (`kind = saved`) with 0 points. If any missed day cannot be
-   saved, no freeze is used and the open is Day 1. The free freeze does not carry over.
+   saved, no freeze is used and the open is Day 1. The free freeze does not carry over. A refused
+   day (banned or not eligible) is a missed day no freeze can save, as it is decided already: a
+   refused day since the last streak day breaks the run, with no freeze used **[proposal]**.
 6. Points: a counted day pays [5]; a run reaching a multiple of [7] (Day 7, 14, …) pays [20] more
    and sets the Day 7 mark (`streak_days.day7`, the wheel's extra spin, Phase 2). A saved day pays
    nothing, also when it is the 7th. Both count toward the daily cap [150] (category `daily`): the
@@ -40,7 +42,9 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
    `bought_freezes`, `next_open_is_day7`, `reminder_due`.
 10. `GET /internal/v1/streak-reminders?after=&limit=` (HMAC `EVENTS_SECRET`) lists, in `user_id`
     order, the users with a live run of [2]+ days and nothing decided today: `{day, items: [{user_id,
-    streak_days}], next_after}`; limit 1–500, default 100, else 422. The backend sends the push at
+    streak_days}], next_after, more}`; `more` is true when the page was full (the next page may
+    have users even when this one's items are empty), false at the end; limit 1–500, default 100,
+    else 422. The backend sends the push at
     8 PM Lao and applies the user's push setting.
 
 ## Design
@@ -60,7 +64,11 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
   `RequireUser` and the reminders in the `signed` table.
 - Contracts: event schema + 5 vectors; `contracts/http/api.openapi.json` (two paths, `Streak`,
   `StreakReminderPage`, `EventResult` fields and outcomes, request `oneOf`); `make openapi`.
-- No new kill-switch key (both match the key grammar; not seeded: the streak is on at launch).
+- No new kill-switch key (both match the key grammar). Migration 00064 seeds `earn.rule.streak`
+  **off** (a missing key counts as on; precedent `earn.rule.sponsor_activity`, 00028): nothing pays
+  until a person turns it on after acceptance **[proposal]**. `earn.category.daily` is not seeded:
+  it is the existing category switch (on develop no rule writes `daily` yet; it covers every future
+  daily rule), so it stays an incident switch, not one rule's launch gate.
 
 ## Money and security check
 - Rule 1 append-only: entries via `PostEntry`; `streak_days` has its own triggers.
@@ -87,8 +95,9 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
 - A day refused by the account lifecycle (`deletion_pending`, `under_age`, `age_unknown`,
   `test_group`, intents 0052-0054) is stored as refused like a ban: no points, not a streak day, a
   missed day for the streak, also while paused — assumed, to confirm (Product).
-- Banned / not-eligible days are stored as refused and count as missed days for the streak —
-  assumed, to confirm (product owner).
+- Banned / not-eligible days are stored as refused and count as missed days no freeze can save
+  (the day already has its row): the next open is Day 1 — **[proposal]**, the conservative option
+  (no freeze spent on a day the user could not earn); to confirm (product owner).
 - The 8 PM list counts as "not opened today" only opens the service decided (counted, refused);
   a short or unverified open does not stop the push — assumed, to confirm (product owner).
 - Bought freezes (max [2]) are modelled, never bought (Phase 1b) (product owner + Finance).

@@ -42,6 +42,10 @@ func TestStreakAdvance(t *testing.T) {
 		{"missed Sunday and Monday: each week's free freeze",
 			earn.StreakState{LastDay: d(28), Days: 2, LastFreeFreeze: d(17)}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), 5, 5, false, false,
 			[]string{earn.FreezeFree, earn.FreezeFree}, 0},
+		{"a refused day no freeze can save breaks the run: Mon counted, Tue refused, Wed",
+			earn.StreakState{LastDay: d(23), Days: 3, FirstRefused: d(24)}, d(25), 1, 1, false, true, nil, 0},
+		{"a refused day after a missed one still breaks the run, no freeze used",
+			earn.StreakState{LastDay: d(23), Days: 3, BoughtFreezes: 2, FirstRefused: d(25)}, d(26), 1, 1, false, true, nil, 2},
 		{"broken run uses no freeze", earn.StreakState{LastDay: d(23), Days: 3, BoughtFreezes: 1}, d(27), 1, 1, false, true, nil, 1},
 	}
 	for _, tc := range tests {

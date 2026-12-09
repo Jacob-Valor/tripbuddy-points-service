@@ -204,9 +204,30 @@ func TestStreakRefusals(t *testing.T) {
 		}
 		r.repo.eligible["u1"] = ledger.EarnEligibility{UserID: "u1", CanEarn: true, Version: 2}
 		r.day(3)
-		// Tue and Wed were refused (missed): Tue saved by the free freeze, Wed breaks the run.
+		// Tue and Wed were refused: a refused day is decided already, no freeze saves it, the run breaks.
 		if res := r.open(t, "u1"); res.Outcome != earn.OutcomeAwarded || res.StreakDay != 1 {
 			t.Errorf("eligible again = %+v", res)
+		}
+	})
+	t.Run("Mon counted, Tue not eligible, Wed eligible: the refused Tue breaks the run", func(t *testing.T) {
+		r := newStreakRig(nil)
+		r.open(t, "u1")
+		r.day(1)
+		r.repo.eligible["u1"] = ledger.EarnEligibility{UserID: "u1", CanEarn: false, Version: 1}
+		if res := r.open(t, "u1"); res.Outcome != earn.OutcomeNotEligible {
+			t.Fatalf("Tue = %+v", res)
+		}
+		r.repo.eligible["u1"] = ledger.EarnEligibility{UserID: "u1", CanEarn: true, Version: 2}
+		r.day(2)
+		res := r.open(t, "u1")
+		if res.Outcome != earn.OutcomeAwarded || res.StreakDay != 1 || res.FreezesUsed != 0 || res.Amount != 5 {
+			t.Fatalf("Wed = %+v", res)
+		}
+		if len(r.repo.streaks) != 3 || r.repo.streaks[2].Kind != earn.StreakCounted {
+			t.Errorf("rows = %+v", r.repo.streaks)
+		}
+		if v, _ := r.svc.Streak(context.Background(), "u1"); !v.FreeFreezeAvailable {
+			t.Errorf("free freeze used on a refused day: %+v", v)
 		}
 	})
 	t.Run("paused answers first, the ban decides the day", func(t *testing.T) {
@@ -381,15 +402,20 @@ func TestStreakReminders(t *testing.T) {
 	// a and b: runs of 2 through yesterday; c: Monday plus Tuesday the free freeze will save; d:
 	// opened today; e: a run of 1.
 	if page.Day != "2026-11-25" || len(page.Items) != 3 || page.Items[0] != (ledger.StreakReminder{UserID: "a", StreakDays: 2}) ||
-		page.Items[1].UserID != "b" || page.Items[2] != (ledger.StreakReminder{UserID: "c", StreakDays: 2}) || page.NextAfter != "e" {
+		page.Items[1].UserID != "b" || page.Items[2] != (ledger.StreakReminder{UserID: "c", StreakDays: 2}) || page.NextAfter != "e" || page.More {
 		t.Fatalf("page = %+v", page)
 	}
 	page, _ = r.svc.StreakReminders(context.Background(), "a", 1)
-	if len(page.Items) != 1 || page.Items[0].UserID != "b" || page.NextAfter != "b" {
+	if len(page.Items) != 1 || page.Items[0].UserID != "b" || page.NextAfter != "b" || !page.More {
 		t.Errorf("second page = %+v", page)
 	}
+	// d opened today and e has a run of 1: a full page with no item still has more after it.
+	page, _ = r.svc.StreakReminders(context.Background(), "c", 1)
+	if len(page.Items) != 0 || page.NextAfter != "e" || !page.More {
+		t.Errorf("filtered page = %+v", page)
+	}
 	page, _ = r.svc.StreakReminders(context.Background(), "e", 10)
-	if len(page.Items) != 0 || page.NextAfter != "e" {
+	if len(page.Items) != 0 || page.NextAfter != "e" || page.More {
 		t.Errorf("past the end = %+v", page)
 	}
 	for _, bad := range []int{-1, ledger.MaxReminderLimit + 1} {

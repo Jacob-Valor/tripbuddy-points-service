@@ -9,6 +9,9 @@ product owner accepts intent, spec and plan together with the code in this PR.
   staff decision) and `review_media` (user, file hash, review).
 - `db/migrations/00052_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
   queued_at)`, the monitor's only way to the queue.
+- `db/migrations/00063_review_switch_off.sql` (new, review fix): seeds `earn.rule.review` off with
+  its `kill_switch_changes` row (precedent 00028); a row set before it is turned off too. No
+  `KeyPattern` change: the key already matches `earn.rule.<name>`. **[proposal]**
 - `db/roles.sql`: `points_app` SELECT, INSERT, UPDATE `reviews`; SELECT, INSERT `review_media`;
   SELECT `v_review_queue`. `points_admin` SELECT, UPDATE `reviews`; SELECT `user_status`,
   `earn_eligibility`; INSERT `fraud_write_offs`, `budget_draws` (a staff approval books an earn, a
@@ -40,10 +43,13 @@ product owner accepts intent, spec and plan together with the code in this PR.
 - `internal/ledger/pgrepo/review.go` (new): the port on `ledgerdb`.
 - `internal/review` (new module): `review.go` (service: list, get, approve with the default
   reason, reject with a required reason, audit row `review.approved` / `review.rejected`, switch
-  read before the transaction), `handler/staff.go` (routes), `pgrepo/repo.go` (one transaction:
+  read before the transaction; `Actor` = token `sub` + `app_sub`; a review whose author is either
+  → 403 `SELF_ADJUSTMENT` before the transaction, as the author never changes; the audit's after
+  carries `actor_app_user`), `handler/staff.go` (routes), `pgrepo/repo.go` (one transaction:
   `ledger/pgrepo.WithTx` + `ledger.Service.DecideReview` + `audit/pgrepo`).
 - `internal/server/staff/router.go`: `GET /reviews`, `GET /reviews/{id}` (`bp.read`), `POST
-  /reviews/{id}/approve|reject` (`bp.adjust`); `cmd/admin/main.go` wires it.
+  /reviews/{id}/approve|reject` (`bp.adjust` + `StepUp` **[proposal]**); `cmd/admin/main.go`
+  wires it.
 - `internal/monitor/rules.go`: `review_queue_old` (P2, `ReviewQueueMaxAge` 36 h), metrics;
   `pgrepo/repo.go` reads them.
 - `internal/arch_test.go`: `review` is a domain with an adapter; edges review → ledger, audit,
@@ -60,17 +66,22 @@ product owner accepts intent, spec and plan together with the code in this PR.
   `review_queue_old`), `ops/bands.yaml`, `ops/kill-switches.md` (`earn.rule.review`).
 - Dashboard: `web/src/features/reviews` (api, schema, status, components: queue table with
   All / Flagged / Spot-check tabs, detail sheet with metadata only, approve with an optional
-  reason, reject with a required one), its own `locales/{en,lo}.json` behind `useReviewsI18n`
-  (as `features/funds`) and only `nav.reviews` in the main locale files; route
+  reason, reject with a required one; neither offered on the staff member's own review,
+  `ownReview` by `sub` or `app_sub`, a note instead), its own `locales/{en,lo}.json` behind
+  `useReviewsI18n` (as `features/funds`) and only `nav.reviews` in the main locale files; route
   `web/src/routes/_staff/reviews/index.tsx` + `index.lazy.tsx` (split like issues and campaigns
   to stay under the 150 KB first-screen budget); nav entry (shortcut G V); regenerated
-  `src/lib/api/generated/admin.ts` and `routeTree.gen.ts`.
+  `src/lib/api/generated/admin.ts` and `routeTree.gen.ts`. Step-up needs nothing new: the
+  points client already asks for a fresh sign-in on `STEP_UP_REQUIRED` and resends.
 - Tests: `internal/earn/review_test.go`; `internal/ledger/review_test.go`,
   `memreview_test.go`, `memrepo_test.go`, `contract_test.go`, `eligibility_test.go`;
-  `internal/ledger/pgrepo/e2e_review_test.go` (signed HTTP on Postgres);
-  `internal/server/staff/reviews_test.go`, `router_test.go`, `contract_test.go`;
-  `cmd/admin/main_test.go` (as `points_admin`); `internal/monitor/rules_test.go`,
-  `bands_test.go`, `pgrepo/review_test.go`; `db/vocabulary_test.go`.
+  `internal/ledger/pgrepo/e2e_review_test.go` (signed HTTP on Postgres; `TestHTTPReviewSeededOff`,
+  the others turn the rule on with `ruleOn`, shared with the campaign tests);
+  `internal/server/staff/reviews_test.go` (step-up, own review by `sub` and `app_sub`),
+  `router_test.go`, `contract_test.go`; `cmd/admin/main_test.go` (as `points_admin`: seeded off →
+  `EARN_PAUSED`, own review → `SELF_ADJUSTMENT`); `internal/monitor/rules_test.go`,
+  `bands_test.go`, `pgrepo/review_test.go`; `db/vocabulary_test.go`;
+  `web/src/features/reviews/status.test.ts` (`ownReview`).
 
 ## Order of work
 1. Migrations, grants, queries, `make sqlc`.
@@ -88,6 +99,9 @@ product owner accepts intent, spec and plan together with the code in this PR.
 - A spot-check rejection and a deletion share one take-back key: at most one take-back per review.
 - `points_admin` gains INSERT on `fraud_write_offs` and `budget_draws` and UPDATE on `reviews`:
   needed because the staff decision books through `PostEntry` (clamp, shadow).
+- Self-dealing: a staff member could pay their own flagged review or clear their own spot-check.
+  Refused by `sub` and `app_sub` (intent 0029's rule); a staff member whose pass names no app
+  account is matched by `sub` only, as adjustments.
 - The automatic check depends on the backend sending exact hashes (trimmed text, file bytes as
   uploaded); a different normalisation only makes the check miss, never pay twice.
 - Not taken: holding unflagged reviews 48 h before paying (Spec §4.4 reads either way; paid

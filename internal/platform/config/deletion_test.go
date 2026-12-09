@@ -24,17 +24,18 @@ func TestLoadDeletion(t *testing.T) {
 	}
 }
 
-// EARN_AGE_UNKNOWN defaults to the Spec §3.3 rule (refuse); allow is the only other value.
+// EARN_AGE_UNKNOWN defaults to allow until the backend sends user.age_changed for every user
+// (ops/age-check.md); refuse (the Spec §3.3 rule) is the only other value.
 func TestAgeUnknownSetting(t *testing.T) {
 	setValid(t)
 	t.Setenv("EARN_AGE_UNKNOWN", "")
 	c, err := config.Load()
-	if err != nil || !c.RefuseUnknownAge() {
+	if err != nil || c.RefuseUnknownAge() {
 		t.Fatalf("default: %+v %v", c.AgeUnknown, err)
 	}
-	t.Setenv("EARN_AGE_UNKNOWN", "allow")
-	if c, err = config.Load(); err != nil || c.RefuseUnknownAge() {
-		t.Errorf("allow: %v %v", c.AgeUnknown, err)
+	t.Setenv("EARN_AGE_UNKNOWN", "refuse")
+	if c, err = config.Load(); err != nil || !c.RefuseUnknownAge() {
+		t.Errorf("refuse: %v %v", c.AgeUnknown, err)
 	}
 	t.Setenv("EARN_AGE_UNKNOWN", "sometimes")
 	if _, err := config.Load(); err == nil {
