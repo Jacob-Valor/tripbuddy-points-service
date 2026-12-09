@@ -52,9 +52,12 @@ export function attemptFor(prev: Attempt | null, body: unknown, newKey: () => st
   return prev && prev.body === json ? prev : { key: newKey(), body: json };
 }
 
-// Every error code the proposal lists, in this screen's words (clients branch on error.code).
+// Every error code the backend's ban routes answer, in this screen's words (clients branch on
+// error.code). STEP_UP_REQUIRED is not sent until backend tokens carry auth_time; kept for then.
 export const BAN_ERRORS = {
   AUTHENTICATION_ERROR: "ban.error.AUTHENTICATION_ERROR",
+  ACCOUNT_BANNED: "ban.error.ACCOUNT_BANNED",
+  IDEMPOTENCY_KEY_REUSED: "ban.error.IDEMPOTENCY_KEY_REUSED",
   FORBIDDEN: "ban.error.FORBIDDEN",
   STEP_UP_REQUIRED: "ban.error.STEP_UP_REQUIRED",
   CANNOT_BAN_STAFF: "ban.error.CANNOT_BAN_STAFF",

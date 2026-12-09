@@ -100,5 +100,7 @@
   "ban.error.NOT_BANNED": "This user is not banned.",
   "ban.error.VALIDATION_ERROR": "The backend refused the form. Check the end time and the reason.",
   "ban.error.RATE_LIMIT_EXCEEDED": "Too many changes in a short time. Wait a minute and try again.",
-  "ban.error.outage": "The backend did not answer. Try again: the same request is safe to repeat, it will not ban twice."
+  "ban.error.outage": "The backend did not answer. Try again: the same request is safe to repeat, it will not ban twice.",
+  "ban.error.ACCOUNT_BANNED": "Your own account is banned, so you cannot make this change.",
+  "ban.error.IDEMPOTENCY_KEY_REUSED": "This request was already sent with different details. Close the form and submit again."
 }

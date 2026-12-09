@@ -60,9 +60,11 @@ describe("attemptFor (Idempotency-Key)", () => {
 
 describe("banError", () => {
   const refusal = (status: number, code: string) => new ApiError(status, code, "server words");
-  test("every proposal error code has its own text in English and Lao", () => {
+  test("every backend ban error code has its own text in English and Lao", () => {
     const codes = [
       "AUTHENTICATION_ERROR",
+      "ACCOUNT_BANNED",
+      "IDEMPOTENCY_KEY_REUSED",
       "FORBIDDEN",
       "STEP_UP_REQUIRED",
       "CANNOT_BAN_STAFF",
@@ -74,7 +76,9 @@ describe("banError", () => {
     ];
     expect(Object.keys(BAN_ERRORS).sort()).toEqual(codes.sort());
     for (const code of codes) {
-      const { key } = banError(refusal(code === "ALREADY_BANNED" || code === "NOT_BANNED" ? 409 : 403, code));
+      const { key } = banError(
+        refusal(["ALREADY_BANNED", "NOT_BANNED", "IDEMPOTENCY_KEY_REUSED"].includes(code) ? 409 : 403, code),
+      );
       expect(key).toBe(`ban.error.${code}` as typeof key);
       expect((en as Record<string, string>)[key as string]).toBeTruthy();
       expect((lo as Record<string, string>)[key as string]).toBeTruthy();

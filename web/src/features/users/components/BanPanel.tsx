@@ -99,9 +99,9 @@ function History({ items, t }: { items: BanChange[]; t: UserStatusTranslate }) {
       <h3 className="m-0 text-sm font-semibold">{t("ban.history")}</h3>
       <ul className="m-0 grid list-none gap-2 p-0">
         {items.map((c) => (
-          <li key={`${c.changed_at}-${c.changed_by}`} className="rounded-control border border-line p-2 text-sm">
+          <li key={c.version} className="rounded-control border border-line p-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <Pill tone={c.kind ? "bad" : "ok"}>{c.kind ? kindText(c.kind, t) : t("ban.unbanned")}</Pill>
+              <Pill tone={c.action === "ban" ? "bad" : "ok"}>{c.action === "ban" ? kindText(c.kind, t) : t("ban.unbanned")}</Pill>
               {c.until && <span>{t("ban.untilShort", { time: formatVientiane(c.until) })}</span>}
               <span className="text-muted">
                 {formatVientiane(c.changed_at)} · {c.changed_by}

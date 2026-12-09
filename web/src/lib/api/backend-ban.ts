@@ -18,17 +18,21 @@ export type BanState = {
   changed_at: string | null;
 };
 
-// One past change. The proposal lists kind, until, reason, changed_by, changed_at; an unban is
-// assumed to be a change with kind null (assumed, to confirm: backend lead).
+// One past change, newest first. `action` tells a ban from an unban: a ban made by the backend's
+// older paths (PUT /users/{id}/ban, PATCH /status, review suspension before this) has kind null.
 export type BanChange = {
+  action: "ban" | "unban";
   kind: BanKind | null;
   until: string | null;
   reason: string;
   changed_by: string;
   changed_at: string;
+  version: number;
+  source: string;
 };
 
-// GET answers the current ban plus its last [20] changes, assumed under `history` (to confirm).
+// GET answers the current ban plus its last [20] changes under `history` (tripbuddy-backend
+// feature/user-ban).
 export type BanRecord = BanState & { history: BanChange[] };
 
 export type BanBody = { kind: "cheating"; until: null; reason: string } | { kind: "timed"; until: string; reason: string };
