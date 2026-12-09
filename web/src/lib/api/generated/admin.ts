@@ -595,7 +595,7 @@ export interface paths {
         /** @description Needs `bp.read`. Newest first. First stores every request pending for settings.vendor_payment_expiry_hours or longer as expired. */
         get: operations["listVendorPayments"];
         put?: never;
-        /** @description Needs `bp.adjust`. Records a pending payment (TripBuddy paid the vendor `amount_lak` for the statement of `month`, with the transfer's bank reference) or refund (a payment came back: owed again). Nothing is written to the account until a second person approves it (Spec §6). A payment waits for the statement (from the [3rd] of the next Lao month) and may not take more than the vendor is owed on the statements up to `month`, lines held by open disputes excluded; a refund may not give back more than was paid. The vendor's unposted owed lines are posted first. */
+        /** @description Needs `bp.adjust`. Records a pending payment (TripBuddy paid the vendor `amount_lak` for the statement of `month`, with the transfer's bank reference) or refund (a payment came back: owed again). Nothing is written to the account until a second person approves it (Spec §6). A payment waits for the statement (from the [3rd] of the next Lao month) and may not take more than the vendor is owed on the statements up to `month`, lines held by open disputes excluded; a refund may not give back more than was paid. The vendor's unposted owed lines are posted first. While the kill switch payout.all is off a payment is refused (PAYOUT_PAUSED); a refund is not. */
         post: operations["createVendorPayment"];
         delete?: never;
         options?: never;
@@ -629,7 +629,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.approve` and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by its requester (SAME_APPROVER). Writes the paid (−) or refunded (+) line in the same transaction as the decision and its audit row, after posting the vendor's missing owed lines and re-checking the amount; retrying returns the approved request and writes nothing again. A request pending for settings.vendor_payment_expiry_hours or longer is stored as expired and answers VENDOR_PAYMENT_EXPIRED. */
+        /** @description Needs `bp.approve` and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by its requester (SAME_APPROVER). Writes the paid (−) or refunded (+) line in the same transaction as the decision and its audit row, after posting the vendor's missing owed lines and re-checking the amount; retrying returns the approved request and writes nothing again. A request pending for settings.vendor_payment_expiry_hours or longer is stored as expired and answers VENDOR_PAYMENT_EXPIRED. While the kill switch payout.all is off a payment is not approved (PAYOUT_PAUSED, it stays pending); a refund is. */
         post: operations["approveVendorPayment"];
         delete?: never;
         options?: never;
@@ -1315,6 +1315,7 @@ export interface components {
             vendor_id: string;
             month: string;
             voucher_id?: number;
+            /** @description What the dispute keeps out of payment: the part of the voucher's owed line still unpaid when it was opened (payments settle the oldest months first, so a line paid before its dispute holds 0); 0 without a voucher */
             held_lak: number;
             reason: string;
             opened_by: string;
@@ -4086,6 +4087,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description PAYOUT_PAUSED (a payment while the kill switch payout.all is off; refunds are still recorded) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description REASON_REQUIRED, VALIDATION_ERROR, MONTH_NOT_FINISHED, STATEMENT_NOT_READY, INSUFFICIENT_BALANCE */
             422: {
                 headers: {
@@ -4232,7 +4242,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ALREADY_DECIDED (rejected or withdrawn), VENDOR_PAYMENT_EXPIRED */
+            /** @description ALREADY_DECIDED (rejected or withdrawn), VENDOR_PAYMENT_EXPIRED, PAYOUT_PAUSED (a payment while the kill switch payout.all is off; it stays pending) */
             409: {
                 headers: {
                     [name: string]: unknown;

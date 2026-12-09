@@ -136,6 +136,7 @@
   "vendors.approved": "Approved and written to the vendor's account",
   "vendors.rejected": "Closed: nothing was written",
   "vendors.insufficient": "The vendor is owed less than this now (paid already, or held by a dispute); the request stays pending.",
+  "vendors.payoutPaused": "Vendor payments are switched off (kill switch payout.all); a pending payment stays pending. A refund is still recorded.",
   "vendors.status.pending": "Pending",
   "vendors.status.approved": "Approved",
   "vendors.status.rejected": "Rejected",
