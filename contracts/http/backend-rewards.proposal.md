@@ -19,7 +19,8 @@ still open; this follows the draft-16 default. Owner: backend lead.
 
 Why the backend: TechStack draft 16 line 168, "Reward area (within 20 km of last tap location) —
 backend: `GET /rewards` stays in the backend; points only validates reward ids". Points never sees
-locations.
+locations. The one app route for the list is the built `GET /api/v1/points/rewards`; there is no
+other rewards list route.
 
 ## The rule (Spec draft 16 §2.1 Wallet → Rewards, Appendix A "Reward area")
 
@@ -32,19 +33,24 @@ The app's Rewards list shows a reward when **all** hold:
    given notice to leave: hidden from that day);
 4. it is **in stock** (see "Stock" below).
 
-## What the backend needs to build
+## What the backend builds
+
+Built on `feature/rewards-near-you` (see "As built"):
 
 - **Catalogue:** rewards tied to a vendor and the vendor's venue location (lat/lng), with the
   fields points already accepts in `reward.upserted` (`contracts/events/reward.upserted.v1.schema.json`):
   `reward_id`, `vendor_id`, `cost_points`, `face_value_lak`, `tripbuddy_share_lak`, `funded_by`
   (`tripbuddy` in 1a), `min_bill_lak`, `min_age` (13–18), `stock_limit`, `hidden_from`, `version`.
-- **Events** through the points outbox (`feature/points-outbox` in tripbuddy-backend): every create
-  or change sends `reward.upserted` with a higher `version`; a vendor's staff list sends
-  `vendor.staff_changed`; a vendor leaving sends `vendor.closed` (points refunds its open vouchers).
-- **Location:** store the user's last known tap location (time-stamped) and the city chosen in
-  Settings; the list uses the tap location first, else the city's centre.
-- **`GET /api/v1/rewards`** (app, user token): rewards matching 1–3 above, nearest first, with
-  distance; paged.
+  Every create or change sends `reward.upserted` with a higher `version` through the points outbox
+  (`feature/points-outbox`).
+- **Location:** the user's last tap location (time-stamped) and the city chosen in Settings
+  (`GET|PUT /api/v1/points/rewards/location`); the list uses the query location, then the last tap,
+  then the city's centre.
+- **List:** `GET /api/v1/points/rewards` (app, user token): rewards matching 1–3 above, nearest
+  first, with `distance_km`; paged (`page`, `page_size` ≤ 50).
+
+Still to build: `vendor.staff_changed` when a vendor's staff list changes and `vendor.closed` when
+a vendor leaves (points refunds its open vouchers), both through the outbox.
 
 ## Stock
 
