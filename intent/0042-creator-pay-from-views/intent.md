@@ -44,10 +44,13 @@ formula (its OPEN 4) as the first blockers of every creator cash feature.
   signed event per post: `creator.views_qualified`, with the post, its creator, the metric
   (`reel_views_40s` or `photo_clicks_10s`), the count, the Lao day and the post's publish time.
   During the 15-day check it may send corrected counts for the same post and day.
-- Points pays. For each post and day it checks the creator's eligibility (intent 0041), bans, the
-  60-day window and a kill switch. It then writes one `post_day` row: count × rate, rounded down to
-  whole LAK. The creator's dashboard shows it as an estimate, in LAK, never as points (Spec §5.1,
-  `:244`).
+- Points pays. For each post and day it checks the creator's eligibility (intent 0041, decided
+  once per post on the Lao posting day), bans, the 60-day window and a kill switch. It then writes
+  one `post_day` row: count × rate, rounded down to whole LAK. The creator's dashboard shows it as
+  an estimate, in LAK, never as points (Spec §5.1, `:244`).
+- The identity check (`payout_ready`) gates payout only, not earning. The owner decided this on
+  2026-12-09. A creator with a basis (founding or target) earns from the first day, and intent
+  0043 holds the cash until the check passes.
 - On the 15th of the next month a month-close job fixes each creator's final amount. It uses the
   corrected counts, applies the 2,000,000 LAK cap and the monthly budget (rates drop equally, to
   the floor at most), and writes one `month_close` row with the difference from the estimate. Any
@@ -134,13 +137,10 @@ Each one has a proposed default (marked [proposal] in spec.md) and its owner.
 12. A post deleted or made private later (Product owner). Default: days already counted stay. The
     backend stops sending counts after it.
 13. Kill-switch key (Tech lead). Default: `creator.earn`, a new key seeded off.
-14. Does `payout_ready` gate earning (Product owner; intent 0041 open question 3, still open)?
-    - (A) Earning gate, 0041's default: a post made before the creator's identity check passes
-      never earns.
-    - (B) Payout-only gate (Spec §5.1, `:247`): posts earn from the first day, and intent 0043
-      holds the money until the check passes.
-
-    0042's code is the same under both. Only 0041's definition of "eligible" changes.
+14. Does `payout_ready` gate earning? **Decided by the owner 2026-12-09: payout-only gate.**
+    Earning ignores `payout_ready`. A post earns from its first day if the creator has a basis
+    (founding or target) on the Lao posting day. Intent 0043's `not_payout_ready` rule holds the
+    cash until the check passes (Spec §5.1, `:247`).
 
 Acceptance: the product owner merges this PR (intent and spec, written ahead of the code). The
 rates and budget need Finance, and the money design needs the tech lead.

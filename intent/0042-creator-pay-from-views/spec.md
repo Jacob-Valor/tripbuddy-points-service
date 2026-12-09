@@ -11,7 +11,7 @@ Sources:
 
 Every value the sources don't give is marked **[proposal]** with its reason. The 0b intents share
 one set of resolutions (main agent, 2026-12-09). This spec applies the ones that name 0042: H1, H2,
-M1, M2, M4, M5, M6 and the build order.
+M1 (decided by the owner 2026-12-09: payout-only gate), M2, M4, M5, M6 and the build order.
 
 ## Build order
 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each code PR takes the next free migration number at
@@ -101,21 +101,21 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
      from the append-only `creator_eligibility`: the highest `version` with `effective_on` ≤ day.
      With no row, the user is not eligible.
    - Points stores the answer on `creator_posts` with that first count: `eligible`,
-     `eligibility_basis` (`founding`, `target` or `none`) and `eligibility_version`. Every later
-     day and revision of the post reuses it.
+     `eligibility_basis` (`founding`, `target` or `none`) and `eligibility_version`. `eligible` is
+     true exactly when the basis is `founding` or `target`. Every later day and revision of the
+     post reuses it.
    - So a late snapshot never flips a post's remaining days, and a dispute can show which snapshot
      applied. A post earns to its day 60, even if the creator later stops meeting the target
      (Business:227: "content already earning continues to its day 60").
 
-   **Whether `payout_ready` gates earning is open (M1; intent 0041 open question 3; the product
-   owner decides).** 0042's code is the same under both answers. It calls `EligibleOn`, and only
-   0041's definition of `Eligible` changes.
-   - (A) Earning gate, 0041's default: eligible = a basis and `payout_ready`. 0041 cites Spec
-     §3.3 (`:206`) as support. A post published before the creator's identity check passes is
-     `not_eligible` and never earns, even after the check passes.
-   - (B) Payout-only gate (Spec §5.1, `:247`: "identity check before the first payout"): eligible
-     = a basis. Posts earn from the first day. Intent 0043's `not_payout_ready` rule holds the
-     money until the check passes.
+   **`payout_ready` does not gate earning.** The owner decided this on 2026-12-09 (M1; intent
+   0041 open question 3): a payout-only gate, as in Spec §5.1 (`:247`, "identity check before the
+   first payout").
+   - A post earns from its first day if the creator has a basis (`founding` or `target`) on the
+     Lao posting day, whether or not the identity check has passed.
+   - `not_eligible` never means "not payout ready".
+   - The cash is owed as usual. Intent 0043's `not_payout_ready` rule holds it from payout until
+     the check passes.
 8. The 60-day window runs from the Lao day of `posted_at` (day 1) to day 60, inclusive
    **[proposal: Business:231 says "only the first 60 days after posting count" without naming day
    1]**. Points owns this check. The backend may send later days, and they get `outside_window`.
@@ -450,9 +450,9 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
 - **Dead-letter beyond [7 days].** A backend outage longer than the `occurred_at` window
   dead-letters counts. A re-queued body stays too old, so the backend must emit a new event: a new
   `event_id`, a fresh `occurred_at`, the same revision and count. Owner: backend lead.
-- **Payout readiness and earning (M1).** Under (A), a post made before the identity check passes
-  never earns. Under (B), it earns, and 0043 holds the money until the check passes. Owner:
-  product owner (intent 0041 open question 3).
+- **Owed cash before the identity check.** Under the payout-only gate (M1), a creator can be owed
+  cash for months before the identity check passes. 0043's `not_payout_ready` rule holds it, and
+  the carry-over and 6-month rules are 0043's. Owner: Finance (intent 0043).
 - **One transaction per close.** At hundreds of creators this is small [inference: Business:225
   sizes the app at 10,000 monthly users]. Owner: tech lead.
 - **Bans.** Days decided `user_banned` never pay (req. 5). Spec §3.2 holds earnings already owed
@@ -477,4 +477,5 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
 11. Rate changes only from the 1st (Finance).
 12. Deleted or private posts keep their counted days (product owner).
 13. The key `creator.earn` (tech lead).
-14. Does `payout_ready` gate earning, (A) or (B) (product owner; intent 0041 open question 3)?
+14. Does `payout_ready` gate earning? **Decided by the owner 2026-12-09: no, it gates payout
+    only** (req. 7). This is no longer open.
