@@ -62,6 +62,18 @@ func (q *Queries) CountQualifiedPostsOnDay(ctx context.Context, arg CountQualifi
 	return posts, err
 }
 
+const countUserExpiries = `-- name: CountUserExpiries :one
+SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry'
+`
+
+// The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
+func (q *Queries) CountUserExpiries(ctx context.Context, userID string) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserExpiries, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const creditFunderAccount = `-- name: CreditFunderAccount :exec
 INSERT INTO funder_accounts (user_id, funder, lao_day, balance, spendable_after)
 VALUES ($1, $2, $3, $4::int, $5::timestamptz)
@@ -238,6 +250,49 @@ func (q *Queries) EntryByRuleKey(ctx context.Context, ruleKey string) (EntryByRu
 	var i EntryByRuleKeyRow
 	err := row.Scan(&i.ID, &i.Amount)
 	return i, err
+}
+
+const expiryCandidates = `-- name: ExpiryCandidates :many
+SELECT user_id, balance, last_activity_at
+FROM wallets
+WHERE balance > 0 AND last_activity_at < $1::timestamptz
+  AND user_id > $2::text
+ORDER BY user_id
+LIMIT $3::int
+`
+
+type ExpiryCandidatesParams struct {
+	Before    pgtype.Timestamptz
+	AfterUser string
+	RowLimit  int32
+}
+
+type ExpiryCandidatesRow struct {
+	UserID         string
+	Balance        int32
+	LastActivityAt pgtype.Timestamptz
+}
+
+// Wallets with points whose last activity is before the expiry cutoff (Spec B.2), by user_id after
+// the keyset; the expiry job re-checks each under the wallet lock.
+func (q *Queries) ExpiryCandidates(ctx context.Context, arg ExpiryCandidatesParams) ([]ExpiryCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, expiryCandidates, arg.Before, arg.AfterUser, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExpiryCandidatesRow
+	for rows.Next() {
+		var i ExpiryCandidatesRow
+		if err := rows.Scan(&i.UserID, &i.Balance, &i.LastActivityAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const funderMismatches = `-- name: FunderMismatches :many
