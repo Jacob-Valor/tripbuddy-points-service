@@ -12,6 +12,7 @@ import {
   MessageSquareText,
   NotebookPen,
   Power,
+  ShieldAlert,
   ShieldUser,
   Wallet,
 } from "lucide-react";
@@ -36,6 +37,7 @@ const icons: Record<NavIcon, LucideIcon> = {
   creators: BadgeCheck,
   statements: FileSpreadsheet,
   users: ShieldUser,
+  farming: ShieldAlert,
 };
 
 export function NavLink({

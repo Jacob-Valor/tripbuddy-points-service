@@ -105,3 +105,33 @@ func (s *Store) List(ctx context.Context) ([]report.Run, error) {
 	}
 	return out, nil
 }
+
+var _ report.FarmingStore = (*Store)(nil)
+
+// FarmingPairs reads the weekly farming report's (user, vendor) pairs (Spec D.8).
+func (s *Store) FarmingPairs(ctx context.Context, from, to time.Time, minTotal, minSharePercent int64) ([]report.FarmingPair, error) {
+	rows, err := s.q.FarmingPairs(ctx, reportdb.FarmingPairsParams{FromAt: ts(from), ToAt: ts(to), MinTotal: minTotal, MinSharePercent: minSharePercent})
+	if err != nil {
+		return nil, pgutil.Busy(ctx, err)
+	}
+	out := make([]report.FarmingPair, len(rows))
+	for i, r := range rows {
+		out[i] = report.FarmingPair{UserID: r.UserID, VendorID: r.VendorID, Redemptions: r.Redemptions, UserRedemptions: r.UserRedemptions,
+			OnStaffList: r.OnStaffList}
+	}
+	return out, nil
+}
+
+// LinkedAccounts reads the users who share a phone or device id with users.
+func (s *Store) LinkedAccounts(ctx context.Context, users []string) ([]report.LinkedAccount, error) {
+	rows, err := s.q.FarmingLinkedAccounts(ctx, users)
+	if err != nil {
+		return nil, pgutil.Busy(ctx, err)
+	}
+	out := make([]report.LinkedAccount, len(rows))
+	for i, r := range rows {
+		out[i] = report.LinkedAccount{UserID: r.UserID, LinkedUserID: r.LinkedUserID, SamePhone: r.SamePhone, SameDevice: r.SameDevice,
+			StaffVendors: r.StaffVendors}
+	}
+	return out, nil
+}

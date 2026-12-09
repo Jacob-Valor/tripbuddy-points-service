@@ -1575,6 +1575,126 @@
             "$ref": "#/components/schemas/UserStatusWallet"
           }
         }
+      },
+      "FarmingLink": {
+        "type": "object",
+        "description": "Another user who wrote a ledger entry with the same verified phone id or install (device) id as the row's user (point_entries.phone_id, device_id; empty where the backend sent neither).",
+        "required": [
+          "user_id",
+          "same_phone",
+          "same_device",
+          "vendor_staff"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "same_phone": {
+            "type": "boolean"
+          },
+          "same_device": {
+            "type": "boolean"
+          },
+          "vendor_staff": {
+            "type": "boolean",
+            "description": "The linked user is on the active staff list of the row's vendor"
+          }
+        }
+      },
+      "FarmingRow": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "vendor_id",
+          "redemptions",
+          "user_redemptions",
+          "share_permille",
+          "on_staff_list",
+          "linked_accounts",
+          "linked_total"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "vendor_id": {
+            "type": "string"
+          },
+          "redemptions": {
+            "type": "integer",
+            "description": "The user's vouchers redeemed at this vendor in the window"
+          },
+          "user_redemptions": {
+            "type": "integer",
+            "description": "The user's vouchers redeemed at any vendor in the window"
+          },
+          "share_permille": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "redemptions / user_redemptions in tenths of a percent, rounded half up (750 = 75.0%)"
+          },
+          "on_staff_list": {
+            "type": "boolean",
+            "description": "The user is on this vendor's active staff list"
+          },
+          "linked_accounts": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "At most 20, those on this vendor's staff list first",
+            "items": {
+              "$ref": "#/components/schemas/FarmingLink"
+            }
+          },
+          "linked_total": {
+            "type": "integer",
+            "description": "All linked accounts, also those beyond the 20 listed"
+          }
+        }
+      },
+      "FarmingReport": {
+        "type": "object",
+        "required": [
+          "week",
+          "from",
+          "to",
+          "window_days",
+          "min_redemptions",
+          "min_share_percent",
+          "rows"
+        ],
+        "properties": {
+          "week": {
+            "type": "string",
+            "format": "date",
+            "description": "The report Monday (Lao date)"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of the window (Lao midnight window_days before week) as a UTC instant, included"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of the report Monday (Lao midnight) as a UTC instant, excluded"
+          },
+          "window_days": {
+            "type": "integer"
+          },
+          "min_redemptions": {
+            "type": "integer"
+          },
+          "min_share_percent": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarmingRow"
+            }
+          }
+        }
       }
     }
   },
@@ -4940,6 +5060,96 @@
           },
           "409": {
             "description": "TEST_GROUP_RUNNING (start while a run is going), TEST_GROUP_NOT_RUNNING (end with no run going)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reports/farming": {
+      "get": {
+        "operationId": "getFarmingReport",
+        "description": "Needs `bp.report` in the token's bp claim. Weekly farming report (Spec D.8, intent 0044): users with at least min_redemptions [4] redeemed vouchers in the window_days [60] Lao days before the report Monday and at least min_share_percent [50%] of them at one vendor, one row per such (user, vendor), ordered by share then redemptions, descending. Read-only; staff review it every Monday and add confirmed links to the vendor's staff list by hand (Spec §4.1).",
+        "parameters": [
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "description": "The report Monday as a Lao date; omitted: the latest Monday on or before today's Lao date",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK (rows empty when nobody matches)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/FarmingReport"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR (week is not a YYYY-MM-DD Monday), WEEK_NOT_STARTED (that Monday has not started in Lao time)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
             "content": {
               "application/json": {
                 "schema": {

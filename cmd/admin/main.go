@@ -86,6 +86,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Statements:   report.NewStatements(reportpg.New(pool), nil),
 		Creators:     creator.NewStaff(creatorpg.New(pool), earn.Lao, nil),
 		Reviews:      review.NewService(led, reviewpg.New(pool, led), nil),
+		Farming:      report.NewFarming(reportpg.New(pool), report.FarmingDefault, nil),
 		Limits:       limits,
 		Ping:         pool.Ping,
 		Log:          log,

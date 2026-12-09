@@ -15,6 +15,7 @@ import { Route as StaffRouteImport } from './routes/_staff'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as StaffIndexRouteImport } from './routes/_staff/index'
 import { Route as StaffAlertsRouteImport } from './routes/_staff/alerts'
+import { Route as StaffFarmingRouteImport } from './routes/_staff/farming'
 import { Route as StaffKillSwitchesRouteImport } from './routes/_staff/kill-switches'
 import { Route as StaffProfileRouteImport } from './routes/_staff/profile'
 import { Route as StaffReportsRouteImport } from './routes/_staff/reports'
@@ -65,6 +66,13 @@ const StaffAlertsRoute = StaffAlertsRouteImport.update({
   path: '/alerts',
   getParentRoute: () => StaffRoute,
 } as any)
+const StaffFarmingRoute = StaffFarmingRouteImport.update({
+  id: '/farming',
+  path: '/farming',
+  getParentRoute: () => StaffRoute,
+} as any).lazy(() =>
+  import('./routes/_staff/farming.lazy').then((d) => d.Route),
+)
 const StaffKillSwitchesRoute = StaffKillSwitchesRouteImport.update({
   id: '/kill-switches',
   path: '/kill-switches',
@@ -192,6 +200,7 @@ export interface FileRoutesByFullPath {
   '/': typeof StaffIndexRoute
   '/login': typeof LoginRoute
   '/alerts': typeof StaffAlertsRoute
+  '/farming': typeof StaffFarmingRoute
   '/kill-switches': typeof StaffKillSwitchesRoute
   '/profile': typeof StaffProfileRoute
   '/reports': typeof StaffReportsRoute
@@ -215,6 +224,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/alerts': typeof StaffAlertsRoute
+  '/farming': typeof StaffFarmingRoute
   '/kill-switches': typeof StaffKillSwitchesRoute
   '/profile': typeof StaffProfileRoute
   '/reports': typeof StaffReportsRoute
@@ -241,6 +251,7 @@ export interface FileRoutesById {
   '/_staff': typeof StaffRouteWithChildren
   '/login': typeof LoginRoute
   '/_staff/alerts': typeof StaffAlertsRoute
+  '/_staff/farming': typeof StaffFarmingRoute
   '/_staff/kill-switches': typeof StaffKillSwitchesRoute
   '/_staff/profile': typeof StaffProfileRoute
   '/_staff/reports': typeof StaffReportsRoute
@@ -268,6 +279,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/alerts'
+    | '/farming'
     | '/kill-switches'
     | '/profile'
     | '/reports'
@@ -291,6 +303,7 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/alerts'
+    | '/farming'
     | '/kill-switches'
     | '/profile'
     | '/reports'
@@ -316,6 +329,7 @@ export interface FileRouteTypes {
     | '/_staff'
     | '/login'
     | '/_staff/alerts'
+    | '/_staff/farming'
     | '/_staff/kill-switches'
     | '/_staff/profile'
     | '/_staff/reports'
@@ -371,6 +385,13 @@ declare module '@tanstack/react-router' {
       path: '/alerts'
       fullPath: '/alerts'
       preLoaderRoute: typeof StaffAlertsRouteImport
+      parentRoute: typeof StaffRoute
+    }
+    '/_staff/farming': {
+      id: '/_staff/farming'
+      path: '/farming'
+      fullPath: '/farming'
+      preLoaderRoute: typeof StaffFarmingRouteImport
       parentRoute: typeof StaffRoute
     }
     '/_staff/kill-switches': {
@@ -511,6 +532,7 @@ declare module '@tanstack/react-router' {
 
 interface StaffRouteChildren {
   StaffAlertsRoute: typeof StaffAlertsRoute
+  StaffFarmingRoute: typeof StaffFarmingRoute
   StaffKillSwitchesRoute: typeof StaffKillSwitchesRoute
   StaffProfileRoute: typeof StaffProfileRoute
   StaffReportsRoute: typeof StaffReportsRoute
@@ -535,6 +557,7 @@ interface StaffRouteChildren {
 
 const StaffRouteChildren: StaffRouteChildren = {
   StaffAlertsRoute: StaffAlertsRoute,
+  StaffFarmingRoute: StaffFarmingRoute,
   StaffKillSwitchesRoute: StaffKillSwitchesRoute,
   StaffProfileRoute: StaffProfileRoute,
   StaffReportsRoute: StaffReportsRoute,

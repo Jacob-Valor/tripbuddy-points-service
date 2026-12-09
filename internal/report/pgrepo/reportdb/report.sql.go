@@ -11,6 +11,143 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const farmingLinkedAccounts = `-- name: FarmingLinkedAccounts :many
+WITH ids AS (
+    SELECT DISTINCT user_id, phone_id, device_id
+    FROM point_entries
+    WHERE user_id = ANY ($1::text[]) AND (phone_id IS NOT NULL OR device_id IS NOT NULL)
+),
+links AS (
+    SELECT ids.user_id,
+           e.user_id                                       AS linked_user_id,
+           coalesce(bool_or(e.phone_id = ids.phone_id), false)   AS same_phone,
+           coalesce(bool_or(e.device_id = ids.device_id), false) AS same_device
+    FROM ids
+    JOIN point_entries e ON e.user_id <> ids.user_id AND (e.phone_id = ids.phone_id OR e.device_id = ids.device_id)
+    GROUP BY ids.user_id, e.user_id
+)
+SELECT l.user_id,
+       l.linked_user_id,
+       l.same_phone::boolean  AS same_phone,
+       l.same_device::boolean AS same_device,
+       coalesce((SELECT array_agg(s.vendor_id ORDER BY s.vendor_id) FROM vendor_staff s
+                 WHERE s.user_id = l.linked_user_id AND s.active), '{}')::text[] AS staff_vendors
+FROM links l
+ORDER BY l.user_id, l.linked_user_id
+`
+
+type FarmingLinkedAccountsRow struct {
+	UserID       string
+	LinkedUserID string
+	SamePhone    bool
+	SameDevice   bool
+	StaffVendors []string
+}
+
+// Other users who wrote a ledger entry with the same phone_id or device_id (00010) as one of
+// user_ids, and the vendors whose active staff list holds that other user. Empty where the backend
+// sent neither id.
+func (q *Queries) FarmingLinkedAccounts(ctx context.Context, userIds []string) ([]FarmingLinkedAccountsRow, error) {
+	rows, err := q.db.Query(ctx, farmingLinkedAccounts, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FarmingLinkedAccountsRow
+	for rows.Next() {
+		var i FarmingLinkedAccountsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.LinkedUserID,
+			&i.SamePhone,
+			&i.SameDevice,
+			&i.StaffVendors,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const farmingPairs = `-- name: FarmingPairs :many
+WITH per_vendor AS (
+    SELECT user_id, vendor_id, count(*) AS redemptions
+    FROM vouchers
+    WHERE status = 'redeemed'
+      AND received_at >= $3::timestamptz AND received_at < $4::timestamptz
+    GROUP BY user_id, vendor_id
+),
+per_user AS (
+    SELECT user_id, sum(redemptions) AS total FROM per_vendor GROUP BY user_id
+)
+SELECT pv.user_id,
+       pv.vendor_id,
+       pv.redemptions::bigint AS redemptions,
+       pu.total::bigint       AS user_redemptions,
+       EXISTS (SELECT 1 FROM vendor_staff s
+               WHERE s.vendor_id = pv.vendor_id AND s.user_id = pv.user_id AND s.active) AS on_staff_list
+FROM per_vendor pv
+JOIN per_user pu ON pu.user_id = pv.user_id
+WHERE pu.total >= $1::bigint
+  AND pv.redemptions * 100 >= pu.total * $2::bigint
+ORDER BY pv.user_id, pv.vendor_id
+`
+
+type FarmingPairsParams struct {
+	MinTotal        int64
+	MinSharePercent int64
+	FromAt          pgtype.Timestamptz
+	ToAt            pgtype.Timestamptz
+}
+
+type FarmingPairsRow struct {
+	UserID          string
+	VendorID        string
+	Redemptions     int64
+	UserRedemptions int64
+	OnStaffList     bool
+}
+
+// Weekly farming report (Spec D.8, intent 0044): per (user, vendor), vouchers redeemed in
+// [from_at, to_at) (received_at, server time), the user's total in the window, and whether the user
+// is on that vendor's active staff list. Only users with at least min_total redemptions and pairs
+// holding at least min_share_percent of the user's total (D.8's WHERE; report.FarmingRows checks it
+// again). vouchers and vendor_staff have no owning module yet (read-only, ARCHITECTURE.md).
+func (q *Queries) FarmingPairs(ctx context.Context, arg FarmingPairsParams) ([]FarmingPairsRow, error) {
+	rows, err := q.db.Query(ctx, farmingPairs,
+		arg.MinTotal,
+		arg.MinSharePercent,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FarmingPairsRow
+	for rows.Next() {
+		var i FarmingPairsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.VendorID,
+			&i.Redemptions,
+			&i.UserRedemptions,
+			&i.OnStaffList,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getReportRun = `-- name: GetReportRun :one
 SELECT month, csv, sha256, rows, closing, difference, alert, created_at, created_by FROM report_runs WHERE month = $1
 `

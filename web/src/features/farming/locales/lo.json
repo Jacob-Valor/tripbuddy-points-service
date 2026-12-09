@@ -1,0 +1,22 @@
+{
+  "farming.help": "ທຸກວັນຈັນ: ຜູ້ໃຊ້ທີ່ແລກໃຊ້ຄູປອງຢ່າງໜ້ອຍ {min} ໃບ ໃນ {days} ວັນ (ເວລາລາວ) ກ່ອນວັນຈັນ ແລະ ຢ່າງໜ້ອຍ {share}% ຂອງນັ້ນຢູ່ຮ້ານດຽວ (Spec D.8). ເພີ່ມພະນັກງານ ຫຼື ຍາດພີ່ນ້ອງທີ່ຢືນຢັນແລ້ວເຂົ້າໃນລາຍຊື່ພະນັກງານຂອງຮ້ານ.",
+  "farming.week": "ອາທິດ (ວັນຈັນ)",
+  "farming.show": "ສະແດງ",
+  "farming.invalid": "ເລືອກວັນຈັນ.",
+  "farming.window": "ການແລກໃຊ້ຄູປອງແຕ່ {from} ຫາ {to} (ເວລາວຽງຈັນ).",
+  "farming.user": "ຜູ້ໃຊ້",
+  "farming.vendor": "ຮ້ານ",
+  "farming.redemptions": "ຢູ່ຮ້ານນີ້",
+  "farming.total": "ທຸກຮ້ານ",
+  "farming.share": "ສັດສ່ວນ",
+  "farming.staff": "ລາຍຊື່ພະນັກງານ",
+  "farming.onStaff": "ຢູ່ໃນລາຍຊື່ພະນັກງານ",
+  "farming.linked": "ບັນຊີທີ່ເຊື່ອມໂຍງ",
+  "farming.none": "ບໍ່ມີ",
+  "farming.more": "+{n} ອີກ",
+  "farming.byPhone": "ເບີໂທດຽວກັນ",
+  "farming.byDevice": "ອຸປະກອນດຽວກັນ",
+  "farming.vendorStaff": "ພະນັກງານຮ້ານ",
+  "farming.empty": "ອາທິດນີ້ບໍ່ມີໃຜກົງກັບເງື່ອນໄຂ.",
+  "farming.linkNote": "ບັນຊີທີ່ເຊື່ອມໂຍງມາຈາກລະຫັດເບີໂທ ແລະ ອຸປະກອນໃນບັນຊີຄະແນນ; ຈະຫວ່າງເປົ່າຖ້າແອັບບໍ່ໄດ້ສົ່ງມາ."
+}

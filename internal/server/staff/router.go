@@ -72,6 +72,7 @@ type Deps struct {
 	Statements   reporthttp.Statements
 	Creators     creatorhttp.Creators
 	Reviews      reviewhttp.Reviews
+	Farming      reporthttp.Farming
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -87,8 +88,8 @@ func NewRouter(d Deps) http.Handler {
 	userStatus := ledgerhttp.StaffUserStatus{Statuses: d.UserStatuses, Log: d.Log}
 	testGroup := ledgerhttp.StaffTestGroup{TestGroups: d.TestGroups, Guard: g, Log: d.Log}
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
-	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
 	creators := creatorhttp.Staff{Creators: d.Creators, Log: d.Log}
+	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Farming: d.Farming, Log: d.Log}
 	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
 
 	r := chi.NewRouter()
@@ -122,6 +123,7 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermRead)).Get("/users/{userID}/status", userStatus.Get)
 		r.With(g.Need(auth.PermRead)).Get("/alerts", alerts.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports", reports.List)
+		r.With(g.Need(auth.PermReport)).Get("/reports/farming", reports.FarmingReport)
 		r.With(g.Need(auth.PermReport)).Get("/reports/{month}.csv", reports.Download)
 		r.With(g.Need(auth.PermReport)).Get("/sponsors/{id}/statement", reports.SponsorStatement)
 		r.With(g.Need(auth.PermRead)).Get("/creators", creators.List)

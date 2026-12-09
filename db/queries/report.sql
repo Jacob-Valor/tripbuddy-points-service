@@ -114,3 +114,58 @@ SELECT
     coalesce(sum(amount) FILTER (WHERE NOT (other IN ('end:redeemed', 'end:expired', 'end:taken_back')
         OR (into_user AND other = sqlc.arg(funder)::text))), 0)::bigint                                   AS others
 FROM m;
+
+-- name: FarmingPairs :many
+-- Weekly farming report (Spec D.8, intent 0044): per (user, vendor), vouchers redeemed in
+-- [from_at, to_at) (received_at, server time), the user's total in the window, and whether the user
+-- is on that vendor's active staff list. Only users with at least min_total redemptions and pairs
+-- holding at least min_share_percent of the user's total (D.8's WHERE; report.FarmingRows checks it
+-- again). vouchers and vendor_staff have no owning module yet (read-only, ARCHITECTURE.md).
+WITH per_vendor AS (
+    SELECT user_id, vendor_id, count(*) AS redemptions
+    FROM vouchers
+    WHERE status = 'redeemed'
+      AND received_at >= sqlc.arg(from_at)::timestamptz AND received_at < sqlc.arg(to_at)::timestamptz
+    GROUP BY user_id, vendor_id
+),
+per_user AS (
+    SELECT user_id, sum(redemptions) AS total FROM per_vendor GROUP BY user_id
+)
+SELECT pv.user_id,
+       pv.vendor_id,
+       pv.redemptions::bigint AS redemptions,
+       pu.total::bigint       AS user_redemptions,
+       EXISTS (SELECT 1 FROM vendor_staff s
+               WHERE s.vendor_id = pv.vendor_id AND s.user_id = pv.user_id AND s.active) AS on_staff_list
+FROM per_vendor pv
+JOIN per_user pu ON pu.user_id = pv.user_id
+WHERE pu.total >= sqlc.arg(min_total)::bigint
+  AND pv.redemptions * 100 >= pu.total * sqlc.arg(min_share_percent)::bigint
+ORDER BY pv.user_id, pv.vendor_id;
+
+-- name: FarmingLinkedAccounts :many
+-- Other users who wrote a ledger entry with the same phone_id or device_id (00010) as one of
+-- user_ids, and the vendors whose active staff list holds that other user. Empty where the backend
+-- sent neither id.
+WITH ids AS (
+    SELECT DISTINCT user_id, phone_id, device_id
+    FROM point_entries
+    WHERE user_id = ANY (sqlc.arg(user_ids)::text[]) AND (phone_id IS NOT NULL OR device_id IS NOT NULL)
+),
+links AS (
+    SELECT ids.user_id,
+           e.user_id                                       AS linked_user_id,
+           coalesce(bool_or(e.phone_id = ids.phone_id), false)   AS same_phone,
+           coalesce(bool_or(e.device_id = ids.device_id), false) AS same_device
+    FROM ids
+    JOIN point_entries e ON e.user_id <> ids.user_id AND (e.phone_id = ids.phone_id OR e.device_id = ids.device_id)
+    GROUP BY ids.user_id, e.user_id
+)
+SELECT l.user_id,
+       l.linked_user_id,
+       l.same_phone::boolean  AS same_phone,
+       l.same_device::boolean AS same_device,
+       coalesce((SELECT array_agg(s.vendor_id ORDER BY s.vendor_id) FROM vendor_staff s
+                 WHERE s.user_id = l.linked_user_id AND s.active), '{}')::text[] AS staff_vendors
+FROM links l
+ORDER BY l.user_id, l.linked_user_id;
