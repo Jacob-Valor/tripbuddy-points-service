@@ -53,7 +53,7 @@ func openVoucher(t *testing.T) ledger.Voucher {
 	return res.Voucher
 }
 
-// allOn is a Switches with every switch on: Issue asks redeem.issue (00062) before it spends.
+// allOn is a Switches with every switch on: Issue asks redeem.issue (00051) before it spends.
 type allOn struct{}
 
 func (allOn) Off(context.Context, ...string) ([]string, error) { return nil, nil }

@@ -228,7 +228,7 @@ func TestHTTPTestGroup(t *testing.T) {
 	}
 }
 
-// TestLifecycleTableChecks: the CHECKs and append-only triggers of 00054 and 00055.
+// TestLifecycleTableChecks: the CHECKs and append-only triggers of 00057 and 00058.
 func TestLifecycleTableChecks(t *testing.T) {
 	requireDB(t)
 	ctx := context.Background()

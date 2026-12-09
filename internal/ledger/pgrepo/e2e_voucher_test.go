@@ -479,7 +479,7 @@ func TestHTTPRedeemSwitchOff(t *testing.T) {
 	}
 }
 
-// TestHTTPVoucherIssueSwitchOff: redeem.issue (seeded on by 00062) off answers 409 ISSUE_PAUSED with
+// TestHTTPVoucherIssueSwitchOff: redeem.issue (seeded on by 00051) off answers 409 ISSUE_PAUSED with
 // no points moved; a replayed request_id still returns its voucher; on again, issuing works.
 func TestHTTPVoucherIssueSwitchOff(t *testing.T) {
 	requireDB(t)
@@ -494,7 +494,7 @@ func TestHTTPVoucherIssueSwitchOff(t *testing.T) {
 	var seededOff bool
 	if err := pool.QueryRow(context.Background(), `SELECT off FROM kill_switch_changes WHERE key = $1 AND actor_id = 'migration'`,
 		ledger.RedeemIssueSwitch).Scan(&seededOff); err != nil || seededOff {
-		t.Errorf("00062 seed: off = %t, %v; want seeded on", seededOff, err)
+		t.Errorf("00051 seed: off = %t, %v; want seeded on", seededOff, err)
 	}
 	putSwitch(t, h, ledger.RedeemIssueSwitch, true)
 	switchOnAfter(t, ledger.RedeemIssueSwitch)
