@@ -117,3 +117,26 @@ func LoadVoucherExpiry() (VoucherExpiry, error) {
 	}
 	return c, nil
 }
+
+// Deletion is the cmd/deletion configuration (intent 0042), run as the runtime role (points_app).
+// Dry run unless DELETION_APPLY=true.
+type Deletion struct {
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	Apply       bool   `env:"DELETION_APPLY" envDefault:"false"`
+	GraceDays   int    `env:"DELETION_GRACE_DAYS" envDefault:"30"`
+	MaxUsers    int    `env:"DELETION_MAX_USERS" envDefault:"5000"`
+}
+
+func LoadDeletion() (Deletion, error) {
+	c, err := env.ParseAs[Deletion]()
+	if err != nil {
+		return Deletion{}, fmt.Errorf("config: %w", err)
+	}
+	if c.GraceDays < 1 || c.GraceDays > 365 {
+		return Deletion{}, fmt.Errorf("config: DELETION_GRACE_DAYS must be 1..365, got %d", c.GraceDays)
+	}
+	if c.MaxUsers < 1 {
+		return Deletion{}, fmt.Errorf("config: DELETION_MAX_USERS must be > 0, got %d", c.MaxUsers)
+	}
+	return c, nil
+}

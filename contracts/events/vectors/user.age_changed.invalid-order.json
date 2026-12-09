@@ -1,0 +1,14 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "3f6b1c2d-8e4a-4b7f-9a1c-5d2e7f8a9b05",
+    "type": "user.age_changed",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42",
+      "turns_13_on": "2020-04-02",
+      "turns_18_on": "2015-04-02",
+      "version": 3
+    }
+  }
+}

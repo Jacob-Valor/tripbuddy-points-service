@@ -182,7 +182,8 @@ func (s *Service) applyReview(ctx context.Context, tx Tx, ev Event, c earn.Revie
 	day := earn.LaoDay(written)
 	res := EventResult{EventID: ev.EventID, Type: ev.Type, ActionDay: day.Format(time.DateOnly), RuleKey: earn.ReviewRuleKey(c.ReviewID, c.UserID)}
 
-	if _, err := tx.LockWallet(ctx, c.UserID); err != nil {
+	w, err := tx.LockWallet(ctx, c.UserID)
+	if err != nil {
 		return res, err
 	}
 	prior, ok, err := tx.Review(ctx, c.ReviewID)
@@ -206,7 +207,9 @@ func (s *Service) applyReview(ctx context.Context, tx Tx, ev Event, c earn.Revie
 		Stars: c.Stars, TextLength: c.TextLength, TextSHA256: c.TextSHA256, PhotoCount: len(c.PhotoSHA256),
 		VideoCount: len(c.VideoSHA256), Visited: c.Visited, Status: ReviewRefused, Flags: []string{}, EventID: ev.EventID, Media: media,
 	}
-	r.Outcome, err = refusal(ctx, tx, c.UserID, paused)
+	// A kill switch or the author's state (EarnRefusal: ban, eligibility, deletion, age, test group)
+	// refuses the review as it refuses a post.
+	r.Outcome, err = s.EarnRefusal(ctx, tx, EarnCheck{UserID: c.UserID, Paused: paused, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
 	if err != nil {
 		return res, err
 	}

@@ -25,6 +25,12 @@ type Settings struct {
 	Review ReviewSettings
 	// Streak is the daily streak (Spec §1.1, Appendix A "Earn · Daily"; intent 0051).
 	Streak StreakSettings
+	// RefuseUnknownAge refuses an earn of a user with no known birth date (age_unknown, Spec §3.3,
+	// intent 0041). Off in Default so a caller that sends no ages keeps paying; cmd/api sets it from
+	// EARN_AGE_UNKNOWN, whose default (refuse) is the Spec rule.
+	RefuseUnknownAge bool
+	// TestGroup is the no-points test group (RM §8.1, intent 0043).
+	TestGroup TestGroupSettings
 }
 
 // Default is the product spec (docs/spec-source.md).
@@ -42,6 +48,13 @@ var Default = Settings{
 	Review:             DefaultReview,
 	Streak: StreakSettings{
 		DayPoints: 5, Day7Bonus: 20, CycleDays: 7, CountedOpen: 3 * time.Second, MaxBoughtFreezes: 2,
+	},
+	TestGroup: TestGroupSettings{
+		Length:      90 * 24 * time.Hour,
+		MinPerGroup: 1570,
+		FillBP:      5000,
+		AfterFullBP: 500,
+		SmallBP:     2000,
 	},
 }
 

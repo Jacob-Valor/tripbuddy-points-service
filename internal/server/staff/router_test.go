@@ -84,6 +84,7 @@ type fake struct {
 	empty                                                bool
 	issues                                               issuesFake
 	reviews                                              *reviewsFake
+	testGroups                                           testGroupsFake
 }
 
 func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
@@ -161,7 +162,7 @@ func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handl
 	return staff.NewRouter(staff.Deps{
 		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f, Issues: &f.issues,
 		Policy:  staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
-		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
+		Wallets: f, TestGroups: &f.testGroups, KillSwitches: switches{f}, Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
 		Statements: report.NewStatements(statementMoves{}, clock), Reviews: f.reviewsOrNew(),
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})

@@ -8,7 +8,12 @@ serves the app's wallet screen. Product spec: current draft named in
 Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (intent 0001).
 `user.banned` / `user.unbanned` → a banned user's posts earn nothing (outcome `user_banned`, per-user
 version guard T37, intent 0017). `user.earning_changed` → staff accounts and active vendor or sponsor
-members earn nothing (outcome `not_eligible`, intent 0018). Kill switches for earning (admin API,
+members earn nothing (outcome `not_eligible`, intent 0018). Account lifecycle (intents 0041-0043):
+`user.age_changed` → under-13s earn nothing (`under_age`; 18+ for sponsor games; `age_unknown` while
+`EARN_AGE_UNKNOWN=refuse`); `user.deletion_requested` / `user.deletion_cancelled` → no earning during
+the [30-day] grace (`deletion_pending`), then `cmd/deletion` forfeits the balance
+([ops/deletion.md](ops/deletion.md)); the no-points test group (`test_group`,
+[ops/test-group.md](ops/test-group.md)). Kill switches for earning (admin API,
 [ops/kill-switches.md](ops/kill-switches.md)) and the transaction monitor `cmd/monitor` with
 Telegram/SMS alerts ([ops/monitor.md](ops/monitor.md)) (intent 0002).
 Built on `feature/points-v4` (intents 0004–0012): the backend pull feed (`docs/events.md` §8),
@@ -174,6 +179,13 @@ expires the whole balance of users with no activity for `EXPIRY_INACTIVE_MONTHS`
 `EXPIRY_APPLY=true`; refuses while reconcile finds a wallet mismatch. From source:
 `go run ./cmd/expire`. Runbook: [ops/expiry.md](ops/expiry.md).
 
+`cmd/deletion` (`/deletion` in the image; `DATABASE_URL` as `points_app`, no arguments; intent 0042):
+removes the whole balance of users whose `user.deletion_requested` is older than
+`DELETION_GRACE_DAYS` [30] and not cancelled (Spec §3.2), one `expiry` entry with `source_type`
+`deletion` per user, at most `DELETION_MAX_USERS` [5000] per run. Dry run unless
+`DELETION_APPLY=true`; refuses while reconcile finds a wallet mismatch. Runbook:
+[ops/deletion.md](ops/deletion.md).
+
 `cmd/import-wallets` (`/import-wallets` in the image; `DATABASE_URL` as `points_app`; one-off, Spec
 B.0, intent 0025): `-file <export.csv | ->` carries the old backend wallets into the ledger (× 10
 points, creator points to `creator_earnings` cash). Dry run unless `-apply`; one transaction per
@@ -202,7 +214,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created` (post or reel), `post.deleted`, `review.created`, `review.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed`, `campaign.activity_completed`, `app.opened` (daily streak) |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created` (post or reel), `post.deleted`, `review.created`, `review.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed`, `campaign.activity_completed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
 | `GET /internal/v1/streak-reminders` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | 8 PM streak push list for today's Lao date `{day, items: [{user_id, streak_days}], next_after}`, docs/events.md §8b |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
@@ -229,7 +241,8 @@ Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
 A paused earn (kill switch off) is a 200 with outcome `paused`, amount 0: the post is decided and
 never paid later ([docs/events.md](docs/events.md)). A banned author's post is the same with outcome
 `user_banned`, and an author who may not earn (staff account, vendor or sponsor member) with outcome
-`not_eligible`; a `user.banned` / `user.unbanned` / `user.earning_changed` whose version is not above
+`not_eligible`; likewise `deletion_pending`, `under_age`, `age_unknown` and `test_group` (account
+lifecycle, [docs/events.md](docs/events.md) §4); a user event whose version is not above
 the stored one is a 200 with outcome `stale_version` and changes nothing. A `post.deleted` answers
 `taken_back` (the post's points taken back while still locked, clamped at 0 with the rest written
 off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unlocked: they stay),
@@ -261,6 +274,7 @@ cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcil
 cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention),
 cmd/close                 month close into period_closes, chained sha256 (ops/close.md)
 cmd/expire                points expiry (Spec B.2, ops/expiry.md)
+cmd/deletion              account deletion forfeit after the grace (Spec §3.2, ops/deletion.md)
 cmd/import-wallets        one-off old wallet migration (Spec B.0)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)

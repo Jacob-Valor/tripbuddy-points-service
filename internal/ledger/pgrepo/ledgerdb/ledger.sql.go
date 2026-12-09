@@ -11,6 +11,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountDeletion = `-- name: AccountDeletion :many
+SELECT pending, requested_at, version FROM account_deletions WHERE user_id = $1
+`
+
+type AccountDeletionRow struct {
+	Pending     bool
+	RequestedAt pgtype.Timestamptz
+	Version     int64
+}
+
+// The user's deletion state; no row = never asked.
+func (q *Queries) AccountDeletion(ctx context.Context, userID string) ([]AccountDeletionRow, error) {
+	rows, err := q.db.Query(ctx, accountDeletion, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccountDeletionRow
+	for rows.Next() {
+		var i AccountDeletionRow
+		if err := rows.Scan(&i.Pending, &i.RequestedAt, &i.Version); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const accountMismatches = `-- name: AccountMismatches :many
 SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id
 `
@@ -389,6 +420,24 @@ func (q *Queries) CompleteInboundEvent(ctx context.Context, arg CompleteInboundE
 	return err
 }
 
+const countDeletionForfeits = `-- name: CountDeletionForfeits :one
+SELECT count(*)::int FROM point_entries
+WHERE user_id = $1::text AND source_type = 'deletion' AND source_id = $2::text
+`
+
+type CountDeletionForfeitsParams struct {
+	UserID   string
+	SourceID string
+}
+
+// The seq of the next forfeit entry of one deletion request (rule_key deletion:{version}:expiry:{user}:{seq}).
+func (q *Queries) CountDeletionForfeits(ctx context.Context, arg CountDeletionForfeitsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countDeletionForfeits, arg.UserID, arg.SourceID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countLiveVouchersOfReward = `-- name: CountLiveVouchersOfReward :one
 SELECT count(*)::int FROM vouchers WHERE reward_id = $1 AND status IN ('issued', 'redeemed')
 `
@@ -419,10 +468,11 @@ func (q *Queries) CountQualifiedPostsOnDay(ctx context.Context, arg CountQualifi
 }
 
 const countUserExpiries = `-- name: CountUserExpiries :one
-SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry'
+SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry' AND source_type = 'wallet'
 `
 
-// The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
+// The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`); deletion
+// forfeits (also type expiry, source_type deletion) count their own seq.
 func (q *Queries) CountUserExpiries(ctx context.Context, userID string) (int32, error) {
 	row := q.db.QueryRow(ctx, countUserExpiries, userID)
 	var column_1 int32
@@ -540,6 +590,56 @@ func (q *Queries) DebitFunderAccount(ctx context.Context, arg DebitFunderAccount
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deletionsDue = `-- name: DeletionsDue :many
+SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance
+FROM account_deletions d
+JOIN wallets w ON w.user_id = d.user_id
+WHERE d.pending AND d.requested_at < $1::timestamptz AND w.balance > 0
+  AND d.user_id > $2::text
+ORDER BY d.user_id
+LIMIT $3::int
+`
+
+type DeletionsDueParams struct {
+	Before    pgtype.Timestamptz
+	AfterUser string
+	RowLimit  int32
+}
+
+type DeletionsDueRow struct {
+	UserID      string
+	RequestedAt pgtype.Timestamptz
+	Version     int64
+	Balance     int32
+}
+
+// Pending deletions whose grace ended before the cutoff and whose wallet still holds points, by
+// user_id after the keyset; cmd/deletion re-checks each under the wallet lock.
+func (q *Queries) DeletionsDue(ctx context.Context, arg DeletionsDueParams) ([]DeletionsDueRow, error) {
+	rows, err := q.db.Query(ctx, deletionsDue, arg.Before, arg.AfterUser, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeletionsDueRow
+	for rows.Next() {
+		var i DeletionsDueRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.RequestedAt,
+			&i.Version,
+			&i.Balance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const drawBudgetSlice = `-- name: DrawBudgetSlice :execrows
@@ -1463,6 +1563,71 @@ func (q *Queries) InsertStreakDay(ctx context.Context, arg InsertStreakDayParams
 	return err
 }
 
+const insertTestGroupChange = `-- name: InsertTestGroupChange :one
+INSERT INTO test_group_changes (running, split, reason, changed_by)
+VALUES ($1, $2, $3, $4)
+RETURNING id, running, split, changed_at
+`
+
+type InsertTestGroupChangeParams struct {
+	Running   bool
+	Split     pgtype.Text
+	Reason    string
+	ChangedBy string
+}
+
+type InsertTestGroupChangeRow struct {
+	ID        int64
+	Running   bool
+	Split     pgtype.Text
+	ChangedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertTestGroupChange(ctx context.Context, arg InsertTestGroupChangeParams) (InsertTestGroupChangeRow, error) {
+	row := q.db.QueryRow(ctx, insertTestGroupChange,
+		arg.Running,
+		arg.Split,
+		arg.Reason,
+		arg.ChangedBy,
+	)
+	var i InsertTestGroupChangeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Running,
+		&i.Split,
+		&i.ChangedAt,
+	)
+	return i, err
+}
+
+const insertTestGroupMember = `-- name: InsertTestGroupMember :exec
+INSERT INTO test_group_members (user_id, run_id, in_test, bucket, split_bp, assigned_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (user_id) DO NOTHING
+`
+
+type InsertTestGroupMemberParams struct {
+	UserID     string
+	RunID      int64
+	InTest     bool
+	Bucket     int32
+	SplitBp    int32
+	AssignedAt pgtype.Timestamptz
+}
+
+// Under the user's wallet lock; ON CONFLICT keeps the first assignment.
+func (q *Queries) InsertTestGroupMember(ctx context.Context, arg InsertTestGroupMemberParams) error {
+	_, err := q.db.Exec(ctx, insertTestGroupMember,
+		arg.UserID,
+		arg.RunID,
+		arg.InTest,
+		arg.Bucket,
+		arg.SplitBp,
+		arg.AssignedAt,
+	)
+	return err
+}
+
 const insertVoucher = `-- name: InsertVoucher :one
 INSERT INTO vouchers (id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak,
     funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status)
@@ -1677,6 +1842,37 @@ func (q *Queries) InsertWriteOffRecovery(ctx context.Context, arg InsertWriteOff
 	return err
 }
 
+const lastTestGroupStart = `-- name: LastTestGroupStart :many
+SELECT id, split, changed_at FROM test_group_changes WHERE running ORDER BY id DESC LIMIT 1
+`
+
+type LastTestGroupStartRow struct {
+	ID        int64
+	Split     pgtype.Text
+	ChangedAt pgtype.Timestamptz
+}
+
+// The latest run that was started (its id is the members' run_id), running or ended since.
+func (q *Queries) LastTestGroupStart(ctx context.Context) ([]LastTestGroupStartRow, error) {
+	rows, err := q.db.Query(ctx, lastTestGroupStart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastTestGroupStartRow
+	for rows.Next() {
+		var i LastTestGroupStartRow
+		if err := rows.Scan(&i.ID, &i.Split, &i.ChangedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockEndSlices = `-- name: LockEndSlices :many
 SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE
 `
@@ -1872,6 +2068,16 @@ func (q *Queries) LockSponsorSlices(ctx context.Context, accountID string) ([]Lo
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockTestGroup = `-- name: LockTestGroup :exec
+SELECT pg_advisory_xact_lock(43004300)
+`
+
+// Serialises staff starts and ends of the test group (one transaction-scoped advisory lock).
+func (q *Queries) LockTestGroup(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockTestGroup)
+	return err
 }
 
 const lockVoucher = `-- name: LockVoucher :one
@@ -2489,6 +2695,100 @@ func (q *Queries) TakeSponsorSlices(ctx context.Context, arg TakeSponsorSlicesPa
 	return err
 }
 
+const testGroupCounts = `-- name: TestGroupCounts :one
+SELECT count(*) FILTER (WHERE in_test)::int AS in_test, count(*) FILTER (WHERE NOT in_test)::int AS in_control
+FROM test_group_members WHERE run_id = $1
+`
+
+type TestGroupCountsRow struct {
+	InTest    int32
+	InControl int32
+}
+
+// Members of one run per group. Read without a lock: two first sightings at once may both count
+// the same total, so a group can pass its minimum by a few users.
+func (q *Queries) TestGroupCounts(ctx context.Context, runID int64) (TestGroupCountsRow, error) {
+	row := q.db.QueryRow(ctx, testGroupCounts, runID)
+	var i TestGroupCountsRow
+	err := row.Scan(&i.InTest, &i.InControl)
+	return i, err
+}
+
+const testGroupMember = `-- name: TestGroupMember :many
+SELECT run_id, in_test, bucket, split_bp, assigned_at FROM test_group_members WHERE user_id = $1
+`
+
+type TestGroupMemberRow struct {
+	RunID      int64
+	InTest     bool
+	Bucket     int32
+	SplitBp    int32
+	AssignedAt pgtype.Timestamptz
+}
+
+func (q *Queries) TestGroupMember(ctx context.Context, userID string) ([]TestGroupMemberRow, error) {
+	rows, err := q.db.Query(ctx, testGroupMember, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TestGroupMemberRow
+	for rows.Next() {
+		var i TestGroupMemberRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.InTest,
+			&i.Bucket,
+			&i.SplitBp,
+			&i.AssignedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const testGroupRun = `-- name: TestGroupRun :many
+SELECT id, running, split, changed_at FROM test_group_changes ORDER BY id DESC LIMIT 1
+`
+
+type TestGroupRunRow struct {
+	ID        int64
+	Running   bool
+	Split     pgtype.Text
+	ChangedAt pgtype.Timestamptz
+}
+
+// The latest test group change: the state of the test. No row = no test ever ran.
+func (q *Queries) TestGroupRun(ctx context.Context) ([]TestGroupRunRow, error) {
+	rows, err := q.db.Query(ctx, testGroupRun)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TestGroupRunRow
+	for rows.Next() {
+		var i TestGroupRunRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Running,
+			&i.Split,
+			&i.ChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateReview = `-- name: UpdateReview :execrows
 UPDATE reviews
 SET outcome = $1, status = $2, spot_checked_at = $3,
@@ -2526,6 +2826,38 @@ func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (int
 		arg.DecidedAt,
 		arg.DecisionReason,
 		arg.ReviewID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertAccountDeletion = `-- name: UpsertAccountDeletion :execrows
+INSERT INTO account_deletions (user_id, pending, requested_at, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (user_id) DO UPDATE
+SET pending = EXCLUDED.pending, requested_at = EXCLUDED.requested_at, version = EXCLUDED.version,
+    event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE account_deletions.version < EXCLUDED.version
+`
+
+type UpsertAccountDeletionParams struct {
+	UserID      string
+	Pending     bool
+	RequestedAt pgtype.Timestamptz
+	Version     int64
+	EventID     string
+}
+
+// Version guard (T37): 1 row when inserted or replaced by a higher version.
+func (q *Queries) UpsertAccountDeletion(ctx context.Context, arg UpsertAccountDeletionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertAccountDeletion,
+		arg.UserID,
+		arg.Pending,
+		arg.RequestedAt,
+		arg.Version,
+		arg.EventID,
 	)
 	if err != nil {
 		return 0, err
@@ -2617,6 +2949,39 @@ func (q *Queries) UpsertRewardSnapshot(ctx context.Context, arg UpsertRewardSnap
 	return result.RowsAffected(), nil
 }
 
+const upsertUserAge = `-- name: UpsertUserAge :execrows
+INSERT INTO user_ages (user_id, turns_13_on, turns_18_on, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (user_id) DO UPDATE
+SET turns_13_on = EXCLUDED.turns_13_on, turns_18_on = EXCLUDED.turns_18_on, version = EXCLUDED.version,
+    event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE user_ages.version < EXCLUDED.version
+`
+
+type UpsertUserAgeParams struct {
+	UserID    string
+	Turns13On pgtype.Date
+	Turns18On pgtype.Date
+	Version   int64
+	EventID   string
+}
+
+// Version guard (T37), as UpsertEarnEligibility: 1 row when inserted or replaced by a higher
+// version, 0 when the stored version is equal or higher.
+func (q *Queries) UpsertUserAge(ctx context.Context, arg UpsertUserAgeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertUserAge,
+		arg.UserID,
+		arg.Turns13On,
+		arg.Turns18On,
+		arg.Version,
+		arg.EventID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const upsertUserStatus = `-- name: UpsertUserStatus :execrows
 INSERT INTO user_status (user_id, banned, version, event_id, updated_at)
 VALUES ($1, $2, $3, $4, now())
@@ -2676,6 +3041,36 @@ func (q *Queries) UpsertVendorStaff(ctx context.Context, arg UpsertVendorStaffPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const userAge = `-- name: UserAge :many
+SELECT turns_13_on, turns_18_on FROM user_ages WHERE user_id = $1
+`
+
+type UserAgeRow struct {
+	Turns13On pgtype.Date
+	Turns18On pgtype.Date
+}
+
+// No row = age unknown. :many so the adapter tells "no row" from a row with null dates.
+func (q *Queries) UserAge(ctx context.Context, userID string) ([]UserAgeRow, error) {
+	rows, err := q.db.Query(ctx, userAge, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserAgeRow
+	for rows.Next() {
+		var i UserAgeRow
+		if err := rows.Scan(&i.Turns13On, &i.Turns18On); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const userBanned = `-- name: UserBanned :one

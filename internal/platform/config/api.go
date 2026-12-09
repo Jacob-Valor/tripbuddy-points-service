@@ -35,7 +35,13 @@ type Config struct {
 	// CreatorLaunchDay is CREATOR_LAUNCH_DAY, the Phase 0b launch Lao date (intent 0041 req. 19):
 	// no default; creator.eligibility_changed refuses a Founding window starting before it.
 	CreatorLaunchDay time.Time `env:"-"`
+	// AgeUnknown is what an earn of a user with no known birth date gets (intent 0041): refuse
+	// (outcome age_unknown, Spec §3.3) or allow (until the producer has sent every user's age).
+	AgeUnknown string `env:"EARN_AGE_UNKNOWN" envDefault:"refuse"`
 }
+
+// RefuseUnknownAge is EARN_AGE_UNKNOWN=refuse.
+func (c Config) RefuseUnknownAge() bool { return c.AgeUnknown == "refuse" }
 
 func Load() (Config, error) {
 	c, err := env.ParseAs[Config]()
@@ -73,6 +79,9 @@ func (c Config) validate() error {
 	var errs []error
 	if c.DBMaxConns < 1 {
 		errs = append(errs, errors.New("DB_MAX_CONNS must be at least 1"))
+	}
+	if c.AgeUnknown != "refuse" && c.AgeUnknown != "allow" {
+		errs = append(errs, fmt.Errorf("EARN_AGE_UNKNOWN must be refuse or allow, got %q", c.AgeUnknown))
 	}
 	errs = append(errs,
 		checkSecret("EVENTS_SECRET", c.EventsSecret),

@@ -77,6 +77,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Issues:       issue.NewService(issuepg.New(pool), nil),
 		Policy:       staff.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
 		Wallets:      led,
+		TestGroups:   ledger.NewTestGroups(ledgerpg.New(pool), earnSettings.TestGroup),
 		KillSwitches: switches,
 		Alerts:       monitorpg.New(pool),
 		Reports:      reportpg.New(pool),

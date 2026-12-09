@@ -43,7 +43,7 @@ type ReviewDecided struct {
 // DecideReview applies a staff decision on a review queue item inside tx, which the caller (the
 // review module's adapter) opened and in which it also writes the audit row. Lock order is the
 // event path's: the user's wallet, then the review row.
-//   - flagged, approve: refused if the user is banned or may not earn now; else the stored points,
+//   - flagged, approve: refused if the user may not earn now (EarnRefusal); else the stored points,
 //     re-clamped to what is left under the day's cap, paid as at receipt (Spec §1.3).
 //   - flagged, reject: never paid.
 //   - spot-check, approve: marked checked.
@@ -56,7 +56,8 @@ func (s *Service) DecideReview(ctx context.Context, tx Tx, d ReviewDecision) (Re
 	if !ok || r.Outcome == DecisionReviewDeleted {
 		return ReviewDecided{}, apperr.New(apperr.NotFound, CodeReviewNotFound, "Review not found")
 	}
-	if _, err := tx.LockWallet(ctx, r.UserID); err != nil {
+	w, err := tx.LockWallet(ctx, r.UserID)
+	if err != nil {
 		return ReviewDecided{}, err
 	}
 	if r, _, err = tx.LockReview(ctx, d.ReviewID); err != nil {
@@ -71,7 +72,7 @@ func (s *Service) DecideReview(ctx context.Context, tx Tx, d ReviewDecision) (Re
 		if d.Paused {
 			return ReviewDecided{}, apperr.New(apperr.Conflict, CodeEarnPaused, "Review earning is switched off; approve it after the switch is on again")
 		}
-		if err := s.payFlagged(ctx, tx, &r, &out); err != nil {
+		if err := s.payFlagged(ctx, tx, w, &r, &out); err != nil {
 			return ReviewDecided{}, err
 		}
 		r.Status = ReviewApproved
@@ -95,10 +96,11 @@ func (s *Service) DecideReview(ctx context.Context, tx Tx, d ReviewDecision) (Re
 	return out, nil
 }
 
-// payFlagged pays an approved flagged review: refused for a ban or an author who may not earn
-// now, else the stored points clamped to the room left on the review's written day.
-func (s *Service) payFlagged(ctx context.Context, tx Tx, r *Review, out *ReviewDecided) error {
-	refused, err := refusal(ctx, tx, r.UserID, false)
+// payFlagged pays an approved flagged review: refused when the author may not earn now
+// (EarnRefusal: ban, eligibility, deletion, age on the written day, test group), else the stored
+// points clamped to the room left on the review's written day.
+func (s *Service) payFlagged(ctx context.Context, tx Tx, w Wallet, r *Review, out *ReviewDecided) error {
+	refused, err := s.EarnRefusal(ctx, tx, EarnCheck{UserID: r.UserID, Day: r.ActionDay, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
 	if err != nil {
 		return err
 	}

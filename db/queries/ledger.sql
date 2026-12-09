@@ -316,8 +316,9 @@ ORDER BY user_id
 LIMIT sqlc.arg(row_limit)::int;
 
 -- name: CountUserExpiries :one
--- The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
-SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry';
+-- The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`); deletion
+-- forfeits (also type expiry, source_type deletion) count their own seq.
+SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry' AND source_type = 'wallet';
 
 -- name: BudgetSlices :many
 -- No lock: an earn draws one slice and DrawBudgetSlice re-checks it under that row's lock.
@@ -638,3 +639,77 @@ FROM (
 WHERE NOT EXISTS (SELECT 1 FROM streak_days t WHERE t.user_id = s.user_id AND t.lao_day >= sqlc.arg(day)::date)
 ORDER BY s.user_id
 LIMIT sqlc.arg(row_limit)::int;
+-- name: UpsertUserAge :execrows
+-- Version guard (T37), as UpsertEarnEligibility: 1 row when inserted or replaced by a higher
+-- version, 0 when the stored version is equal or higher.
+INSERT INTO user_ages (user_id, turns_13_on, turns_18_on, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (user_id) DO UPDATE
+SET turns_13_on = EXCLUDED.turns_13_on, turns_18_on = EXCLUDED.turns_18_on, version = EXCLUDED.version,
+    event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE user_ages.version < EXCLUDED.version;
+
+-- name: UserAge :many
+-- No row = age unknown. :many so the adapter tells "no row" from a row with null dates.
+SELECT turns_13_on, turns_18_on FROM user_ages WHERE user_id = $1;
+
+-- name: UpsertAccountDeletion :execrows
+-- Version guard (T37): 1 row when inserted or replaced by a higher version.
+INSERT INTO account_deletions (user_id, pending, requested_at, version, event_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (user_id) DO UPDATE
+SET pending = EXCLUDED.pending, requested_at = EXCLUDED.requested_at, version = EXCLUDED.version,
+    event_id = EXCLUDED.event_id, updated_at = EXCLUDED.updated_at
+WHERE account_deletions.version < EXCLUDED.version;
+
+-- name: AccountDeletion :many
+-- The user's deletion state; no row = never asked.
+SELECT pending, requested_at, version FROM account_deletions WHERE user_id = $1;
+
+-- name: DeletionsDue :many
+-- Pending deletions whose grace ended before the cutoff and whose wallet still holds points, by
+-- user_id after the keyset; cmd/deletion re-checks each under the wallet lock.
+SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance
+FROM account_deletions d
+JOIN wallets w ON w.user_id = d.user_id
+WHERE d.pending AND d.requested_at < sqlc.arg(before)::timestamptz AND w.balance > 0
+  AND d.user_id > sqlc.arg(after_user)::text
+ORDER BY d.user_id
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: CountDeletionForfeits :one
+-- The seq of the next forfeit entry of one deletion request (rule_key deletion:{version}:expiry:{user}:{seq}).
+SELECT count(*)::int FROM point_entries
+WHERE user_id = sqlc.arg(user_id)::text AND source_type = 'deletion' AND source_id = sqlc.arg(source_id)::text;
+
+-- name: TestGroupRun :many
+-- The latest test group change: the state of the test. No row = no test ever ran.
+SELECT id, running, split, changed_at FROM test_group_changes ORDER BY id DESC LIMIT 1;
+
+-- name: TestGroupMember :many
+SELECT run_id, in_test, bucket, split_bp, assigned_at FROM test_group_members WHERE user_id = $1;
+
+-- name: TestGroupCounts :one
+-- Members of one run per group. Read without a lock: two first sightings at once may both count
+-- the same total, so a group can pass its minimum by a few users.
+SELECT count(*) FILTER (WHERE in_test)::int AS in_test, count(*) FILTER (WHERE NOT in_test)::int AS in_control
+FROM test_group_members WHERE run_id = $1;
+
+-- name: InsertTestGroupMember :exec
+-- Under the user's wallet lock; ON CONFLICT keeps the first assignment.
+INSERT INTO test_group_members (user_id, run_id, in_test, bucket, split_bp, assigned_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- name: InsertTestGroupChange :one
+INSERT INTO test_group_changes (running, split, reason, changed_by)
+VALUES ($1, $2, $3, $4)
+RETURNING id, running, split, changed_at;
+
+-- name: LastTestGroupStart :many
+-- The latest run that was started (its id is the members' run_id), running or ended since.
+SELECT id, split, changed_at FROM test_group_changes WHERE running ORDER BY id DESC LIMIT 1;
+
+-- name: LockTestGroup :exec
+-- Serialises staff starts and ends of the test group (one transaction-scoped advisory lock).
+SELECT pg_advisory_xact_lock(43004300);

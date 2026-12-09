@@ -101,8 +101,9 @@ func TestCampaignStatusesMatchTheCheck(t *testing.T) {
 }
 
 func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
+	// 00035 (intents 0042-0043) last set the outcome CHECK; its Up section comes first in the file.
+	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, migration(t, "00035_deletion_test_group.sql"), "outcome"))
 	sql := migration(t, "00028_campaign_earns.sql")
-	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, sql, "outcome"))
 	// The seeded switch must fit the key grammar, or the migration fails on a clean database.
 	if !regexp.MustCompile(killswitch.KeyPattern).MatchString(earn.RuleSwitchKey(earn.RuleSponsorActivity)) ||
 		!strings.Contains(sql, "'"+earn.RuleSwitchKey(earn.RuleSponsorActivity)+"', true") {
@@ -230,5 +231,18 @@ func TestActivityRuleMatchesTheView(t *testing.T) {
 				t.Errorf("CountsAsActivity(%s, %d) = %v, the view says %v", typ, amount, got, want)
 			}
 		}
+	}
+}
+
+// The test group control (00035, intent 0043): its splits and reason length are the Go ones.
+func TestTestGroupVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00035_deletion_test_group.sql")
+	sameSet(t, "test_group_changes.split", earn.TestGroupSplits, sqlList(t, sql, "split"))
+	if m := regexp.MustCompile(`char_length\(btrim\(reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil ||
+		m[1] != strconv.Itoa(ledger.MinTestGroupReasonLen) || ledger.MinTestGroupReasonLen != audit.MinReasonLen {
+		t.Errorf("test_group_changes reason CHECK = %v, ledger %d, audit %d", m, ledger.MinTestGroupReasonLen, audit.MinReasonLen)
+	}
+	if m := regexp.MustCompile(`bucket BETWEEN 0 AND (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(earn.TestGroupBuckets-1) {
+		t.Errorf("test_group_members bucket CHECK = %v, earn.TestGroupBuckets = %d", m, earn.TestGroupBuckets)
 	}
 }

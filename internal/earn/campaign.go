@@ -10,7 +10,7 @@ import (
 const RuleSponsorActivity = "sponsor_activity"
 
 // Campaign earn outcomes, next to the shared ones (awarded, already_processed, paused, user_banned,
-// not_eligible). The campaign_decisions.outcome CHECK lists every decided one (db vocabulary test).
+// not_eligible, deletion_pending, under_age, age_unknown, test_group). The campaign_decisions.outcome CHECK lists every decided one (db vocabulary test).
 const (
 	OutcomeCampaignEnded     = "campaign_ended"
 	OutcomeOutsideWindow     = "outside_window"
@@ -19,7 +19,8 @@ const (
 )
 
 // CampaignOutcomes are the outcomes a campaign decision row stores.
-var CampaignOutcomes = []string{OutcomePaused, OutcomeUserBanned, OutcomeNotEligible, OutcomeCampaignEnded,
+var CampaignOutcomes = []string{OutcomePaused, OutcomeUserBanned, OutcomeNotEligible, OutcomeDeletionPending,
+	OutcomeUnderAge, OutcomeAgeUnknown, OutcomeTestGroup, OutcomeCampaignEnded,
 	OutcomeOutsideWindow, OutcomeDailyQuotaReached, OutcomeSponsorEmpty, OutcomeAwarded}
 
 // CampaignActivity is the data of a campaign.activity_completed event.

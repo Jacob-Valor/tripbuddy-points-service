@@ -96,6 +96,9 @@ spec:
         # ~1 connection used per pod at peak (measured); 4 keeps a
         # rollout (3 pods) far below the database's max_connections.
         - {name: DB_MAX_CONNS, value: "4"}
+        # Intent 0041 (Spec §3.3): refuse earning while a user's age is unknown. Every user's
+        # user.age_changed must be sent before launch, or nobody earns (ops/kill-switches.md).
+        - {name: EARN_AGE_UNKNOWN, value: "refuse"}
         ports:
           - containerPort: 8080
         readinessProbe:

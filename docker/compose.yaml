@@ -76,6 +76,8 @@ services:
       # Phase 0b launch Lao date (intent 0041); the planned value, dev only.
       CREATOR_LAUNCH_DAY: ${CREATOR_LAUNCH_DAY:-2026-12-17}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Dev sends no user.age_changed events: allow unknown ages (intent 0041; the default is refuse).
+      EARN_AGE_UNKNOWN: ${EARN_AGE_UNKNOWN:-allow}
     ports:
       - "${API_PORT:-8080}:8080"
     depends_on:
@@ -178,6 +180,20 @@ services:
     entrypoint: ["/expire-vouchers"]
     environment:
       DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+    depends_on:
+      app-password:
+        condition: service_completed_successfully
+
+  # One-shot account deletion forfeit as points_app (profile tools, ops/deletion.md); dry run unless
+  # DELETION_APPLY=true: `docker compose -f docker/compose.yaml run --rm -e DELETION_APPLY=true deletion`.
+  deletion:
+    image: tripbuddy-points-service:local
+    pull_policy: never
+    profiles: [tools]
+    entrypoint: ["/deletion"]
+    environment:
+      DATABASE_URL: postgres://points_app:${APP_PASSWORD}@postgres:5432/points?sslmode=disable
+      DELETION_APPLY: ${DELETION_APPLY:-false}
     depends_on:
       app-password:
         condition: service_completed_successfully

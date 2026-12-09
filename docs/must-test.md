@@ -140,6 +140,19 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | A failure mid-transaction rolls back saved days, entries and wallet (rule 4) | `TestStreakFailureRollsBack` (`internal/ledger`) |
 | `streak_days` append-only, paid ⇔ entry; kinds, outcomes and freezes match the CHECK | `TestStreakDaysAreAppendOnly` (integration), `TestStreakVocabularyMatchesTheMigration` (`db`) |
 | Bad payloads → 422, nothing stored; vectors through the real validation; reminder list signed and limited | `TestStreakRejects`, `TestAppOpenedVectors`, `TestAppOpenedSchemaMatchesPayload` (`internal/ledger`), `TestHTTPStreakRefusesAndRejects` (integration) |
+## Account lifecycle (intents 0041-0043)
+
+| Path / rule | Proven by |
+|---|---|
+| Age: before the 13th birthday (Lao day) → `under_age`, decided, no entry; on the birthday → earns; stale age event changes nothing; null dates stored as unknown | `TestHTTPAgeRefusesEarn` (integration), `TestAgeRefusesEarn`, `TestDecideAge` (`internal/earn`) |
+| Unknown age refused only with `EARN_AGE_UNKNOWN=refuse` (`age_unknown`) | `TestHTTPAgeUnknownRefused` (integration), `TestAgeUnknown`, `TestAgeUnknownSetting` (`config`) |
+| Sponsor campaign actions need 18+; the spend check (`SpendRefusal`) uses `max(min_age, 13)` and skips the test group | `TestCampaignNeedsAdult`, `TestSpendRefusal` (`internal/ledger`) |
+| Deletion requested → `deletion_pending`; older cancel stale; newer cancel resumes earning | `TestHTTPDeletionPendingRefusesEarn` (integration), `TestDeletionPendingRefusesEarn` |
+| Refusal order: paused, banned, not_eligible, deletion_pending, age, test_group | `TestEarnRefusalOrder` (`internal/ledger`) |
+| `cmd/deletion`: dry run writes nothing; applied run forfeits only accounts past the grace (locked points included), funder shadow emptied, reconcile clean, re-run writes nothing; a cancel or newer request under the lock skips | `TestDeletion` (`cmd/deletion`), `TestDeletionForfeitsAfterGrace`, `TestDeletionRecheckUnderLock`, `TestDeletionCapAndRefusal` |
+| Test group: new users assigned once by bucket, test users `test_group`, existing users never assigned, sizes counted, run end releases at once, second start/end conflict | `TestHTTPTestGroup` (integration), `TestTestGroupAssignsNewUsersOnce`, `TestTestGroupEndAndNewRun`, `TestTestGroupSplitDropsWhenFull`, `TestTestGroupsChange` |
+| Staff `/test-group`: read needs `bp.report`, change `bp.kill_switch`, start needs step-up | `TestTestGroupRoutes` (`internal/server/staff`) |
+| Table CHECKs and append-only triggers of 00034/00035; Go vocab matches the CHECKs | `TestLifecycleTableChecks` (integration), `TestTestGroupVocabularyMatchesTheMigration`, campaign outcomes test (`db`) |
 
 ## Kill switches (intent 0002)
 
