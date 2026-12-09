@@ -77,7 +77,7 @@ below is a small dashboard PR on top of 0041; Part 2 follows 0043 and is built o
 9. **Approve.** `POST /api/v1/admin/guarantee/{YYYY-MM}/lines/{user_id}/approve` (`bp.approve`,
    step-up). One transaction, in this lock order:
    1. Lock the creator's `creators` row `FOR UPDATE` (lock order shared by every writer of owed
-      cash; `points_admin` gets `UPDATE (updated_at) ON creators` from 0041's migration).
+      cash; `points_admin` gets `UPDATE (updated_at) ON creators` from 0041's `db/roles.sql` change).
    2. Take one transaction-level advisory lock for the guarantee **[proposal]**, so two approvals
       never pass the limits of step 6 together.
    3. Lock the line `FOR UPDATE`. 404 `NOT_FOUND` when it does not exist. 409
@@ -126,7 +126,7 @@ below is a small dashboard PR on top of 0041; Part 2 follows 0043 and is built o
     - any other outcome, or no line: the whole hold, as 0042 says.
 
     So for M the creator gets the more of 150,000 LAK and their view cash, never both. Intent 0042
-    (req. 18, the hold-release writer) carries this rule, and intent 0045 allows an approved
+    (req. 18, the hold-release writer) carries this rule, and intent 0045 req. 10 approves such a
     release with entry NULL.
 
 ### `payout_ready` gates payout, not the guarantee (Business #22, owner decision 2026-12-09)
@@ -180,10 +180,15 @@ keys. This intent does not redefine them. The rules it needs there:
   characters exactly when `excluded`. Trigger: DELETE and TRUNCATE refused; UPDATE only from
   `pending` to `approved` or `excluded`, and only of `outcome`, `entry_id`, `decided_by`,
   `decided_at`, `reason`.
-- Grants: `points_app` (the job): SELECT, INSERT on `guarantee_lines` (it already reads the 0041
-  and 0042 tables). `points_admin`: SELECT, UPDATE (`outcome`, `entry_id`, `decided_by`,
-  `decided_at`, `reason`) on `guarantee_lines` (it already has SELECT, INSERT on
-  `creator_earnings`, `db/roles.sql:146`). `points_report`: SELECT on `guarantee_lines`.
+
+### Grants (`db/roles.sql`, not the migration)
+`db/roles.sql` revokes everything from `points_app` and `points_admin` (`:15`, `:76`) and is re-run
+after every migrate (`:1`), so these grants are a `db/roles.sql` change:
+- `points_app` (the job): SELECT, INSERT on `guarantee_lines` (it already reads the 0041 and 0042
+  tables).
+- `points_admin`: SELECT, UPDATE (`outcome`, `entry_id`, `decided_by`, `decided_at`, `reason`) on
+  `guarantee_lines` (it already has SELECT, INSERT on `creator_earnings`, `db/roles.sql:146`).
+- `points_report`: SELECT on `guarantee_lines`.
 
 ### Job `cmd/guarantee`
 - Env: `DATABASE_URL` (role `points_app`); `GUARANTEE_MONTH=YYYY-MM`, by default the previous Lao
@@ -193,8 +198,8 @@ keys. This intent does not redefine them. The rules it needs there:
   as `cmd/close` does today (`cmd/close/main.go:25`).
 - One transaction per creator, in `user_id` order. In each one the job:
   1. locks the creator's `creators` row `FOR UPDATE` (`creator/pgrepo.LockCreator`; `points_app`
-     has `UPDATE (updated_at) ON creators` from 0041's migration). A creator with no `creators`
-     row is skipped; only the 0041 handler and 0045's approval insert one;
+     has `UPDATE (updated_at) ON creators` from 0041's `db/roles.sql` change). A creator with no
+     `creators` row is skipped; only 0041's handler, 0045's approval and 0046's return insert one;
   2. reads F, the `hold_release` rows already written for the creator's hold of M (req. 8), the
      posts (req. 7), the window (req. 4) and the switch;
   3. inserts the line with `ON CONFLICT (user_id, period_month) DO NOTHING`.
@@ -292,7 +297,7 @@ keys. This intent does not redefine them. The rules it needs there:
 - **A dispute after the top-up.** If a dispute (0045) raises the month's view cash after the top-up
   is approved, the creator holds more than 150,000 LAK for that month. The top-up is not recomputed;
   the dispute correction nets it off by hand, and 0045's dispute detail shows the month's top-up row
-  (agreed with 0045). Owner: Finance.
+  (0045 req. 15 and its Areas of concern, "Founding Creator top-up"). Owner: Finance.
 - **Hold release netting spans three intents.** Req. 13 lives in 0042's hold-release writer and
   needs 0045 to accept an approved release with entry NULL. If either drops it, a release after a
   top-up pays both. Owner: tech lead.
