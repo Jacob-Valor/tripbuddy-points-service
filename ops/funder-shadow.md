@@ -117,6 +117,10 @@ caused, or an unexplained switch change.
    ```
 
    `funder_shadow_gaps` is append-only history; leave it. Then repeat §1 steps 3–6 and §2.
+   Until `funder_accounts` is empty the switch refuses to turn on (409 `SHADOW_ACCOUNTS_STALE`,
+   migration 00022). Once entry moves (intent 0033) and end slices (intent 0036) are merged, use the
+   full "Restarting the funder shadow" SQL in `ops/kill-switches.md` instead, which also clears
+   `entry_moves` and `end_slice_gaps` and zeroes the end slices.
 5. **Restart the count at night 1** in a new log table; link the stopped one. Add a lesson to
    `docs/lessons.md` ("Kill switch used").
 
