@@ -380,6 +380,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/creators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. Creators with a creators row of version >= 1 (intent 0041 req. 11), newest updated_at first. Read-only. */
+        get: operations["listCreators"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/creators/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. One creator with every stored snapshot, highest version first (intent 0041 req. 12). */
+        get: operations["getCreator"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -652,6 +686,72 @@ export interface components {
             campaign: components["schemas"]["Campaign"];
             /** @description pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing */
             refunds: components["schemas"]["IssueRequest"][];
+        };
+        /** @enum {string} */
+        CreatorBasis: "founding" | "target" | "none";
+        /** @description The latest month-close result, or null when never checked */
+        CreatorTarget: null | {
+            /** @description YYYY-MM, the month that closed */
+            month: string;
+            met: boolean;
+            followers: number;
+            followers_target: number;
+            views_30d: number;
+            views_target: number;
+        };
+        Creator: {
+            user_id: string;
+            /** @description The highest applied version */
+            version: number;
+            today: {
+                /**
+                 * Format: date
+                 * @description Today's Lao date
+                 */
+                date: string;
+                eligible: boolean;
+                basis: components["schemas"]["CreatorBasis"];
+                /**
+                 * @description not_creator when no snapshot is in force today
+                 * @enum {string}
+                 */
+                reason: "not_creator" | "";
+            };
+            payout_ready: boolean;
+            /**
+             * Format: date-time
+             * @description Earliest occurred_at of a payout-ready snapshot; never cleared or moved later
+             */
+            payout_ready_first_at: string | null;
+            /** Format: date */
+            founding_from: string | null;
+            /** Format: date */
+            founding_until: string | null;
+            target: components["schemas"]["CreatorTarget"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CreatorSnapshot: {
+            version: number;
+            /**
+             * Format: date
+             * @description Lao day of occurred_at: the first day it applies
+             */
+            effective_on: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: date-time */
+            received_at: string;
+            event_id: string;
+            payout_ready: boolean;
+            /** Format: date */
+            founding_from: string | null;
+            /** Format: date */
+            founding_until: string | null;
+            target: components["schemas"]["CreatorTarget"];
+        };
+        CreatorDetail: components["schemas"]["Creator"] & {
+            history: components["schemas"]["CreatorSnapshot"][];
         };
     };
     responses: never;
@@ -2319,6 +2419,143 @@ export interface operations {
             };
         };
     };
+    listCreators: {
+        parameters: {
+            query?: {
+                /** @description Today's basis (Lao date): the rule creator.EligibleOn over the snapshot in force today. */
+                basis?: components["schemas"]["CreatorBasis"];
+                payout_ready?: "true" | "false";
+                /** @description Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["Creator"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (basis, payout_ready or limit) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCreator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorDetail"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND (no creators row of version >= 1) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (user_id is not a valid path segment) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
 }
 type FlattenedDeepRequired<T> = {
     [K in keyof T]-?: FlattenedDeepRequired<T[K] extends unknown[] | undefined | null ? Extract<T[K], unknown[]>[number] : T[K]>;
@@ -2328,6 +2565,7 @@ type ReadonlyArray<T> = [
 ] extends [
     unknown[]
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
+export const pathsApiV1AdminCreatorsGetParametersQueryPayout_readyValues: ReadonlyArray<FlattenedDeepRequired<paths>["/api/v1/admin/creators"]["get"]["parameters"]["query"]["payout_ready"]> = ["true", "false"];
 export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"];
 export const adjustmentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentStatus"]> = ["pending", "approved", "rejected", "expired", "withdrawn"];
 export const entryTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryType"]> = ["earn", "spend", "take_back", "expiry", "refund", "admin"];
@@ -2337,3 +2575,5 @@ export const issueKindValues: ReadonlyArray<FlattenedDeepRequired<components>["s
 export const issueStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["IssueStatus"]> = ["pending", "approved", "rejected", "expired", "withdrawn"];
 export const accountKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Account"]["kind"]> = ["budget", "sponsor"];
 export const campaignStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CampaignStatus"]> = ["active", "ended"];
+export const creatorBasisValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorBasis"]> = ["founding", "target", "none"];
+export const creatorTodayReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Creator"]["today"]["reason"]> = ["not_creator", ""];

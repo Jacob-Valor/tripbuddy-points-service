@@ -21,6 +21,7 @@ describe("visibleNav", () => {
       "/alerts",
       "/adjustments",
       "/wallets",
+      "/creators",
       "/issues",
       "/accounts",
       "/campaigns",
