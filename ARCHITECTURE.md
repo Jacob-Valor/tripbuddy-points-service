@@ -18,7 +18,7 @@ Telbiz SMS, GitHub (monitor) and the identity JWKS.
 ## Folder map
 
 ```
-cmd/<binary>/             wiring only: api, admin, dashboard, migrate, monitor, reconcile, report, close, retention, import-wallets
+cmd/<binary>/             wiring only: api, admin, dashboard, migrate, monitor, reconcile, report, close, retention, expire, import-wallets
 internal/<module>/        rules (pure Go) · handler/ (routes) · pgrepo/ (repository + sqlc package)
 internal/server/public    mounts cmd/api's routes behind the guards; no route logic
 internal/server/staff     mounts cmd/admin's routes behind the staff guard; /me, per-user rate limit
@@ -39,7 +39,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | The one place for token code | `internal/auth` (`RequireUser`, `RequireSigned`, `StaffGuard`; `auth.UserID`, `auth.Staff` give the caller) |
 | Sign-in screens or module | service: none, this is not the issuer · dashboard: sign-in page in `web/src/features/auth`, its token handling only in `web/src/features/auth/session.ts` |
 | `clients/` (outside systems) | `internal/clients`; the JWKS fetch lives in `internal/auth/jwks.go` (token code) |
-| Jobs and the worker entry | one binary per job: `cmd/monitor`, `cmd/reconcile`, `cmd/report`, `cmd/close`, `cmd/retention` (Kubernetes CronJobs and a Deployment); one-off `cmd/import-wallets` (Spec B.0, run by hand, `ops/wallet-migration.md`) |
+| Jobs and the worker entry | one binary per job: `cmd/monitor`, `cmd/reconcile`, `cmd/report`, `cmd/close`, `cmd/retention`, `cmd/expire` (Kubernetes CronJobs and a Deployment); one-off `cmd/import-wallets` (Spec B.0, run by hand, `ops/wallet-migration.md`) |
 | Where table definitions live | `db/migrations` (goose); owners in the Modules table |
 | Route / service / repository / schema | `handler/` / the module package (`Service`) / `pgrepo/` / request and response structs in `handler/`, domain types in the module |
 
@@ -48,9 +48,10 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Module | What it does | Tables it owns | Uses (other modules' public entry) |
 |---|---|---|---|
 | `earn` | Earn rules and limits (pure) | none | none |
-| `ledger` | Posting, wallet, feed, reconcile, adjustments applied, retention, old wallet migration (`Migrator`), month close (`Closer`) and earn trail (`EarnTrail`, intent 0031); events, feed, wallet routes | `point_entries`, `wallets`, `post_decisions`, `inbound_events`, `user_status`, `earn_eligibility`, `fraud_write_offs`, `wallet_migrations`, `period_closes`; views `v_earn_entries` (without migration entries), `v_inbound_events`, `v_wallet_ledger_mismatch`, `v_admin_entries` (admin entries with `adjust`'s request that applied them) | `earn` |
+| `ledger` | Posting, wallet, feed, reconcile, adjustments applied, retention, old wallet migration (`Migrator`), month close (`Closer`) and earn trail (`EarnTrail`, intent 0031); funder-accounts shadow and its budget draws (intent 0030); events, feed, wallet routes | `point_entries`, `wallets`, `post_decisions`, `inbound_events`, `user_status`, `earn_eligibility`, `fraud_write_offs`, `wallet_migrations`, `period_closes`, `budget_draws`; views `v_earn_entries` (without migration entries), `v_inbound_events`, `v_wallet_ledger_mismatch`, `v_admin_entries` (admin entries with `adjust`'s request that applied them), `v_account_mismatch` | `earn` |
 | `killswitch` | Switch keys, list and set; signed internal and staff routes | `kill_switches`, `kill_switch_changes` | `earn`, `audit` |
 | `adjust` | Staff adjustments with a second approver; staff routes | `adjustment_requests` | `ledger`, `audit`, `earn` |
+| `issue` | Issue log (option C step 3, intent 0030): points issued into budgets and sponsor accounts, sponsor refunds, reserve top-ups and reclasses, each with a second approver; sponsor campaigns (ending one asks for the refund of the unused points); staff routes | `issue_log`, `account_slices` (credits and staff debits; view `account_balances`), `campaigns`; seeds the budget rows of `point_accounts` | `ledger` (account keys, slice rules), `audit` |
 | `audit` | Audit entry and its checks | `audit_log` | none |
 | `monitor` | Alert rules, lifecycle, messages (`notify`); alerts other services report (`Ingest`); staff alerts route, signed internal alerts route | `monitor_alerts`, `monitor_state` | `earn` |
 | `report` | Spec D.9 monthly report; staff list and CSV routes; sponsor statements from the funder-account moves (intent 0033) and their staff route | `report_runs`; views `v_points_given_monthly`, `v_end_totals_monthly`, `v_sponsor_statement_monthly`, `v_wallet_picture` (ledger picture for Finance and the dashboard, intent 0027) | `earn` |

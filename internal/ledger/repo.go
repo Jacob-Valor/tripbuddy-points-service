@@ -29,6 +29,11 @@ type Reader interface {
 	MoveMismatches(ctx context.Context) ([]MoveMismatch, error)
 	// ShadowGaps lists shadow debits recorded at or after since that fell short or hit locked points.
 	ShadowGaps(ctx context.Context, since time.Time) ([]ShadowGap, error)
+	// AccountMismatches lists budget and sponsor accounts whose slices do not hold what the approved
+	// issue log put in minus what earns drew out (intent 0030).
+	AccountMismatches(ctx context.Context) ([]AccountMismatch, error)
+	// BudgetGaps lists earns recorded at or after since that no budget slice could pay.
+	BudgetGaps(ctx context.Context, since time.Time) ([]BudgetDraw, error)
 	// ShadowOn reads ShadowSwitchKey in the snapshot; a key with no row is on.
 	ShadowOn(ctx context.Context) (bool, error)
 }

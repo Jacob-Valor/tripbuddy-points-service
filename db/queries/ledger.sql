@@ -280,3 +280,37 @@ SELECT month, account, closing, sha256, closed_at FROM period_closes;
 
 -- name: InsertPeriodClose :exec
 INSERT INTO period_closes (month, account, closing, sha256, closed_at) VALUES ($1, $2, $3, $4, $5);
+
+-- name: ExpiryCandidates :many
+-- Wallets with points whose last activity is before the expiry cutoff (Spec B.2), by user_id after
+-- the keyset; the expiry job re-checks each under the wallet lock.
+SELECT user_id, balance, last_activity_at
+FROM wallets
+WHERE balance > 0 AND last_activity_at < sqlc.arg(before)::timestamptz
+  AND user_id > sqlc.arg(after_user)::text
+ORDER BY user_id
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: CountUserExpiries :one
+-- The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
+SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry';
+
+-- name: BudgetSlices :many
+-- No lock: an earn draws one slice and DrawBudgetSlice re-checks it under that row's lock.
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice;
+
+-- name: DrawBudgetSlice :execrows
+-- Lock order: wallet → the user's funder accounts → this one slice. No row: the slice no longer holds it.
+UPDATE account_slices SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint AND balance >= sqlc.arg(amount)::bigint;
+
+-- name: InsertBudgetDraw :exec
+INSERT INTO budget_draws (entry_id, account_id, slice, amount) VALUES ($1, $2, $3, $4);
+
+-- name: AccountMismatches :many
+SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id;
+
+-- name: BudgetGaps :many
+SELECT entry_id, account_id, amount FROM budget_draws
+WHERE slice IS NULL AND created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;

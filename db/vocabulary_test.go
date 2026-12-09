@@ -14,6 +14,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	issuelog "github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
@@ -71,6 +72,32 @@ func TestAdjustmentStatusesMatchTheCheck(t *testing.T) {
 	sameSet(t, "adjustment_requests.status",
 		[]string{adjust.StatusPending, adjust.StatusApproved, adjust.StatusRejected, adjust.StatusExpired, adjust.StatusWithdrawn},
 		sqlList(t, migration(t, "00017_adjustment_expiry_withdraw.sql"), "status"))
+}
+
+// Issue log kinds and statuses (00024) and the budgets it seeds are the Go ones (intent 0030).
+func TestIssueLogVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00024_issue_log.sql")
+	sameSet(t, "issue_log.kind", issuelog.Kinds, sqlList(t, sql, "kind"))
+	sameSet(t, "issue_log.status", issuelog.Statuses, sqlList(t, sql, "status"))
+	var seeded []string
+	for _, m := range regexp.MustCompile(`\('budget:([a-z_]+)', 'budget', 'points'\)`).FindAllStringSubmatch(sql, -1) {
+		seeded = append(seeded, m[1])
+	}
+	sameSet(t, "seeded budgets", append([]string{ledger.BudgetReserve}, ledger.CategoryBudgets...), seeded)
+	if m := regexp.MustCompile(`char_length\(btrim\(reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(audit.MinReasonLen) {
+		t.Errorf("issue_log reason CHECK = %v, audit.MinReasonLen = %d", m, audit.MinReasonLen)
+	}
+	if m := regexp.MustCompile(`lak_paid = abs\(amount::bigint\) \* (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(issuelog.LAKPerSponsorPoint) {
+		t.Errorf("issue_log lak CHECK = %v, issue.LAKPerSponsorPoint = %d", m, issuelog.LAKPerSponsorPoint)
+	}
+}
+
+func TestCampaignStatusesMatchTheCheck(t *testing.T) {
+	sql := migration(t, "00025_account_slices.sql")
+	sameSet(t, "campaigns.status", issuelog.CampaignStatuses, sqlList(t, sql, "status"))
+	if m := regexp.MustCompile(`char_length\(btrim\(end_reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(audit.MinReasonLen) {
+		t.Errorf("campaigns end_reason CHECK = %v, audit.MinReasonLen = %d", m, audit.MinReasonLen)
+	}
 }
 
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.

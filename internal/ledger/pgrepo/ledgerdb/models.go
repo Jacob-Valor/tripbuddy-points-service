@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccountBalance struct {
+	AccountID string
+	Balance   int64
+}
+
+type AccountSlice struct {
+	AccountID string
+	Slice     int16
+	Balance   int64
+	UpdatedAt pgtype.Timestamptz
+}
+
 type AdjustmentRequest struct {
 	ID             pgtype.UUID
 	UserID         string
@@ -33,6 +45,34 @@ type AuditLog struct {
 	Before      []byte
 	After       []byte
 	CreatedAt   pgtype.Timestamptz
+}
+
+type BudgetDraw struct {
+	EntryID   int64
+	AccountID string
+	Slice     pgtype.Int2
+	Amount    int32
+	CreatedAt pgtype.Timestamptz
+}
+
+type Campaign struct {
+	ID              pgtype.UUID
+	SponsorAccount  string
+	Activity        string
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	Status          string
+	CreatedBy       string
+	CreatedAt       pgtype.Timestamptz
+	EndedBy         pgtype.Text
+	EndedAt         pgtype.Timestamptz
+	EndReason       pgtype.Text
+}
+
+type CampaignRefund struct {
+	IssueID    pgtype.UUID
+	CampaignID pgtype.UUID
 }
 
 type CreatorEarning struct {
@@ -110,6 +150,22 @@ type InboundEvent struct {
 	Payload       []byte
 	Result        []byte
 	PayloadSha256 []byte
+}
+
+type IssueLog struct {
+	ID             pgtype.UUID
+	Kind           string
+	AccountID      string
+	FromAccount    pgtype.Text
+	Amount         int32
+	LakPaid        int64
+	Reason         string
+	RequestedBy    string
+	CreatedAt      pgtype.Timestamptz
+	Status         string
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
 }
 
 type KillSwitch struct {
@@ -236,6 +292,12 @@ type UserStatus struct {
 	Version   int64
 	EventID   string
 	UpdatedAt pgtype.Timestamptz
+}
+
+type VAccountMismatch struct {
+	AccountID string
+	Expected  int64
+	Held      int64
 }
 
 type VAdminEntry struct {

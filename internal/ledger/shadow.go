@@ -35,6 +35,55 @@ type FunderTx interface {
 	// InsertEntryMoves stores the entry's moves as entry_moves rows seq 1, 2, … in order, each at
 	// the entry's created_at (intent 0033).
 	InsertEntryMoves(ctx context.Context, entryID int64, at time.Time, moves []EntryMove) error
+	// BudgetSlices reads the slice balances of a budget account without locking them (an earn
+	// takes one slice; DrawSlice re-checks it under its row lock).
+	BudgetSlices(ctx context.Context, account string) ([Slices]int, error)
+	// DrawSlice takes amount from one slice when it still holds it; false when it no longer does.
+	DrawSlice(ctx context.Context, account string, slice, amount int) (bool, error)
+	InsertBudgetDraw(ctx context.Context, d BudgetDraw) error
+}
+
+// BudgetDraw is the budget slice an earn entry was paid from (intent 0030); Slice nil is a gap: no
+// slice held the amount (hard stop), A paid the earn anyway.
+type BudgetDraw struct {
+	EntryID int64
+	Account string
+	Slice   *int
+	Amount  int
+}
+
+// drawBudget takes a TripBuddy earn's points from one slice of its category budget, after the
+// user's funder accounts (lock order: wallet → funder accounts → budget slice). The slice is the
+// first from the user's home slice that holds the whole amount (PickSlice); when another earn
+// empties it first, the pick is made again. When no slice holds it, nothing is drawn and the gap is
+// recorded: A's earn is never refused or changed. Sponsor earns, admin entries and the old-wallet
+// import draw nothing.
+func drawBudget(ctx context.Context, tx FunderTx, e NewEntry, entryID int64) error {
+	account, ok := CategoryBudget(e.Category)
+	if e.Type != TypeEarn || entryFunder(e) != FundedTripbuddy || !ok {
+		return nil
+	}
+	for range Slices {
+		balances, err := tx.BudgetSlices(ctx, account)
+		if err != nil {
+			return err
+		}
+		s, err := PickSlice(e.UserID, balances, e.Amount)
+		if errors.Is(err, ErrNoSlice) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		drawn, err := tx.DrawSlice(ctx, account, s, e.Amount)
+		if err != nil {
+			return err
+		}
+		if drawn {
+			return tx.InsertBudgetDraw(ctx, BudgetDraw{EntryID: entryID, Account: account, Slice: &s, Amount: e.Amount})
+		}
+	}
+	return tx.InsertBudgetDraw(ctx, BudgetDraw{EntryID: entryID, Account: account, Amount: e.Amount})
 }
 
 // ShadowGap is a shadow debit the funder accounts could not cover as A did.
@@ -96,7 +145,10 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 			return err
 		}
 		moves = append(moves, EntryMove{Move: Move{From: creditSource(e), To: userAccount(e.UserID, funder), Amount: e.Amount}, Funder: funder})
-		return tx.InsertEntryMoves(ctx, entryID, e.CreatedAt, moves)
+		if err := tx.InsertEntryMoves(ctx, entryID, e.CreatedAt, moves); err != nil {
+			return err
+		}
+		return drawBudget(ctx, tx, e, entryID)
 	}
 	need := -e.Amount
 	var (

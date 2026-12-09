@@ -16,7 +16,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.wheel`, `game.sponsor.<id>` | stored only | lucky wheel / one sponsor's games, when they ship |
-| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them; off writes nothing. Turning it on again after an off period: the schema owner clears both tables first (below, "Restarting the funder shadow"); until `funder_accounts` is empty the switch refuses to turn on with 409 `SHADOW_ACCOUNTS_STALE` (migration 00022) |
+| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused); off writes nothing. Turning it on again after an off period: the schema owner clears both tables first (below, "Restarting the funder shadow"); until `funder_accounts` is empty the switch refuses to turn on with 409 `SHADOW_ACCOUNTS_STALE` (migration 00022). Budget draws need nothing: earns while off simply drew nothing |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.
 
@@ -126,3 +126,6 @@ SELECT * FROM kill_switch_changes ORDER BY changed_at DESC LIMIT 50;
 ```
 
 Add each use to `docs/lessons.md` ("Kill switch used").
+
+`ledger.funder_shadow`: turning it on in UAT, the stop rules and the clear before a restart are in
+`ops/funder-shadow.md`.
