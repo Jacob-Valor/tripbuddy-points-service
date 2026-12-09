@@ -10,6 +10,7 @@ describe("nextGoto", () => {
     expect(nextGoto(armed, "w", 1200).to).toBe("/wallets");
     expect(nextGoto(armed, "k", 1200).to).toBe("/kill-switches");
     expect(nextGoto(armed, "r", 1200).to).toBe("/reports");
+    expect(nextGoto(armed, "v", 1200).to).toBe("/reviews");
   });
 
   test("the second key must come within 1.5 s of G", () => {

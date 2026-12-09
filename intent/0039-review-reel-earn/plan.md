@@ -58,8 +58,13 @@ product owner accepts intent, spec and plan together with the code in this PR.
   `review.approved` removed), `docs/must-test.md` (new section), `README.md`, `ARCHITECTURE.md`
   (modules, owned tables and views, joins), `ops/monitor.md` (rule, view, runbook
   `review_queue_old`), `ops/bands.yaml`, `ops/kill-switches.md` (`earn.rule.review`).
-- Dashboard: `web/src/features/reviews` (queue with kind filter, approve / reject with a reason),
-  its route and nav entry, English and Lao strings, regenerated `src/lib/api/generated/admin.ts`.
+- Dashboard: `web/src/features/reviews` (api, schema, status, components: queue table with
+  All / Flagged / Spot-check tabs, detail sheet with metadata only, approve with an optional
+  reason, reject with a required one), its own `locales/{en,lo}.json` behind `useReviewsI18n`
+  (as `features/funds`) and only `nav.reviews` in the main locale files; route
+  `web/src/routes/_staff/reviews/index.tsx` + `index.lazy.tsx` (split like issues and campaigns
+  to stay under the 150 KB first-screen budget); nav entry (shortcut G V); regenerated
+  `src/lib/api/generated/admin.ts` and `routeTree.gen.ts`.
 - Tests: `internal/earn/review_test.go`; `internal/ledger/review_test.go`,
   `memreview_test.go`, `memrepo_test.go`, `contract_test.go`, `eligibility_test.go`;
   `internal/ledger/pgrepo/e2e_review_test.go` (signed HTTP on Postgres);

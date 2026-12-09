@@ -20,6 +20,7 @@ describe("visibleNav", () => {
       "/",
       "/alerts",
       "/adjustments",
+      "/reviews",
       "/wallets",
       "/creators",
       "/issues",
@@ -54,6 +55,7 @@ describe("groupOf", () => {
   test("names the group of a page and of its sub-pages", () => {
     expect(groupOf("/")).toBe("monitor");
     expect(groupOf("/wallets/u_1")).toBe("points");
+    expect(groupOf("/reviews")).toBe("points");
     expect(groupOf("/kill-switches")).toBe("controls");
     expect(groupOf("/accounts/sponsor:s_cola")).toBe("funds");
     expect(groupOf("/profile")).toBeUndefined();

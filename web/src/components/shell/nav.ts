@@ -10,6 +10,7 @@ export type NavIcon =
   | "overview"
   | "alerts"
   | "adjustments"
+  | "reviews"
   | "wallets"
   | "reports"
   | "switches"
@@ -37,6 +38,7 @@ const NAV: NavGroup[] = [
     key: "points",
     items: [
       { to: "/adjustments", key: "nav.adjustments", icon: "adjustments", perm: "bp.read", goto: "a", count: "pending" },
+      { to: "/reviews", key: "nav.reviews", icon: "reviews", perm: "bp.read", goto: "v" },
       { to: "/wallets", key: "nav.wallets", icon: "wallets", perm: "bp.read", goto: "w" },
       { to: "/creators", key: "nav.creators", icon: "creators", perm: "bp.read", goto: "e" },
       { to: "/reports", key: "nav.reports", icon: "reports", perm: "bp.report", goto: "r" },
