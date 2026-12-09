@@ -431,8 +431,9 @@ the schema before its own migration.
 3. Unique key: `payout:<batch>:<user>` (00014:254) and the unique open line per creator. A retried
    record returns the first result. A creator is never on two open lines. A `failed → paid`
    record cancels the creator's later open line in the same transaction.
-4. One transaction each for build, approve, expire, export row, record, hold change, with the
-   audit row. Lock order: `creators` rows (in `user_id` order), then batch rows (in `id` order),
+4. One transaction each for build, approve, expire, export row, record and staff hold change,
+   with its audit row. A ban hold change runs inside the event transaction and writes no audit
+   row; its record is the hold row with its `event_id` (req. 13). Lock order: `creators` rows (in `user_id` order), then batch rows (in `id` order),
    then lines.
 5. Integer LAK (bigint). Lao dates for the build day and for months.
 - Two people: approve refuses the requester (`SAME_APPROVER`), and the CHECK refuses it in the
