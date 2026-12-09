@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import { I18nProvider, loadDict, savedLang, useI18n } from "./i18n";
+import { I18nProvider, loadDict, onceRetrying, savedLang, useI18n } from "./i18n";
 
 const storage = (lang: string | null) => ({ getItem: () => lang });
 const Probe = () => useI18n().t("nav.overview");
@@ -14,6 +14,25 @@ test("Lao unless English was saved", () => {
 test("each language loads its own dictionary", async () => {
   expect((await loadDict("lo"))["nav.overview"]).toBe("ພາບລວມ");
   expect((await loadDict("en"))["nav.overview"]).toBe("Overview");
+});
+
+test("a dictionary loads once", async () => {
+  let calls = 0;
+  const load = onceRetrying(async () => ++calls);
+  expect(await load()).toBe(1);
+  expect(await load()).toBe(1);
+  expect(calls).toBe(1);
+});
+
+test("a failed load is retried on the next switch", async () => {
+  let calls = 0;
+  const load = onceRetrying(async () => {
+    if (++calls === 1) throw new Error("chunk gone");
+    return calls;
+  });
+  await expect(load()).rejects.toThrow("chunk gone");
+  expect(await load()).toBe(2);
+  expect(calls).toBe(2);
 });
 
 // main.tsx loads the dictionary before the first render, so that render already has the words.
