@@ -11,7 +11,7 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
 It reads the ledger and vouchers only through read-only views (migrations 00006, 00018, 00032,
-00037 and 00039, `SELECT` granted in
+00037 and 00040, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
@@ -20,7 +20,7 @@ It reads the ledger and vouchers only through read-only views (migrations 00006,
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
-| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`, `written_at` (00039): the pending staff review queue items (intent 0039) | `review_queue_old`, `review_escalated`, `review_spotcheck_late` |
+| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`, `written_at` (00040): the pending staff review queue items (intent 0039) | `review_queue_old`, `review_escalated`, `review_spotcheck_late` |
 | `v_voucher_redemptions` | `voucher_id`, `user_id`, `vendor_id`, `received_at` (`status = 'redeemed'` only; `received_at` is server time of the accepted scan) | `vendor_spike`, `vendor_day_high` |
 | `v_voucher_issues` | `voucher_id`, `user_id`, `vendor_id`, `funded_by`, `issued_at` (every voucher, any status, wheel prizes included) | `voucher_user_day_high` |
 
@@ -209,7 +209,7 @@ writing (Spec B.1), so this alert leaves [2 days].
 
 | Step | What |
 |---|---|
-| Trigger | At least one spot-check item (`v_review_queue` kind `spot_check`: an approved, paid review sampled and not yet checked) was written more than [5 days] ago (`ReviewSpotCheckLateAfter` in `monitor.Settings` = `earn.DefaultReview.SpotCheckDueAfter`; reads `written_at`, migration 00039). One alert; the message gives how many and the oldest age |
+| Trigger | At least one spot-check item (`v_review_queue` kind `spot_check`: an approved, paid review sampled and not yet checked) was written more than [5 days] ago (`ReviewSpotCheckLateAfter` in `monitor.Settings` = `earn.DefaultReview.SpotCheckDueAfter`; reads `written_at`, migration 00040). One alert; the message gives how many and the oldest age |
 | Impact | Once [7 days] pass the points are spendable: a later rejection still takes them back, but what was spent is written off (`fraud_write_offs`), a loss instead of a clean take-back |
 | First steps (within 1 h, working hours) | Reply in the P2 group that you have it. Dashboard → Reviews → Spot-check: overdue items are first and marked. Or: `SELECT review_id, written_at FROM v_review_queue WHERE kind = 'spot_check' AND written_at < now() - interval '5 days' ORDER BY written_at;` |
 | Diagnose | Moderators working only the flagged tab? Late `review.created` events (written long before they arrived, so already near the due time when queued: compare `written_at` with `queued_at`)? |

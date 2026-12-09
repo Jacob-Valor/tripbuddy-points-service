@@ -107,7 +107,7 @@ write-intent.
     age; resolves when none is. P2 rule `review_spotcheck_late`: at least one spot-check item is
     undecided more than [5 days] after its review was written (Spec §4.4 "within [5] days of
     writing"; points unlock at 7 days, so it leaves 2 days); same shape. Both read
-    `v_review_queue`, which gains `written_at` in migration 00039 (`CREATE OR REPLACE VIEW`, columns
+    `v_review_queue`, which gains `written_at` in migration 00040 (`CREATE OR REPLACE VIEW`, columns
     added at the end, grant kept). The thresholds are `monitor.Settings.ReviewEscalateAfter` /
     `ReviewSpotCheckLateAfter`, defaulting to the same `earn.DefaultReview` values the staff list's
     `overdue` uses, so the alert and the dashboard never disagree. Separate rules, not an extension
@@ -136,7 +136,7 @@ write-intent.
   `user_status`, `earn_eligibility`, INSERT on `fraud_write_offs` and `budget_draws` (a staff
   approval books an earn that, with the shadow on, draws a budget slice; a rejection may write
   off).
-- Migration 00039: `v_review_queue` gains `written_at` (req. 10).
+- Migration 00040: `v_review_queue` gains `written_at` (req. 10).
 - Code: `earn` (`ReviewCreated`, `DecideReview`, `SpotCheck`, rule keys, settings incl.
   `FlaggedDueAfter` / `SpotCheckDueAfter`, `RuleReview`); `ledger.Review.Due` / `WithDue`;
   `ledger` (`review.go`, `review_deleted.go`, `review_decide.go`; `DecideReview` for staff;
