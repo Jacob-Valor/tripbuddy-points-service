@@ -9,6 +9,8 @@ owner accepts intent, spec and plan together with the code in this PR.
   `streak_days`).
   Its Down (review round 2) deletes only its own `kill_switch_changes` row and the switch row only
   when no other change of the key is left, as `00054_review_switch_off.sql` does.
+- `web/src/features/kill-switches/incident.ts` (review round 2): `earn.rule.streak` joins
+  `OFF_BY_DEFAULT`, so its seeded-off state is not counted as a "switches off" incident.
 - `db/queries/ledger.sql`: `StreakState`, `InsertStreakDay`, `StreakReminderCandidates` (both reads
   also return `first_refused`, the earliest refused day after the latest streak day) → `make
   sqlc` (generated `ledgerdb` and every package's `models.go`).
