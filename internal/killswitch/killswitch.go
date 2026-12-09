@@ -17,10 +17,11 @@ import (
 
 // KeyPattern is the grammar of a key, as the kill_switches.key CHECK says it (db vocabulary test).
 // The earn keys come from earn, which owns its rule and category names; ledger.funder_shadow is the
-// ledger's (intent 0028); the rest are stored for the features that will read them.
+// ledger's (intent 0028), and so are the redeem keys (voucher scans, and redeem.issue for voucher
+// issue, intent 0034); the rest are stored for the features that will read them.
 var KeyPattern = `^(` + regexp.QuoteMeta(earn.RuleSwitchPrefix) + `[a-z][a-z0-9_]{0,63}` +
 	`|` + regexp.QuoteMeta(earn.CategorySwitchPrefix) + `(` + strings.Join(earn.Categories, "|") + `)` +
-	`|redeem\.all|redeem\.vendor\.[A-Za-z0-9_-]{1,64}|payout\.all|game\.wheel|game\.sponsor\.[A-Za-z0-9_-]{1,64}|ledger\.funder_shadow)$`
+	`|redeem\.all|redeem\.issue|redeem\.vendor\.[A-Za-z0-9_-]{1,64}|payout\.all|game\.wheel|game\.sponsor\.[A-Za-z0-9_-]{1,64}|ledger\.funder_shadow)$`
 
 var key = regexp.MustCompile(KeyPattern)
 

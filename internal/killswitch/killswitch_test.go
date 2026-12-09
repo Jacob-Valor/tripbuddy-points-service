@@ -67,12 +67,12 @@ func TestKeyGrammar(t *testing.T) {
 		return err
 	}
 	for _, k := range []string{"earn.rule.post", "earn.rule.daily_login", "earn.category.daily", "earn.category.create",
-		"earn.category.visit", "earn.category.play", "redeem.all", "redeem.vendor.v-42", "payout.all", "game.wheel", "game.sponsor.S_1"} {
+		"earn.category.visit", "earn.category.play", "redeem.all", "redeem.issue", "redeem.vendor.v-42", "payout.all", "game.wheel", "game.sponsor.S_1"} {
 		if err := set(k); err != nil {
 			t.Errorf("%q rejected: %v", k, err)
 		}
 	}
-	for _, k := range []string{"", "earn", "earn.rule.", "earn.rule.Post", "earn.category.admin", "redeem.vendor.", "redeem.vendor.a/b",
+	for _, k := range []string{"", "earn", "earn.rule.", "earn.rule.Post", "earn.category.admin", "redeem.issue.x", "redeem.vendor.", "redeem.vendor.a/b",
 		"payout.all.x", "game.sponsor." + strings.Repeat("x", 65), "earn.rule.post ", "EARN.RULE.POST"} {
 		if err := set(k); err == nil {
 			t.Errorf("%q accepted", k)
