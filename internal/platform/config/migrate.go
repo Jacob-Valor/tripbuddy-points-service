@@ -99,3 +99,21 @@ func LoadExpiry() (Expiry, error) {
 	}
 	return c, nil
 }
+
+// VoucherExpiry is the cmd/expire-vouchers configuration (intent 0034), run as the runtime role
+// (points_app): it closes issued vouchers past their validity and refunds them, as the API does.
+type VoucherExpiry struct {
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	MaxVouchers int    `env:"VOUCHER_EXPIRY_MAX" envDefault:"5000"`
+}
+
+func LoadVoucherExpiry() (VoucherExpiry, error) {
+	c, err := env.ParseAs[VoucherExpiry]()
+	if err != nil {
+		return VoucherExpiry{}, fmt.Errorf("config: %w", err)
+	}
+	if c.MaxVouchers < 1 {
+		return VoucherExpiry{}, fmt.Errorf("config: VOUCHER_EXPIRY_MAX must be > 0, got %d", c.MaxVouchers)
+	}
+	return c, nil
+}

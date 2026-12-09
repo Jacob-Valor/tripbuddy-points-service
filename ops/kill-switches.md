@@ -15,7 +15,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
 | `earn.category.daily`, `earn.category.visit` | stored only | earn rules of that category, when they ship |
-| `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
+| `redeem.all`, `redeem.vendor.<id>` | **live** (intent 0034) | voucher redeems (all / one vendor): a scan received while off answers `redeem_off` and the voucher stays open. New vouchers are still issued (assumed, to confirm: Spec §6 names "all redemptions") |
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.sponsor.<id>` | **live** | one sponsor's campaign earns (`<id>` is the `sid` of `sponsor:<sid>`); its games, when they ship |
 | `game.wheel` | stored only | lucky wheel, when it ships |

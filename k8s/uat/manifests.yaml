@@ -502,6 +502,64 @@ spec:
               capabilities:
                 drop: [ALL]
 ---
+# Voucher expiry (ops/voucher-expiry.md, intent 0034): hourly at :15 Lao time; closes expired vouchers
+# and refunds them (locked 24 h). No dry run: it only gives points back.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-expire-vouchers
+  labels: {app: points-expire-vouchers, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "15 * * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-expire-vouchers, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-expire-vouchers
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/expire-vouchers"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            - name: VOUCHER_EXPIRY_MAX
+              value: "5000"
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
