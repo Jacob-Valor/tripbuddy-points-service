@@ -193,3 +193,66 @@ func TestAuditAppendOnly(t *testing.T) {
 		t.Errorf("short reason: err = %v, want check_violation", err)
 	}
 }
+
+// TestFunderShadowReenableGuard (migration 00022): ledger.funder_shadow cannot go from off to on
+// while funder_accounts holds rows (they are stale after an off period); it can once they are
+// cleared, saving it on again while on is not refused, and turning it off never is. Run as the two
+// roles that set switches, so the guard's read of funder_accounts is within their grants.
+func TestFunderShadowReenableGuard(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	const key = "ledger.funder_shadow"
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM funder_accounts`)
+		_, _ = pool.Exec(ctx, `UPDATE kill_switches SET off = true WHERE key = 'ledger.funder_shadow'`)
+	})
+	for _, role := range []string{"points_app", "points_admin"} {
+		t.Run(role, func(t *testing.T) {
+			if _, err := pool.Exec(ctx, `ALTER ROLE `+role+` PASSWORD '`+role+`'`); err != nil {
+				t.Fatal(err)
+			}
+			rp, err := pgxpool.New(ctx, testpg.WithUser(ownerDSN, role, role))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rp.Close()
+			repo := pgrepo.New(rp)
+			set := func(off bool) (killswitch.Switch, error) {
+				return repo.Save(ctx, killswitch.Switch{Key: key, Off: off, Reason: "guard test", ChangedBy: "admin-1", ChangedAt: time.Now()})
+			}
+			exec(`UPDATE kill_switches SET off = true WHERE key = 'ledger.funder_shadow'`)
+			exec(`DELETE FROM funder_accounts`)
+			exec(`INSERT INTO funder_accounts (user_id, funder, lao_day, balance) VALUES ('stale', 'tripbuddy', '2026-11-23', 5)`)
+			before := countChanges(t, key)
+
+			_, err = set(false)
+			if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.Conflict || ae.Code != pgrepo.CodeShadowAccountsStale {
+				t.Fatalf("on over stale accounts: err = %v, want %s", err, pgrepo.CodeShadowAccountsStale)
+			}
+			if off, err := repo.Off(ctx, key); err != nil || len(off) != 1 || countChanges(t, key) != before {
+				t.Fatalf("refused change was written: off %v %v, audit rows %d → %d", off, err, before, countChanges(t, key))
+			}
+			if _, err := set(true); err != nil {
+				t.Fatalf("off again: %v", err)
+			}
+
+			exec(`DELETE FROM funder_accounts`)
+			if _, err := set(false); err != nil {
+				t.Fatalf("on with cleared accounts: %v", err)
+			}
+			exec(`INSERT INTO funder_accounts (user_id, funder, lao_day, balance) VALUES ('live', 'tripbuddy', '2026-11-23', 5)`)
+			if _, err := set(false); err != nil {
+				t.Fatalf("on while already on: %v", err)
+			}
+			if _, err := set(true); err != nil {
+				t.Fatalf("off with accounts: %v", err)
+			}
+		})
+	}
+}

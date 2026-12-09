@@ -35,15 +35,24 @@ FOR UPDATE;
 -- name: WalletWithLocked :one
 -- GET /wallet in one statement: a statement reads one snapshot, so a concurrent earn cannot split
 -- the balance from the locked points. Locked = earn/refund entries still inside their lock window,
--- minus what was already taken back from each.
+-- minus what was already taken back from each: the take_back entries reversing it, plus the
+-- write-off of its take-back (intent 0032: the part the balance no longer held is gone too). That
+-- write-off's source is the entry's take-back rule_key, {source_type}:{source_id}:take_back:{user_id}:1
+-- (Spec B.1; earn.PostTakeBackRuleKey for posts).
 SELECT w.balance, w.last_activity_at,
-       (SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)
+       (SELECT COALESCE(sum(GREATEST(e.amount + COALESCE(tb.taken, 0) - COALESCE(wo.amount, 0), 0)), 0)
         FROM point_entries e
         LEFT JOIN LATERAL (
             SELECT sum(t.amount) AS taken
             FROM point_entries t
             WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
         ) tb ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(f.amount) AS amount
+            FROM fraud_write_offs f
+            WHERE f.user_id = e.user_id
+              AND f.source = e.source_type || ':' || e.source_id || ':take_back:' || e.user_id || ':1'
+        ) wo ON true
         WHERE e.user_id = w.user_id AND e.type IN ('earn', 'refund')
           AND e.spendable_after > sqlc.arg(now)::timestamptz)::int AS locked
 FROM wallets w
@@ -103,8 +112,9 @@ SELECT NOT EXISTS (
 -- created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
-    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id,
+    reverses_entry_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT (rule_key) DO NOTHING
 RETURNING id;
 
@@ -207,6 +217,30 @@ LEFT JOIN wallets w ON w.user_id = f.user_id
 WHERE f.total <> COALESCE(w.balance, 0) OR f.negatives > 0
 ORDER BY f.user_id;
 
+-- name: InsertEntryMove :exec
+-- One funder-account move of a ledger entry, written with it while the shadow is on (00023).
+INSERT INTO entry_moves (entry_id, seq, from_account, to_account, funder, amount, rule_version, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.narg(rule_version)::smallint, $7);
+
+-- name: MoveMismatches :many
+-- User funder accounts (user, funder; Lao days together) whose balance is not moves in minus moves
+-- out. The user is the entry's; the user side of a move is the one starting with 'user:' (00023).
+WITH moved AS (
+    SELECT e.user_id, m.funder,
+           sum(CASE WHEN m.to_account LIKE 'user:%' THEN m.amount ELSE -m.amount END) AS net
+    FROM entry_moves m
+    JOIN point_entries e ON e.id = m.entry_id
+    GROUP BY e.user_id, m.funder
+), held AS (
+    SELECT user_id, funder, sum(balance) AS balance FROM funder_accounts GROUP BY user_id, funder
+)
+SELECT COALESCE(h.user_id, m.user_id)::text AS user_id, COALESCE(h.funder, m.funder)::text AS funder,
+       COALESCE(h.balance, 0)::int AS account_balance, COALESCE(m.net, 0)::int AS moves_net
+FROM held h
+FULL JOIN moved m ON m.user_id = h.user_id AND m.funder = h.funder
+WHERE COALESCE(h.balance, 0) <> COALESCE(m.net, 0)
+ORDER BY 1, 2;
+
 -- name: FunderShadowGaps :many
 SELECT entry_id, user_id, reason, missing
 FROM funder_shadow_gaps
@@ -215,6 +249,17 @@ ORDER BY entry_id;
 
 -- name: EntryByRuleKey :one
 SELECT id, amount FROM point_entries WHERE rule_key = $1;
+
+-- name: EarnToTakeBack :one
+-- post.deleted (intent 0032): the earn entry a take-back reverses, and whether it was already taken
+-- back: a take_back entry reversing it, or the write-off of a take-back clamped to nothing (it has
+-- no entry; its source is the take-back's rule_key).
+SELECT e.id, e.amount, e.action_day, e.funded_by, e.spendable_after,
+       (EXISTS (SELECT 1 FROM point_entries t WHERE t.reverses_entry_id = e.id AND t.type = 'take_back')
+        OR EXISTS (SELECT 1 FROM fraud_write_offs w
+                   WHERE w.user_id = e.user_id AND w.source = sqlc.arg(take_back_key)::text))::bool AS taken_back
+FROM point_entries e
+WHERE e.rule_key = sqlc.arg(earn_key)::text;
 
 -- name: WriteOffBySource :one
 -- PostEntry's write-off for one take-back: source is the take-back's rule_key.
@@ -228,3 +273,131 @@ INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $
 -- name: ShadowSwitchOn :one
 -- Read inside the write transaction after the wallet lock; a key with no row is on.
 SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = sqlc.arg(key)::text), true)::bool AS on;
+
+-- Month close (intent 0031): cmd/close runs these as points_report.
+
+-- name: CloseEntryTotals :many
+-- Every entry type's total amount written before the month end.
+SELECT type, sum(amount)::bigint AS total
+FROM point_entries
+WHERE created_at < sqlc.arg(month_end)::timestamptz
+GROUP BY type;
+
+-- name: CloseUsersAfter :many
+SELECT user_id FROM wallets WHERE user_id > sqlc.arg(after)::text ORDER BY user_id LIMIT sqlc.arg(row_limit);
+
+-- name: CloseTrailEntries :many
+-- reverses_day: the shadow takes a post-deleted take-back from the reversed entry's day first.
+SELECT e.user_id, e.id, e.type, e.amount, e.funded_by, e.action_day, e.spendable_after, e.created_at,
+       r.action_day AS reverses_day
+FROM point_entries e
+LEFT JOIN point_entries r ON r.id = e.reverses_entry_id
+WHERE e.user_id = ANY(sqlc.arg(user_ids)::text[]) AND e.created_at < sqlc.arg(month_end)::timestamptz
+ORDER BY e.user_id, e.id;
+
+-- name: LockPeriodCloses :exec
+-- One close at a time: a month chains after the row read under this lock.
+SELECT pg_advisory_xact_lock(hashtextextended('period_closes', 0));
+
+-- name: PeriodCloses :many
+SELECT month, account, closing, sha256, closed_at FROM period_closes;
+
+-- name: InsertPeriodClose :exec
+INSERT INTO period_closes (month, account, closing, sha256, closed_at) VALUES ($1, $2, $3, $4, $5);
+
+-- name: ExpiryCandidates :many
+-- Wallets with points whose last activity is before the expiry cutoff (Spec B.2), by user_id after
+-- the keyset; the expiry job re-checks each under the wallet lock.
+SELECT user_id, balance, last_activity_at
+FROM wallets
+WHERE balance > 0 AND last_activity_at < sqlc.arg(before)::timestamptz
+  AND user_id > sqlc.arg(after_user)::text
+ORDER BY user_id
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: CountUserExpiries :one
+-- The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
+SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry';
+
+-- name: BudgetSlices :many
+-- No lock: an earn draws one slice and DrawBudgetSlice re-checks it under that row's lock.
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice;
+
+-- name: DrawBudgetSlice :execrows
+-- Lock order: wallet → the user's funder accounts → this one slice. No row: the slice no longer holds it.
+UPDATE account_slices SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint AND balance >= sqlc.arg(amount)::bigint;
+
+-- name: InsertBudgetDraw :exec
+INSERT INTO budget_draws (entry_id, account_id, slice, amount) VALUES ($1, $2, $3, $4);
+
+-- Campaign earns (intent 0037).
+
+-- name: CampaignForEarn :one
+SELECT id, sponsor_account, activity, points_per_action, quota_per_user_day, starts_at, ends_at, status
+FROM campaigns WHERE id = $1;
+
+-- name: GateSponsorSlices :exec
+-- An earn holds slice 0 of the sponsor account FOR KEY SHARE before it reads the campaign's status:
+-- ending locks the slices FOR UPDATE after the campaign row, so it waits for earns in flight (their
+-- draws are in the refund) and an earn after it sees the end. Earn draws (no key update) do not
+-- conflict with each other's gate.
+SELECT slice FROM account_slices WHERE account_id = $1 AND slice = 0 FOR KEY SHARE;
+
+-- name: CampaignDecided :one
+SELECT EXISTS (SELECT 1 FROM campaign_decisions WHERE user_id = $1 AND activity_id = $2)::bool;
+
+-- name: CampaignPaidOnDay :one
+SELECT COALESCE(sum(amount), 0)::int FROM campaign_decisions
+WHERE campaign_id = $1 AND user_id = $2 AND lao_day = $3;
+
+-- name: InsertCampaignDecision :exec
+INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, entry_id, slice, event_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+
+-- name: LockSponsorSlices :many
+-- When no single slice holds an earn: lock every slice in slice order (NO KEY UPDATE, so the gates
+-- above do not block it) and take the fullest first.
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR NO KEY UPDATE;
+
+-- name: TakeSponsorSlices :exec
+-- amounts[i] leaves slice i-1; the caller holds the slice locks and never takes more than a slice holds.
+UPDATE account_slices AS s SET balance = s.balance - u.amount, updated_at = now()
+FROM unnest(sqlc.arg(amounts)::bigint[]) WITH ORDINALITY AS u(amount, ord)
+WHERE s.account_id = sqlc.arg(account_id)::text AND s.slice = u.ord - 1 AND u.amount > 0;
+
+-- name: AccountMismatches :many
+SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id;
+
+-- name: BudgetGaps :many
+SELECT entry_id, account_id, amount FROM budget_draws
+WHERE slice IS NULL AND created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;
+
+-- End-account slices (intent 0036): the shadow moves the end account an entry's moves reach.
+
+-- name: CreditEndSlice :exec
+-- Lock order: wallet → funder accounts → budget slice → this one end slice.
+UPDATE account_slices SET balance = balance + sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint;
+
+-- name: LockEndSlices :many
+-- Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+-- two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE;
+
+-- name: DebitEndSlice :exec
+-- The caller holds the slice locks and takes at most what the slice holds (ledger.TakeEnd).
+UPDATE account_slices SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint;
+
+-- name: InsertEndSliceGap :exec
+INSERT INTO end_slice_gaps (entry_id, account_id, missing) VALUES ($1, $2, $3);
+
+-- name: EndAccountMismatches :many
+SELECT account_id, slices, moves_net, gaps FROM v_end_account_mismatch ORDER BY account_id;
+
+-- name: EndSliceGaps :many
+SELECT entry_id, account_id, missing FROM end_slice_gaps
+WHERE created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;

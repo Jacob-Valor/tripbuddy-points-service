@@ -44,6 +44,22 @@ GRANT SELECT, INSERT ON wallet_migrations TO points_app;
 -- reads them. Gaps are append-only.
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_app;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_app;
+-- Entry moves (00023, intent 0033): appended with the funder accounts (append-only: no UPDATE or
+-- DELETE); cmd/reconcile reads them.
+GRANT SELECT, INSERT ON entry_moves TO points_app;
+-- Budget slices (00025, intent 0030): with the funder shadow on, a TripBuddy earn draws one slice of
+-- its budget and appends its draw (append-only); cmd/reconcile reads the account check view.
+GRANT SELECT, UPDATE ON account_slices TO points_app;
+GRANT SELECT, INSERT ON budget_draws TO points_app;
+GRANT SELECT ON v_account_mismatch TO points_app;
+-- Campaign earns (00028, intent 0037): an earn reads its campaign, gates and draws sponsor slices and
+-- appends its decision (append-only).
+GRANT SELECT ON campaigns TO points_app;
+GRANT SELECT, INSERT ON campaign_decisions TO points_app;
+-- End-account slices (00027, intent 0036): the shadow moves end slices in place (UPDATE above, no
+-- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
+GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
+GRANT SELECT ON v_end_account_mismatch TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
@@ -69,7 +85,26 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 -- Staff adjustments move funder accounts in shadow too (00021).
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
+-- Adjustments append their entry moves (00023); sponsor statements (staff route, intent 0033) read
+-- them.
+GRANT SELECT, INSERT ON entry_moves TO points_admin;
+-- Entries the staff API posts move end slices too (00027, UPDATE on account_slices below): a staff
+-- debit finishes in end:taken_back; a move out of an end account they cannot give appends a gap.
+GRANT SELECT, INSERT ON end_slice_gaps TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
+-- The staff wallet view's locked points subtract a take-back's write-off (intent 0032): read only.
+GRANT SELECT ON fraud_write_offs TO points_admin;
+
+-- Issue log (00024, intent 0030): staff request and decide issues (UPDATE only moves a pending row
+-- to its decision, trigger issue_log_guard), add a sponsor's account on its first purchase and
+-- move budget and sponsor slices on approval (00025; account_balances is their sum, a view), and
+-- create and end campaigns. No DELETE anywhere.
+GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_admin;
+GRANT SELECT ON account_balances TO points_admin;
+GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
+GRANT SELECT, INSERT ON point_accounts TO points_admin;
+-- Campaign summaries (intent 0037) read the decisions.
+GRANT SELECT ON campaign_decisions TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 
 -- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It
@@ -93,6 +128,9 @@ GRANT SELECT ON report_runs TO points_admin;
 -- (points_admin) read budgets, end totals and sponsor statements; points_app never does.
 GRANT SELECT ON v_points_given_monthly, v_end_totals_monthly, v_sponsor_statement_monthly, v_wallet_picture
     TO points_report, points_admin;
+-- Month close (00026, intent 0031): cmd/close reads the ledger and wallets (above) and appends
+-- period_closes; no role may change a stored close (trigger), no other role reads it yet.
+GRANT SELECT, INSERT ON period_closes TO points_report;
 
 -- Phase 1a money tables (00014). points_app issues, cancels, expires and redeems vouchers, applies
 -- reward and staff snapshots from backend events, and appends creator post_day rows. A voucher's

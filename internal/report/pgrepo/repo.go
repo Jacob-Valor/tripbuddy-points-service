@@ -17,11 +17,24 @@ import (
 
 type Store struct{ q *reportdb.Queries }
 
-var _ report.Store = (*Store)(nil)
+var (
+	_ report.Store          = (*Store)(nil)
+	_ report.StatementStore = (*Store)(nil)
+)
 
 func New(pool *pgxpool.Pool) *Store { return &Store{q: reportdb.New(pool)} }
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+
+// SponsorMoves is one statement, so held and the month's lines come from one snapshot.
+func (s *Store) SponsorMoves(ctx context.Context, funder string, start, end time.Time) (report.StatementMoves, error) {
+	r, err := s.q.SponsorMoves(ctx, reportdb.SponsorMovesParams{Funder: funder, StartAt: ts(start), EndAt: ts(end)})
+	if err != nil {
+		return report.StatementMoves{}, pgutil.Busy(ctx, err)
+	}
+	return report.StatementMoves{HeldAtStart: r.HeldAtStart, HeldAtEnd: r.HeldAtEnd, Given: r.Given, Returned: r.Returned,
+		Redeemed: r.Redeemed, Expired: r.Expired, TakenBack: r.TakenBack, Others: r.Others}, nil
+}
 
 func date(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 

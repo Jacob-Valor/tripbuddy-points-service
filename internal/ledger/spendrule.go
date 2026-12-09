@@ -46,39 +46,54 @@ var (
 	ErrInsufficient = errors.New("not enough spendable points: the balance cannot go below 0")
 )
 
-func (v RuleVersion) valid() bool { return v == SponsorFirst || v == OldestDayFirst }
+// Valid reports whether v is a known spend rule (1 or 2, the entry_moves.rule_version CHECK).
+func (v RuleVersion) Valid() bool { return v == SponsorFirst || v == OldestDayFirst }
 
 // Order returns the accounts in v's spend order (a sorted copy; the input is not changed).
 func (v RuleVersion) Order(accts []FunderBalance) []FunderBalance {
 	out := slices.Clone(accts)
-	sponsorRank := func(b FunderBalance) int {
-		if IsSponsorFunder(b.Funder) {
-			return 0
-		}
-		return 1
-	}
-	slices.SortStableFunc(out, func(a, b FunderBalance) int {
-		byRank := sponsorRank(a) - sponsorRank(b)
-		byDay := a.LaoDay.Compare(b.LaoDay)
-		first, second := byRank, byDay
-		if v == OldestDayFirst {
-			first, second = byDay, byRank
-		}
-		if first != 0 {
-			return first
-		}
-		if second != 0 {
-			return second
-		}
-		return strings.Compare(a.Funder, b.Funder)
-	})
+	slices.SortStableFunc(out, v.compare)
 	return out
+}
+
+// compare is v's spend order: rank (sponsor before TripBuddy) and Lao day, in v's precedence, then
+// funder.
+func (v RuleVersion) compare(a, b FunderBalance) int {
+	byRank := boolRank(!IsSponsorFunder(a.Funder)) - boolRank(!IsSponsorFunder(b.Funder))
+	byDay := a.LaoDay.Compare(b.LaoDay)
+	first, second := byRank, byDay
+	if v == OldestDayFirst {
+		first, second = byDay, byRank
+	}
+	if first != 0 {
+		return first
+	}
+	if second != 0 {
+		return second
+	}
+	return strings.Compare(a.Funder, b.Funder)
+}
+
+// takeOrder is TakeFirst's order: funder's accounts first, each group in v's order. A set day (the
+// action day of the entry a take-back reverses, intent 0032) puts funder's account of that day first.
+func (v RuleVersion) takeOrder(funder string, day time.Time) func(a, b FunderBalance) int {
+	return func(a, b FunderBalance) int {
+		if r := boolRank(a.Funder != funder) - boolRank(b.Funder != funder); r != 0 {
+			return r
+		}
+		if !day.IsZero() {
+			if r := boolRank(!a.LaoDay.Equal(day)) - boolRank(!b.LaoDay.Equal(day)); r != 0 {
+				return r
+			}
+		}
+		return v.compare(a, b)
+	}
 }
 
 // Spend picks the accounts that pay a spend of amount at at, in v's order, from spendable points
 // only. All or nothing: less spendable than amount is ErrInsufficient (M2, M10).
 func (v RuleVersion) Spend(accts []FunderBalance, amount int, at time.Time) ([]Draw, error) {
-	if !v.valid() {
+	if !v.Valid() {
 		return nil, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	if amount <= 0 {
@@ -95,7 +110,7 @@ func (v RuleVersion) Spend(accts []FunderBalance, amount int, at time.Time) ([]D
 // points included. It clamps at what exists: short is the part no account holds, which the caller
 // records (A writes it to fraud_write_offs) and never takes below 0.
 func (v RuleVersion) Take(accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
-	if !v.valid() {
+	if !v.Valid() {
 		return nil, 0, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	if amount <= 0 {
@@ -105,19 +120,19 @@ func (v RuleVersion) Take(accts []FunderBalance, amount int) (draws []Draw, shor
 	return draws, short, nil
 }
 
-// TakeFirst is Take with funder's accounts (oldest day first) before all others: a reversal,
-// take-back or staff debit of points one funder paid comes back from that funder first.
-func (v RuleVersion) TakeFirst(funder string, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
-	if !v.valid() {
+// TakeFirst is Take with funder's accounts before all others: a reversal, take-back or staff debit
+// of points one funder paid comes back from that funder first. When day is set (a take-back of one
+// entry, intent 0032) the (funder, day) account the entry credited comes first, then the funder's
+// other days oldest first, so the reversed points leave with their own lock.
+func (v RuleVersion) TakeFirst(funder string, day time.Time, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
+	if !v.Valid() {
 		return nil, 0, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	if amount <= 0 {
 		return nil, 0, ErrDrawAmount
 	}
-	ordered := v.Order(accts)
-	slices.SortStableFunc(ordered, func(a, b FunderBalance) int {
-		return boolRank(a.Funder != funder) - boolRank(b.Funder != funder)
-	})
+	ordered := slices.Clone(accts)
+	slices.SortStableFunc(ordered, v.takeOrder(funder, day))
 	draws, short = draw(ordered, amount, func(FunderBalance) bool { return true })
 	return draws, short, nil
 }
@@ -150,6 +165,12 @@ func draw(ordered []FunderBalance, amount int, usable func(FunderBalance) bool) 
 // DrawMoves turns draws into the move set user:{id}:{funder} → to, one move per funder in draw
 // order (the days of one funder add up into one move), validated.
 func DrawMoves(userID string, draws []Draw, to Account) ([]Move, error) {
+	return drawMoves(func(funder string) (Account, error) { return UserAccount(userID, funder) }, draws, to)
+}
+
+// drawMoves is DrawMoves with the user account built by account: the shadow passes one that never
+// refuses a user id (userAccount), the rest of the move set is checked the same way.
+func drawMoves(account func(funder string) (Account, error), draws []Draw, to Account) ([]Move, error) {
 	var moves []Move
 	at := map[string]int{}
 	for _, d := range draws {
@@ -157,7 +178,7 @@ func DrawMoves(userID string, draws []Draw, to Account) ([]Move, error) {
 			moves[i].Amount += d.Amount
 			continue
 		}
-		from, err := UserAccount(userID, d.Funder)
+		from, err := account(d.Funder)
 		if err != nil {
 			return nil, err
 		}

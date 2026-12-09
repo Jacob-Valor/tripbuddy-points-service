@@ -3,8 +3,9 @@
 The Python backend owns users, posts and reviews. When something that can move points happens, it
 tells this service through a **transactional outbox** and a **relay**. This file explains the
 contract; the machine-readable parts are in `contracts/` (`post.created` schema and test vectors in
-`contracts/upstream/core/`; the `user.banned` / `user.unbanned` / `user.earning_changed` schemas and
-vectors and the feed item in `contracts/events/`). Both sides change them in the same PR pair.
+`contracts/upstream/core/`; the `post.deleted` / `user.banned` / `user.unbanned` /
+`user.earning_changed` schemas and vectors and the feed item in `contracts/events/`). Both sides
+change them in the same PR pair.
 
 ```
 request handler ──(same DB transaction)──▶ posts row + points_outbox row
@@ -125,13 +126,19 @@ Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
 `outcome` for `post.created` is one of `awarded`, `phone_unverified`, `no_place_tag`,
 `no_new_media`, `caption_too_short`, `daily_post_limit`, `daily_cap_reached`, `already_processed`,
 `paused`, `user_banned`, `not_eligible`. A post that earns 0 is still a 200: the event was handled.
+For `post.deleted` it is `taken_back`, `not_earned`, `unlocked` or `already_processed` (§6), with a
+signed `amount` (0 or negative) and, when part of the take-back was written off, `written_off`.
 For `user.banned` / `user.unbanned` / `user.earning_changed` it is `applied` or `stale_version`
-(§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`.
+(§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`. For
+`campaign.activity_completed` it is `awarded`, `already_processed`, `paused`, `user_banned`,
+`not_eligible`, `campaign_ended`, `outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
 
-`paused` means a kill switch (`earn.rule.post` or `earn.category.create`, see
-`ops/kill-switches.md`) was off when the event was processed: amount 0, no ledger entry, and the
-post is recorded as decided (not qualified). It is **never paid later**, even after the switch is
-turned back on, and it does not use a daily bracket slot. The relay must not resend it.
+`paused` means a kill switch was off when the event was processed (`earn.rule.post` or
+`earn.category.create` for a post; `earn.rule.sponsor_activity`, `earn.category.play` or
+`game.sponsor.{sid}` for a campaign action; see `ops/kill-switches.md`): amount 0, no ledger entry,
+and the post or action is recorded as decided (not qualified). It is **never paid later**, even
+after the switch is turned back on, and it does not use a daily bracket slot. The relay must not
+resend it.
 
 `user_banned` means the author was banned (§6 `user.banned`) when the event was processed. It is
 checked after `already_processed` and `paused`, before the earn rule, and is the same as `paused`:
@@ -157,7 +164,8 @@ Two layers, both inside the one write transaction:
    (`{source_type}:{source_id}:{type}:{user_id}:{seq}`, e.g. `post:p_123:earn:u_42:1`), plus
    `post_decisions` (PK `user_id, post_id`): a post is decided once. A later `post.created` for the
    same `post_id` under a new event id (e.g. after an edit) earns nothing, whether the first
-   decision qualified or not; it gets `already_processed`.
+   decision qualified or not; it gets `already_processed`. A post is taken back once
+   (`post:p_123:take_back:u_42:1`): a later `post.deleted` for it gets `already_processed`.
 
 User events (`user.banned`, `user.unbanned`, `user.earning_changed`) have no `rule_key`; instead the
 per-user **`version`** (T37) orders them: `user_status` and `earn_eligibility` each keep the highest
@@ -291,12 +299,113 @@ Effect (intent 0018):
   lock; the 1a voucher intent carries this.
 - Points earned before the change stay in the wallet.
 
+### `post.deleted` — live
+
+Sent when a published post is deleted (in the same transaction as the delete). Schema:
+`contracts/events/post.deleted.v1.schema.json` (intent 0032).
+
+```json
+{
+  "event_id": "5d2a9c7e-1f3b-4e6a-8c0d-9b4e2f7a1c50",
+  "type": "post.deleted",
+  "occurred_at": "2026-11-23T03:15:00Z",
+  "data": {
+    "post_id": "p_123",
+    "user_id": "u_42"
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `post_id` | required, non-empty; the Python `posts.id`, as sent in `post.created` |
+| `user_id` | required, non-empty; the post's author, as sent in `post.created` |
+| `occurred_at` | RFC 3339 with offset: when the post was deleted; same [5 min] / [7 days] window as `post.created`, otherwise 422 |
+
+Effect (Spec §3.1, Business §3 take-backs; one transaction under the wallet lock):
+
+- **`taken_back`**: the post earned an entry and was deleted (`occurred_at`) before the entry's
+  points unlocked ([7 × 24 h] after it was written). A `take_back` entry of the same amount
+  reverses it (`reverses_entry_id`, `rule_key` `post:{post_id}:take_back:{user_id}:1`). The
+  balance never goes below 0: the part it no longer holds is recorded once in `fraud_write_offs`
+  and answered as `written_off`; `amount` is what was taken (negative, 0 when nothing was left,
+  then no entry and no `entry_id`). None of the post's points count as locked any more: neither
+  the part taken back nor the part written off. With `ledger.funder_shadow` on, the funder account
+  of the entry's own funder and Lao day is debited first. The pull feed shows a
+  `points.taken_back` item when an entry was written.
+- **`unlocked`**: deleted after the points unlocked: they stay, nothing is written.
+- **`not_earned`**: the post has no earn entry (it did not qualify, was refused, or is unknown).
+  When no `post.created` was processed for it yet (the relay does not keep order), the post is
+  recorded as decided (`post_decisions` outcome `post_deleted`, not qualified), so its late
+  `post.created` gets `already_processed` and is never paid.
+- **`already_processed`**: the post's points were already taken back (an earlier `post.deleted`
+  under another `event_id`); nothing moves again.
+- A ban, `can_earn: false` or an earn kill switch does not stop a take-back: they refuse earning,
+  and a take-back only removes what the post earned. Edits below the earned level (partial
+  take-back) are not handled yet.
+
+### `campaign.activity_completed` — live (points side; the tripbuddy-backend producer is still to build)
+
+Sent through the outbox when a user completes one sponsor activity (game round, quest step, kiosk
+check-in), in the same transaction as the completion row. The backend does not send it for a user
+under 18. Schema: `contracts/events/campaign.activity_completed.v1.schema.json` (intent 0037).
+
+```json
+{
+  "event_id": "3b0d6c1e-8a1f-4d2e-9c55-1e2f4f3b8a77",
+  "type": "campaign.activity_completed",
+  "occurred_at": "2026-12-20T09:41:00Z",
+  "data": {
+    "campaign_id": "6f1c2b7e-2d1a-4c55-8f0e-5b8f1d2a9c10",
+    "activity": "kiosk_checkin",
+    "activity_id": "chk_8812",
+    "user_id": "u_42",
+    "phone_id": "ph_9",
+    "device_id": "inst_77"
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `campaign_id` | required uuid: the points service's campaign id (`GET /api/v1/admin/campaigns`) |
+| `activity` | required; must equal the campaign's `activity` |
+| `activity_id` | required, 1–128 bytes: the backend's id of this completion, unique per completed action |
+| `user_id` | required, non-empty; same value as the JWT `sub` |
+| `phone_id`, `device_id` | optional, 1–128 bytes; stored on the entry as for `post.created` |
+| `occurred_at` | same [5 min] / [7 days] window as `post.created`; its Lao day is the quota day |
+
+An unknown `campaign_id`, an `activity` other than the campaign's, or a campaign made without
+`points_per_action` is 422 `VALIDATION_ERROR`: a configuration bug, nothing stored (fix and re-send
+the same `event_id`).
+
+Checks, in order (one transaction under the wallet lock); every outcome but the first is stored in
+`campaign_decisions` for (user, `activity_id`), so the action is **never paid later**, even under a
+new `event_id`, after a top-up or with the switch on again:
+
+1. **`already_processed`**: the action was decided by an earlier event.
+2. **`paused`**: `earn.rule.sponsor_activity` (seeded **off**), `earn.category.play` or
+   `game.sponsor.{sid}` was off when the event was received.
+3. **`user_banned`**, then **`not_eligible`**: as for posts.
+4. **`campaign_ended`**: the campaign was ended (`POST /api/v1/admin/campaigns/{id}/end`).
+5. **`outside_window`**: `occurred_at` is before `starts_at` or at/after `ends_at`.
+6. **`daily_quota_reached`**: the user already received `quota_per_user_day` from the campaign on
+   that Lao day.
+7. **`sponsor_empty`**: the sponsor account holds less than the amount (no partial pay).
+8. **`awarded`**: `amount` = min(`points_per_action`, what is left of the day's quota), taken from
+   the sponsor's slices (always, whatever `ledger.funder_shadow` says) and booked as an `earn`
+   entry: category `play` (not in the [150]/day cap), `funded_by` `sponsor:{sid}`, spendable right
+   away, `rule_key` `campaign:{activity_id}:earn:{user_id}:1`. With the shadow on, the user's
+   `user:{u}:sponsor:{sid}` account is credited from `sponsor:{sid}`.
+
 ### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
 
-- `post.deleted` — planned: take back the post's points (clamped at 0, rest to `fraud_write_offs`).
 - `review.approved` — planned: pay review points once a moderator approves.
 - `user.phone_verified` — planned: lets the service keep its own verified flag.
 - `vendor.staff_changed` — planned: who may redeem vouchers for a vendor.
+- `campaign.activity_completed` — planned (intent 0037): pay a sponsor campaign's points per action
+  from the sponsor's account, at most its quota per user per Lao day; proposed payload in
+  `intent/0037-campaign-earns/spec.md` (needs a tripbuddy-backend producer).
 
 Do not enqueue a planned type until this service handles it; it would dead-letter.
 

@@ -141,7 +141,7 @@
           },
           "outcome": {
             "type": "string",
-            "description": "post.created: the earn decision (docs/events.md §4); user events: applied or stale_version",
+            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; user events: applied or stale_version",
             "enum": [
               "awarded",
               "phone_unverified",
@@ -155,11 +155,19 @@
               "user_banned",
               "not_eligible",
               "applied",
-              "stale_version"
+              "stale_version",
+              "taken_back",
+              "not_earned",
+              "unlocked",
+              "campaign_ended",
+              "outside_window",
+              "daily_quota_reached",
+              "sponsor_empty"
             ]
           },
           "amount": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Points moved, signed: positive for post.created and an awarded campaign.activity_completed, zero or negative for post.deleted"
           },
           "rule_key": {
             "type": "string"
@@ -170,6 +178,11 @@
           "action_day": {
             "type": "string",
             "format": "date"
+          },
+          "written_off": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "post.deleted: the part of the take-back the balance no longer held, recorded in fraud_write_offs; absent when 0"
           },
           "duplicate": {
             "type": "boolean"
@@ -344,7 +357,7 @@
             "Signed": []
           }
         ],
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, user.banned, user.unbanned and user.earning_changed in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed and campaign.activity_completed in contracts/events/",
         "parameters": [
           {
             "name": "X-Event-Id",
@@ -383,6 +396,9 @@
                     "$ref": "../upstream/core/events/post.created.v1.schema.json"
                   },
                   {
+                    "$ref": "../events/post.deleted.v1.schema.json"
+                  },
+                  {
                     "$ref": "../events/user.banned.v1.schema.json"
                   },
                   {
@@ -390,6 +406,9 @@
                   },
                   {
                     "$ref": "../events/user.earning_changed.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../events/campaign.activity_completed.v1.schema.json"
                   }
                 ]
               }
@@ -679,6 +698,16 @@
           },
           "422": {
             "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md)",
             "content": {
               "application/json": {
                 "schema": {

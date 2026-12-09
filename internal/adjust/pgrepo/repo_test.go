@@ -474,3 +474,84 @@ func TestLockTimeoutIsBusy(t *testing.T) {
 		t.Fatalf("err = %v, want apperr.Busy", err)
 	}
 }
+
+// TestApprovedAdjustmentMovesInShadow: with ledger.funder_shadow on, an approved staff credit,
+// written as points_admin, moves budget:system -> the user's TripBuddy account in its transaction
+// (intent 0033).
+func TestApprovedAdjustmentMovesInShadow(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	set := func(off bool) error {
+		_, err := owner.Exec(ctx, `UPDATE kill_switches SET off = $1 WHERE key = 'ledger.funder_shadow'`, off)
+		return err
+	}
+	if err := set(false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := set(true); err != nil {
+			t.Error(err)
+		}
+	})
+	u := user()
+	svc := services()
+	r, err := svc.Request(ctx, adjust.NewRequest{UserID: u, Amount: 2000, Reason: "event prize", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, `SELECT count(*) FROM entry_moves m JOIN point_entries e ON e.id = m.entry_id
+		WHERE e.rule_key = $1 AND m.seq = 1 AND m.from_account = 'budget:system' AND m.to_account = $2
+		  AND m.funder = 'tripbuddy' AND m.amount = 2000 AND m.rule_version IS NULL`,
+		"adjustment:"+r.ID, "user:"+u+":tripbuddy"); n != 1 {
+		t.Fatalf("moves of the approved credit = %d, want 1", n)
+	}
+}
+
+// TestApprovedDebitMovesEndSlice: with ledger.funder_shadow on, an approved staff debit, written as
+// points_admin, finishes in the user's home slice of end:taken_back in its transaction (intent 0036).
+func TestApprovedDebitMovesEndSlice(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	set := func(off bool) error {
+		_, err := owner.Exec(ctx, `UPDATE kill_switches SET off = $1 WHERE key = 'ledger.funder_shadow'`, off)
+		return err
+	}
+	// 00022 refuses the switch on while funder_accounts holds rows (another test's shadow run); the
+	// restart runbook clears them as the schema owner.
+	if _, err := owner.Exec(ctx, `DELETE FROM funder_accounts`); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := set(true); err != nil {
+			t.Error(err)
+		}
+	})
+	u := user()
+	home := ledger.HomeSlice(u)
+	slice := func() int {
+		return count(t, `SELECT balance FROM account_slices WHERE account_id = 'end:taken_back' AND slice = $1`, home)
+	}
+	svc := services()
+	for _, amount := range []int{2000, -1500} {
+		r, err := svc.Request(ctx, adjust.NewRequest{UserID: u, Amount: amount, Reason: "event prize correction", RequestedBy: "staff-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := slice()
+		if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+			t.Fatal(err)
+		}
+		if want := before + max(-amount, 0); slice() != want {
+			t.Errorf("approved %d: end:taken_back slice %d = %d, want %d", amount, home, slice(), want)
+		}
+	}
+	if n := count(t, `SELECT count(*) FROM v_end_account_mismatch`); n != 0 {
+		t.Errorf("%d end accounts disagree with their moves", n)
+	}
+}

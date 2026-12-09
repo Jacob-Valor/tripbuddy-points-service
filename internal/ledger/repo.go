@@ -14,6 +14,9 @@ type Repo interface {
 	// Wallet reads a user's wallet and the points still locked at now in one statement (one
 	// snapshot); ok is false when the user has no wallet.
 	Wallet(ctx context.Context, userID string, now time.Time) (w Wallet, locked int, ok bool, err error)
+	// Campaign reads a campaign outside any transaction (event validation); ok is false when none
+	// has that id.
+	Campaign(ctx context.Context, id string) (Campaign, bool, error)
 }
 
 type Reader interface {
@@ -25,8 +28,23 @@ type Reader interface {
 	UserEntries(ctx context.Context, userID string, before int64, limit int) ([]FeedEntry, error)
 	// FunderMismatches lists users whose funder accounts do not add up to the wallet (intent 0028).
 	FunderMismatches(ctx context.Context) ([]FunderMismatch, error)
+	// MoveMismatches lists user funder accounts whose balance differs from their entry moves (intent 0033).
+	MoveMismatches(ctx context.Context) ([]MoveMismatch, error)
 	// ShadowGaps lists shadow debits recorded at or after since that fell short or hit locked points.
 	ShadowGaps(ctx context.Context, since time.Time) ([]ShadowGap, error)
+	// AccountMismatches lists budget and sponsor accounts whose slices do not hold what the approved
+	// issue log put in minus what earns drew out (intent 0030).
+	AccountMismatches(ctx context.Context) ([]AccountMismatch, error)
+	// BudgetGaps lists earns recorded at or after since that no budget slice could pay.
+	BudgetGaps(ctx context.Context, since time.Time) ([]BudgetDraw, error)
+	// ShadowOn reads ShadowSwitchKey in the snapshot; a key with no row is on.
+	ShadowOn(ctx context.Context) (bool, error)
+	// EndAccountMismatches lists end accounts whose slices differ from their entry moves plus
+	// their gaps (intent 0036).
+	EndAccountMismatches(ctx context.Context) ([]EndMismatch, error)
+	// EndSliceGaps lists moves out of end accounts recorded at or after since that the slices
+	// could not give.
+	EndSliceGaps(ctx context.Context, since time.Time) ([]EndSliceGap, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no
@@ -48,6 +66,7 @@ type AdjustmentTx interface {
 
 type Tx interface {
 	AdjustmentTx
+	CampaignTx
 	// InsertInboundEvent returns false when event_id was already received.
 	InsertInboundEvent(ctx context.Context, e InboundEvent) (bool, error)
 	// StoredInboundEvent returns the result and payload hash of an already received event.
@@ -71,6 +90,19 @@ type Tx interface {
 	// when nothing was.
 	PriorPosting(ctx context.Context, userID, ruleKey string) (p Posted, ok bool, err error)
 	InsertWriteOff(ctx context.Context, w WriteOff) error
+	// EarnToTakeBack returns the entry booked under earnKey and whether it was already taken back
+	// (a take_back reversing it, or a write-off under takeBackKey); ok is false when none exists.
+	EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (e Earned, ok bool, err error)
+}
+
+// Earned is an earn entry a take-back may reverse (post.deleted, intent 0032).
+type Earned struct {
+	ID             int64
+	Amount         int
+	ActionDay      time.Time // the Lao day whose funder account it credited (shadow)
+	FundedBy       string
+	SpendableAfter *time.Time
+	TakenBack      bool
 }
 
 type Wallet struct {
@@ -80,21 +112,23 @@ type Wallet struct {
 }
 
 type NewEntry struct {
-	UserID         string
-	Type           string
-	Category       string
-	Amount         int
-	RuleKey        string
-	ActionDay      time.Time
-	FundedBy       string
-	SpendableAfter *time.Time
-	Reason         string
-	SourceType     string
-	SourceID       string
-	ApprovalID     string    // set when a second person approved (Spec §6 P1 rule); "" otherwise
-	PhoneID        string    // who, for the 1a anti-fraud checks (Spec B.1); "" when not sent
-	DeviceID       string    // app install id (Spec §3.0); "" when not sent
-	CreatedAt      time.Time // the transaction's write instant (Spec B.1 created_at)
+	UserID          string
+	Type            string
+	Category        string
+	Amount          int
+	RuleKey         string
+	ActionDay       time.Time
+	FundedBy        string
+	SpendableAfter  *time.Time
+	Reason          string
+	SourceType      string
+	SourceID        string
+	ApprovalID      string    // set when a second person approved (Spec §6 P1 rule); "" otherwise
+	ReversesEntryID int64     // the entry a take-back or refund corrects (money rule 1); 0 for none
+	ReversesDay     time.Time // that entry's action_day: the shadow debits its day account first
+	PhoneID         string    // who, for the 1a anti-fraud checks (Spec B.1); "" when not sent
+	DeviceID        string    // app install id (Spec §3.0); "" when not sent
+	CreatedAt       time.Time // the transaction's write instant (Spec B.1 created_at)
 }
 
 type Entry struct {

@@ -11,6 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountMismatches = `-- name: AccountMismatches :many
+SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id
+`
+
+func (q *Queries) AccountMismatches(ctx context.Context) ([]VAccountMismatch, error) {
+	rows, err := q.db.Query(ctx, accountMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VAccountMismatch
+	for rows.Next() {
+		var i VAccountMismatch
+		if err := rows.Scan(&i.AccountID, &i.Expected, &i.Held); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const applyToWallet = `-- name: ApplyToWallet :exec
 UPDATE wallets
 SET balance = balance + $2::int,
@@ -28,6 +52,257 @@ type ApplyToWalletParams struct {
 func (q *Queries) ApplyToWallet(ctx context.Context, arg ApplyToWalletParams) error {
 	_, err := q.db.Exec(ctx, applyToWallet, arg.UserID, arg.Amount, arg.ActivityAt)
 	return err
+}
+
+const budgetGaps = `-- name: BudgetGaps :many
+SELECT entry_id, account_id, amount FROM budget_draws
+WHERE slice IS NULL AND created_at >= $1::timestamptz
+ORDER BY entry_id
+`
+
+type BudgetGapsRow struct {
+	EntryID   int64
+	AccountID string
+	Amount    int32
+}
+
+func (q *Queries) BudgetGaps(ctx context.Context, since pgtype.Timestamptz) ([]BudgetGapsRow, error) {
+	rows, err := q.db.Query(ctx, budgetGaps, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BudgetGapsRow
+	for rows.Next() {
+		var i BudgetGapsRow
+		if err := rows.Scan(&i.EntryID, &i.AccountID, &i.Amount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const budgetSlices = `-- name: BudgetSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice
+`
+
+type BudgetSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// No lock: an earn draws one slice and DrawBudgetSlice re-checks it under that row's lock.
+func (q *Queries) BudgetSlices(ctx context.Context, accountID string) ([]BudgetSlicesRow, error) {
+	rows, err := q.db.Query(ctx, budgetSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BudgetSlicesRow
+	for rows.Next() {
+		var i BudgetSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const campaignDecided = `-- name: CampaignDecided :one
+SELECT EXISTS (SELECT 1 FROM campaign_decisions WHERE user_id = $1 AND activity_id = $2)::bool
+`
+
+type CampaignDecidedParams struct {
+	UserID     string
+	ActivityID string
+}
+
+func (q *Queries) CampaignDecided(ctx context.Context, arg CampaignDecidedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, campaignDecided, arg.UserID, arg.ActivityID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const campaignForEarn = `-- name: CampaignForEarn :one
+
+SELECT id, sponsor_account, activity, points_per_action, quota_per_user_day, starts_at, ends_at, status
+FROM campaigns WHERE id = $1
+`
+
+type CampaignForEarnRow struct {
+	ID              pgtype.UUID
+	SponsorAccount  string
+	Activity        string
+	PointsPerAction pgtype.Int4
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	Status          string
+}
+
+// Campaign earns (intent 0037).
+func (q *Queries) CampaignForEarn(ctx context.Context, id pgtype.UUID) (CampaignForEarnRow, error) {
+	row := q.db.QueryRow(ctx, campaignForEarn, id)
+	var i CampaignForEarnRow
+	err := row.Scan(
+		&i.ID,
+		&i.SponsorAccount,
+		&i.Activity,
+		&i.PointsPerAction,
+		&i.QuotaPerUserDay,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+	)
+	return i, err
+}
+
+const campaignPaidOnDay = `-- name: CampaignPaidOnDay :one
+SELECT COALESCE(sum(amount), 0)::int FROM campaign_decisions
+WHERE campaign_id = $1 AND user_id = $2 AND lao_day = $3
+`
+
+type CampaignPaidOnDayParams struct {
+	CampaignID pgtype.UUID
+	UserID     string
+	LaoDay     pgtype.Date
+}
+
+func (q *Queries) CampaignPaidOnDay(ctx context.Context, arg CampaignPaidOnDayParams) (int32, error) {
+	row := q.db.QueryRow(ctx, campaignPaidOnDay, arg.CampaignID, arg.UserID, arg.LaoDay)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const closeEntryTotals = `-- name: CloseEntryTotals :many
+
+SELECT type, sum(amount)::bigint AS total
+FROM point_entries
+WHERE created_at < $1::timestamptz
+GROUP BY type
+`
+
+type CloseEntryTotalsRow struct {
+	Type  string
+	Total int64
+}
+
+// Month close (intent 0031): cmd/close runs these as points_report.
+// Every entry type's total amount written before the month end.
+func (q *Queries) CloseEntryTotals(ctx context.Context, monthEnd pgtype.Timestamptz) ([]CloseEntryTotalsRow, error) {
+	rows, err := q.db.Query(ctx, closeEntryTotals, monthEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CloseEntryTotalsRow
+	for rows.Next() {
+		var i CloseEntryTotalsRow
+		if err := rows.Scan(&i.Type, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const closeTrailEntries = `-- name: CloseTrailEntries :many
+SELECT e.user_id, e.id, e.type, e.amount, e.funded_by, e.action_day, e.spendable_after, e.created_at,
+       r.action_day AS reverses_day
+FROM point_entries e
+LEFT JOIN point_entries r ON r.id = e.reverses_entry_id
+WHERE e.user_id = ANY($1::text[]) AND e.created_at < $2::timestamptz
+ORDER BY e.user_id, e.id
+`
+
+type CloseTrailEntriesParams struct {
+	UserIds  []string
+	MonthEnd pgtype.Timestamptz
+}
+
+type CloseTrailEntriesRow struct {
+	UserID         string
+	ID             int64
+	Type           string
+	Amount         int32
+	FundedBy       string
+	ActionDay      pgtype.Date
+	SpendableAfter pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	ReversesDay    pgtype.Date
+}
+
+// reverses_day: the shadow takes a post-deleted take-back from the reversed entry's day first.
+func (q *Queries) CloseTrailEntries(ctx context.Context, arg CloseTrailEntriesParams) ([]CloseTrailEntriesRow, error) {
+	rows, err := q.db.Query(ctx, closeTrailEntries, arg.UserIds, arg.MonthEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CloseTrailEntriesRow
+	for rows.Next() {
+		var i CloseTrailEntriesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ID,
+			&i.Type,
+			&i.Amount,
+			&i.FundedBy,
+			&i.ActionDay,
+			&i.SpendableAfter,
+			&i.CreatedAt,
+			&i.ReversesDay,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const closeUsersAfter = `-- name: CloseUsersAfter :many
+SELECT user_id FROM wallets WHERE user_id > $1::text ORDER BY user_id LIMIT $2
+`
+
+type CloseUsersAfterParams struct {
+	After    string
+	RowLimit int32
+}
+
+func (q *Queries) CloseUsersAfter(ctx context.Context, arg CloseUsersAfterParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, closeUsersAfter, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const completeInboundEvent = `-- name: CompleteInboundEvent :exec
@@ -62,6 +337,37 @@ func (q *Queries) CountQualifiedPostsOnDay(ctx context.Context, arg CountQualifi
 	return posts, err
 }
 
+const countUserExpiries = `-- name: CountUserExpiries :one
+SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry'
+`
+
+// The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
+func (q *Queries) CountUserExpiries(ctx context.Context, userID string) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserExpiries, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const creditEndSlice = `-- name: CreditEndSlice :exec
+
+UPDATE account_slices SET balance = balance + $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint
+`
+
+type CreditEndSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// End-account slices (intent 0036): the shadow moves the end account an entry's moves reach.
+// Lock order: wallet → funder accounts → budget slice → this one end slice.
+func (q *Queries) CreditEndSlice(ctx context.Context, arg CreditEndSliceParams) error {
+	_, err := q.db.Exec(ctx, creditEndSlice, arg.Amount, arg.AccountID, arg.Slice)
+	return err
+}
+
 const creditFunderAccount = `-- name: CreditFunderAccount :exec
 INSERT INTO funder_accounts (user_id, funder, lao_day, balance, spendable_after)
 VALUES ($1, $2, $3, $4::int, $5::timestamptz)
@@ -92,6 +398,23 @@ func (q *Queries) CreditFunderAccount(ctx context.Context, arg CreditFunderAccou
 	return err
 }
 
+const debitEndSlice = `-- name: DebitEndSlice :exec
+UPDATE account_slices SET balance = balance - $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint
+`
+
+type DebitEndSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// The caller holds the slice locks and takes at most what the slice holds (ledger.TakeEnd).
+func (q *Queries) DebitEndSlice(ctx context.Context, arg DebitEndSliceParams) error {
+	_, err := q.db.Exec(ctx, debitEndSlice, arg.Amount, arg.AccountID, arg.Slice)
+	return err
+}
+
 const debitFunderAccount = `-- name: DebitFunderAccount :execrows
 UPDATE funder_accounts
 SET balance = balance - $4::int, updated_at = now()
@@ -117,6 +440,127 @@ func (q *Queries) DebitFunderAccount(ctx context.Context, arg DebitFunderAccount
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const drawBudgetSlice = `-- name: DrawBudgetSlice :execrows
+UPDATE account_slices SET balance = balance - $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint AND balance >= $1::bigint
+`
+
+type DrawBudgetSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// Lock order: wallet → the user's funder accounts → this one slice. No row: the slice no longer holds it.
+func (q *Queries) DrawBudgetSlice(ctx context.Context, arg DrawBudgetSliceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, drawBudgetSlice, arg.Amount, arg.AccountID, arg.Slice)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const earnToTakeBack = `-- name: EarnToTakeBack :one
+SELECT e.id, e.amount, e.action_day, e.funded_by, e.spendable_after,
+       (EXISTS (SELECT 1 FROM point_entries t WHERE t.reverses_entry_id = e.id AND t.type = 'take_back')
+        OR EXISTS (SELECT 1 FROM fraud_write_offs w
+                   WHERE w.user_id = e.user_id AND w.source = $1::text))::bool AS taken_back
+FROM point_entries e
+WHERE e.rule_key = $2::text
+`
+
+type EarnToTakeBackParams struct {
+	TakeBackKey string
+	EarnKey     string
+}
+
+type EarnToTakeBackRow struct {
+	ID             int64
+	Amount         int32
+	ActionDay      pgtype.Date
+	FundedBy       string
+	SpendableAfter pgtype.Timestamptz
+	TakenBack      bool
+}
+
+// post.deleted (intent 0032): the earn entry a take-back reverses, and whether it was already taken
+// back: a take_back entry reversing it, or the write-off of a take-back clamped to nothing (it has
+// no entry; its source is the take-back's rule_key).
+func (q *Queries) EarnToTakeBack(ctx context.Context, arg EarnToTakeBackParams) (EarnToTakeBackRow, error) {
+	row := q.db.QueryRow(ctx, earnToTakeBack, arg.TakeBackKey, arg.EarnKey)
+	var i EarnToTakeBackRow
+	err := row.Scan(
+		&i.ID,
+		&i.Amount,
+		&i.ActionDay,
+		&i.FundedBy,
+		&i.SpendableAfter,
+		&i.TakenBack,
+	)
+	return i, err
+}
+
+const endAccountMismatches = `-- name: EndAccountMismatches :many
+SELECT account_id, slices, moves_net, gaps FROM v_end_account_mismatch ORDER BY account_id
+`
+
+func (q *Queries) EndAccountMismatches(ctx context.Context) ([]VEndAccountMismatch, error) {
+	rows, err := q.db.Query(ctx, endAccountMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VEndAccountMismatch
+	for rows.Next() {
+		var i VEndAccountMismatch
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.Slices,
+			&i.MovesNet,
+			&i.Gaps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endSliceGaps = `-- name: EndSliceGaps :many
+SELECT entry_id, account_id, missing FROM end_slice_gaps
+WHERE created_at >= $1::timestamptz
+ORDER BY entry_id
+`
+
+type EndSliceGapsRow struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+}
+
+func (q *Queries) EndSliceGaps(ctx context.Context, since pgtype.Timestamptz) ([]EndSliceGapsRow, error) {
+	rows, err := q.db.Query(ctx, endSliceGaps, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EndSliceGapsRow
+	for rows.Next() {
+		var i EndSliceGapsRow
+		if err := rows.Scan(&i.EntryID, &i.AccountID, &i.Missing); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ensureWallet = `-- name: EnsureWallet :exec
@@ -198,6 +642,49 @@ func (q *Queries) EntryByRuleKey(ctx context.Context, ruleKey string) (EntryByRu
 	var i EntryByRuleKeyRow
 	err := row.Scan(&i.ID, &i.Amount)
 	return i, err
+}
+
+const expiryCandidates = `-- name: ExpiryCandidates :many
+SELECT user_id, balance, last_activity_at
+FROM wallets
+WHERE balance > 0 AND last_activity_at < $1::timestamptz
+  AND user_id > $2::text
+ORDER BY user_id
+LIMIT $3::int
+`
+
+type ExpiryCandidatesParams struct {
+	Before    pgtype.Timestamptz
+	AfterUser string
+	RowLimit  int32
+}
+
+type ExpiryCandidatesRow struct {
+	UserID         string
+	Balance        int32
+	LastActivityAt pgtype.Timestamptz
+}
+
+// Wallets with points whose last activity is before the expiry cutoff (Spec B.2), by user_id after
+// the keyset; the expiry job re-checks each under the wallet lock.
+func (q *Queries) ExpiryCandidates(ctx context.Context, arg ExpiryCandidatesParams) ([]ExpiryCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, expiryCandidates, arg.Before, arg.AfterUser, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExpiryCandidatesRow
+	for rows.Next() {
+		var i ExpiryCandidatesRow
+		if err := rows.Scan(&i.UserID, &i.Balance, &i.LastActivityAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const funderMismatches = `-- name: FunderMismatches :many
@@ -283,6 +770,19 @@ func (q *Queries) FunderShadowGaps(ctx context.Context, since pgtype.Timestamptz
 	return items, nil
 }
 
+const gateSponsorSlices = `-- name: GateSponsorSlices :exec
+SELECT slice FROM account_slices WHERE account_id = $1 AND slice = 0 FOR KEY SHARE
+`
+
+// An earn holds slice 0 of the sponsor account FOR KEY SHARE before it reads the campaign's status:
+// ending locks the slices FOR UPDATE after the campaign row, so it waits for earns in flight (their
+// draws are in the refund) and an earn after it sees the end. Earn draws (no key update) do not
+// conflict with each other's gate.
+func (q *Queries) GateSponsorSlices(ctx context.Context, accountID string) error {
+	_, err := q.db.Exec(ctx, gateSponsorSlices, accountID)
+	return err
+}
+
 const getInboundEvent = `-- name: GetInboundEvent :one
 SELECT result, payload_sha256 FROM inbound_events WHERE event_id = $1
 `
@@ -324,31 +824,101 @@ func (q *Queries) GetWalletMigrationInputs(ctx context.Context, userID string) (
 	return i, err
 }
 
+const insertBudgetDraw = `-- name: InsertBudgetDraw :exec
+INSERT INTO budget_draws (entry_id, account_id, slice, amount) VALUES ($1, $2, $3, $4)
+`
+
+type InsertBudgetDrawParams struct {
+	EntryID   int64
+	AccountID string
+	Slice     pgtype.Int2
+	Amount    int32
+}
+
+func (q *Queries) InsertBudgetDraw(ctx context.Context, arg InsertBudgetDrawParams) error {
+	_, err := q.db.Exec(ctx, insertBudgetDraw,
+		arg.EntryID,
+		arg.AccountID,
+		arg.Slice,
+		arg.Amount,
+	)
+	return err
+}
+
+const insertCampaignDecision = `-- name: InsertCampaignDecision :exec
+INSERT INTO campaign_decisions (user_id, activity_id, campaign_id, lao_day, outcome, amount, entry_id, slice, event_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+`
+
+type InsertCampaignDecisionParams struct {
+	UserID     string
+	ActivityID string
+	CampaignID pgtype.UUID
+	LaoDay     pgtype.Date
+	Outcome    string
+	Amount     int32
+	EntryID    pgtype.Int8
+	Slice      pgtype.Int2
+	EventID    string
+}
+
+func (q *Queries) InsertCampaignDecision(ctx context.Context, arg InsertCampaignDecisionParams) error {
+	_, err := q.db.Exec(ctx, insertCampaignDecision,
+		arg.UserID,
+		arg.ActivityID,
+		arg.CampaignID,
+		arg.LaoDay,
+		arg.Outcome,
+		arg.Amount,
+		arg.EntryID,
+		arg.Slice,
+		arg.EventID,
+	)
+	return err
+}
+
+const insertEndSliceGap = `-- name: InsertEndSliceGap :exec
+INSERT INTO end_slice_gaps (entry_id, account_id, missing) VALUES ($1, $2, $3)
+`
+
+type InsertEndSliceGapParams struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+}
+
+func (q *Queries) InsertEndSliceGap(ctx context.Context, arg InsertEndSliceGapParams) error {
+	_, err := q.db.Exec(ctx, insertEndSliceGap, arg.EntryID, arg.AccountID, arg.Missing)
+	return err
+}
+
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
-    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id,
+    reverses_entry_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT (rule_key) DO NOTHING
 RETURNING id
 `
 
 type InsertEntryParams struct {
-	UserID         string
-	Type           string
-	Category       pgtype.Text
-	Amount         int32
-	RuleKey        string
-	ActionDay      pgtype.Date
-	FundedBy       string
-	SpendableAfter pgtype.Timestamptz
-	Reason         string
-	SourceType     string
-	SourceID       string
-	CreatedAt      pgtype.Timestamptz
-	ApprovalID     pgtype.Text
-	PhoneID        pgtype.Text
-	DeviceID       pgtype.Text
+	UserID          string
+	Type            string
+	Category        pgtype.Text
+	Amount          int32
+	RuleKey         string
+	ActionDay       pgtype.Date
+	FundedBy        string
+	SpendableAfter  pgtype.Timestamptz
+	Reason          string
+	SourceType      string
+	SourceID        string
+	CreatedAt       pgtype.Timestamptz
+	ApprovalID      pgtype.Text
+	PhoneID         pgtype.Text
+	DeviceID        pgtype.Text
+	ReversesEntryID pgtype.Int8
 }
 
 // created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
@@ -369,10 +939,42 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (int64
 		arg.ApprovalID,
 		arg.PhoneID,
 		arg.DeviceID,
+		arg.ReversesEntryID,
 	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertEntryMove = `-- name: InsertEntryMove :exec
+INSERT INTO entry_moves (entry_id, seq, from_account, to_account, funder, amount, rule_version, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $8::smallint, $7)
+`
+
+type InsertEntryMoveParams struct {
+	EntryID     int64
+	Seq         int16
+	FromAccount string
+	ToAccount   string
+	Funder      string
+	Amount      int32
+	CreatedAt   pgtype.Timestamptz
+	RuleVersion pgtype.Int2
+}
+
+// One funder-account move of a ledger entry, written with it while the shadow is on (00023).
+func (q *Queries) InsertEntryMove(ctx context.Context, arg InsertEntryMoveParams) error {
+	_, err := q.db.Exec(ctx, insertEntryMove,
+		arg.EntryID,
+		arg.Seq,
+		arg.FromAccount,
+		arg.ToAccount,
+		arg.Funder,
+		arg.Amount,
+		arg.CreatedAt,
+		arg.RuleVersion,
+	)
+	return err
 }
 
 const insertFunderShadowGap = `-- name: InsertFunderShadowGap :exec
@@ -450,6 +1052,29 @@ func (q *Queries) InsertMigrationCreatorEarning(ctx context.Context, arg InsertM
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertPeriodClose = `-- name: InsertPeriodClose :exec
+INSERT INTO period_closes (month, account, closing, sha256, closed_at) VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertPeriodCloseParams struct {
+	Month    pgtype.Date
+	Account  string
+	Closing  int64
+	Sha256   string
+	ClosedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertPeriodClose(ctx context.Context, arg InsertPeriodCloseParams) error {
+	_, err := q.db.Exec(ctx, insertPeriodClose,
+		arg.Month,
+		arg.Account,
+		arg.Closing,
+		arg.Sha256,
+		arg.ClosedAt,
+	)
+	return err
 }
 
 const insertPostDecision = `-- name: InsertPostDecision :exec
@@ -538,6 +1163,37 @@ func (q *Queries) InsertWriteOff(ctx context.Context, arg InsertWriteOffParams) 
 	return err
 }
 
+const lockEndSlices = `-- name: LockEndSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE
+`
+
+type LockEndSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+// two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
+func (q *Queries) LockEndSlices(ctx context.Context, accountID string) ([]LockEndSlicesRow, error) {
+	rows, err := q.db.Query(ctx, lockEndSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockEndSlicesRow
+	for rows.Next() {
+		var i LockEndSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFunderAccounts = `-- name: LockFunderAccounts :many
 
 SELECT funder, lao_day, balance, spendable_after
@@ -581,6 +1237,47 @@ func (q *Queries) LockFunderAccounts(ctx context.Context, userID string) ([]Lock
 	return items, nil
 }
 
+const lockPeriodCloses = `-- name: LockPeriodCloses :exec
+SELECT pg_advisory_xact_lock(hashtextextended('period_closes', 0))
+`
+
+// One close at a time: a month chains after the row read under this lock.
+func (q *Queries) LockPeriodCloses(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockPeriodCloses)
+	return err
+}
+
+const lockSponsorSlices = `-- name: LockSponsorSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR NO KEY UPDATE
+`
+
+type LockSponsorSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// When no single slice holds an earn: lock every slice in slice order (NO KEY UPDATE, so the gates
+// above do not block it) and take the fullest first.
+func (q *Queries) LockSponsorSlices(ctx context.Context, accountID string) ([]LockSponsorSlicesRow, error) {
+	rows, err := q.db.Query(ctx, lockSponsorSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockSponsorSlicesRow
+	for rows.Next() {
+		var i LockSponsorSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockWallet = `-- name: LockWallet :one
 SELECT user_id, balance, last_activity_at, updated_at
 FROM wallets WHERE user_id = $1
@@ -597,6 +1294,88 @@ func (q *Queries) LockWallet(ctx context.Context, userID string) (Wallet, error)
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const moveMismatches = `-- name: MoveMismatches :many
+WITH moved AS (
+    SELECT e.user_id, m.funder,
+           sum(CASE WHEN m.to_account LIKE 'user:%' THEN m.amount ELSE -m.amount END) AS net
+    FROM entry_moves m
+    JOIN point_entries e ON e.id = m.entry_id
+    GROUP BY e.user_id, m.funder
+), held AS (
+    SELECT user_id, funder, sum(balance) AS balance FROM funder_accounts GROUP BY user_id, funder
+)
+SELECT COALESCE(h.user_id, m.user_id)::text AS user_id, COALESCE(h.funder, m.funder)::text AS funder,
+       COALESCE(h.balance, 0)::int AS account_balance, COALESCE(m.net, 0)::int AS moves_net
+FROM held h
+FULL JOIN moved m ON m.user_id = h.user_id AND m.funder = h.funder
+WHERE COALESCE(h.balance, 0) <> COALESCE(m.net, 0)
+ORDER BY 1, 2
+`
+
+type MoveMismatchesRow struct {
+	UserID         string
+	Funder         string
+	AccountBalance int32
+	MovesNet       int32
+}
+
+// User funder accounts (user, funder; Lao days together) whose balance is not moves in minus moves
+// out. The user is the entry's; the user side of a move is the one starting with 'user:' (00023).
+func (q *Queries) MoveMismatches(ctx context.Context) ([]MoveMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, moveMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MoveMismatchesRow
+	for rows.Next() {
+		var i MoveMismatchesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Funder,
+			&i.AccountBalance,
+			&i.MovesNet,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const periodCloses = `-- name: PeriodCloses :many
+SELECT month, account, closing, sha256, closed_at FROM period_closes
+`
+
+func (q *Queries) PeriodCloses(ctx context.Context) ([]PeriodClose, error) {
+	rows, err := q.db.Query(ctx, periodCloses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PeriodClose
+	for rows.Next() {
+		var i PeriodClose
+		if err := rows.Scan(
+			&i.Month,
+			&i.Account,
+			&i.Closing,
+			&i.Sha256,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const postDecidedBefore = `-- name: PostDecidedBefore :one
@@ -675,6 +1454,23 @@ func (q *Queries) SumCountingEarnOnDay(ctx context.Context, arg SumCountingEarnO
 	var earned int32
 	err := row.Scan(&earned)
 	return earned, err
+}
+
+const takeSponsorSlices = `-- name: TakeSponsorSlices :exec
+UPDATE account_slices AS s SET balance = s.balance - u.amount, updated_at = now()
+FROM unnest($2::bigint[]) WITH ORDINALITY AS u(amount, ord)
+WHERE s.account_id = $1::text AND s.slice = u.ord - 1 AND u.amount > 0
+`
+
+type TakeSponsorSlicesParams struct {
+	AccountID string
+	Amounts   []int64
+}
+
+// amounts[i] leaves slice i-1; the caller holds the slice locks and never takes more than a slice holds.
+func (q *Queries) TakeSponsorSlices(ctx context.Context, arg TakeSponsorSlicesParams) error {
+	_, err := q.db.Exec(ctx, takeSponsorSlices, arg.AccountID, arg.Amounts)
+	return err
 }
 
 const upsertEarnEligibility = `-- name: UpsertEarnEligibility :execrows
@@ -912,13 +1708,19 @@ func (q *Queries) WalletMismatches(ctx context.Context) ([]VWalletLedgerMismatch
 
 const walletWithLocked = `-- name: WalletWithLocked :one
 SELECT w.balance, w.last_activity_at,
-       (SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)
+       (SELECT COALESCE(sum(GREATEST(e.amount + COALESCE(tb.taken, 0) - COALESCE(wo.amount, 0), 0)), 0)
         FROM point_entries e
         LEFT JOIN LATERAL (
             SELECT sum(t.amount) AS taken
             FROM point_entries t
             WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
         ) tb ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(f.amount) AS amount
+            FROM fraud_write_offs f
+            WHERE f.user_id = e.user_id
+              AND f.source = e.source_type || ':' || e.source_id || ':take_back:' || e.user_id || ':1'
+        ) wo ON true
         WHERE e.user_id = w.user_id AND e.type IN ('earn', 'refund')
           AND e.spendable_after > $1::timestamptz)::int AS locked
 FROM wallets w
@@ -938,7 +1740,10 @@ type WalletWithLockedRow struct {
 
 // GET /wallet in one statement: a statement reads one snapshot, so a concurrent earn cannot split
 // the balance from the locked points. Locked = earn/refund entries still inside their lock window,
-// minus what was already taken back from each.
+// minus what was already taken back from each: the take_back entries reversing it, plus the
+// write-off of its take-back (intent 0032: the part the balance no longer held is gone too). That
+// write-off's source is the entry's take-back rule_key, {source_type}:{source_id}:take_back:{user_id}:1
+// (Spec B.1; earn.PostTakeBackRuleKey for posts).
 func (q *Queries) WalletWithLocked(ctx context.Context, arg WalletWithLockedParams) (WalletWithLockedRow, error) {
 	row := q.db.QueryRow(ctx, walletWithLocked, arg.Now, arg.UserID)
 	var i WalletWithLockedRow

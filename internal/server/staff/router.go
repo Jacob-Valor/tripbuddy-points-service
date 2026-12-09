@@ -18,6 +18,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	issuehttp "github.com/paperplanehq/tripbuddy-points-service/internal/issue/handler"
 	killswitchhttp "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/handler"
 	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
 	monitorhttp "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/handler"
@@ -57,11 +58,13 @@ type Deps struct {
 	Staff        StaffAuth
 	Now          func() time.Time // the clock auth_time is measured against
 	Adjustments  adjusthttp.Adjustments
+	Issues       issuehttp.Issues
 	Policy       Policy
 	Wallets      ledgerhttp.Wallets
 	KillSwitches killswitchhttp.Switches
 	Alerts       monitorhttp.Alerts
 	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
+	Statements   reporthttp.Statements
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -71,10 +74,11 @@ func NewRouter(d Deps) http.Handler {
 	g := &auth.StaffGuard{Tokens: d.Tokens, RequireTOTP: d.Staff.RequireTOTP, StepUpMaxAge: d.Staff.StepUpMaxAge, Now: d.Now, Log: d.Log}
 	l := limiter{writes: ratelimit.New(d.Limits.Writes, d.Now), reads: ratelimit.New(d.Limits.Reads, d.Now), log: d.Log}
 	adjustments := adjusthttp.Staff{Adjustments: d.Adjustments, Log: d.Log}
+	issues := issuehttp.Staff{Issues: d.Issues, Log: d.Log}
 	switches := killswitchhttp.Staff{Switches: d.KillSwitches, Guard: g, Log: d.Log}
 	wallets := ledgerhttp.Staff{Wallets: d.Wallets, Log: d.Log}
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
-	reports := reporthttp.Staff{Reports: d.Reports, Log: d.Log}
+	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -90,12 +94,23 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermAdjust)).Post("/adjustments", adjustments.Create)
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/approve", adjustments.Approve)
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/reject", adjustments.Reject)
+		r.With(g.Need(auth.PermRead)).Get("/issues", issues.List)
+		r.With(g.Need(auth.PermRead)).Get("/issues/{id}", issues.Get)
+		r.With(g.Need(auth.PermAdjust)).Post("/issues", issues.Create)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/issues/{id}/approve", issues.Approve)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/issues/{id}/reject", issues.Reject)
+		r.With(g.Need(auth.PermRead)).Get("/accounts", issues.Accounts)
+		r.With(g.Need(auth.PermRead)).Get("/campaigns", issues.Campaigns)
+		r.With(g.Need(auth.PermAdjust)).Post("/campaigns", issues.CreateCampaign)
+		r.With(g.Need(auth.PermRead)).Get("/campaigns/{id}", issues.Campaign)
+		r.With(g.Need(auth.PermAdjust)).Post("/campaigns/{id}/end", issues.EndCampaign)
 		r.With(g.Need(auth.PermRead)).Get("/kill-switches", switches.List)
 		r.With(g.Need(auth.PermKillSwitch)).Put("/kill-switches/{key}", switches.Put)
 		r.With(g.Need(auth.PermRead)).Get("/wallets/{userID}", wallets.GetWallet)
 		r.With(g.Need(auth.PermRead)).Get("/alerts", alerts.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports", reports.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports/{month}.csv", reports.Download)
+		r.With(g.Need(auth.PermReport)).Get("/sponsors/{id}/statement", reports.SponsorStatement)
 	})
 	return r
 }

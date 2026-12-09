@@ -17,7 +17,7 @@ var _ ledger.MigrationRepo = (*Repo)(nil)
 
 func (r *Repo) InMigrationTx(ctx context.Context, fn func(ledger.MigrationTx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(txRepo{q: ledgerdb.New(t)})
+		return fn(txRepo{q: ledgerdb.New(t), tx: t})
 	}))
 }
 

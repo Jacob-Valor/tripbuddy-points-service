@@ -196,7 +196,8 @@ func (q *Queries) ReportFunders(ctx context.Context, t1 pgtype.Timestamptz) ([]R
 const reportMovement = `-- name: ReportMovement :one
 
 WITH e AS (
-    SELECT id, user_id, type, category, amount, spendable_after, created_at >= $1::timestamptz AS in_month
+    SELECT id, user_id, type, category, amount, spendable_after, source_type, source_id,
+           created_at >= $1::timestamptz AS in_month
     FROM point_entries
     WHERE created_at < $2::timestamptz
 ),
@@ -206,9 +207,18 @@ taken AS (
     WHERE type = 'take_back' AND reverses_entry_id IS NOT NULL AND created_at < $2::timestamptz
     GROUP BY reverses_entry_id
 ),
+written AS (
+    SELECT user_id, source, sum(amount) AS amount
+    FROM fraud_write_offs
+    WHERE created_at < $2::timestamptz
+    GROUP BY user_id, source
+),
 locked_user AS (
-    SELECT x.user_id, sum(greatest(x.amount - coalesce(k.taken, 0), 0)) AS locked
-    FROM e x LEFT JOIN taken k ON k.id = x.id
+    SELECT x.user_id, sum(greatest(x.amount - coalesce(k.taken, 0) - coalesce(w.amount, 0), 0)) AS locked
+    FROM e x
+    LEFT JOIN taken k ON k.id = x.id
+    LEFT JOIN written w ON w.user_id = x.user_id
+        AND w.source = x.source_type || ':' || x.source_id || ':take_back:' || x.user_id || ':1'
     WHERE x.type IN ('earn', 'refund') AND x.spendable_after > $2::timestamptz
     GROUP BY x.user_id
 ),
@@ -261,6 +271,8 @@ type ReportMovementRow struct {
 // Spec Appendix D.9 on this service's ledger (point_entries). t0/t1 are the Lao month's bounds as
 // instants (the caller passes them; Vientiane is UTC+7 with no DST).
 // D.9a: movement lines add up to closing; difference <> 0 means an unknown type or category.
+// The write-off of an entry's take-back (source = its take-back rule_key, Spec B.1) is gone from the
+// locked points too, as in WalletWithLocked (intent 0032).
 func (q *Queries) ReportMovement(ctx context.Context, arg ReportMovementParams) (ReportMovementRow, error) {
 	row := q.db.QueryRow(ctx, reportMovement, arg.T0, arg.T1)
 	var i ReportMovementRow
@@ -279,6 +291,66 @@ func (q *Queries) ReportMovement(ctx context.Context, arg ReportMovementParams) 
 		&i.Closing,
 		&i.ClosingLocked,
 		&i.WrittenOff,
+	)
+	return i, err
+}
+
+const sponsorMoves = `-- name: SponsorMoves :one
+WITH m AS (
+    SELECT amount, created_at >= $2::timestamptz AS in_month,
+           to_account LIKE 'user:%' AS into_user,
+           CASE WHEN to_account LIKE 'user:%' THEN from_account ELSE to_account END AS other
+    FROM entry_moves
+    WHERE funder = $1::text AND created_at < $3::timestamptz
+)
+SELECT
+    coalesce(sum(CASE WHEN into_user THEN amount ELSE -amount END) FILTER (WHERE NOT in_month), 0)::bigint AS held_at_start,
+    coalesce(sum(CASE WHEN into_user THEN amount ELSE -amount END), 0)::bigint                            AS held_at_end,
+    coalesce(sum(amount) FILTER (WHERE in_month AND into_user AND other = $1::text), 0)::bigint AS given,
+    coalesce(sum(amount) FILTER (WHERE in_month AND into_user
+        AND other IN ('end:redeemed', 'end:expired', 'end:taken_back')), 0)::bigint                       AS returned,
+    coalesce(sum(amount) FILTER (WHERE in_month AND NOT into_user AND other = 'end:redeemed'), 0)::bigint   AS redeemed,
+    coalesce(sum(amount) FILTER (WHERE in_month AND NOT into_user AND other = 'end:expired'), 0)::bigint    AS expired,
+    coalesce(sum(amount) FILTER (WHERE in_month AND NOT into_user AND other = 'end:taken_back'), 0)::bigint AS taken_back,
+    coalesce(sum(amount) FILTER (WHERE NOT (other IN ('end:redeemed', 'end:expired', 'end:taken_back')
+        OR (into_user AND other = $1::text))), 0)::bigint                                   AS others
+FROM m
+`
+
+type SponsorMovesParams struct {
+	Funder  string
+	StartAt pgtype.Timestamptz
+	EndAt   pgtype.Timestamptz
+}
+
+type SponsorMovesRow struct {
+	HeldAtStart int64
+	HeldAtEnd   int64
+	Given       int64
+	Returned    int64
+	Redeemed    int64
+	Expired     int64
+	TakenBack   int64
+	Others      int64
+}
+
+// A sponsor statement (intent 0033) from entry_moves (00023): funder is 'sponsor:{sid}', which is also
+// the sponsor's account key. Each move has one user side; other is the account on the far side.
+// Held = moves into the users' sponsor:{sid} accounts minus moves out, before start and before end;
+// the lines are the month's moves by far account; others counts moves with any account a
+// statement has no line for (none can be written today).
+func (q *Queries) SponsorMoves(ctx context.Context, arg SponsorMovesParams) (SponsorMovesRow, error) {
+	row := q.db.QueryRow(ctx, sponsorMoves, arg.Funder, arg.StartAt, arg.EndAt)
+	var i SponsorMovesRow
+	err := row.Scan(
+		&i.HeldAtStart,
+		&i.HeldAtEnd,
+		&i.Given,
+		&i.Returned,
+		&i.Redeemed,
+		&i.Expired,
+		&i.TakenBack,
+		&i.Others,
 	)
 	return i, err
 }

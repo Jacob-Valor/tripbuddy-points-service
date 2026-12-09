@@ -44,7 +44,7 @@ func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
 
 // WithTx is the ledger's write operations inside a transaction the caller owns, so another
 // adapter (adjustments) can post an entry in the same transaction as its own rows.
-func WithTx(t pgx.Tx) ledger.Tx { return txRepo{q: ledgerdb.New(t)} }
+func WithTx(t pgx.Tx) ledger.Tx { return txRepo{q: ledgerdb.New(t), tx: t} }
 
 func (r *Repo) InSnapshot(ctx context.Context, fn func(ledger.Reader) error) error {
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
@@ -86,7 +86,10 @@ func (r reader) WalletMismatches(ctx context.Context) ([]ledger.WalletMismatch, 
 	return out, nil
 }
 
-type txRepo struct{ q *ledgerdb.Queries }
+type txRepo struct {
+	q  *ledgerdb.Queries
+	tx pgx.Tx
+}
 
 func (t txRepo) InsertInboundEvent(ctx context.Context, e ledger.InboundEvent) (bool, error) {
 	n, err := t.q.InsertInboundEvent(ctx, ledgerdb.InsertInboundEventParams{
@@ -172,9 +175,10 @@ func (t txRepo) InsertEntry(ctx context.Context, e ledger.NewEntry) (ledger.Entr
 		UserID: e.UserID, Type: e.Type, Category: pgtype.Text{String: e.Category, Valid: e.Category != ""},
 		Amount: amount, RuleKey: e.RuleKey, ActionDay: date(e.ActionDay), FundedBy: e.FundedBy,
 		Reason: e.Reason, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: ts(e.CreatedAt),
-		ApprovalID: pgtype.Text{String: e.ApprovalID, Valid: e.ApprovalID != ""},
-		PhoneID:    pgtype.Text{String: e.PhoneID, Valid: e.PhoneID != ""},
-		DeviceID:   pgtype.Text{String: e.DeviceID, Valid: e.DeviceID != ""},
+		ApprovalID:      pgtype.Text{String: e.ApprovalID, Valid: e.ApprovalID != ""},
+		PhoneID:         pgtype.Text{String: e.PhoneID, Valid: e.PhoneID != ""},
+		DeviceID:        pgtype.Text{String: e.DeviceID, Valid: e.DeviceID != ""},
+		ReversesEntryID: pgtype.Int8{Int64: e.ReversesEntryID, Valid: e.ReversesEntryID != 0},
 	}
 	if e.SpendableAfter != nil {
 		p.SpendableAfter = ts(*e.SpendableAfter)
@@ -316,6 +320,27 @@ func (t txRepo) InsertShadowGap(ctx context.Context, g ledger.ShadowGap) error {
 	return t.q.InsertFunderShadowGap(ctx, ledgerdb.InsertFunderShadowGapParams{EntryID: g.EntryID, UserID: g.UserID, Reason: g.Reason, Missing: missing})
 }
 
+func (t txRepo) InsertEntryMoves(ctx context.Context, entryID int64, at time.Time, moves []ledger.EntryMove) error {
+	for i, m := range moves {
+		amount, err := int4(m.Amount)
+		if err != nil {
+			return err
+		}
+		p := ledgerdb.InsertEntryMoveParams{EntryID: entryID, Seq: int16(i + 1), FromAccount: m.From.String(), ToAccount: m.To.String(),
+			Funder: m.Funder, Amount: amount, CreatedAt: ts(at)}
+		if v := m.RuleVersion; v != 0 {
+			if !v.Valid() {
+				return fmt.Errorf("%w: %d", ledger.ErrRuleVersion, v)
+			}
+			p.RuleVersion = pgtype.Int2{Int16: int16(v), Valid: true} //nolint:gosec // Valid: 1 or 2
+		}
+		if err := t.q.InsertEntryMove(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r reader) FunderMismatches(ctx context.Context) ([]ledger.FunderMismatch, error) {
 	rows, err := r.q.FunderMismatches(ctx)
 	if err != nil {
@@ -326,6 +351,18 @@ func (r reader) FunderMismatches(ctx context.Context) ([]ledger.FunderMismatch, 
 		out = append(out, ledger.FunderMismatch{
 			UserID: row.UserID, WalletBalance: int(row.WalletBalance), FunderBalance: int(row.FunderBalance), NegativeAccounts: int(row.NegativeAccounts),
 		})
+	}
+	return out, nil
+}
+
+func (r reader) MoveMismatches(ctx context.Context) ([]ledger.MoveMismatch, error) {
+	rows, err := r.q.MoveMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.MoveMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.MoveMismatch{UserID: row.UserID, Funder: row.Funder, AccountBalance: int(row.AccountBalance), MovesNet: int(row.MovesNet)})
 	}
 	return out, nil
 }
@@ -344,6 +381,10 @@ func (r reader) ShadowGaps(ctx context.Context, since time.Time) ([]ledger.Shado
 
 func (t txRepo) ShadowOn(ctx context.Context) (bool, error) {
 	return t.q.ShadowSwitchOn(ctx, ledger.ShadowSwitchKey)
+}
+
+func (r reader) ShadowOn(ctx context.Context) (bool, error) {
+	return r.q.ShadowSwitchOn(ctx, ledger.ShadowSwitchKey)
 }
 
 func (t txRepo) PriorPosting(ctx context.Context, userID, ruleKey string) (ledger.Posted, bool, error) {
@@ -370,4 +411,125 @@ func (t txRepo) InsertWriteOff(ctx context.Context, w ledger.WriteOff) error {
 		return err
 	}
 	return t.q.InsertWriteOff(ctx, ledgerdb.InsertWriteOffParams{UserID: w.UserID, Source: w.Source, Amount: amount, Reason: w.Reason})
+}
+
+func (t txRepo) BudgetSlices(ctx context.Context, account string) ([ledger.Slices]int, error) {
+	var out [ledger.Slices]int
+	rows, err := t.q.BudgetSlices(ctx, account)
+	for _, r := range rows {
+		out[r.Slice] = int(r.Balance)
+	}
+	return out, err
+}
+
+// DrawSlice runs its conditional UPDATE in a savepoint. Under READ COMMITTED a re-check that fails
+// after waiting keeps the row locked; rolling back to the savepoint drops that lock, so a draw that
+// took nothing holds no slice while the earn tries another or locks them all in order.
+func (t txRepo) DrawSlice(ctx context.Context, account string, slice, amount int) (bool, error) {
+	sp, err := t.tx.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	n, err := t.q.WithTx(sp).DrawBudgetSlice(ctx, ledgerdb.DrawBudgetSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (PickSlice)
+	if err != nil || n == 0 {
+		return false, errors.Join(err, sp.Rollback(ctx))
+	}
+	return true, sp.Commit(ctx)
+}
+
+func (t txRepo) InsertBudgetDraw(ctx context.Context, d ledger.BudgetDraw) error {
+	amount, err := int4(d.Amount)
+	if err != nil {
+		return err
+	}
+	p := ledgerdb.InsertBudgetDrawParams{EntryID: d.EntryID, AccountID: d.Account, Amount: amount}
+	if d.Slice != nil {
+		p.Slice = pgtype.Int2{Int16: int16(*d.Slice), Valid: true} //nolint:gosec // slice is 0-15 (PickSlice)
+	}
+	return t.q.InsertBudgetDraw(ctx, p)
+}
+
+func (r reader) AccountMismatches(ctx context.Context) ([]ledger.AccountMismatch, error) {
+	rows, err := r.q.AccountMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.AccountMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.AccountMismatch{Account: row.AccountID, Expected: row.Expected, Held: row.Held})
+	}
+	return out, nil
+}
+
+func (r reader) BudgetGaps(ctx context.Context, since time.Time) ([]ledger.BudgetDraw, error) {
+	rows, err := r.q.BudgetGaps(ctx, ts(since))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.BudgetDraw, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.BudgetDraw{EntryID: row.EntryID, Account: row.AccountID, Amount: int(row.Amount)})
+	}
+	return out, nil
+}
+
+func (t txRepo) CreditEndSlice(ctx context.Context, account string, slice, amount int) error {
+	return t.q.CreditEndSlice(ctx, ledgerdb.CreditEndSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (HomeSlice)
+}
+
+func (t txRepo) LockEndSlices(ctx context.Context, account string) ([ledger.Slices]int, error) {
+	var out [ledger.Slices]int
+	rows, err := t.q.LockEndSlices(ctx, account)
+	for _, r := range rows {
+		out[r.Slice] = int(r.Balance)
+	}
+	return out, err
+}
+
+func (t txRepo) DebitEndSlice(ctx context.Context, account string, slice, amount int) error {
+	return t.q.DebitEndSlice(ctx, ledgerdb.DebitEndSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (TakeEnd)
+}
+
+func (t txRepo) InsertEndSliceGap(ctx context.Context, g ledger.EndSliceGap) error {
+	missing, err := int4(g.Missing)
+	if err != nil {
+		return err
+	}
+	return t.q.InsertEndSliceGap(ctx, ledgerdb.InsertEndSliceGapParams{EntryID: g.EntryID, AccountID: g.Account, Missing: missing})
+}
+
+func (r reader) EndAccountMismatches(ctx context.Context) ([]ledger.EndMismatch, error) {
+	rows, err := r.q.EndAccountMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.EndMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.EndMismatch{Account: row.AccountID, Slices: row.Slices, MovesNet: row.MovesNet, Gaps: row.Gaps})
+	}
+	return out, nil
+}
+
+func (r reader) EndSliceGaps(ctx context.Context, since time.Time) ([]ledger.EndSliceGap, error) {
+	rows, err := r.q.EndSliceGaps(ctx, ts(since))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.EndSliceGap, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.EndSliceGap{EntryID: row.EntryID, Account: row.AccountID, Missing: int(row.Missing)})
+	}
+	return out, nil
+}
+
+func (t txRepo) EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (ledger.Earned, bool, error) {
+	e, err := t.q.EarnToTakeBack(ctx, ledgerdb.EarnToTakeBackParams{EarnKey: earnKey, TakeBackKey: takeBackKey})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ledger.Earned{}, false, nil
+	}
+	if err != nil {
+		return ledger.Earned{}, false, err
+	}
+	return ledger.Earned{ID: e.ID, Amount: int(e.Amount), ActionDay: e.ActionDay.Time, FundedBy: e.FundedBy,
+		SpendableAfter: optTime(e.SpendableAfter), TakenBack: e.TakenBack}, true, nil
 }

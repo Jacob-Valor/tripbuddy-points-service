@@ -168,6 +168,12 @@ batches of 5,000; dedupe keeps working from `result` and `payload_sha256`. Then 
 `request_nonces` (signed-call nonces). From source: `go run ./cmd/retention`. Schedule and runbook:
 [ops/retention.md](ops/retention.md).
 
+`cmd/expire` (`/expire` in the image; `DATABASE_URL` as `points_app`, no arguments; intent 0035):
+expires the whole balance of users with no activity for `EXPIRY_INACTIVE_MONTHS` [12] Lao months
+(Spec B.2), one transaction per user, at most `EXPIRY_MAX_USERS` [5000] per run. Dry run unless
+`EXPIRY_APPLY=true`; refuses while reconcile finds a wallet mismatch. From source:
+`go run ./cmd/expire`. Runbook: [ops/expiry.md](ops/expiry.md).
+
 `cmd/import-wallets` (`/import-wallets` in the image; `DATABASE_URL` as `points_app`; one-off, Spec
 B.0, intent 0025): `-file <export.csv | ->` carries the old backend wallets into the ledger (× 10
 points, creator points to `creator_earnings` cash). Dry run unless `-apply`; one transaction per
@@ -196,7 +202,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `user.banned`, `user.unbanned`, `user.earning_changed` |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `post.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
@@ -222,7 +228,11 @@ A paused earn (kill switch off) is a 200 with outcome `paused`, amount 0: the po
 never paid later ([docs/events.md](docs/events.md)). A banned author's post is the same with outcome
 `user_banned`, and an author who may not earn (staff account, vendor or sponsor member) with outcome
 `not_eligible`; a `user.banned` / `user.unbanned` / `user.earning_changed` whose version is not above
-the stored one is a 200 with outcome `stale_version` and changes nothing.
+the stored one is a 200 with outcome `stale_version` and changes nothing. A `post.deleted` answers
+`taken_back` (the post's points taken back while still locked, clamped at 0 with the rest written
+off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unlocked: they stay),
+`not_earned` (nothing earned; a delete before its `post.created` stops that post from earning) or
+`already_processed` ([docs/events.md](docs/events.md) §6).
 
 ## Monitor
 
@@ -241,6 +251,8 @@ value as `cmd/admin`), `TELEGRAM_BOT_TOKEN`,
 cmd/api, cmd/admin,       binaries (wiring only): public + internal API, staff API, monthly report,
 cmd/report, cmd/dashboard dashboard static server, migrations, monitor, reconcile
 cmd/migrate, cmd/monitor, cmd/reconcile, cmd/retention (inbound payload retention),
+cmd/close                 month close into period_closes, chained sha256 (ops/close.md)
+cmd/expire                points expiry (Spec B.2, ops/expiry.md)
 cmd/import-wallets        one-off old wallet migration (Spec B.0)
 db/migrations, db/queries goose migrations (00006: views the monitor reads), sqlc queries
 db/roles.sql              points_app, points_admin, points_report roles and grants (run after every migrate)
@@ -251,7 +263,7 @@ internal/adjust, audit    adjustments with a second approver; append-only audit 
 internal/report           Spec D.9 monthly report (pgrepo + reportdb)
 internal/dashboard        static server for web/dist: SPA fallback, cache, CSP, /config.json
 internal/earn             earn rules (pure)
-internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention; pgrepo (+ ledgerdb, sqlc)
+internal/ledger           money rules, wallet, feed, adjustments, reconcile, payload retention, month close, earn trail; pgrepo (+ ledgerdb, sqlc)
 internal/killswitch       switch keys, validation, list/set; pgrepo (+ killswitchdb, sqlc)
 internal/monitor          alert rules and lifecycle (pure); pgrepo (+ monitordb, sqlc) reads v_* views; notify
 internal/auth             token code: HS256, JWKS EdDSA, HMAC + nonces (pgnonces + noncedb); user, signed and staff guards
@@ -264,7 +276,7 @@ web/                      points dashboard (React, Vite, TanStack); embedded int
 k8s/                      uat and prod manifests (kustomize), README with the deploy prerequisites
 docs/                     events contract, generated openapi.json, spec source, must-test list, lessons
 intent/                   intent → spec → plan per change
-ops/                      control bands, runbooks (reconcile, retention, kill switches, monitor, report, dashboard)
+ops/                      control bands, runbooks (reconcile, retention, expiry, kill switches, monitor, report, close, dashboard)
 evals/                    regression cases for the agent configuration; harness self-test and fixtures
 docker/                   local compose stack (Postgres, migrate, roles, API, staff API, dev JWKS, monitor)
 scripts/                  smoke test, event signer, feed, dev JWT and keys, kill switch, openapi, plan-sync

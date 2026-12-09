@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccountBalance struct {
+	AccountID string
+	Balance   int64
+}
+
+type AccountSlice struct {
+	AccountID string
+	Slice     int16
+	Balance   int64
+	UpdatedAt pgtype.Timestamptz
+}
+
 type AdjustmentRequest struct {
 	ID             pgtype.UUID
 	UserID         string
@@ -33,6 +45,48 @@ type AuditLog struct {
 	Before      []byte
 	After       []byte
 	CreatedAt   pgtype.Timestamptz
+}
+
+type BudgetDraw struct {
+	EntryID   int64
+	AccountID string
+	Slice     pgtype.Int2
+	Amount    int32
+	CreatedAt pgtype.Timestamptz
+}
+
+type Campaign struct {
+	ID              pgtype.UUID
+	SponsorAccount  string
+	Activity        string
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	Status          string
+	CreatedBy       string
+	CreatedAt       pgtype.Timestamptz
+	EndedBy         pgtype.Text
+	EndedAt         pgtype.Timestamptz
+	EndReason       pgtype.Text
+	PointsPerAction pgtype.Int4
+}
+
+type CampaignDecision struct {
+	UserID     string
+	ActivityID string
+	CampaignID pgtype.UUID
+	LaoDay     pgtype.Date
+	Outcome    string
+	Amount     int32
+	EntryID    pgtype.Int8
+	Slice      pgtype.Int2
+	EventID    string
+	CreatedAt  pgtype.Timestamptz
+}
+
+type CampaignRefund struct {
+	IssueID    pgtype.UUID
+	CampaignID pgtype.UUID
 }
 
 type CreatorEarning struct {
@@ -62,6 +116,24 @@ type EarnEligibility struct {
 	Version   int64
 	EventID   string
 	UpdatedAt pgtype.Timestamptz
+}
+
+type EndSliceGap struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+	CreatedAt pgtype.Timestamptz
+}
+
+type EntryMove struct {
+	EntryID     int64
+	Seq         int16
+	FromAccount string
+	ToAccount   string
+	Funder      string
+	Amount      int32
+	RuleVersion pgtype.Int2
+	CreatedAt   pgtype.Timestamptz
 }
 
 type FraudWriteOff struct {
@@ -99,6 +171,22 @@ type InboundEvent struct {
 	Payload       []byte
 	Result        []byte
 	PayloadSha256 []byte
+}
+
+type IssueLog struct {
+	ID             pgtype.UUID
+	Kind           string
+	AccountID      string
+	FromAccount    pgtype.Text
+	Amount         int32
+	LakPaid        int64
+	Reason         string
+	RequestedBy    string
+	CreatedAt      pgtype.Timestamptz
+	Status         string
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
 }
 
 type KillSwitch struct {
@@ -140,6 +228,14 @@ type MonitorState struct {
 	Key       string
 	Value     string
 	UpdatedAt pgtype.Timestamptz
+}
+
+type PeriodClose struct {
+	Month    pgtype.Date
+	Account  string
+	Closing  int64
+	Sha256   string
+	ClosedAt pgtype.Timestamptz
 }
 
 type PointAccount struct {
@@ -219,6 +315,12 @@ type UserStatus struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type VAccountMismatch struct {
+	AccountID string
+	Expected  int64
+	Held      int64
+}
+
 type VAdminEntry struct {
 	EntryID         int64
 	UserID          string
@@ -239,6 +341,13 @@ type VEarnEntry struct {
 	Amount    int32
 	ActionDay pgtype.Date
 	CreatedAt pgtype.Timestamptz
+}
+
+type VEndAccountMismatch struct {
+	AccountID string
+	Slices    int64
+	MovesNet  int64
+	Gaps      int64
 }
 
 type VEndTotalsMonthly struct {

@@ -14,8 +14,10 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	issuelog "github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
 // The Go constants that mirror a migration CHECK stay (the database is the backstop), and this file
@@ -72,6 +74,42 @@ func TestAdjustmentStatusesMatchTheCheck(t *testing.T) {
 		sqlList(t, migration(t, "00017_adjustment_expiry_withdraw.sql"), "status"))
 }
 
+// Issue log kinds and statuses (00024) and the budgets it seeds are the Go ones (intent 0030).
+func TestIssueLogVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00024_issue_log.sql")
+	sameSet(t, "issue_log.kind", issuelog.Kinds, sqlList(t, sql, "kind"))
+	sameSet(t, "issue_log.status", issuelog.Statuses, sqlList(t, sql, "status"))
+	var seeded []string
+	for _, m := range regexp.MustCompile(`\('budget:([a-z_]+)', 'budget', 'points'\)`).FindAllStringSubmatch(sql, -1) {
+		seeded = append(seeded, m[1])
+	}
+	sameSet(t, "seeded budgets", append([]string{ledger.BudgetReserve}, ledger.CategoryBudgets...), seeded)
+	if m := regexp.MustCompile(`char_length\(btrim\(reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(audit.MinReasonLen) {
+		t.Errorf("issue_log reason CHECK = %v, audit.MinReasonLen = %d", m, audit.MinReasonLen)
+	}
+	if m := regexp.MustCompile(`lak_paid = abs\(amount::bigint\) \* (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(issuelog.LAKPerSponsorPoint) {
+		t.Errorf("issue_log lak CHECK = %v, issue.LAKPerSponsorPoint = %d", m, issuelog.LAKPerSponsorPoint)
+	}
+}
+
+func TestCampaignStatusesMatchTheCheck(t *testing.T) {
+	sql := migration(t, "00025_account_slices.sql")
+	sameSet(t, "campaigns.status", issuelog.CampaignStatuses, sqlList(t, sql, "status"))
+	if m := regexp.MustCompile(`char_length\(btrim\(end_reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(audit.MinReasonLen) {
+		t.Errorf("campaigns end_reason CHECK = %v, audit.MinReasonLen = %d", m, audit.MinReasonLen)
+	}
+}
+
+func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
+	sql := migration(t, "00028_campaign_earns.sql")
+	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, sql, "outcome"))
+	// The seeded switch must fit the key grammar, or the migration fails on a clean database.
+	if !regexp.MustCompile(killswitch.KeyPattern).MatchString(earn.RuleSwitchKey(earn.RuleSponsorActivity)) ||
+		!strings.Contains(sql, "'"+earn.RuleSwitchKey(earn.RuleSponsorActivity)+"', true") {
+		t.Errorf("%s is not seeded off within the key grammar", earn.RuleSwitchKey(earn.RuleSponsorActivity))
+	}
+}
+
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
 func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 	b, err := os.ReadFile("queries/report.sql")
@@ -103,6 +141,17 @@ func TestAuditActionGrammarMatchesTheCheck(t *testing.T) {
 	}
 	if audit.ActionPattern != m[1] {
 		t.Errorf("audit action grammar: go %s, sql %s", audit.ActionPattern, m[1])
+	}
+}
+
+// A statement's sponsor id is the sid of entry_moves.funder sponsor:{sid} (00023, intent 0033).
+func TestStatementSponsorIDMatchesTheMovesCheck(t *testing.T) {
+	m := regexp.MustCompile(`funder ~ '\^\(tripbuddy\|sponsor:([^)]*)\)\$'`).FindStringSubmatch(migration(t, "00023_entry_moves.sql"))
+	if m == nil {
+		t.Fatal("no funder ~ '...' in the migration")
+	}
+	if want := "^" + m[1] + "$"; report.SponsorIDPattern != want {
+		t.Errorf("sponsor id grammar: go %s, sql %s", report.SponsorIDPattern, want)
 	}
 }
 

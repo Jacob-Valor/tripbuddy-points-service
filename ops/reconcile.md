@@ -75,9 +75,64 @@ to `wallets.balance` (`funder accounts mismatch` lines; exit 1 `funder accounts 
 wallet`) and logs `funder shadow gap` lines from the last 24 h (`short`: the shadow held less than
 the ledger debited; `locked`: a spend of points the shadow still held locked). The wallet and
 ledger stay the truth: the first action is turning `ledger.funder_shadow` off (no money moves),
-then finding why the shadow fell behind. With the switch off the check is skipped.
+then finding why the shadow fell behind. With the switch off the check is skipped; reconcile reads
+the switch in the same snapshot as the accounts, so a switch changed during the run cannot mix the two.
+
+It also checks each user funder account (user and funder, its Lao days together) against its
+entry moves (intent 0033): moves into the account minus moves out of it must equal its balance
+(`funder account moves mismatch` lines with `funder`, `account_balance`, `moves_net`; same exit 1).
+A mismatch here with none against the wallet means a funder account changed without its move (or
+the reverse): sponsor statements read the moves, so treat it like a wallet mismatch for that
+sponsor. The day split inside one funder is not in the moves and is not checked. Deploying 00023
+while the switch is on: every user with funder accounts but no moves fails this check until the
+shadow is restarted; follow "Deploying migration 00023" in `ops/kill-switches.md` (switch off, migrate
+and roll out, restart SQL, switch on) before the next reconcile.
 
 Every write reads the switch inside its own transaction after the user's wallet lock, so a write
 that started before the switch turned on cannot leave a user's accounts short. A user whose
 accounts were opened while the switch was on and who was written while it was off will disagree:
-before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`).
+before turning it on again the schema owner clears `funder_accounts` and `entry_moves` together
+(`ops/kill-switches.md`); the switch refuses to turn on while `funder_accounts` has rows (409
+`SHADOW_ACCOUNTS_STALE`, migration 00022). Both are shadow data until reads move to C; clearing the
+moves also clears the sponsor statements built from them.
+
+Turning the shadow on in UAT, the nightly checks and the 14-night proof: `ops/funder-shadow.md`.
+
+### Budget and sponsor accounts (intent 0030)
+
+Every run (switch on or off) also checks, through the view `v_account_mismatch`, that each budget
+and sponsor account's 16 `account_slices` hold what the approved `issue_log` moved in minus out,
+minus the points earns drew (`budget_draws` with a slice) and, for a sponsor account, minus the
+points awarded campaign earns drew (`campaign_decisions` with outcome `awarded`, intent 0037;
+drawn whatever the switch says). A difference logs `account mismatch`
+(account, expected, held) and exits 1 `budget and sponsor accounts disagree with the issue log`:
+slices changed outside an approval or a draw. Nothing users hold depends on them yet; the first
+action is turning `ledger.funder_shadow` off (earns stop drawing), then finding the write. A
+sponsor account holding more than expected after campaign earns means an award without its draw:
+turn `earn.rule.sponsor_activity` off first (users hold those points).
+
+Every check (wallets, accounts, end accounts, and funder accounts and their moves while the switch
+is on) runs on each run even when an earlier one fails; the exit-1 error lists every failing check.
+
+`budget gap` lines (last 24 h) are earns no slice of their budget could pay (hard stop in C; A paid
+them). They are not a mismatch: nothing was drawn. Finance tops the budget up with an approved
+`reserve_topup` or `issue` request (staff API `/issues`).
+
+### End accounts (intent 0036)
+
+Every run (switch on or off) also checks, through the view `v_end_account_mismatch`, that each end
+account (`end:redeemed`, `end:expired`, `end:taken_back`, `end:converted`) holds in its 16
+`account_slices` what its entry moves put in minus what they took out, plus its `end_slice_gaps`.
+A difference logs `end account mismatch` (account, slices, moves_net, gaps) and exits 1 `end
+accounts disagree with their moves`. What to check:
+
+1. Was the restart SQL (`ops/kill-switches.md`) run only in part? Clearing the moves without the
+   end slices and gaps (or the reverse) gives exactly this finding; run the whole restart again
+   with the switch off.
+2. Otherwise a slice or a move was written outside the shadow's transaction: turn
+   `ledger.funder_shadow` off (nothing moves), then find the write. Users' points are not affected:
+   the wallet and ledger stay the truth.
+
+`end slice gap` lines (last 24 h) are moves out of an end account its slices could not give: a
+refund of a spend made before the shadow was on (or before 00027). Not a mismatch; Finance reads
+them as points that finished before the shadow existed.
