@@ -69,7 +69,7 @@ GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
--- Vendor payable (00058, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
+-- Vendor payable (00061, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
 -- account on its first owed line and appends owed lines (append-only); cmd/reconcile reads them and
 -- the payment requests. No UPDATE or DELETE. INSERT on point_accounts is not limited to vendor:
 -- rows (accepted risk, intent 0026 plan.md "Risks").
@@ -135,7 +135,7 @@ GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_a
 GRANT SELECT ON account_balances TO points_admin;
 GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
--- Vendor payable (00058-00059, intent 0026): staff request and decide payments (UPDATE only moves a
+-- Vendor payable (00061-00062, intent 0026): staff request and decide payments (UPDATE only moves a
 -- pending row to its decision, trigger), open and close disputes (UPDATE only closes, trigger),
 -- append paid and refunded lines and, before a decision, the vendor's missing owed lines
 -- (point_accounts INSERT just above). Payments read the payout.all kill switch (SELECT above). No
