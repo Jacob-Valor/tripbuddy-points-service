@@ -2,12 +2,11 @@
 Status: draft (docs only; no code yet). Accepted by: <product owner>, <tech lead>, <date>.
 
 ## Before the code starts
-Must be on `develop` first, in the owner's merge order: #46 (00022) → #53 (intent 0033, 00023
-`entry_moves`) → #54 (00024 issue log) → #57 (intent 0030, 00025 `account_slices`) → #55 (00026
-`period_closes`). This work needs #53 and #57; #55 only for the migration number. #52 (`post.deleted`)
+On `develop` already: #46 (00022) and #53 (intent 0033, 00023 `entry_moves`). Still to merge, in
+the owner's order: #54 (00024 issue log) → #57 (intent 0030, 00025 `account_slices`) → #55 (00026
+`period_closes`). This work needs #57; #55 only for the migration number. #52 (`post.deleted`)
 and #60 (`cmd/expire`) are producers that will exercise end slices but are not required. Branch
-`feature/c-end-slices` from `develop` after those merge; one PR, `Intent:
-intent/0036-end-account-slices`.
+`feature/c-end-slices` (#65); one PR, `Intent: intent/0036-end-account-slices`.
 
 ## Files that change
 - `db/migrations/00027_end_account_slices.sql` (new; 00028 if intent 0037's migration merges
@@ -15,13 +14,14 @@ intent/0036-end-account-slices`.
   trigger function `end_slice_gaps_append_only`, `v_account_mismatch` redefined without end
   accounts, `v_end_account_mismatch`; full Down.
 - `db/roles.sql`: grants of spec "Design".
-- `db/queries/ledger.sql`: `CreditEndSlice`, `DebitEndSliceIfHeld`, `LockEndSlices`,
-  `DebitEndSlice`, `InsertEndSliceGap`, `EndAccountMismatches`, `EndSliceGaps` → `make sqlc`
-  (`ledgerdb`; other packages' `models.go` gain `EndSliceGap`).
-- `internal/ledger/slices.go`: `TakeEnd` (home slice whole, else `TakeSlices` clamped, returns the
-  missing part).
+- `db/queries/ledger.sql`: `CreditEndSlice`, `LockEndSlices`, `DebitEndSlice`, `InsertEndSliceGap`,
+  `EndAccountMismatches`, `EndSliceGaps` → `make sqlc` (`ledgerdb`; other packages' `models.go`
+  gain `EndSliceGap`).
+- `internal/ledger/slices.go`: `TakeEnd` (on the 16 locked balances: home slice whole, else
+  `TakeSlices` clamped, returns the missing part).
 - `internal/ledger/shadow.go`: `EndChange`, `applyEndSlice` (after `InsertEntryMoves` in
-  `applyShadow`), `EndSliceGap`; `FunderTx` gains the five slice/gap methods.
+  `applyShadow`; a debit locks all 16 slices of its account first), `EndSliceGap`; `FunderTx` gains
+  the four slice/gap methods.
 - `internal/ledger/repo.go` (`Reader.EndAccountMismatches`, `EndSliceGaps`),
   `internal/ledger/reconcile.go` (`EndMismatch`, `ReconcileEndAccounts`, part of the summary `OK`).
 - `internal/ledger/pgrepo/repo.go`: implements the port (adjustment transactions get it through
@@ -50,7 +50,8 @@ CHECK. Rollback: switch off; the slices stay as they were and reconcile still ho
   rolls back A's write. Everything a CHECK tests is built by construction (a debit is clamped
   before the UPDATE; the account comes from `debitEnd`/`creditSource`). Rollback is the switch.
 - Hot slice: a single very active user always hits one slice; harmless (their wallet lock already
-  serialises them). A short home slice locks all 16 (see spec "Areas of concern").
+  serialises them). Every move out of an end account locks all 16 of its slices, so refunds of
+  one end account run one at a time (see spec "Areas of concern").
 - Seeding from moves is exact only when no move lands during the migration: the deploy step turns
   the switch off first (spec req. 10); seeded off in every environment today.
 - Restart: forgetting one of the three resets fails reconcile loudly. `TestReconcile` runs the
@@ -65,8 +66,8 @@ CHECK. Rollback: switch off; the slices stay as they were and reconcile still ho
   the user's points without a lookup).
 
 ## Tests to add (money rule 2 and 3 proof)
-- `internal/ledger`: `TestEndChangeOneAccountPerEntry` (spend, expiry, take-back, refund, lifted ban;
-  two end accounts → error), `TestTakeEndHomeSliceFirst`, `TestTakeEndNeverBelowZero` (2,000 seeded
+- `internal/ledger`: `TestEndChangeOneAccountPerEntry` (spend, expiry, take-back, refund; two end
+  accounts → error), `TestTakeEndHomeSliceFirst`, `TestTakeEndNeverBelowZero` (2,000 seeded
   random cases: no slice < 0, taken + missing = need: **rule 2**), `TestShadowSpendCreditsOneEndSlice`
   (20 / 480 spend → `end:redeemed` home slice +500), `TestShadowRefundTakesHomeSliceThenFullest`,
   `TestShadowRefundOfPreShadowSpendIsAGap` (A's refund unchanged, gap = missing),
@@ -76,8 +77,10 @@ CHECK. Rollback: switch off; the slices stay as they were and reconcile still ho
   `PostEntry`, take-back, refund; slices = moves + gaps), `TestEndSlicesNeverBelowZeroOnPostgres`
   (a direct UPDATE below 0 is refused by the CHECK; concurrent refunds of 32 users race one short
   account: no slice < 0, gaps add up), `TestEndSlicesSpreadConcurrentSpends` (64 users, 16 slices:
-  totals exact, no deadlock), `TestEndSliceGapsAreAppendOnly`, `TestEndSlicesSeededFromMoves`
-  (migration down to 00026, moves written, up: slices = spread of the net),
+  totals exact, no deadlock), `TestEndSliceRefundsDoNotDeadlock` (concurrent refunds on one end
+  account with different home slices: no 40P01, no `SERVICE_BUSY`), `TestEndSliceGapsAreAppendOnly`,
+  `TestEndSlicesSeededFromMoves` (migration down to 00026, moves written, up: slices = spread of the
+  net; an account with a negative net is seeded at 0 with gaps for its earliest moves out),
   `TestEveryTableHasRuntimeGrants`.
 - `internal/adjust/pgrepo` (as `points_admin`): `TestApprovedDebitMovesEndSlice`.
 - `cmd/reconcile`: `TestReconcile` (end mismatch exits 1 with the switch on or off; restart SQL
