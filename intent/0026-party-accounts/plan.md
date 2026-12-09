@@ -95,3 +95,11 @@ Departures while building:
   chunks); the first screen carries only their route entries, the nav item and its icon (+0.7 KB gzip
   against `develop` at 4b62b38: 148.5 → 149.2 KB of 150 KB).
 - `make plan-sync BASE=develop` with the PR body naming this intent.
+
+## What the code does differently (chain integration, 2026-12-09)
+- Migrations are `00038_vendor_payable.sql` and `00039_vendor_disputes.sql` (were 00037, 00038):
+  account lifecycle took 00036 and the voucher views moved to 00037 below this branch.
+- The dashboard's "G then" letter for Vendor payables is `p`: `v` already opens Reviews (intent
+  0039, earlier in the merge order). `goto.test.ts` checks every page has its own letter.
+- `TestExpiryAndLookupsOnPostgres` starts with `testpg.DSN(t)` like the other tests of
+  `internal/payable/pgrepo`, so `make test-short` skips it instead of panicking without Docker.

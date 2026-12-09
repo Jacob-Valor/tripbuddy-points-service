@@ -415,6 +415,7 @@ func TestReconcileAndReportOnPostgres(t *testing.T) {
 // adapter answers not found for an unknown id, UUID or not, for requests and disputes alike. Runs
 // last: the read expiry sweeps every pending request in the database.
 func TestExpiryAndLookupsOnPostgres(t *testing.T) {
+	testpg.DSN(t)
 	ctx := context.Background()
 	v := vendor()
 	redeem(t, v, 20_000, inNov)
