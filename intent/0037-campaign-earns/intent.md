@@ -29,8 +29,9 @@ nothing pays a user from it: "the campaign earn that pays it is a later producer
   pays only actions after it. The sponsor never pays for more points than it bought, and Tripbuddy
   never pays a sponsor's reward.
 - Points stay on option A: a campaign earn is an ordinary A earn (`type = earn`, `category = play`,
-  `funded_by = sponsor:{sid}`); the funder shadow mirrors it into `user:{id}:sponsor:{sid}` like
-  any sponsor-funded earn, so spend rule v1 uses it first and the statement shows it as given.
+  `funded_by = sponsor:{sid}`); while `ledger.funder_shadow` is on, the funder shadow mirrors it
+  into `user:{id}:sponsor:{sid}` like any sponsor-funded earn, so spend rule v1 uses it first and
+  the statement shows it as given. The shadow is on before the rule is (open questions, tech lead).
 - Staff see, per campaign, how many points were paid to how many users and how many actions were
   refused and why.
 
@@ -50,7 +51,8 @@ step 3 on, so the new earn rule ships switched **off** and is turned on per envi
 Legal answers. Launch freeze 17 Dec: review after launch. Money code needs tech-lead review.
 
 Depends on #57 (intent 0030, migration 00025: `campaigns`, sponsor slices, `campaign_refunds`;
-stacked on #54 / 00024). The shadow mirror uses #53 (intent 0033, `entry_moves`) when it is on.
+stacked on #54 / 00024; open). The shadow mirror uses #53 (intent 0033, `entry_moves`; merged into
+`develop`) when it is on.
 
 ## Out of scope
 Variable prizes (a game score deciding the points); several active campaigns sharing one sponsor
@@ -68,9 +70,16 @@ screens; end-account slices (intent 0036); dashboard screens (intent 0038).
 - Product owner + BD: when the sponsor account holds less than one action's points, pay nothing
   (proposed: `sponsor_empty`; the remainder is refunded at the end) or pay what is left.
 - Product owner: should the [150]/day monitor rules (`points_spike`, `points_day_high`) count
-  sponsor earns (today `v_earn_entries` includes every earn).
+  sponsor earns (today `v_earn_entries` includes every earn except `source_type = 'migration'`,
+  excluded since migration 00019).
 - Tech lead: a C table (sponsor slices, campaigns) now gates an A earn before reads move to C
   (spec "Areas of concern").
+- Tech lead: the shadow opens a user's accounts from the wallet as TripBuddy-funded, so sponsor
+  points paid while `ledger.funder_shadow` is off are later counted as TripBuddy's (spec "Areas of
+  concern"). Default chosen: `ledger.funder_shadow` is on, and its 14-night proof
+  (`ops/funder-shadow.md`) has started, before `earn.rule.sponsor_activity` is turned on; the
+  runbook step for turning the sponsor rule on checks it. Still open: what to do with the sponsor
+  rule when a stop rule turns the shadow off while campaigns run.
 - Legal: §11.1 sponsor promotions and VAT, before `earn.rule.sponsor_activity` is turned on.
 - Carried (defaults as chosen elsewhere): spend rule v1 sponsor first; hard-stop budgets; [12] LAK
   a sponsor point (Spec §2.4, prepaid); sponsor take-backs are not refunded to the sponsor.

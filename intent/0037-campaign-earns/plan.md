@@ -2,10 +2,9 @@
 Status: draft (docs only; no code yet). Accepted by: <product owner>, <tech lead>, <date>.
 
 ## Before the code starts
-- Must be on `develop` first: #46 (00022) → #53 (00023) → #54 (00024) → **#57** (intent 0030,
-  00025: `campaigns`, sponsor slices, `campaign_refunds`, `v_account_mismatch`) → #55 (00026, for
-  the migration number). #53 is needed for the shadow mirror's moves (statements); without it the
-  shadow still credits the funder account.
+- On `develop` already: #46 (00022) and #53 (00023, the shadow mirror's moves for statements).
+  Still to merge: #54 (00024) → **#57** (intent 0030, 00025: `campaigns`, sponsor slices,
+  `campaign_refunds`, `v_account_mismatch`) → #55 (00026, for the migration number).
 - tripbuddy-backend agrees the event name and payload (spec req. 1) and opens its producer PR
   (same branch name in both repos, PRs linked). The points side can merge first: an unknown type
   dead-letters until it does, and the rule ships switched off.
@@ -36,8 +35,10 @@ Status: draft (docs only; no code yet). Accepted by: <product owner>, <tech lead
   summary) → `make openapi` (`docs/openapi.json`), `web/src/lib/api/generated/admin.ts`
   (`bun run types`).
 - Docs: `docs/events.md` (§4 outcomes, §6 live entry with the rule; the "Planned" line this PR
-  adds goes), `ops/kill-switches.md` (three keys live, the seeded-off row, "what the user sees"),
-  `ops/reconcile.md` (campaign draws in the account check), `docs/must-test.md`.
+  adds goes), `ops/kill-switches.md` (three keys live, the seeded-off row, "what the user sees",
+  the steps for turning the sponsor rule on: Legal answer, then `ledger.funder_shadow` on with its
+  14-night proof started), `ops/reconcile.md` (campaign draws in the account check),
+  `docs/must-test.md`.
 - Tests (below).
 
 ## Order of work
@@ -53,7 +54,9 @@ Status: draft (docs only; no code yet). Accepted by: <product owner>, <tech lead
   CHECK is not redefined), `earn.category.play` and `game.sponsor.{sid}` (existing keys): any off →
   `paused`, read before the transaction.
 - `ledger.funder_shadow` gates only the mirror into funder accounts and moves (intent 0028). The
-  sponsor draw does not depend on it (spec req. 5): it is the hard stop, not shadow data.
+  sponsor draw does not depend on it (spec req. 5): it is the hard stop, not shadow data. Operating
+  rule, not code: the shadow is on (its 14-night proof started) before `earn.rule.sponsor_activity`
+  is turned on (spec "Areas of concern").
 - No other new key. Rollback: `earn.rule.sponsor_activity` off (events answer `paused`).
 
 ## Risks
