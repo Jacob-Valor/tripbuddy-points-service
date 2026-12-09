@@ -379,6 +379,10 @@ func (t txRepo) ShadowOn(ctx context.Context) (bool, error) {
 	return t.q.ShadowSwitchOn(ctx, ledger.ShadowSwitchKey)
 }
 
+func (r reader) ShadowOn(ctx context.Context) (bool, error) {
+	return r.q.ShadowSwitchOn(ctx, ledger.ShadowSwitchKey)
+}
+
 func (t txRepo) PriorPosting(ctx context.Context, userID, ruleKey string) (ledger.Posted, bool, error) {
 	var p ledger.Posted
 	found := false

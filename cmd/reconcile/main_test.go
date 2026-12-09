@@ -99,7 +99,10 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); err != nil {
 		t.Fatalf("switch off (migration default): %v", err)
 	}
+	// Turning it on needs an empty funder_accounts (00022), as the runbook clears it.
+	exec(`DELETE FROM funder_accounts`)
 	exec(`UPDATE kill_switches SET off = false WHERE key = 'ledger.funder_shadow'`)
+	exec(`INSERT INTO funder_accounts (user_id, funder, lao_day, balance) VALUES ('u1', 'tripbuddy', '2026-11-23', 7)`)
 	if err := run(ctx, quiet, nil); !errors.Is(err, errFunderMismatch) {
 		t.Fatalf("switch on, 7 of 10: err = %v, want errFunderMismatch", err)
 	}

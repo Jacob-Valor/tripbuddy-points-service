@@ -11,12 +11,16 @@ import (
 )
 
 // shadowOn turns the database's ledger.funder_shadow on for the test and off again after it (the
-// package's tests run one at a time on the shared database).
+// package's tests run one at a time on the shared database). Like the runbook it clears
+// funder_accounts first: 00022 refuses turning the switch on over accounts from an earlier period.
 func shadowOn(t *testing.T) {
 	t.Helper()
 	set := func(off bool) error {
 		_, err := pool.Exec(context.Background(), `UPDATE kill_switches SET off = $1 WHERE key = $2`, off, ledger.ShadowSwitchKey)
 		return err
+	}
+	if _, err := pool.Exec(context.Background(), `DELETE FROM funder_accounts`); err != nil {
+		t.Fatal(err)
 	}
 	if err := set(false); err != nil {
 		t.Fatal(err)
