@@ -21,7 +21,7 @@ import (
 // Reviews and app opens of a refused user through the real router as points_app: the refusal is
 // stored (migration 00056 widened the CHECKs) and answered, never a 500.
 
-// refuseUnknownRouter is router() with EARN_AGE_UNKNOWN=refuse, cmd/api's default.
+// refuseUnknownRouter is router() with EARN_AGE_UNKNOWN=refuse (the Spec §3.3 rule).
 func refuseUnknownRouter(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
 	s := earn.Default

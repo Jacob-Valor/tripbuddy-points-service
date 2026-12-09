@@ -35,9 +35,10 @@ type Config struct {
 	// CreatorLaunchDay is CREATOR_LAUNCH_DAY, the Phase 0b launch Lao date (intent 0041 req. 19):
 	// no default; creator.eligibility_changed refuses a Founding window starting before it.
 	CreatorLaunchDay time.Time `env:"-"`
-	// AgeUnknown is what an earn of a user with no known birth date gets (intent 0052): refuse
-	// (outcome age_unknown, Spec §3.3) or allow (until the producer has sent every user's age).
-	AgeUnknown string `env:"EARN_AGE_UNKNOWN" envDefault:"refuse"`
+	// AgeUnknown is what an earn of a user with no known birth date gets (intent 0052): allow, the
+	// default until the backend has sent user.age_changed for every user, or refuse (outcome
+	// age_unknown, Spec §3.3) after that switch-over (ops/age-check.md).
+	AgeUnknown string `env:"EARN_AGE_UNKNOWN" envDefault:"allow"`
 }
 
 // RefuseUnknownAge is EARN_AGE_UNKNOWN=refuse.

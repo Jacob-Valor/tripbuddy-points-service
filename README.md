@@ -10,7 +10,8 @@ Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (i
 version guard T37, intent 0017). `user.earning_changed` → staff accounts and active vendor or sponsor
 members earn nothing (outcome `not_eligible`, intent 0018). Account lifecycle (intents 0052-0054):
 `user.age_changed` → under-13s earn nothing (`under_age`; 18+ for sponsor games; `age_unknown` while
-`EARN_AGE_UNKNOWN=refuse`); `user.deletion_requested` / `user.deletion_cancelled` → no earning during
+`EARN_AGE_UNKNOWN=refuse`, default `allow` until the switch-over in
+[ops/age-check.md](ops/age-check.md)); `user.deletion_requested` / `user.deletion_cancelled` → no earning during
 the [30-day] grace (`deletion_pending`), then `cmd/deletion` forfeits the balance
 ([ops/deletion.md](ops/deletion.md)); the no-points test group (`test_group`,
 [ops/test-group.md](ops/test-group.md)). Kill switches for earning (admin API,

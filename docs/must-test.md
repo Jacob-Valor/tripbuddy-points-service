@@ -145,11 +145,12 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Path / rule | Proven by |
 |---|---|
 | Age: before the 13th birthday (Lao day) → `under_age`, decided, no entry; on the birthday → earns; stale age event changes nothing; null dates stored as unknown | `TestHTTPAgeRefusesEarn` (integration), `TestAgeRefusesEarn`, `TestDecideAge` (`internal/earn`) |
-| Unknown age refused only with `EARN_AGE_UNKNOWN=refuse` (`age_unknown`) | `TestHTTPAgeUnknownRefused` (integration), `TestAgeUnknown`, `TestAgeUnknownSetting` (`config`) |
+| Unknown age refused only with `EARN_AGE_UNKNOWN=refuse` (`age_unknown`); the default is `allow` until the switch-over (`ops/age-check.md`) | `TestHTTPAgeUnknownRefused` (integration), `TestAgeUnknown`, `TestAgeUnknownSetting` (`config`) |
 | Reviews and streak opens are refused like posts (`deletion_pending`, `under_age`, `age_unknown`, `test_group`; a refused open is a refused day), stored, never a 500 | `TestHTTPReviewAgeUnknown`, `TestHTTPStreakAgeUnknown` (integration), `TestReviewLifecycleRefusals`, `TestDecideFlaggedReviewLifecycleRefusals`, `TestStreakLifecycleRefusals` |
 | Sponsor campaign actions need 18+; the spend check (`SpendRefusal`) uses `max(min_age, 13)` and skips the test group | `TestCampaignNeedsAdult`, `TestSpendRefusal` (`internal/ledger`) |
 | Deletion requested → `deletion_pending`; older cancel stale; newer cancel resumes earning | `TestHTTPDeletionPendingRefusesEarn` (integration), `TestDeletionPendingRefusesEarn` |
 | Refusal order: paused, banned, not_eligible, deletion_pending, age, test_group | `TestEarnRefusalOrder` (`internal/ledger`) |
+| A paused streak open assigns nobody to a running test group (its day counts as paused) | `TestStreakPausedAssignsNoTestGroup` (`internal/ledger`) |
 | `cmd/deletion`: dry run writes nothing; applied run forfeits only accounts past the grace (locked points included), funder shadow emptied, reconcile clean, re-run writes nothing; a cancel or newer request under the lock skips | `TestDeletion` (`cmd/deletion`), `TestDeletionForfeitsAfterGrace`, `TestDeletionRecheckUnderLock`, `TestDeletionCapAndRefusal` |
 | Test group: new users assigned once by bucket, test users `test_group`, existing users never assigned, sizes counted, run end releases at once, second start/end conflict | `TestHTTPTestGroup` (integration), `TestTestGroupAssignsNewUsersOnce`, `TestTestGroupEndAndNewRun`, `TestTestGroupSplitDropsWhenFull`, `TestTestGroupsChange` |
 | Staff `/test-group`: read needs `bp.report`, change `bp.kill_switch`, start needs step-up | `TestTestGroupRoutes` (`internal/server/staff`) |
