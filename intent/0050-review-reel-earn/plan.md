@@ -9,6 +9,8 @@ product owner accepts intent, spec and plan together with the code in this PR.
   staff decision) and `review_media` (user, file hash, review).
 - `db/migrations/00052_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
   queued_at)`, the monitor's only way to the queue.
+- `db/migrations/00039_review_queue_written_at.sql` (new): `v_review_queue` gains `written_at`
+  (`CREATE OR REPLACE VIEW`, grant kept) for `review_spotcheck_late`.
 - `db/roles.sql`: `points_app` SELECT, INSERT, UPDATE `reviews`; SELECT, INSERT `review_media`;
   SELECT `v_review_queue`. `points_admin` SELECT, UPDATE `reviews`; SELECT `user_status`,
   `earn_eligibility`; INSERT `fraud_write_offs`, `budget_draws` (a staff approval books an earn, a
@@ -44,8 +46,11 @@ product owner accepts intent, spec and plan together with the code in this PR.
   `ledger/pgrepo.WithTx` + `ledger.Service.DecideReview` + `audit/pgrepo`).
 - `internal/server/staff/router.go`: `GET /reviews`, `GET /reviews/{id}` (`bp.read`), `POST
   /reviews/{id}/approve|reject` (`bp.adjust`); `cmd/admin/main.go` wires it.
-- `internal/monitor/rules.go`: `review_queue_old` (P2, `ReviewQueueMaxAge` 36 h), metrics;
-  `pgrepo/repo.go` reads them.
+- `internal/monitor/rules.go`: `review_queue_old` (P2, `ReviewQueueMaxAge` 36 h),
+  `review_escalated` (P2, `ReviewEscalateAfter` = `earn.DefaultReview.FlaggedDueAfter` 48 h),
+  `review_spotcheck_late` (P2, `ReviewSpotCheckLateAfter` = `SpotCheckDueAfter` 5 days), the
+  cutoffs `ReviewEscalatedBefore` / `ReviewSpotCheckLateBefore`, metrics; `pgrepo/repo.go` reads
+  them (`MonitorReviewQueue` takes both cutoffs).
 - `internal/arch_test.go`: `review` is a domain with an adapter; edges review → ledger, audit,
   earn only; nothing imports `review` but `cmd/admin` and the staff router.
 - Contracts: `contracts/events/review.{created,deleted}.v1.schema.json` + 7 vectors;
@@ -71,6 +76,31 @@ product owner accepts intent, spec and plan together with the code in this PR.
   `internal/server/staff/reviews_test.go`, `router_test.go`, `contract_test.go`;
   `cmd/admin/main_test.go` (as `points_admin`); `internal/monitor/rules_test.go`,
   `bands_test.go`, `pgrepo/review_test.go`; `db/vocabulary_test.go`.
+
+## What the code does differently (follow-up commits: queue due times, 48 h rule, 5-day deadline)
+- **Due times.** `earn.ReviewSettings` gains `FlaggedDueAfter` [48 h] and `SpotCheckDueAfter`
+  [5 days]; `ledger.Review.Due` / `WithDue` compute `due_at` and `overdue` (strictly after) when a
+  review is read, never stored. `ReviewQueue` (sql) now sorts by the same due expression, with the
+  two durations passed as interval parameters (`ledger.ReviewQueueQuery`), instead of by
+  `queued_at`. Contract: `Review.due_at` (optional) and `overdue` (required);
+  `docs/openapi.json` and `web/src/lib/api/generated/admin.ts` regenerated.
+- **48 h rule.** New P2 `review_escalated` instead of extending `review_queue_old` (spec req. 10
+  says why). No auto-approval: every flagged item was flagged because a duplicate was found, so
+  none meets Spec §4.4 "no duplicate found"; the path would be dead code (spec req. 11). Assumed, to
+  confirm (product owner).
+- **5-day deadline.** New P2 `review_spotcheck_late` on `written_at` + 5 days; needs
+  `v_review_queue.written_at`, added in migration 00039 (the intent named only 00031 and 00032; the
+  next free number for this branch is 00039).
+- **Dashboard.** The Reviews table leads with the due time and an "Overdue" mark, the sheet shows
+  the due time and its rule (`rev.dueAt`, `rev.overdue`, `rev.dueRule.*`, English and Lao). The
+  route was already lazy (`index.tsx` + `index.lazy.tsx`); the new code stays in its chunk (first
+  screen unchanged at 148.7 KB of 150 KB).
+- Runbooks `ops/monitor.md review_escalated`, `review_spotcheck_late`; bands in `ops/bands.yaml`;
+  rows in `docs/must-test.md`.
+- Tests: `internal/ledger/review_due_test.go` (`TestReviewDue`, `TestReviewsSortedByDue`),
+  `TestReviewQueueSortedByDueOnPostgres` (`ledger/pgrepo`), `TestEvaluateReviewDue`,
+  `TestReviewDueCutoffs` (`monitor`), `TestReviewDueMetrics` (`monitor/pgrepo`, the view change on
+  Postgres), `TestReviewQueueRoutes` asserts `due_at` / `overdue`, `dueRule` in `status.test.ts`.
 
 ## Order of work
 1. Migrations, grants, queries, `make sqlc`.
