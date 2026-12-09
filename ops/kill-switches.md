@@ -16,7 +16,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.wheel`, `game.sponsor.<id>` | stored only | lucky wheel / one sponsor's games, when they ship |
-| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intent 0028). Inverted: **on** writes `funder_accounts` next to every ledger entry and makes `cmd/reconcile` check them; off writes nothing. Turning it on again after an off period: the schema owner clears `funder_accounts` first, or reconcile reports the users written while off |
+| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intent 0028). Inverted: **on** writes `funder_accounts` next to every ledger entry and makes `cmd/reconcile` check them; off writes nothing. Turning it on again after an off period: the schema owner clears `funder_accounts` first (`DELETE FROM funder_accounts`); until then the switch refuses to turn on with 409 `SHADOW_ACCOUNTS_STALE` (migration 00022) |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.
 

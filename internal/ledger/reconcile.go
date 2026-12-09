@@ -74,22 +74,26 @@ type FunderSummary struct {
 	// Gaps recorded since the cutoff, logged for the investigation. A short gap needs no check of
 	// its own: the shadow can only fall short when its accounts already disagreed with the wallet.
 	Gaps []ShadowGap
+	// Skipped: the switch was off in the snapshot, so nothing was checked.
+	Skipped bool
 }
 
 func (s FunderSummary) OK() bool { return len(s.Mismatches) == 0 }
 
-// ShadowOn reports whether the funder-accounts shadow switch is on.
-func ShadowOn(ctx context.Context, switches Switches) (bool, error) {
-	off, err := switches.Off(ctx, ShadowSwitchKey)
-	return len(off) == 0, err
-}
-
-// ReconcileFunders compares every user's funder accounts with the wallet in one read-only snapshot.
-// Gaps are those recorded at or after since.
+// ReconcileFunders compares every user's funder accounts with the wallet in one read-only snapshot,
+// while the shadow switch is on in that same snapshot: read apart, an off → clear → on during the
+// run could compare half-rebuilt accounts. Gaps are those recorded at or after since.
 func ReconcileFunders(ctx context.Context, repo Repo, since time.Time) (FunderSummary, error) {
 	var sum FunderSummary
 	err := repo.InSnapshot(ctx, func(r Reader) error {
-		var err error
+		on, err := r.ShadowOn(ctx)
+		if err != nil {
+			return err
+		}
+		if !on {
+			sum.Skipped = true
+			return nil
+		}
 		if sum.Mismatches, err = r.FunderMismatches(ctx); err != nil {
 			return err
 		}
