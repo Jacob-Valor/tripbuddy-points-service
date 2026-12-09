@@ -1,7 +1,8 @@
 # Intent: Migrated creator cash: paid when the creator qualifies, else back to points
 Author: points service (Paper Plane), from the owner's step 0b decisions (2026-12-09: creators are
 paid cash, never points; points learns creator status from identity events). Origin: idea (Business
-§6.3, Spec §5.1, Spec B.0 step 3; spec source `docs/spec-source.md`). Record: none. Status: draft.
+§6.3, Spec §5.1, Spec B.0 step 3; spec source `docs/spec-source.md`, tripbuddy-point `ae8e7fc`,
+where every spec-repo line below is checked). Record: none. Status: draft.
 
 ## Problem
 The old wallet migration (intent 0025) turns old creator points into opening creator cash: one
@@ -66,7 +67,7 @@ Finance (`draft_16/Decisions.md:62`).
   `rule_key` and unique `idempotency_key`: a re-run never returns twice. One transaction holds the
   `creators` lock, the wallet lock, the cash row, the point entry, the wallet update and the
   record. Integer LAK and integer points. The day is the Lao date.
-- Creator cash is LAK and is never points (Decision C1, `draft_16/Decisions.md:150`). This rule
+- Creator cash is LAK and is never points (Decision C1, `draft_16/Decisions.md:151`). This rule
   moves value one way only: unclaimed migrated cash into points. Points never become cash.
 - Every manual change to a `creator_earnings` row needs two approvers
   (`BuddyPoint_Spec_draft_16.md:308`, Appendix A `:451`). The return is a system rule, not a
@@ -128,8 +129,10 @@ Each has a proposed default, used by `spec.md` until someone decides otherwise.
 6. **Product owner: which users are skipped.** Proposed: a banned user is skipped while banned
    (cash held, Spec §3.2 `BuddyPoint_Spec_draft_16.md:194-198`). They are returned on a re-run
    after the ban ends, or never if the cash is cancelled. A deleted user (`user_status.deleted_at`
-   set, intent 0043) is skipped: points on a deleted account are lost after the grace period
-   (`:195`), so the cash stays for 0043's deletion rule. A user who may not earn
+   set, intent 0043 req. 14) is skipped: points on a deleted account are lost after the grace
+   period (`:195`), so the cash stays for 0043's deletion rule. A creator with an open 0043 hold
+   (`creator_payout_holds`, req. 13, for example fraud review) is skipped while it is open:
+   points spendable at once would defeat the hold. A user who may not earn
    (`earn_eligibility.can_earn = false`, vendor or staff member) still gets the points back. This
    returns value they already own, and the import entry ignored eligibility too.
 7. **Product owner: spike rules.** Proposed: leave the return out of `v_earn_entries`, as the
@@ -141,8 +144,10 @@ Each has a proposed default, used by `spec.md` until someone decides otherwise.
 9. **Tech lead: where the code lives.** Proposed: the ledger module, beside the old wallet
    migration (`internal/ledger/migration.go`), as in the 0b module map (0041 `creator`, 0042
    `creatorcash`, 0043 `payout`, 0045 `adjust`, 0046 ledger). The ledger already writes the
-   `migration` cash row there. It inserts and locks 0041's `creators` row through its own sqlc
-   queries, as the ledger reads `campaigns` in intent 0037, so no new import edge.
+   `migration` cash row there, and `ledger/pgrepo` writes `to_points` by the 0b writer rule (each
+   adapter inserts only its module's kinds), not as a departure. One new edge, `ledger → creator`,
+   for 0041's deadline function and the `creators` lock (`creator/pgrepo.EnsureCreator`,
+   `LockCreator`).
 10. **Product owner: reminders.** Proposed: the app reminds affected users [30] and [7] days before
     the deadline, like expiry reminders (`BuddyPoint_Spec_draft_16.md:505`). Backend lane; the dry
     run gives the list.
