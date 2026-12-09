@@ -28,6 +28,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	reporthttp "github.com/paperplanehq/tripbuddy-points-service/internal/report/handler"
+	reviewhttp "github.com/paperplanehq/tripbuddy-points-service/internal/review/handler"
 )
 
 // Policy is the settings the services behind Deps were built with; cmd/admin passes the same values
@@ -68,6 +69,7 @@ type Deps struct {
 	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
 	Statements   reporthttp.Statements
 	Creators     creatorhttp.Creators
+	Reviews      reviewhttp.Reviews
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -83,6 +85,7 @@ func NewRouter(d Deps) http.Handler {
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
 	creators := creatorhttp.Staff{Creators: d.Creators, Log: d.Log}
+	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -118,6 +121,12 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermReport)).Get("/sponsors/{id}/statement", reports.SponsorStatement)
 		r.With(g.Need(auth.PermRead)).Get("/creators", creators.List)
 		r.With(g.Need(auth.PermRead)).Get("/creators/{user_id}", creators.Get)
+		// Review queue (intent 0039): moderators decide with bp.adjust (the docs name no moderator
+		// permission); no step-up, as a queue is worked item by item.
+		r.With(g.Need(auth.PermRead)).Get("/reviews", reviews.List)
+		r.With(g.Need(auth.PermRead)).Get("/reviews/{id}", reviews.Get)
+		r.With(g.Need(auth.PermAdjust)).Post("/reviews/{id}/approve", reviews.Approve)
+		r.With(g.Need(auth.PermAdjust)).Post("/reviews/{id}/reject", reviews.Reject)
 	})
 	return r
 }

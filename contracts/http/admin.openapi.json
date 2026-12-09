@@ -1025,6 +1025,176 @@
             }
           }
         ]
+      },
+      "ReviewQueue": {
+        "type": "string",
+        "enum": [
+          "flagged",
+          "spot_check"
+        ]
+      },
+      "ReviewStatus": {
+        "type": "string",
+        "enum": [
+          "refused",
+          "flagged",
+          "approved",
+          "rejected",
+          "deleted"
+        ]
+      },
+      "ReviewFlag": {
+        "type": "string",
+        "enum": [
+          "duplicate_text",
+          "photo_reused"
+        ]
+      },
+      "Review": {
+        "type": "object",
+        "required": [
+          "review_id",
+          "user_id",
+          "written_at",
+          "action_day",
+          "stars",
+          "text_length",
+          "photo_count",
+          "video_count",
+          "visited",
+          "qualified",
+          "points",
+          "outcome",
+          "status",
+          "flags",
+          "spot_check",
+          "paid",
+          "taken_back",
+          "written_off"
+        ],
+        "properties": {
+          "review_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "place_id": {
+            "type": "string"
+          },
+          "vendor_id": {
+            "type": "string"
+          },
+          "written_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "action_day": {
+            "type": "string",
+            "format": "date",
+            "description": "Lao day of written_at: the day whose limits and cap it counts toward"
+          },
+          "stars": {
+            "type": "integer"
+          },
+          "text_length": {
+            "type": "integer"
+          },
+          "photo_count": {
+            "type": "integer"
+          },
+          "video_count": {
+            "type": "integer"
+          },
+          "visited": {
+            "type": "boolean"
+          },
+          "qualified": {
+            "type": "boolean",
+            "description": "Holds a daily and a place slot"
+          },
+          "points": {
+            "type": "integer",
+            "description": "What the review is worth (after the cap at receipt)"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "The earn outcome (docs/events.md §6 review.created)"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReviewStatus"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFlag"
+            }
+          },
+          "spot_check": {
+            "type": "boolean",
+            "description": "Sampled for the spot-check"
+          },
+          "spot_checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "entry_id": {
+            "type": "integer"
+          },
+          "paid": {
+            "type": "integer",
+            "description": "Points paid (earn entry)"
+          },
+          "taken_back": {
+            "type": "integer",
+            "description": "Points taken back (≤ 0)"
+          },
+          "written_off": {
+            "type": "integer"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decision_reason": {
+            "type": "string"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/ReviewQueue",
+            "description": "The queue it waits in; absent when none"
+          }
+        }
+      },
+      "ReviewDecision": {
+        "type": "object",
+        "required": [
+          "review",
+          "amount"
+        ],
+        "properties": {
+          "review": {
+            "$ref": "#/components/schemas/Review"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "approve of a flagged review: awarded, daily_cap_reached, user_banned or not_eligible; reject: not_earned, taken_back or already_processed; absent for a spot-check approval"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Points moved, signed"
+          },
+          "written_off": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       }
     }
   },
@@ -3657,6 +3827,469 @@
           },
           "422": {
             "description": "VALIDATION_ERROR (user_id is not a valid path segment)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reviews": {
+      "get": {
+        "operationId": "listReviews",
+        "description": "Needs `bp.read` in the token's bp claim. The review queue (intent 0039), oldest queued first: flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "One queue; both when absent",
+            "schema": {
+              "$ref": "#/components/schemas/ReviewQueue"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, oldest first. Missing: the default 50. Above the maximum: clamped to 200, not refused; below 1: VALIDATION_ERROR.",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Review"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR (kind or limit)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reviews/{id}": {
+      "get": {
+        "operationId": "getReview",
+        "description": "Needs `bp.read`. One review in any status.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Review"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "REVIEW_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reviews/{id}/approve": {
+      "post": {
+        "operationId": "approveReview",
+        "description": "Needs `bp.adjust` (no step-up). A flagged review: paid its stored points, re-clamped to the room left under the [150]/day cap of the day it was written (outcome awarded; daily_cap_reached, user_banned or not_eligible pay nothing), locked until written_at + 7 days. A spot-check item: marked checked. One audit row `review.approved`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "description": "Audit reason; default \"approved in the review queue\""
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ReviewDecision"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "REVIEW_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REVIEW_NOT_IN_QUEUE (already decided, deleted, or never queued); EARN_PAUSED (approving a flagged review while earn.rule.review or earn.category.create is off; it stays queued)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED (reason shorter than 5 characters), VALIDATION_ERROR (bad body)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reviews/{id}/reject": {
+      "post": {
+        "operationId": "rejectReview",
+        "description": "Needs `bp.adjust` (no step-up). A flagged review: rejected, never paid. A spot-check item: rejected and its points taken back whatever the lock (never below 0; the rest written off), outcome taken_back. One audit row `review.rejected`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ReviewDecision"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "REVIEW_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REVIEW_NOT_IN_QUEUE (already decided, deleted, or never queued); EARN_PAUSED (approving a flagged review while earn.rule.review or earn.category.create is off; it stays queued)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED (reason shorter than 5 characters), VALIDATION_ERROR (bad body)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
             "content": {
               "application/json": {
                 "schema": {
