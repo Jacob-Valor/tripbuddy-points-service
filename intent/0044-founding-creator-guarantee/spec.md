@@ -4,7 +4,8 @@ switches), 0016 (step-up), 0029 (self-approval), 0041 (eligibility event), 0042 
 close, budget holds), 0043 (payout batch), 0045 (two-person creator cash requests).
 
 Values in [brackets] come from the product spec. **[proposal]** marks a value or rule the spec does
-not give; the reason is next to it, and intent.md "Open questions" names who decides.
+not give; the reason is next to it, and intent.md "Open questions" names who decides. Every
+spec-repo citation (`tripbuddy-point/...`) is to commit `ae8e7fc`.
 
 Build order of the 0b intents: 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each takes the next free
 migration number at build time and renumbers on rebase; `make check` runs after every rebase. Part 1
@@ -49,7 +50,8 @@ below is a small dashboard PR on top of 0041; Part 2 follows 0043 and is built o
    Turning it on needs `bp.kill_switch` and step-up (intent 0016), as for every switch. Its state is
    read when a month's lines are computed (req. 6) and again at approval (req. 9).
 6. **Lines, job `cmd/guarantee`.** For month M the job writes one `guarantee_lines` row per creator
-   for whom M is a guarantee month. The outcome is the first that applies:
+   for whom M is a guarantee month, each in its own transaction under that creator's `creators`
+   lock (section "Job `cmd/guarantee`"). The outcome is the first that applies:
    1. `guarantee_off`: `creator.guarantee` is off.
    2. `not_eligible`: the `Basis` from `EligibleOn` is not `founding` on at least one Lao day of M
       (for example an invite revoked during M), or the creator is banned (`user_status`) when the
@@ -186,13 +188,22 @@ keys. This intent does not redefine them. The rules it needs there:
 ### Job `cmd/guarantee`
 - Env: `DATABASE_URL` (role `points_app`); `GUARANTEE_MONTH=YYYY-MM`, by default the previous Lao
   month; `CREATOR_LAUNCH_DAY` (intent 0041, required).
-- It refuses, writes nothing and exits 2 **[proposal: today's jobs exit 1 on any error,
-  `cmd/close/main.go:25`; a distinct code tells "not yet" from a failure]** while
-  `creator_month_closes` has no row for M, when M ends before `CREATOR_LAUNCH_DAY`, or on bad
-  config.
-- One transaction for the run. Lines are inserted with `ON CONFLICT (user_id, period_month) DO
-  NOTHING`, so a re-run, including one after a crash, writes only the missing lines and exits 0.
-  Intent 0042's `cmd/creatorclose` does not run it.
+- It refuses, writes nothing and exits 1 while `creator_month_closes` has no row for M, when M ends
+  before `CREATOR_LAUNCH_DAY`, or on bad config. Exit 1 is for every failure and every "not yet",
+  as `cmd/close` does today (`cmd/close/main.go:25`).
+- One transaction per creator, in `user_id` order. In each one the job:
+  1. locks the creator's `creators` row `FOR UPDATE` (`creator/pgrepo.LockCreator`; `points_app`
+     has `UPDATE (updated_at) ON creators` from 0041's migration). A creator with no `creators`
+     row is skipped; only the 0041 handler and 0045's approval insert one;
+  2. reads F, the `hold_release` rows already written for the creator's hold of M (req. 8), the
+     posts (req. 7), the window (req. 4) and the switch;
+  3. inserts the line with `ON CONFLICT (user_id, period_month) DO NOTHING`.
+
+  The hold-release writer (0042 req. 18, run by 0045's approval) takes the same lock before it
+  reads the line. So either the release sees the line and is netted (req. 13), or the job sees the
+  release and counts it in earned. A creator can never get both. A re-run, including one after a
+  crash, writes only the missing lines and exits 0. Intent 0042's `cmd/creatorclose` does not run
+  it.
 - A k8s CronJob runs it on the 15th at [03:00] Lao time **[proposal: one hour after 0042's 02:00
   close]**; when the close has not finished, the job's retry runs it again.
 
@@ -206,12 +217,35 @@ keys. This intent does not redefine them. The rules it needs there:
 - `internal/creatorcash/pgrepo` (`creatorcashdb`, `db/queries/creator_cash.sql`): the lines step,
   the month and summary reads, approve and exclude in one transaction each, with the audit row
   through `audit/pgrepo` (as `adjust/pgrepo` does), and the netting in the `hold_release` writer.
+  By the writer rule below, it is the only adapter that inserts `guarantee_topup` rows. It takes
+  the `creators` lock through `creator/pgrepo.LockCreator` (adapter to adapter is allowed).
 - `internal/creatorcash/handler`: the four staff routes, mounted in `internal/server/staff` behind
   `StaffGuard` (`Need`, `StepUp`). Contract: `contracts/http/admin.openapi.json`, then
   `make openapi`.
 - `cmd/guarantee`: wiring only. The switch is read through a narrow port, as the ledger reads it.
-- Import edges for `internal/arch_test.go`: `creatorcash → creator` (0042's) and
-  `creatorcash → audit` (new here); `adjust → creatorcash` is 0045's.
+- Modules and edges, the table shared by intents 0041 to 0046 (service packages;
+  `internal/arch_test.go` `TestForbiddenEdges`):
+
+  | Module | May import (new edges in bold) |
+  |---|---|
+  | `creator` (0041) | nothing |
+  | `creatorcash` (0042, 0044) | **creator**, **earn**, **audit** |
+  | `adjust` (0045) | ledger, audit, earn (existing), **creatorcash**, **creator** |
+  | `payout` (0043) | **creator**, **audit** |
+  | `ledger` (0046) | earn (existing), **creator** |
+
+  - Creator events reach their module through ports, not imports. The ledger's event handler gets
+    `creator.eligibility_changed` and `creator.views_qualified` through narrow port interfaces
+    wired in `cmd/api`, like `Switches` today. There is no `ledger → creatorcash` edge.
+  - The writer rule. Each adapter inserts only the `creator_earnings` kinds its module owns, with
+    its own sqlc queries: `creatorcash/pgrepo` inserts `post_day`, `month_close`,
+    `guarantee_topup`, `hold_release`, `adjustment` and `fraud_deduction` (0045's approval runs
+    `creatorcash` service calls inside `adjust/pgrepo`'s transaction through
+    `creatorcash/pgrepo.WithTx`, the pattern of `ledger/pgrepo.WithTx` + `ApplyAdjustment`);
+    `payout/pgrepo` inserts `payout`; `ledger/pgrepo` inserts `migration` (exists) and
+    `to_points`. This is not a departure, so ARCHITECTURE.md needs no entry.
+  - The `creators` row lock lives in `creator/pgrepo` (`EnsureCreator`, `LockCreator`). Other
+    adapters call it.
 - `web/`: pages **Founding Creators** (Part 1) and **Guarantee** (Part 2).
 - No new monitor rule **[proposal]**: the approve checks hold the limits, and the payout batch
   (0043) has its own P1 total check.
@@ -241,9 +275,10 @@ keys. This intent does not redefine them. The rules it needs there:
 - Never below 0: a top-up is > 0 (CHECK); a netted release is ≥ 0 and written only when > 0.
 - Unique key: `guarantee_topup:<user>:<YYYY-MM>` and the line PK; a double click or a retried
   request writes one row; a re-run of the job writes only missing lines.
-- One transaction: line update, money row, audit row. The job writes its lines in one transaction
-  after 0042's close has committed.
-- Lock order: the `creators` row first, then the guarantee advisory lock, then the line.
+- One transaction: line update, money row, audit row. The job writes each creator's line in its
+  own transaction, after 0042's close has committed.
+- Lock order: the `creators` row first, then the guarantee advisory lock, then the line (approve);
+  the `creators` row, then the line (the job, creators in `user_id` order).
 - Integers: LAK as bigint; no rate, no rounding.
 - Lao time: months, the founding window and posting days are Lao calendar dates; times stored UTC.
 - Who: lines are computed by `cmd/guarantee` only; approve and exclude need `bp.approve`, step-up, a

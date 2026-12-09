@@ -2,7 +2,7 @@
 Author: points service (Paper Plane), from the owner's decisions of 2026-12-09 on step 0b
 "Creators: cash, not points". Origin: idea (draft 16 Feature Inventory "Founding Creators +
 guarantee | Staff dashboard | to build", `tripbuddy-point/status/BuddyPoint_Feature_Inventory.md:100`).
-Record: none. Status: draft.
+Record: none. Status: draft. Every spec-repo citation (`tripbuddy-point/...`) is to commit `ae8e7fc`.
 
 ## Problem
 Business §6 promises two things to a small group of invited creators. Nothing in this service or
@@ -87,14 +87,14 @@ vendors and sponsors: nothing.
   per write, integer LAK, Lao calendar months. 00014 is never edited. The `guarantee_topup` kind and
   the `creator.guarantee` key come from intent 0042's one migration for creator cash kinds and
   switches; this intent states the rules it needs and does not redefine the CHECKs.
-- Creator cash is LAK, never points (decision C1, `Decisions.md:150`; Spec B.3,
+- Creator cash is LAK, never points (decision C1, `Decisions.md:151`; Spec B.3,
   `BuddyPoint_Spec_draft_16.md:510`). Branch `feature/creator-points` is the rejected design and is
   not reused.
 - Every manual change to a `creator_earnings` row needs two people (Spec §6,
   `BuddyPoint_Spec_draft_16.md:308`; Spec A:451). A top-up is computed by rule, not typed by a
   person (see Open question 5).
 - One 0b launch day for every creator intent: `CREATOR_LAUNCH_DAY`, defined in intent 0041.
-- Legal (Business §11.1, `BuddyPoint_RewardMechanism_draft_16.md:465-467`): creator cash e-money
+- Legal (Business §11.1, `BuddyPoint_RewardMechanism_draft_16.md:466-468`): creator cash e-money
   status, creator KYC and withholding tax block 0b as a whole; a top-up is creator cash and follows
   the same answers.
 - Money change: tech-lead review.
