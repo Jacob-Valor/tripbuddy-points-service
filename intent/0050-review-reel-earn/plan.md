@@ -9,7 +9,7 @@ product owner accepts intent, spec and plan together with the code in this PR.
   staff decision) and `review_media` (user, file hash, review).
 - `db/migrations/00053_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
   queued_at)`, the monitor's only way to the queue.
-- `db/migrations/00060_review_queue_written_at.sql` (new): `v_review_queue` gains `written_at`
+- `db/migrations/00063_review_queue_written_at.sql` (new): `v_review_queue` gains `written_at`
   (`CREATE OR REPLACE VIEW`, grant kept) for `review_spotcheck_late`.
 - `db/migrations/00054_review_switch_off.sql` (new, review fix): seeds `earn.rule.review` off with
   its `kill_switch_changes` row (precedent 00028); a row set before it is turned off too. No
@@ -102,8 +102,8 @@ product owner accepts intent, spec and plan together with the code in this PR.
   none meets Spec §4.4 "no duplicate found"; the path would be dead code (spec req. 11). Assumed, to
   confirm (product owner).
 - **5-day deadline.** New P2 `review_spotcheck_late` on `written_at` + 5 days; needs
-  `v_review_queue.written_at`, added in migration 00060 (the intent named only 00051 and 00052; it
-  follows account lifecycle 00054-00056, the voucher views 00057 and vendor payable 00058-00059
+  `v_review_queue.written_at`, added in migration 00063 (the intent named only 00052 and 00053; it
+  follows account lifecycle 00057-00059, the voucher views 00060 and vendor payable 00061-00062
   below this branch). The message names the unlock from `monitor.Settings.ReviewLock`
   (= `earn.DefaultReview.Lock`), not a hard-coded default.
 - **Dashboard.** The Reviews table leads with the due time and an "Overdue" mark, the sheet shows

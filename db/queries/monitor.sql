@@ -1,5 +1,5 @@
 -- The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
--- v_review_queue in 00053, written_at since 00060, v_voucher_issues and v_voucher_redemptions in
+-- v_review_queue in 00053, written_at since 00063, v_voucher_issues and v_voucher_redemptions in
 -- 00060), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
