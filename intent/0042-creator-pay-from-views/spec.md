@@ -428,8 +428,9 @@ build time and renumbers on rebase. Run `make check` after every rebase.
     and the close math (req. 14-15), with table tests. `internal/creatorcash/handler` serves
     req. 19-20.
   - **Creator events reach their module through ports, not imports.** The ledger's event handler
-    gets `creator.eligibility_changed` and `creator.views_qualified` through narrow port
-    interfaces wired in `cmd/api`, like `Switches` today. There is no `ledger → creatorcash` edge.
+    gets `creator.eligibility_changed` and `creator.views_qualified` through a narrow port called
+    inside the event transaction, wired in `cmd/api`. `Switches` is different, because it is read
+    before the transaction. There is no `ledger → creatorcash` edge.
   - **The writer rule.** Each adapter inserts only the `creator_earnings` kinds its module owns,
     with its own sqlc queries:
     - `creatorcash/pgrepo` (sqlc package `creatorcashdb` from `db/queries/creator_cash.sql`):
