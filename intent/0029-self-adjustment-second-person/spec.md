@@ -13,8 +13,8 @@ person's app account in the staff pass: claim `app_sub`. The rule below covers b
    caller's `app_sub` is stored `pending` with `needs_approval = true` at any amount, credit or
    debit (intent outcome 1). Threshold sums are unchanged otherwise.
 3. `POST /api/v1/admin/adjustments/{id}/approve`: `SAME_APPROVER` first (unchanged); then 403
-   `SELF_ADJUSTMENT` when the caller's `app_sub` equals the request's `user_id` (the owner signed in
-   on another staff account). Nothing moves; the request stays pending.
+   `SELF_ADJUSTMENT` when the caller's `sub` or `app_sub` equals the request's `user_id` (the owner,
+   also when signed in on another staff account). Nothing moves; the request stays pending.
 4. Reject and withdraw are unchanged (intent 0022); they move nothing.
 5. The `adjustment.requested` and `adjustment.approved` audit rows add `actor_app_user` (the actor's
    `app_sub`, omitted when absent) to `after`; every other key is unchanged.

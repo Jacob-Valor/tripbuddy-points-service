@@ -339,6 +339,14 @@ func TestOwnWalletNeedsASecondPerson(t *testing.T) {
 	if err != nil || !bySub.NeedsApproval || bySub.Status != adjust.StatusPending {
 		t.Errorf("own wallet by sub applied at once: %+v %v", bySub, err)
 	}
+	forC, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "staff-c", Amount: 2000, Reason: "prize for c",
+		RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newSvc(w).Approve(context.Background(), forC.ID, "staff-c", ""); code(err) != "SELF_ADJUSTMENT" {
+		t.Errorf("wallet owner by sub approves: %v", err)
+	}
 }
 
 func TestApproveIsIdempotent(t *testing.T) {

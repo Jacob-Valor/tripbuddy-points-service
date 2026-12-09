@@ -4,7 +4,7 @@ Status: draft. Accepted by: <tech lead>, <date>.
 ## Files that change
 - `internal/auth/jwks.go`: `Claims.AppUser` from claim `app_sub`.
 - `internal/adjust/adjust.go`: own wallet (`user_id` = `sub` or `app_sub`) forces `needs_approval`;
-  `Approve(ctx, id, approver, approverAppUser)` refuses `SELF_ADJUSTMENT`; request and approval
+  `Approve(ctx, id, approver, approverAppUser)` refuses `SELF_ADJUSTMENT` (owner by `sub` or `app_sub`); request and approval
   audit rows carry `actor_app_user`.
 - `internal/adjust/handler/staff.go`: pass `auth.Staff(ctx).AppUser`.
 - `contracts/http/admin.openapi.json`, `docs/openapi.json`, web generated types; `ops/dashboard.md`,
@@ -26,10 +26,12 @@ still reject a pending correction of their own wallet; it moves nothing and can 
 Read-only as `points_admin` (the only role that reads `adjustment_requests`, `db/roles.sql`); past self-adjustments applied without a second person:
 
 ```sql
+BEGIN READ ONLY; -- points_admin can write this table; the report must not
 SELECT r.id, r.entry_id, r.user_id, r.amount, r.reason, r.requested_at
 FROM adjustment_requests r
 WHERE r.status = 'approved' AND r.decided_by = r.requested_by AND r.user_id = r.requested_by
 ORDER BY r.requested_at;
+ROLLBACK;
 ```
 Staff passes so far carry no `app_sub`, so a past adjustment to a staff member's own app wallet
 under a separate staff id cannot be found from points data alone; the tech lead matches staff

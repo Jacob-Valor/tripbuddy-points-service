@@ -187,7 +187,7 @@ func (s *Service) Approve(ctx context.Context, id, approver, approverAppUser str
 		switch {
 		case r.NeedsApproval && approver == r.RequestedBy:
 			return Request{}, errSameApprover
-		case approverAppUser != "" && approverAppUser == r.UserID:
+		case approver == r.UserID || (approverAppUser != "" && approverAppUser == r.UserID):
 			return Request{}, errSelfAdjustment
 		}
 		return approve(ctx, tx, r, approver, approverAppUser, now)
