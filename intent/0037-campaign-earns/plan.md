@@ -146,3 +146,9 @@ on the third, `go run ./cmd/reconcile` exit 0.
   `v_account_mismatch` Up keeps 0036's end-account exclusion on `held` and adds the awarded
   decisions; its Down restores 00027's view (with the exclusion), not 00025's. Merge order: 0036,
   then 0037.
+- Operating default (review of #62, no code): the shadow opens a user's accounts from the wallet as
+  one TripBuddy-funded account, so sponsor points paid while `ledger.funder_shadow` is off would
+  later count as TripBuddy's. `ledger.funder_shadow` is on, and its 14-night proof has started,
+  before `earn.rule.sponsor_activity` is turned on. `ops/kill-switches.md` "Turning on sponsor
+  campaign earns" checks it next to the Legal answer. The code does not enforce it: the rule's
+  key is read like any earn switch, and the sponsor draw stays independent of the shadow.

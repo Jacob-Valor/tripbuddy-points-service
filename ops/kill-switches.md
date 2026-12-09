@@ -12,7 +12,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 |---|---|---|
 | `earn.rule.post` | **live** | post points (`post.created` → outcome `paused`) |
 | `earn.category.create` | **live** | every earn rule in the `create` category (today: posts) |
-| `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check |
+| `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
 | `earn.category.daily`, `earn.category.visit` | stored only | earn rules of that category, when they ship |
 | `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
@@ -93,6 +93,20 @@ it calls (identity draft 3 §6.4, ID13).
 
 Posts made while the switch was off stay unpaid. A goodwill grant, if the product owner wants
 one, is a separate decision (no tool for it yet).
+
+### Turning on sponsor campaign earns
+
+`earn.rule.sponsor_activity` is seeded off. Before you turn it on in an environment, check both:
+
+1. Legal has answered Business §11.1 (sponsor promotions, VAT); write the ticket in the reason.
+2. `scripts/kill-switch.sh list` shows `ledger.funder_shadow` on (`off: false`), and the
+   14-night shadow proof has started (its UAT log ticket, `ops/funder-shadow.md`, #58). If the shadow
+   is off, do not turn the sponsor rule on. The shadow opens a user's accounts from the wallet as
+   one TripBuddy-funded account, so sponsor points paid while it is off are later counted as
+   TripBuddy's: spend rule v1 stops spending them first and the sponsor statement never shows them
+   as given (intent 0037, spec "Areas of concern"; tech-lead default).
+
+Then turn it on with a reason naming both tickets, as any switch.
 
 ### Restarting the funder shadow
 
