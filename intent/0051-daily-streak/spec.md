@@ -54,7 +54,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
   `applyAppOpened` (wallet lock → state → refusals → saved rows → `PostEntry` ×1–2 → day row →
   result), `Streak`, `StreakReminders`. Ports: `StreakTx` (`StreakState`, `InsertStreakDay`), `Repo`
   (`StreakState`, `StreakCandidates`).
-- Migration `00053_streak_days.sql`: append-only `streak_days` (PK (user_id, version), unique
+- Migration `00055_streak_days.sql`: append-only `streak_days` (PK (user_id, version), unique
   (user_id, lao_day), `kind` counted/saved/refused, `outcome`, `streak_day`, `freeze_used`,
   `bought_freezes` 0..2, `day7`, `points`, `entry_id`, `bonus_entry_id`, `event_id`; CHECKs tie
   kind, outcome, freeze, points and entries); index (lao_day, user_id); triggers refuse UPDATE,
@@ -64,7 +64,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
   `RequireUser` and the reminders in the `signed` table.
 - Contracts: event schema + 5 vectors; `contracts/http/api.openapi.json` (two paths, `Streak`,
   `StreakReminderPage`, `EventResult` fields and outcomes, request `oneOf`); `make openapi`.
-- No new kill-switch key (both match the key grammar). Migration 00064 seeds `earn.rule.streak`
+- No new kill-switch key (both match the key grammar). Migration 00056 seeds `earn.rule.streak`
   **off** (a missing key counts as on; precedent `earn.rule.sponsor_activity`, 00028): nothing pays
   until a person turns it on after acceptance **[proposal]**. `earn.category.daily` is not seeded:
   it is the existing category switch (on develop no rule writes `daily` yet; it covers every future

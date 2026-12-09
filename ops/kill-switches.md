@@ -17,7 +17,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
 | `redeem.all`, `redeem.vendor.<id>` | **live** (intent 0034) | voucher redeems (all / one vendor): a scan received while off answers `redeem_off` and the voucher stays open. They do not stop issue: use `redeem.issue` for that |
 | `redeem.issue` | **live**, seeded **on** (migration 00051, intent 0034) | voucher issue, the spend path (`POST /api/v1/buddy-points/vouchers`): a new request received while off gets 409 `ISSUE_PAUSED`, no points move and no voucher is made; a retry of a request already answered still returns its voucher. Redeems, cancels, expiry refunds and `vendor.closed` refunds keep working. Named under `redeem.` because issue is the first half of a redemption (points out, voucher in), so every spend stop sits under one prefix |
-| `earn.rule.streak` | **live**, seeded **off** (migration 00064) | daily streak points (`app.opened` → outcome `paused`, intent 0051) |
+| `earn.rule.streak` | **live**, seeded **off** (migration 00056) | daily streak points (`app.opened` → outcome `paused`, intent 0051) |
 | `earn.category.daily` | **live** | every earn rule in the `daily` category (today: the streak) |
 | `earn.category.visit` | stored only | earn rules of that category, when they ship |
 | `payout.all` | stored only | vendor payouts, when they ship |

@@ -4,7 +4,7 @@ owner accepts intent, spec and plan together with the code in this PR.
 
 ## Files that change
 - `intent/0051-daily-streak/{intent,spec,plan}.md`.
-- `db/migrations/00053_streak_days.sql` (new); `db/migrations/00064_streak_switch_off.sql` (new:
+- `db/migrations/00055_streak_days.sql` (new); `db/migrations/00056_streak_switch_off.sql` (new:
   seeds `earn.rule.streak` off, review fix; `earn.category.daily` not seeded); `db/roles.sql` (`points_app` SELECT, INSERT on
   `streak_days`).
 - `db/queries/ledger.sql`: `StreakState`, `InsertStreakDay`, `StreakReminderCandidates` (both reads
@@ -40,7 +40,7 @@ owner accepts intent, spec and plan together with the code in this PR.
   event (Mon counted, Tue not eligible, Wed eligible). **[proposal]** in spec.md.
 - `ReminderPage.more` (full page): `next_after` passes filtered candidates, so an empty page is not
   the end.
-- `earn.rule.streak` seeded off (00064); the e2e tests turn it on with `ruleOn` (renamed from
+- `earn.rule.streak` seeded off (00056); the e2e tests turn it on with `ruleOn` (renamed from
   `sponsorRuleOn` in `internal/ledger/pgrepo/campaign_test.go`).
 
 ## Risks
