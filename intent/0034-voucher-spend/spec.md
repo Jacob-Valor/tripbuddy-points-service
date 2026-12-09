@@ -21,7 +21,7 @@ review of this PR or names the change; each is one constant, one check or one li
    other body: 422 `REQUEST_ID_REUSED`) → `redeem.issue` off (read before the transaction): 409
    `ISSUE_PAUSED` → reward lock → refusals → spend entry → voucher → request row.
    - **[proposal] (review of #82; product owner):** kill switch `redeem.issue` is the emergency stop
-     for issue, the spend path; migration 00062 seeds it **on**. Off refuses a new request with 409
+     for issue, the spend path; migration 00051 seeds it **on**. Off refuses a new request with 409
      `ISSUE_PAUSED` and moves nothing; a replayed `request_id` still returns its voucher (a retry
      never pays twice and never loses its answer). It sits under `redeem.` because issue is the first
      half of a redemption; `redeem.all` keeps meaning scans only, so neither switch changes the other.
@@ -96,7 +96,7 @@ review of this PR or names the change; each is one constant, one check or one li
   `write_off_recoveries`, index `vouchers_user_vendor_idx`; append-only triggers on both tables.
   00014 is unchanged; its triggers still hold every voucher write (issue only against its own
   spend entry, close once, redeem only with its own scan).
-- **Migration 00062:** re-adds `kill_switches_key_check` with `redeem.issue` (`killswitch.KeyPattern`
+- **Migration 00051:** re-adds `kill_switches_key_check` with `redeem.issue` (`killswitch.KeyPattern`
   and its vocabulary test follow) and seeds the switch on with its audit row.
 - **Funder shadow:** spend and refund go through `Service.PostEntry`, so with
   `ledger.funder_shadow` on the spend rule v1 (sponsor first, `end:redeemed`) and the refund

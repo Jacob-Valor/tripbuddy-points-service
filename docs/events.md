@@ -622,7 +622,7 @@ review text or files.
 Checks, in order (one transaction under the wallet lock; Spec §1.3, §4.4):
 
 1. **`already_processed`**: a review row exists (an edit, or a `review.deleted` that came first).
-2. **`paused`**: `earn.rule.review` (seeded **off**, migration 00063) or `earn.category.create` was off.
+2. **`paused`**: `earn.rule.review` (seeded **off**, migration 00054) or `earn.category.create` was off.
 3. **`user_banned`**, then **`not_eligible`**, **`deletion_pending`**, **`under_age`** /
    **`age_unknown`**, **`test_group`**: as for posts (§4). A flagged review approved later is
    checked again the same way (on its written day) and refused, not paid, if one applies then.

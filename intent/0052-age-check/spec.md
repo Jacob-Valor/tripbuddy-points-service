@@ -23,7 +23,7 @@ Status: draft. Skills applied: ledger-money-rules, write-intent (repo, as files)
 7. Contract: schema + vectors in `contracts/events/`, OpenAPI request schema and outcome enum.
 
 ## Design
-- Migration `00054_user_ages.sql`: `user_ages(user_id PK, turns_13_on date, turns_18_on date,
+- Migration `00057_user_ages.sql`: `user_ages(user_id PK, turns_13_on date, turns_18_on date,
   version > 0, event_id, updated_at)`; CHECK both-or-none, CHECK 18th after 13th. Replaces the
   `campaign_decisions` outcome CHECK to add `under_age`, `age_unknown`. Grants to `points_app`.
 - `earn.Settings.DecideAge(Age, minAge, day)` (pure rule); `earn.Settings.RefuseUnknownAge` (false

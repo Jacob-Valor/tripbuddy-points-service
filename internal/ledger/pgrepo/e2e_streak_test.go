@@ -224,7 +224,7 @@ func TestHTTPStreakRefusesAndRejects(t *testing.T) {
 	if res := decode[ledger.EventResult](t, w, env); res.Outcome != earn.OutcomeNotCounted {
 		t.Errorf("short session = %+v", res)
 	}
-	// 00064 seeds earn.rule.streak off: a counted open decides the day and pays nothing.
+	// 00056 seeds earn.rule.streak off: a counted open decides the day and pays nothing.
 	w, env = do(t, h, signedBody(u+":seeded-off", openBody(u, u+":seeded-off", 5, clock.now)))
 	if res := decode[ledger.EventResult](t, w, env); res.Outcome != earn.OutcomePaused || res.Amount != 0 {
 		t.Errorf("open with the seeded switch = %+v", res)
