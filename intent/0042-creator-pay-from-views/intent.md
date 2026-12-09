@@ -48,9 +48,10 @@ formula (its OPEN 4) as the first blockers of every creator cash feature.
   once per post on the Lao posting day), bans, the 60-day window and a kill switch. It then writes
   one `post_day` row: count × rate, rounded down to whole LAK. The creator's dashboard shows it as
   an estimate, in LAK, never as points (Spec §5.1, `:244`).
-- The identity check (`payout_ready`) gates payout only, not earning. The owner decided this on
-  2026-12-09. A creator with a basis (founding or target) earns from the first day, and intent
-  0043 holds the cash until the check passes.
+- The identity check (`payout_ready`) gates payout only, not earning. This is Business #22,
+  decided by the owner 2026-12-09 (`BuddyPoint_RewardMechanism_draft_16.md:458` at
+  `tripbuddy-point` ae8e7fc). A creator with a basis (founding or target) earns from the first
+  day, and intent 0043 holds the cash until the check passes.
 - On the 15th of the next month a month-close job fixes each creator's final amount. It uses the
   corrected counts, applies the 2,000,000 LAK cap and the monthly budget (rates drop equally, to
   the floor at most), and writes one `month_close` row with the difference from the estimate. Any
@@ -137,10 +138,11 @@ Each one has a proposed default (marked [proposal] in spec.md) and its owner.
 12. A post deleted or made private later (Product owner). Default: days already counted stay. The
     backend stops sending counts after it.
 13. Kill-switch key (Tech lead). Default: `creator.earn`, a new key seeded off.
-14. Does `payout_ready` gate earning? **Decided by the owner 2026-12-09: payout-only gate.**
-    Earning ignores `payout_ready`. A post earns from its first day if the creator has a basis
-    (founding or target) on the Lao posting day. Intent 0043's `not_payout_ready` rule holds the
-    cash until the check passes (Spec §5.1, `:247`).
+14. Does `payout_ready` gate earning? **Decided as Business #22 (owner, 2026-12-09;
+    RewardMechanism `:458`): payout-only gate.** Earning ignores `payout_ready`. A post earns from
+    its first day if the creator has a basis (founding or target) on the Lao posting day. Intent
+    0043's `not_payout_ready` rule holds the cash until the check passes (Business `:227`, Spec
+    `:206`, `:247`).
 
 Acceptance: the product owner merges this PR (intent and spec, written ahead of the code). The
 rates and budget need Finance, and the money design needs the tech lead.

@@ -11,7 +11,7 @@ Sources:
 
 Every value the sources don't give is marked **[proposal]** with its reason. The 0b intents share
 one set of resolutions (main agent, 2026-12-09). This spec applies the ones that name 0042: H1, H2,
-M1 (decided by the owner 2026-12-09: payout-only gate), M2, M4, M5, M6 and the build order.
+M1 (decided as Business #22: payout-only gate), M2, M4, M5, M6 and the build order.
 
 ## Build order
 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each code PR takes the next free migration number at
@@ -108,9 +108,10 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
      applied. A post earns to its day 60, even if the creator later stops meeting the target
      (Business:227: "content already earning continues to its day 60").
 
-   **`payout_ready` does not gate earning.** The owner decided this on 2026-12-09 (M1; intent
-   0041 open question 3): a payout-only gate, as in Spec §5.1 (`:247`, "identity check before the
-   first payout").
+   **`payout_ready` does not gate earning: Business #22**, decided by the owner 2026-12-09
+   (`tripbuddy-point` ae8e7fc, `BuddyPoint_RewardMechanism_draft_16.md:458`; Business `:227` and
+   Spec `:206`, `:247` now say the same). This was resolution M1 and intent 0041 open question 3.
+   It is a payout-only gate: "identity check before the first payout" (Spec `:247`).
    - A post earns from its first day if the creator has a basis (`founding` or `target`) on the
      Lao posting day, whether or not the identity check has passed.
    - `not_eligible` never means "not payout ready".
@@ -477,5 +478,5 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
 11. Rate changes only from the 1st (Finance).
 12. Deleted or private posts keep their counted days (product owner).
 13. The key `creator.earn` (tech lead).
-14. Does `payout_ready` gate earning? **Decided by the owner 2026-12-09: no, it gates payout
-    only** (req. 7). This is no longer open.
+14. Does `payout_ready` gate earning? **Decided as Business #22 (owner, 2026-12-09;
+    RewardMechanism `:458`): no, it gates payout only** (req. 7). This is no longer open.
