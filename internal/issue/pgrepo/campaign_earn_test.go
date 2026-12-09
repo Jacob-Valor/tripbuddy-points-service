@@ -10,6 +10,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
 // allOn is a ledger.Switches with every switch on (00028 seeds the campaign rule off).
@@ -23,6 +24,7 @@ func (allOn) Off(context.Context, ...string) ([]string, error) { return nil, nil
 // them; FOR NO KEY UPDATE lets the earn finish first. Both succeed and the refund is exactly what
 // is left. A third transaction holding the earn's home slice keeps the order deterministic.
 func TestCampaignEndWaitsForAnEarnInFlight(t *testing.T) {
+	testpg.DSN(t)
 	ctx := context.Background()
 	s, sp := service(), sponsor()
 	buy := request(t, s, issue.NewRequest{Kind: issue.KindIssue, AccountID: sp, Amount: 1000, RequestedBy: "bd_a"})

@@ -72,6 +72,9 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// TimestampLayout is the envelope timestamp: RFC 3339, UTC, microseconds, Z.
+const TimestampLayout = "2006-01-02T15:04:05.000000Z07:00"
+
 type Success struct {
 	Success   bool   `json:"success"`
 	Data      any    `json:"data"`
@@ -101,7 +104,8 @@ type FailureMeta struct {
 	Method    string `json:"method"`
 }
 
-// WriteSuccess writes the success envelope. The timestamp copies Python's naive utcnow().isoformat().
+// WriteSuccess writes the success envelope. The timestamp is UTC with its offset (Z), as the API
+// contract requires of every datetime; it was Python's naive utcnow().isoformat() before.
 func WriteSuccess(w http.ResponseWriter, r *http.Request, status int, data any, message string) {
 	if message == "" {
 		message = "Operation successful"
@@ -110,7 +114,7 @@ func WriteSuccess(w http.ResponseWriter, r *http.Request, status int, data any, 
 		Success:   true,
 		Data:      data,
 		Message:   message,
-		Timestamp: time.Now().UTC().Format("2006-01-02T15:04:05.000000"),
+		Timestamp: time.Now().UTC().Format(TimestampLayout),
 		RequestID: RequestID(r.Context()),
 	})
 }
@@ -128,7 +132,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	WriteJSON(w, e.Status, Failure{
 		Error: ErrorBody{Code: e.Code, Message: e.Message, StatusCode: e.Status, Fields: fields, Details: e.Details},
 		Meta: FailureMeta{
-			Timestamp: time.Now().UTC().Format("2006-01-02T15:04:05.000000Z"),
+			Timestamp: time.Now().UTC().Format(TimestampLayout),
 			RequestID: RequestID(r.Context()),
 			Path:      r.URL.Path,
 			Method:    r.Method,
