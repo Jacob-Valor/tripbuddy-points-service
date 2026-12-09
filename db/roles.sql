@@ -67,13 +67,14 @@ GRANT SELECT ON campaigns TO points_app;
 GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- End-account slices (00027, intent 0036): the shadow moves end slices in place (UPDATE above, no
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
--- Vendor payable (00058, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
--- account on its first owed line and appends owed lines (append-only); cmd/reconcile reads them and
--- the payment requests. No UPDATE or DELETE.
-GRANT SELECT, INSERT ON point_accounts, vendor_payable_entries TO points_app;
-GRANT SELECT ON vendor_payment_requests TO points_app;
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
+-- Vendor payable (00058, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
+-- account on its first owed line and appends owed lines (append-only); cmd/reconcile reads them and
+-- the payment requests. No UPDATE or DELETE. INSERT on point_accounts is not limited to vendor:
+-- rows (accepted risk, intent 0026 plan.md "Risks").
+GRANT SELECT, INSERT ON point_accounts, vendor_payable_entries TO points_app;
+GRANT SELECT ON vendor_payment_requests TO points_app;
 -- Reviews (00051, intent 0050): review.created / review.deleted record and move the review row and
 -- its media hashes in the event transaction; own-venue reads vendor_staff (granted below). The
 -- monitor reads the queue only through v_review_queue (00052).
@@ -117,12 +118,6 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
 -- Adjustments append their entry moves (00023); sponsor statements (staff route, intent 0033) read
--- Vendor payable (00058-00059, intent 0026): staff request and decide payments (UPDATE only moves a
--- pending row to its decision, trigger), open and close disputes (UPDATE only closes, trigger),
--- append paid and refunded lines and, before a decision, the vendor's missing owed lines
--- (point_accounts INSERT above). No DELETE anywhere.
-GRANT SELECT, INSERT, UPDATE ON vendor_payment_requests, vendor_disputes TO points_admin;
-GRANT SELECT, INSERT ON vendor_payable_entries TO points_admin;
 -- them.
 GRANT SELECT, INSERT ON entry_moves TO points_admin;
 -- Entries the staff API posts move end slices too (00027, UPDATE on account_slices below): a staff
@@ -140,6 +135,13 @@ GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_a
 GRANT SELECT ON account_balances TO points_admin;
 GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
+-- Vendor payable (00058-00059, intent 0026): staff request and decide payments (UPDATE only moves a
+-- pending row to its decision, trigger), open and close disputes (UPDATE only closes, trigger),
+-- append paid and refunded lines and, before a decision, the vendor's missing owed lines
+-- (point_accounts INSERT just above). Payments read the payout.all kill switch (SELECT above). No
+-- DELETE anywhere.
+GRANT SELECT, INSERT, UPDATE ON vendor_payment_requests, vendor_disputes TO points_admin;
+GRANT SELECT, INSERT ON vendor_payable_entries TO points_admin;
 -- Campaign summaries (intent 0037) read the decisions.
 GRANT SELECT ON campaign_decisions TO points_admin;
 -- Creator eligibility (00029, intent 0041): the staff creators routes read both tables. UPDATE
