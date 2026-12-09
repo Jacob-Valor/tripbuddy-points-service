@@ -1,11 +1,13 @@
 # Proposal: staff ban, timed ban and unban in tripbuddy-backend
 
-Status: **proposal, not built anywhere** (intent 0057). Owner: backend lead; to confirm with the tech
-lead. Nothing in this repo calls these routes: the points dashboard shows the ban state read only
-(`GET /api/v1/admin/users/{user_id}/status`) and tells staff to ban and unban in the backend admin
-until the backend serves this contract. When it does, the dashboard adds the actions through
-`web/src/lib/api/backend-client.ts` (base `BACKEND_URL`, as the venue QR screens will call the
-backend's `venue_qr` API).
+Status: **proposal, built on both sides, pending departures** (intents 0046, 0048). Dashboard side:
+this repo's `feature/user-ban` (intent 0048, `web/src/lib/api/backend-ban.ts` through
+`backend-client.ts`, base `BACKEND_URL`; the Ban / Unban actions on User status, shown with
+`bp.ban`). Backend side: tripbuddy-backend `feature/user-ban`, stacked on `feature/points-outbox`.
+Any departure the backend makes from this text is recorded here before either side merges; the
+dashboard must not merge before the backend. Owner: backend lead; to confirm with the tech lead.
+The dashboard reads `history` as the name of the GET's list of changes and an unban change as one
+with `kind: null` (assumed, to confirm: backend lead).
 
 Why the backend: it is the source of truth for users and their ban / delete status (TechStack §2).
 Points only consumes `user.banned` / `user.unbanned` (contracts in `../events/`, T4, T37) and
