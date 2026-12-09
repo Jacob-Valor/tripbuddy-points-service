@@ -17,9 +17,10 @@ Status: draft. Accepted by: <tech lead>, <date>.
    (tripbuddy-auth#1, listed in #69's dependencies).
 
 ## Risks
-Works as soon as staff passes come from the ID26 exchange (pass `sub` = backend user id). Until
-identity ships the ID26 staff routes nobody can sign in to a deployed dashboard at all (#69), so
-there is no window where the rule is off for a signed-in staff member. A staff member's other
+Works once staff passes come from the ID26 exchange (pass `sub` = backend user id): that needs
+identity to build the ID26 staff routes and #69 to use them (rework in progress). Until then a
+pass from tripbuddy-auth#1's own staff login carries a staff-realm `sub`, and the rule covers that
+staff member's wallet only through `app_sub`, which identity does not send. A staff member's other
 linked app accounts (same phone or install ID) are not caught (intent: out of scope). The owner can
 still reject a pending correction of their own wallet; it moves nothing and can be filed again.
 

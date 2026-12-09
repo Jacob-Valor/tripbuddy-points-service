@@ -1,10 +1,11 @@
 # Spec: own-wallet adjustments need a second person (from intent.md)
 
 ## Answer to open question 1 (2026-12-09)
-Yes, under decision ID26, which the owner confirmed on 2026-12-09: identity issues the staff pass by
-exchanging the backend token (`POST /api/v1/auth/staff/session` after `/auth/me`), so the session's
-account and the pass `sub` are the backend user id, the same id as the person's app wallet
-(identity design draft 3 lines 229, 375). The `sub` rule below is the one that covers staff.
+Yes, under decision ID26 (decided 2026-11-26; the owner chose to keep it on 2026-12-09 when asked
+about the dashboard sign-in): identity issues the staff pass by exchanging the backend token
+(`POST /api/v1/auth/staff/session` after `/auth/me`, identity design draft 3 lines 229, 375), and
+`account_id` is the backend `users.id` (lines 76, 230, 290, 308), so the pass `sub` is the same id
+as the person's app wallet. The `sub` rule below is the one that covers staff.
 tripbuddy-auth#1 as coded today departs from ID26 (separate staff-realm accounts with their own
 password, `internal/auth/admin_staff.go`); its owner has been told. The optional claim `app_sub`
 stays as a second key: it costs nothing and covers a pass whose `sub` is not the app account.
