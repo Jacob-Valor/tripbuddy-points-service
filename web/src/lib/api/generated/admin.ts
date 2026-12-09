@@ -47,7 +47,7 @@ export interface paths {
         /** @description Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending. */
         get: operations["listAdjustments"];
         put?: never;
-        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own app wallet (staff pass claim app_sub) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. */
+        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. */
         post: operations["createAdjustment"];
         delete?: never;
         options?: never;

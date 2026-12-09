@@ -1,0 +1,27 @@
+# Spec: own-wallet adjustments need a second person (from intent.md)
+
+## Answer to open question 1 (2026-12-09)
+No: a staff `sub` is not the person's app user id. Identity creates staff accounts in their own
+realm with their own id (tripbuddy-auth#1 `internal/auth/admin_staff.go`, `insert into
+identity.accounts (realm, ...) values ('staff', ...)`). So the rule needs identity to name the
+person's app account in the staff pass: claim `app_sub`. The rule below covers both ids.
+
+## Requirements
+1. The staff pass may carry `app_sub` (string): the staff member's own app account id, the same id
+   as a wallet's `user_id`. Points reads it like `sid` and `auth_time`; absent or empty = none.
+2. `POST /api/v1/admin/adjustments`: a request whose `user_id` equals the caller's `sub` or the
+   caller's `app_sub` is stored `pending` with `needs_approval = true` at any amount, credit or
+   debit (intent outcome 1). Threshold sums are unchanged otherwise.
+3. `POST /api/v1/admin/adjustments/{id}/approve`: `SAME_APPROVER` first (unchanged); then 403
+   `SELF_ADJUSTMENT` when the caller's `app_sub` equals the request's `user_id` (the owner signed in
+   on another staff account). Nothing moves; the request stays pending.
+4. Reject and withdraw are unchanged (intent 0022); they move nothing.
+5. The `adjustment.requested` and `adjustment.approved` audit rows add `actor_app_user` (the actor's
+   `app_sub`, omitted when absent) to `after`; every other key is unchanged.
+6. Dashboard (intent outcome 3): the owner sees no Approve on their own wallet and the pending row
+   says adjustments to your own wallet need a second person. Built with the identity sign-in
+   session (#69, intent 0040), which reads `app_sub`.
+7. One-off report (intent outcome 4): the read-only SQL in plan.md, run by the tech lead.
+
+## Contract
+Admin OpenAPI: create and approve descriptions name the rule; approve 403 lists `SELF_ADJUSTMENT`.

@@ -64,7 +64,8 @@ owner's acceptance; `docs/spec-source.md` names the draft.
   report finds abuse).
 
 ## Open questions
-1. Is a staff `sub` always the same id as that person's app user id? Assumed yes from TechStack
+1. **Answered 2026-12-09 in spec.md: no** (identity staff accounts are their own realm); the rule
+   also uses the staff pass claim `app_sub`. Was: is a staff `sub` always the same id as that person's app user id? Assumed yes from TechStack
    (one identity, grants on the user). If staff can hold a separate app account, this rule does not
    cover it; say so in the spec.
 2. Spec §6 wording for the product owner to accept, e.g. "A request for the requesting admin's own

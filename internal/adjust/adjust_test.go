@@ -332,6 +332,13 @@ func TestOwnWalletNeedsASecondPerson(t *testing.T) {
 	if err != nil || other.NeedsApproval || other.Status != adjust.StatusApproved {
 		t.Errorf("someone else's wallet under the threshold: %+v %v", other, err)
 	}
+
+	// Intent 0029's case: the staff sub is itself the wallet's user id (no app_sub needed).
+	bySub, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "staff-c", Amount: 3, Reason: "own credit",
+		RequestedBy: "staff-c"})
+	if err != nil || !bySub.NeedsApproval || bySub.Status != adjust.StatusPending {
+		t.Errorf("own wallet by sub applied at once: %+v %v", bySub, err)
+	}
 }
 
 func TestApproveIsIdempotent(t *testing.T) {

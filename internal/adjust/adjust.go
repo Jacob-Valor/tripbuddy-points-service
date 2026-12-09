@@ -40,7 +40,8 @@ const (
 // Settings: one admin is enough up to and including ApprovalThreshold points. A request needs a
 // second person when it, or the sum it makes per user over a rolling 24 h or per requester per Lao
 // day, goes above the threshold (Spec §6; amounts counted in both directions, only pending and
-// approved requests counted), or when it is for the requester's own app wallet (any size). The
+// approved requests counted), or when it is for the requester's own wallet, by sub or by the app
+// account the staff pass names (any size, intent 0029). The
 // value comes from ADJUST_APPROVAL_THRESHOLD (internal/platform/config), the one default.
 type Settings struct {
 	ApprovalThreshold int
@@ -152,8 +153,8 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 			return err
 		}
 		size, limit := abs(n.Amount), s.settings.ApprovalThreshold
-		needs := size > limit || userSum+size > limit || mine+size > limit ||
-			(n.RequesterAppUser != "" && n.RequesterAppUser == n.UserID)
+		own := n.UserID == n.RequestedBy || (n.RequesterAppUser != "" && n.RequesterAppUser == n.UserID)
+		needs := size > limit || userSum+size > limit || mine+size > limit || own
 		r, err := tx.Insert(ctx, Request{
 			UserID: n.UserID, Amount: n.Amount, Reason: strings.TrimSpace(n.Reason), RequestedBy: n.RequestedBy,
 			RequestedAt: now, NeedsApproval: needs, Status: StatusPending,
@@ -354,7 +355,7 @@ func entry(r Request, actor, action, reason string, before *Request, at time.Tim
 }
 
 // actedBy adds the actor's own app account (claim app_sub) to a request or approval row, so the
-// audit shows the person who moved a wallet was not its owner (intent 0039).
+// audit shows the person who moved a wallet was not its owner (intent 0029).
 func actedBy(e audit.Entry, r Request, appUser string) audit.Entry {
 	e.After = struct {
 		Request
