@@ -12,6 +12,8 @@ product owner accepts intent, spec and plan together with the code in this PR.
 - `db/migrations/00054_review_switch_off.sql` (new, review fix): seeds `earn.rule.review` off with
   its `kill_switch_changes` row (precedent 00028); a row set before it is turned off too. No
   `KeyPattern` change: the key already matches `earn.rule.<name>`. **[proposal]**
+- `web/src/features/kill-switches/incident.ts` (review round 2): `earn.rule.review` joins
+  `OFF_BY_DEFAULT`, so its seeded-off state is not counted as a "switches off" incident.
 - `db/roles.sql`: `points_app` SELECT, INSERT, UPDATE `reviews`; SELECT, INSERT `review_media`;
   SELECT `v_review_queue`. `points_admin` SELECT, UPDATE `reviews`; SELECT `user_status`,
   `earn_eligibility`; INSERT `fraud_write_offs`, `budget_draws` (a staff approval books an earn, a
