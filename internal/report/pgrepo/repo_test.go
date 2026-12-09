@@ -197,7 +197,27 @@ func TestLockedPointsAgreeWithTheWalletView(t *testing.T) {
 	insert("u2", "spend", "", -10, nil, nil)
 	insert("u3", "earn", "create", 40, &locked, nil)
 	insert("u3", "spend", "", -30, nil, nil) // balance 10 < 40 locked: clamped to the balance
-	for user, balance := range map[string]int{"u1": 70, "u2": 60, "u3": 10} {
+	// post.deleted after a staff debit (intent 0032): u4's take-back −3 + write-off 7, u5's clamped
+	// to nothing (write-off 10); a later +20 is spendable: the written-off part is not locked.
+	writeOff := func(user string, earnSeq, amount int) {
+		t.Helper()
+		_, err := owner.Exec(ctx, `INSERT INTO fraud_write_offs (user_id, source, amount, reason, created_at) VALUES ($1, $2, $3, 'PostDeleted', $4)`,
+			user, fmt.Sprintf("test:lk%d:take_back:%s:1", earnSeq, user), amount, lao(2026, 11, 10, 13))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	u4Earn := insert("u4", "earn", "create", 10, &locked, nil)
+	u4Seq := seq
+	insert("u4", "admin", "admin", -7, nil, nil)
+	insert("u4", "take_back", "", -3, nil, &u4Earn)
+	writeOff("u4", u4Seq, 7)
+	insert("u4", "admin", "admin", 20, nil, nil)
+	insert("u5", "earn", "create", 10, &locked, nil)
+	writeOff("u5", seq, 10)
+	insert("u5", "admin", "admin", -10, nil, nil)
+	insert("u5", "admin", "admin", 20, nil, nil)
+	for user, balance := range map[string]int{"u1": 70, "u2": 60, "u3": 10, "u4": 20, "u5": 20} {
 		if _, err := owner.Exec(ctx, `INSERT INTO wallets (user_id, balance) VALUES ($1, $2)`, user, balance); err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +225,7 @@ func TestLockedPointsAgreeWithTheWalletView(t *testing.T) {
 
 	wallets := ledger.NewService(ledgerpg.New(owner), nil, earn.Default, func() time.Time { return t1 })
 	var walletLocked int
-	for _, user := range []string{"u1", "u2", "u3"} {
+	for _, user := range []string{"u1", "u2", "u3", "u4", "u5"} {
 		w, err := wallets.Wallet(ctx, user)
 		if err != nil {
 			t.Fatal(err)

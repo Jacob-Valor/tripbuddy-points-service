@@ -239,10 +239,10 @@ func TestTakeRefusesBadInput(t *testing.T) {
 	if _, _, err := ledger.RuleVersion(0).Take(accts, 1); !errors.Is(err, ledger.ErrRuleVersion) {
 		t.Errorf("Take v0: %v", err)
 	}
-	if _, _, err := ledger.RuleVersion(9).TakeFirst(ledger.FundedTripbuddy, accts, 1); !errors.Is(err, ledger.ErrRuleVersion) {
+	if _, _, err := ledger.RuleVersion(9).TakeFirst(ledger.FundedTripbuddy, time.Time{}, accts, 1); !errors.Is(err, ledger.ErrRuleVersion) {
 		t.Errorf("TakeFirst v9: %v", err)
 	}
-	if _, _, err := ledger.SponsorFirst.TakeFirst(ledger.FundedTripbuddy, accts, 0); !errors.Is(err, ledger.ErrDrawAmount) {
+	if _, _, err := ledger.SponsorFirst.TakeFirst(ledger.FundedTripbuddy, time.Time{}, accts, 0); !errors.Is(err, ledger.ErrDrawAmount) {
 		t.Errorf("TakeFirst 0: %v", err)
 	}
 }

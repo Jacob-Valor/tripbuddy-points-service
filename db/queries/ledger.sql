@@ -35,15 +35,24 @@ FOR UPDATE;
 -- name: WalletWithLocked :one
 -- GET /wallet in one statement: a statement reads one snapshot, so a concurrent earn cannot split
 -- the balance from the locked points. Locked = earn/refund entries still inside their lock window,
--- minus what was already taken back from each.
+-- minus what was already taken back from each: the take_back entries reversing it, plus the
+-- write-off of its take-back (intent 0032: the part the balance no longer held is gone too). That
+-- write-off's source is the entry's take-back rule_key, {source_type}:{source_id}:take_back:{user_id}:1
+-- (Spec B.1; earn.PostTakeBackRuleKey for posts).
 SELECT w.balance, w.last_activity_at,
-       (SELECT COALESCE(sum(e.amount + COALESCE(tb.taken, 0)), 0)
+       (SELECT COALESCE(sum(GREATEST(e.amount + COALESCE(tb.taken, 0) - COALESCE(wo.amount, 0), 0)), 0)
         FROM point_entries e
         LEFT JOIN LATERAL (
             SELECT sum(t.amount) AS taken
             FROM point_entries t
             WHERE t.reverses_entry_id = e.id AND t.type = 'take_back'
         ) tb ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(f.amount) AS amount
+            FROM fraud_write_offs f
+            WHERE f.user_id = e.user_id
+              AND f.source = e.source_type || ':' || e.source_id || ':take_back:' || e.user_id || ':1'
+        ) wo ON true
         WHERE e.user_id = w.user_id AND e.type IN ('earn', 'refund')
           AND e.spendable_after > sqlc.arg(now)::timestamptz)::int AS locked
 FROM wallets w
@@ -103,8 +112,9 @@ SELECT NOT EXISTS (
 -- created_at is passed in so spendable_after and the wallet's last_activity_at derive from the same instant.
 INSERT INTO point_entries (
     user_id, type, category, amount, rule_key, action_day, funded_by,
-    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    spendable_after, reason, source_type, source_id, created_at, approval_id, phone_id, device_id,
+    reverses_entry_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT (rule_key) DO NOTHING
 RETURNING id;
 
@@ -240,6 +250,17 @@ ORDER BY entry_id;
 -- name: EntryByRuleKey :one
 SELECT id, amount FROM point_entries WHERE rule_key = $1;
 
+-- name: EarnToTakeBack :one
+-- post.deleted (intent 0032): the earn entry a take-back reverses, and whether it was already taken
+-- back: a take_back entry reversing it, or the write-off of a take-back clamped to nothing (it has
+-- no entry; its source is the take-back's rule_key).
+SELECT e.id, e.amount, e.action_day, e.funded_by, e.spendable_after,
+       (EXISTS (SELECT 1 FROM point_entries t WHERE t.reverses_entry_id = e.id AND t.type = 'take_back')
+        OR EXISTS (SELECT 1 FROM fraud_write_offs w
+                   WHERE w.user_id = e.user_id AND w.source = sqlc.arg(take_back_key)::text))::bool AS taken_back
+FROM point_entries e
+WHERE e.rule_key = sqlc.arg(earn_key)::text;
+
 -- name: WriteOffBySource :one
 -- PostEntry's write-off for one take-back: source is the take-back's rule_key.
 SELECT COALESCE(sum(amount), 0)::int AS amount, count(*)::int AS n
@@ -266,10 +287,13 @@ GROUP BY type;
 SELECT user_id FROM wallets WHERE user_id > sqlc.arg(after)::text ORDER BY user_id LIMIT sqlc.arg(row_limit);
 
 -- name: CloseTrailEntries :many
-SELECT user_id, id, type, amount, funded_by, action_day, spendable_after, created_at
-FROM point_entries
-WHERE user_id = ANY(sqlc.arg(user_ids)::text[]) AND created_at < sqlc.arg(month_end)::timestamptz
-ORDER BY user_id, id;
+-- reverses_day: the shadow takes a post-deleted take-back from the reversed entry's day first.
+SELECT e.user_id, e.id, e.type, e.amount, e.funded_by, e.action_day, e.spendable_after, e.created_at,
+       r.action_day AS reverses_day
+FROM point_entries e
+LEFT JOIN point_entries r ON r.id = e.reverses_entry_id
+WHERE e.user_id = ANY(sqlc.arg(user_ids)::text[]) AND e.created_at < sqlc.arg(month_end)::timestamptz
+ORDER BY e.user_id, e.id;
 
 -- name: LockPeriodCloses :exec
 -- One close at a time: a month chains after the row read under this lock.

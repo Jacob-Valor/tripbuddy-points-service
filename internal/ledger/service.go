@@ -17,6 +17,7 @@ import (
 
 const (
 	EventPostCreated        = "post.created"
+	EventPostDeleted        = "post.deleted"
 	EventUserBanned         = "user.banned"
 	EventUserUnbanned       = "user.unbanned"
 	EventUserEarningChanged = "user.earning_changed"
@@ -70,7 +71,9 @@ type EventResult struct {
 	RuleKey   string `json:"rule_key,omitempty"`
 	EntryID   *int64 `json:"entry_id,omitempty"`
 	ActionDay string `json:"action_day,omitempty"`
-	Duplicate bool   `json:"duplicate"`
+	// WrittenOff is the part of a take-back the balance no longer held, recorded in fraud_write_offs.
+	WrittenOff int  `json:"written_off,omitempty"`
+	Duplicate  bool `json:"duplicate"`
 }
 
 // WalletView is GET /wallet.
@@ -106,6 +109,7 @@ type applyFn func(ctx context.Context, tx Tx) (EventResult, error)
 // UNKNOWN_EVENT_TYPE.
 var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (applyFn, error){
 	EventPostCreated:        (*Service).preparePost,
+	EventPostDeleted:        (*Service).preparePostDeleted,
 	EventUserBanned:         (*Service).prepareUserStatus,
 	EventUserUnbanned:       (*Service).prepareUserStatus,
 	EventUserEarningChanged: (*Service).prepareEarnEligibility,

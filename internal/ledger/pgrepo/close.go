@@ -64,7 +64,7 @@ func (c closeQ) TrailEntries(ctx context.Context, users []string, end time.Time)
 	for _, r := range rows {
 		out[r.UserID] = append(out[r.UserID], ledger.TrailEntry{
 			ID: r.ID, Type: r.Type, Amount: int(r.Amount), FundedBy: r.FundedBy, LaoDay: r.ActionDay.Time,
-			SpendableAfter: optTime(r.SpendableAfter), At: r.CreatedAt.Time.UTC(),
+			SpendableAfter: optTime(r.SpendableAfter), At: r.CreatedAt.Time.UTC(), ReversesDay: r.ReversesDay.Time,
 		})
 	}
 	return out, nil

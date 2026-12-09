@@ -202,7 +202,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `user.banned`, `user.unbanned`, `user.earning_changed` |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `post.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
@@ -228,7 +228,11 @@ A paused earn (kill switch off) is a 200 with outcome `paused`, amount 0: the po
 never paid later ([docs/events.md](docs/events.md)). A banned author's post is the same with outcome
 `user_banned`, and an author who may not earn (staff account, vendor or sponsor member) with outcome
 `not_eligible`; a `user.banned` / `user.unbanned` / `user.earning_changed` whose version is not above
-the stored one is a 200 with outcome `stale_version` and changes nothing.
+the stored one is a 200 with outcome `stale_version` and changes nothing. A `post.deleted` answers
+`taken_back` (the post's points taken back while still locked, clamped at 0 with the rest written
+off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unlocked: they stay),
+`not_earned` (nothing earned; a delete before its `post.created` stops that post from earning) or
+`already_processed` ([docs/events.md](docs/events.md) §6).
 
 ## Monitor
 

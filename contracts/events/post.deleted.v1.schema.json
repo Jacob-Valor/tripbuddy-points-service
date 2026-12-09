@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "post.deleted.v1",
+  "title": "post.deleted v1 (tripbuddy-backend → points-service)",
+  "description": "Sent when a published post is deleted (intent 0032; Spec §3.1). points-service takes back the post's earn entry when the post was deleted while its points were still locked [7 days]: a take_back entry reversing it, clamped at the balance, the rest written off (fraud_write_offs). Deleted after the points unlocked: they stay (unlocked). No earn entry: nothing (not_earned); a deletion processed before its post.created decides the post, so the late post.created earns nothing. A post is taken back once (rule_key post:{post_id}:take_back:{user_id}:1)",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "post.deleted"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the post was deleted; within 5 min ahead and 7 days behind the receiver. Compared with the earn entry's spendable_after"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "post_id",
+        "user_id"
+      ],
+      "properties": {
+        "post_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Python posts.id, as sent in post.created"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The post's author (same value as the JWT sub), as sent in post.created"
+        }
+      }
+    }
+  }
+}

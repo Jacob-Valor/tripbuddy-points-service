@@ -81,6 +81,9 @@ GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
 -- them.
 GRANT SELECT, INSERT ON entry_moves TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
+-- The staff wallet view's locked points subtract a take-back's write-off (intent 0032): read only.
+GRANT SELECT ON fraud_write_offs TO points_admin;
+
 -- Issue log (00024, intent 0030): staff request and decide issues (UPDATE only moves a pending row
 -- to its decision, trigger issue_log_guard), add a sponsor's account on its first purchase and
 -- move budget and sponsor slices on approval (00025; account_balances is their sum, a view), and

@@ -172,9 +172,10 @@ func (t txRepo) InsertEntry(ctx context.Context, e ledger.NewEntry) (ledger.Entr
 		UserID: e.UserID, Type: e.Type, Category: pgtype.Text{String: e.Category, Valid: e.Category != ""},
 		Amount: amount, RuleKey: e.RuleKey, ActionDay: date(e.ActionDay), FundedBy: e.FundedBy,
 		Reason: e.Reason, SourceType: e.SourceType, SourceID: e.SourceID, CreatedAt: ts(e.CreatedAt),
-		ApprovalID: pgtype.Text{String: e.ApprovalID, Valid: e.ApprovalID != ""},
-		PhoneID:    pgtype.Text{String: e.PhoneID, Valid: e.PhoneID != ""},
-		DeviceID:   pgtype.Text{String: e.DeviceID, Valid: e.DeviceID != ""},
+		ApprovalID:      pgtype.Text{String: e.ApprovalID, Valid: e.ApprovalID != ""},
+		PhoneID:         pgtype.Text{String: e.PhoneID, Valid: e.PhoneID != ""},
+		DeviceID:        pgtype.Text{String: e.DeviceID, Valid: e.DeviceID != ""},
+		ReversesEntryID: pgtype.Int8{Int64: e.ReversesEntryID, Valid: e.ReversesEntryID != 0},
 	}
 	if e.SpendableAfter != nil {
 		p.SpendableAfter = ts(*e.SpendableAfter)
@@ -457,4 +458,16 @@ func (r reader) BudgetGaps(ctx context.Context, since time.Time) ([]ledger.Budge
 		out = append(out, ledger.BudgetDraw{EntryID: row.EntryID, Account: row.AccountID, Amount: int(row.Amount)})
 	}
 	return out, nil
+}
+
+func (t txRepo) EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (ledger.Earned, bool, error) {
+	e, err := t.q.EarnToTakeBack(ctx, ledgerdb.EarnToTakeBackParams{EarnKey: earnKey, TakeBackKey: takeBackKey})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ledger.Earned{}, false, nil
+	}
+	if err != nil {
+		return ledger.Earned{}, false, err
+	}
+	return ledger.Earned{ID: e.ID, Amount: int(e.Amount), ActionDay: e.ActionDay.Time, FundedBy: e.FundedBy,
+		SpendableAfter: optTime(e.SpendableAfter), TakenBack: e.TakenBack}, true, nil
 }

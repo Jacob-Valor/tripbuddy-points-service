@@ -20,6 +20,7 @@ type TrailEntry struct {
 	LaoDay         time.Time
 	SpendableAfter *time.Time
 	At             time.Time // created_at: a spend uses what is spendable at this instant (M10)
+	ReversesDay    time.Time // action_day of the entry a take-back reverses (intent 0032); zero for none
 }
 
 // TrailLink is one part of a debit: DebitID took Amount from credit entry CreditID.
@@ -67,7 +68,7 @@ func (v RuleVersion) EarnTrail(entries []TrailEntry) (Trail, error) {
 		}
 		need := -e.Amount
 		usable := func(FunderBalance) bool { return true }
-		order := v.takeOrder(funderOf(e.FundedBy))
+		order := v.takeOrder(funderOf(e.FundedBy), e.ReversesDay)
 		if e.Type == TypeSpend {
 			order = v.compare
 			if spendableLots(lots, e.At) >= need {

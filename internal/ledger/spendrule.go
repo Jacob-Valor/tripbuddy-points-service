@@ -74,11 +74,17 @@ func (v RuleVersion) compare(a, b FunderBalance) int {
 	return strings.Compare(a.Funder, b.Funder)
 }
 
-// takeOrder is TakeFirst's order: funder's accounts first, each group in v's order.
-func (v RuleVersion) takeOrder(funder string) func(a, b FunderBalance) int {
+// takeOrder is TakeFirst's order: funder's accounts first, each group in v's order. A set day (the
+// action day of the entry a take-back reverses, intent 0032) puts funder's account of that day first.
+func (v RuleVersion) takeOrder(funder string, day time.Time) func(a, b FunderBalance) int {
 	return func(a, b FunderBalance) int {
 		if r := boolRank(a.Funder != funder) - boolRank(b.Funder != funder); r != 0 {
 			return r
+		}
+		if !day.IsZero() {
+			if r := boolRank(!a.LaoDay.Equal(day)) - boolRank(!b.LaoDay.Equal(day)); r != 0 {
+				return r
+			}
 		}
 		return v.compare(a, b)
 	}
@@ -114,9 +120,11 @@ func (v RuleVersion) Take(accts []FunderBalance, amount int) (draws []Draw, shor
 	return draws, short, nil
 }
 
-// TakeFirst is Take with funder's accounts (oldest day first) before all others: a reversal,
-// take-back or staff debit of points one funder paid comes back from that funder first.
-func (v RuleVersion) TakeFirst(funder string, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
+// TakeFirst is Take with funder's accounts before all others: a reversal, take-back or staff debit
+// of points one funder paid comes back from that funder first. When day is set (a take-back of one
+// entry, intent 0032) the (funder, day) account the entry credited comes first, then the funder's
+// other days oldest first, so the reversed points leave with their own lock.
+func (v RuleVersion) TakeFirst(funder string, day time.Time, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
 	if !v.Valid() {
 		return nil, 0, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
@@ -124,7 +132,7 @@ func (v RuleVersion) TakeFirst(funder string, accts []FunderBalance, amount int)
 		return nil, 0, ErrDrawAmount
 	}
 	ordered := slices.Clone(accts)
-	slices.SortStableFunc(ordered, v.takeOrder(funder))
+	slices.SortStableFunc(ordered, v.takeOrder(funder, day))
 	draws, short = draw(ordered, amount, func(FunderBalance) bool { return true })
 	return draws, short, nil
 }

@@ -71,6 +71,14 @@ func TestEarnTrail(t *testing.T) {
 			held:  map[int64]int{1: 60},
 		},
 		{
+			name: "a post-deleted take-back takes the day of the entry it reverses first, as the shadow",
+			v:    ledger.SponsorFirst,
+			entries: []ledger.TrailEntry{credit(1, tb, 100, 1), credit(2, tb, 30, 2),
+				{ID: 3, Type: ledger.TypeTakeBack, Amount: -40, FundedBy: tb, LaoDay: nov(3), ReversesDay: nov(2), At: nov(3)}},
+			links: []ledger.TrailLink{link(3, 2, tb, 2, 30), link(3, 1, tb, 1, 10)},
+			held:  map[int64]int{1: 90},
+		},
+		{
 			name:    "a debit beyond what is held is short, never below 0",
 			v:       ledger.SponsorFirst,
 			entries: []ledger.TrailEntry{credit(1, tb, 10, 1), trailDebit(2, ledger.TypeTakeBack, tb, 15, 2)},
