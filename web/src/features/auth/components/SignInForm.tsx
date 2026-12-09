@@ -5,30 +5,37 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "../../../components/ui/button";
 import { Input, Label } from "../../../components/ui/input";
-import { type Challenge, identity } from "../../../lib/api/identity-client";
-import { useI18n } from "../../../lib/i18n";
-import { identityError } from "../identity-errors";
+import { type BackendTokens, backendAuth } from "../../../lib/api/backend-client";
+import { identity } from "../../../lib/api/identity-client";
+import { useAuthI18n } from "../i18n";
 import { useAuth } from "../SessionProvider";
+import { signInError } from "../signin-errors";
+import { sessionFrom } from "../staff-pass";
 import { Buddies } from "./Buddies";
 import { CodeField } from "./CodeField";
+import { EnrolStep } from "./EnrolStep";
+import { FormAlert } from "./FormAlert";
 
 const schema = z.object({ email: z.email(), password: z.string().min(1) });
 
-// Identity's staff sign-in has two steps: the password opens a challenge, the authenticator code
-// (or a recovery code) finishes it with the session's tokens. An account without an authenticator
-// stays on the password step with what to do; enrolment itself happens outside this dashboard.
+// ID26 sign-in: the password signs in to tripbuddy-backend as before; the authenticator code (or a
+// recovery code) then opens identity's staff session with that backend token. Without an
+// authenticator, the enrolment step sets one up with the code a team lead gave.
+type Step = { kind: "password" } | { kind: "code"; backend: BackendTokens } | { kind: "enrol"; backend: BackendTokens };
+
 export function SignInForm({ onDone }: { onDone: () => void }) {
-  const { t } = useI18n();
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const { t } = useAuthI18n();
+  const [step, setStep] = useState<Step>({ kind: "password" });
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => {
-    const r = identityError(e, t);
+    const r = signInError(e, t);
     setError(r.text);
-    if (r.restart) setChallenge(null);
+    if (r.back === "password") setStep({ kind: "password" });
+    if (r.back === "enrol" && step.kind !== "password") setStep({ kind: "enrol", backend: step.backend });
   };
-  const opened = (c: Challenge) => {
-    setError(c.enrolled ? null : t("auth.notEnrolled"));
-    setChallenge(c.enrolled ? c : null);
+  const go = (next: Step) => {
+    setError(null);
+    setStep(next);
   };
   return (
     <div className="grid w-[400px] max-w-[calc(100vw-2rem)] gap-5 rounded-card border border-line bg-surface p-8 shadow-pop max-[600px]:p-6">
@@ -37,53 +44,56 @@ export function SignInForm({ onDone }: { onDone: () => void }) {
         <h1 className="m-0 text-2xl font-bold">{t("auth.heading")}</h1>
         <p className="m-0 text-base text-muted">{t("auth.title")}</p>
       </div>
-      {challenge ? (
+      {step.kind === "password" && (
+        <PasswordStep
+          onSignedIn={(backend) => go({ kind: "code", backend })}
+          onError={fail}
+          error={error}
+          onSubmit={() => setError(null)}
+        />
+      )}
+      {step.kind === "code" && (
         <CodeStep
-          challengeId={challenge.challenge_id}
+          backend={step.backend}
           onDone={onDone}
           onError={fail}
-          onBack={() => {
-            setError(null);
-            setChallenge(null);
-          }}
+          onBack={() => go({ kind: "password" })}
+          onEnrol={() => go({ kind: "enrol", backend: step.backend })}
           error={error}
         />
-      ) : (
-        <PasswordStep onChallenge={opened} onError={fail} error={error} onSubmit={() => setError(null)} />
+      )}
+      {step.kind === "enrol" && (
+        <EnrolStep
+          backend={step.backend}
+          onDone={() => go({ kind: "code", backend: step.backend })}
+          onBack={() => go({ kind: "code", backend: step.backend })}
+          onError={fail}
+          error={error}
+        />
       )}
     </div>
   );
 }
 
-function Alert({ text }: { text: string | null }) {
-  return (
-    text && (
-      <p role="alert" className="text-sm text-red">
-        {text}
-      </p>
-    )
-  );
-}
-
 function PasswordStep({
-  onChallenge,
+  onSignedIn,
   onError,
   onSubmit,
   error,
 }: {
-  onChallenge: (c: Challenge) => void;
+  onSignedIn: (backend: BackendTokens) => void;
   onError: (e: unknown) => void;
   onSubmit: () => void;
   error: string | null;
 }) {
-  const { t } = useI18n();
+  const { t } = useAuthI18n();
   const [showPassword, setShowPassword] = useState(false);
   const passwordId = useId();
   const { register, handleSubmit, formState } = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
   const submit = handleSubmit(async ({ email, password }) => {
     onSubmit();
     try {
-      onChallenge(await identity.login(email, password));
+      onSignedIn(await backendAuth.login(email, password));
     } catch (e) {
       onError(e);
     }
@@ -118,7 +128,7 @@ function PasswordStep({
           </button>
         </div>
       </div>
-      <Alert text={error} />
+      <FormAlert text={error} />
       <Button type="submit" variant="primary" size="lg" className="w-full" disabled={formState.isSubmitting}>
         {t("auth.submit")}
       </Button>
@@ -127,19 +137,21 @@ function PasswordStep({
 }
 
 function CodeStep({
-  challengeId,
+  backend,
   onDone,
   onError,
   onBack,
+  onEnrol,
   error,
 }: {
-  challengeId: string;
+  backend: BackendTokens;
   onDone: () => void;
   onError: (e: unknown) => void;
   onBack: () => void;
+  onEnrol: () => void;
   error: string | null;
 }) {
-  const { t } = useI18n();
+  const { t } = useAuthI18n();
   const { start } = useAuth();
   const [recovery, setRecovery] = useState(false);
   const [value, setValue] = useState("");
@@ -148,7 +160,8 @@ function CodeStep({
     e.preventDefault();
     setBusy(true);
     try {
-      start(await identity.verify(challengeId, recovery ? { recovery_code: value.trim() } : { code: value }));
+      const staff = await identity.session(backend.access_token, recovery ? value.trim() : value);
+      start(sessionFrom(staff, backend, Date.now()));
       onDone();
     } catch (err) {
       onError(err);
@@ -166,11 +179,11 @@ function CodeStep({
         value={value}
         onChange={setValue}
       />
-      <Alert text={error} />
+      <FormAlert text={error} />
       <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
         {t("auth.verify")}
       </Button>
-      <div className="flex justify-between text-sm">
+      <div className="flex flex-wrap justify-between gap-2 text-sm">
         <button type="button" className="text-muted hover:text-ink" onClick={onBack}>
           {t("auth.back")}
         </button>
@@ -183,6 +196,9 @@ function CodeStep({
           }}
         >
           {recovery ? t("auth.useCode") : t("auth.useRecovery")}
+        </button>
+        <button type="button" className="text-muted hover:text-ink" onClick={onEnrol}>
+          {t("auth.enrol")}
         </button>
       </div>
     </form>

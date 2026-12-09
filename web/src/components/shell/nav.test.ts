@@ -6,6 +6,8 @@ const as = (permissions: string[]): Session => ({
   accessToken: "t",
   expiresAt: 0,
   refreshToken: "r",
+  backendAccess: "b",
+  backendRefresh: "br",
   subject: "staff-a",
   appUser: "",
   permissions,

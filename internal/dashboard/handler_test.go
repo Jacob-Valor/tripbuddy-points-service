@@ -23,7 +23,7 @@ var files = fstest.MapFS{
 	"favicon.svg":             {Data: []byte("<svg/>")},
 }
 
-var cfg = dashboard.RuntimeConfig{Environment: "uat", RunbookURL: "https://runbook.example/monitor"}
+var cfg = dashboard.RuntimeConfig{BackendURL: "https://api.tripbuddy.la", Environment: "uat", RunbookURL: "https://runbook.example/monitor"}
 
 const identityURL = "https://identity.tripbuddy.la"
 
@@ -74,7 +74,7 @@ func TestIndexNoCache(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	want := map[string]string{
 		"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+			"font-src 'self'; connect-src 'self' https://api.tripbuddy.la; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		"X-Content-Type-Options":       "nosniff",
 		"X-Frame-Options":              "DENY",
 		"Referrer-Policy":              "no-referrer",
@@ -99,7 +99,7 @@ func TestConfigJSONFromEnv(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["environment"] != "uat" || got["runbook_url"] != "https://runbook.example/monitor" || len(got) != 2 {
+	if got["backend_url"] != "https://api.tripbuddy.la" || got["environment"] != "uat" || got["runbook_url"] != "https://runbook.example/monitor" || len(got) != 3 {
 		t.Errorf("config = %v", got)
 	}
 	if res.Header().Get("Cache-Control") != "no-store" {
@@ -149,15 +149,19 @@ func TestOnlyGetAndHead(t *testing.T) {
 	}
 }
 
-func TestBadIdentityURLRefused(t *testing.T) {
+func TestBadURLsRefused(t *testing.T) {
 	if _, err := dashboard.NewHandler(files, cfg, "identity.tripbuddy.la"); err == nil {
 		t.Error("relative identity URL accepted")
 	}
+	if _, err := dashboard.NewHandler(files, dashboard.RuntimeConfig{BackendURL: "api.tripbuddy.la"}, identityURL); err == nil {
+		t.Error("relative backend URL accepted")
+	}
 }
 
-// The sign-in calls reach identity unchanged on its own host, with the caller's address added to
-// the forwarded chain; every other identity route stays unreachable through this host.
-func TestForwardsSignInCallsToIdentity(t *testing.T) {
+// The staff session calls reach identity unchanged on its own host, with the caller's address
+// added to the forwarded chain; every other identity route, the backend's sign-in included, stays
+// unreachable through this host.
+func TestForwardsStaffSessionCallsToIdentity(t *testing.T) {
 	type seen struct{ method, path, host, body, auth, xff string }
 	var got []seen
 	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +169,7 @@ func TestForwardsSignInCallsToIdentity(t *testing.T) {
 		got = append(got, seen{r.Method, r.URL.Path, r.Host, string(b), r.Header.Get("Authorization"), r.Header.Get("X-Forwarded-For")})
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"INVALID_CREDENTIALS"}}`))
+		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"AUTHENTICATION_ERROR"}}`))
 	}))
 	defer identity.Close()
 	h, err := dashboard.NewHandler(files, cfg, identity.URL)
@@ -173,7 +177,7 @@ func TestForwardsSignInCallsToIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	send := func(method, path string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, strings.NewReader(`{"email":"s@tripbuddy.la"}`))
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"audience":"points-dashboard","totp_code":"123456"}`))
 		req.RemoteAddr = "203.0.113.9:4000"
 		req.Header.Set("X-Forwarded-For", "198.51.100.7")
 		req.Header.Set("Authorization", "Bearer t")
@@ -182,23 +186,26 @@ func TestForwardsSignInCallsToIdentity(t *testing.T) {
 		return res
 	}
 	host := strings.TrimPrefix(identity.URL, "http://")
-	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/mfa/totp/challenge", "/api/v1/auth/refresh", "/api/v1/auth/logout"} {
+	for _, path := range []string{"/api/v1/auth/staff/session", "/api/v1/auth/staff/refresh", "/api/v1/auth/staff/step-up", "/api/v1/auth/staff/totp/enroll"} {
 		got = nil
 		res := send(http.MethodPost, path)
-		want := seen{"POST", path, host, `{"email":"s@tripbuddy.la"}`, "Bearer t", "198.51.100.7, 203.0.113.9"}
+		want := seen{"POST", path, host, `{"audience":"points-dashboard","totp_code":"123456"}`, "Bearer t", "198.51.100.7, 203.0.113.9"}
 		if len(got) != 1 || got[0] != want {
 			t.Errorf("%s reached identity as %+v, want %+v", path, got, want)
 		}
-		if res.Code != http.StatusUnauthorized || !strings.Contains(res.Body.String(), "INVALID_CREDENTIALS") {
+		if res.Code != http.StatusUnauthorized || !strings.Contains(res.Body.String(), "AUTHENTICATION_ERROR") {
 			t.Errorf("%s answered %d %q, want identity's answer", path, res.Code, res.Body.String())
 		}
 	}
 	got = nil
 	for _, c := range []struct{ method, path string }{
-		{http.MethodPost, "/api/v1/auth/register"},
-		{http.MethodPost, "/api/v1/auth/mfa/totp/enroll"},
-		{http.MethodPost, "/api/v1/auth/login/"},
-		{http.MethodPut, "/api/v1/auth/login"},
+		{http.MethodPost, "/api/v1/auth/login"},
+		{http.MethodPost, "/api/v1/auth/refresh"},
+		{http.MethodPost, "/api/v1/auth/logout"},
+		{http.MethodPost, "/api/v1/auth/mfa/totp/challenge"},
+		{http.MethodPost, "/api/v1/auth/staff-token"},
+		{http.MethodPost, "/api/v1/auth/staff/session/"},
+		{http.MethodPut, "/api/v1/auth/staff/session"},
 	} {
 		if res := send(c.method, c.path); res.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s %s = %d, want 405", c.method, c.path, res.Code)
@@ -215,7 +222,7 @@ func TestIdentityDownIsBadGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := httptest.NewRecorder()
-	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", strings.NewReader("{}")))
+	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/staff/refresh", strings.NewReader("{}")))
 	if res.Code != http.StatusBadGateway || !strings.Contains(res.Body.String(), `"code":"IDENTITY_UNAVAILABLE"`) {
 		t.Errorf("identity down = %d %s, want 502 IDENTITY_UNAVAILABLE in the envelope", res.Code, res.Body.String())
 	}
@@ -239,7 +246,7 @@ func TestIdentityForwardKeepsTheOriginClean(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login?next=evil", strings.NewReader("{}"))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/staff/session?next=evil", strings.NewReader("{}"))
 	req.Header.Set("Cookie", "staff=1")
 	res := httptest.NewRecorder()
 	h.ServeHTTP(res, req)
@@ -252,7 +259,7 @@ func TestIdentityForwardKeepsTheOriginClean(t *testing.T) {
 	}
 
 	calls = 0
-	big := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(strings.Repeat("x", 65<<10)))
+	big := httptest.NewRequest(http.MethodPost, "/api/v1/auth/staff/session", strings.NewReader(strings.Repeat("x", 65<<10)))
 	res = httptest.NewRecorder()
 	h.ServeHTTP(res, big)
 	if res.Code != http.StatusRequestEntityTooLarge || !strings.Contains(res.Body.String(), `"code":"REQUEST_TOO_LARGE"`) {
@@ -305,7 +312,7 @@ func TestSilentIdentityTimesOut(t *testing.T) {
 	res := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
-		h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader("{}")))
+		h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/staff/session", strings.NewReader("{}")))
 		close(done)
 	}()
 	select {

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { signIn, standInIdentity } from "./fixtures/login";
+import { CODE, ENROLMENT_CODE, RECOVERY, signIn, standIn } from "./fixtures/login";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("lang", "en"));
@@ -10,7 +10,7 @@ const refuse = (page: Page, path: string, status: number, code: string, details?
     r.fulfill({
       status,
       contentType: "application/json",
-      body: JSON.stringify({ success: false, error: { code, message: "identity's own words", details } }),
+      body: JSON.stringify({ success: false, error: { code, message: "the server's own words", details } }),
     }),
   );
 
@@ -21,8 +21,13 @@ async function password(page: Page, email = "e2e-staff@tripbuddy.la") {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-test("a wrong password stays on the password step with our words", async ({ page }) => {
-  const calls = await standInIdentity(page, "e2e-wrong", ["bp.read"]);
+async function code(page: Page, value: string) {
+  await page.getByLabel("Authenticator code").fill(value);
+  await page.getByRole("button", { name: "Verify" }).click();
+}
+
+test("a wrong password at the backend stays on the password step with our words", async ({ page }) => {
+  const calls = await standIn(page, "e2e-wrong", ["bp.read"]);
   await refuse(page, "/api/v1/auth/login", 401, "INVALID_CREDENTIALS");
   await password(page);
   await expect(page.getByRole("alert")).toHaveText("Wrong email or password.");
@@ -31,58 +36,86 @@ test("a wrong password stays on the password step with our words", async ({ page
   expect(calls).toEqual([]);
 });
 
-test("a locked account says when to try again", async ({ page }) => {
+test("a locked backend account says when to try again", async ({ page }) => {
   await refuse(page, "/api/v1/auth/login", 423, "ACCOUNT_LOCKED", { seconds_until_unlock: 840 });
   await password(page);
   await expect(page.getByRole("alert")).toHaveText("Too many wrong attempts: this account is locked. Try again in 14 min.");
 });
 
-test("an account without an authenticator is told to finish enrolment", async ({ page }) => {
-  await page.route("**/api/v1/auth/login", (r) =>
-    r.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ success: true, data: { mfa_required: true, challenge_id: "ch", enrolled: false, expires_in: 300 } }),
-    }),
-  );
-  await password(page);
-  await expect(page.getByRole("alert")).toHaveText(/Your authenticator is not set up yet/);
-  await expect(page.getByLabel("Authenticator code")).toHaveCount(0);
-});
-
-test("a wrong code stays on the code step; a recovery code signs in; sign out ends the identity session", async ({ page }) => {
-  const calls = await standInIdentity(page, "e2e-recovery", ["bp.read"]);
+test("a wrong code stays on the code step; a recovery code opens the session; sign out forgets it", async ({ page }) => {
+  const calls = await standIn(page, "e2e-recovery", ["bp.read"]);
   await password(page, "e2e-recovery@tripbuddy.la");
-  await page.getByLabel("Authenticator code").fill("000000");
-  await page.getByRole("button", { name: "Verify" }).click();
+  await code(page, "000000");
   await expect(page.getByRole("alert")).toHaveText("That code is not right. Check your authenticator app and try again.");
 
   await page.getByRole("button", { name: "Use a recovery code instead" }).click();
-  await page.getByLabel("Recovery code").fill("abcd-efgh-ijkl");
+  await page.getByLabel("Recovery code").fill(RECOVERY);
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
   await page.getByRole("button", { name: "Account and settings" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/);
-  await expect
-    .poll(() => calls)
-    .toEqual(["/api/v1/auth/login", "/api/v1/auth/mfa/totp/challenge", "/api/v1/auth/mfa/totp/challenge", "/api/v1/auth/logout"]);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login/);
+  expect(calls).toEqual(["backend /login", "staff/session", "staff/session"]);
 });
 
-test("an expired challenge goes back to the password step", async ({ page }) => {
-  await standInIdentity(page, "e2e-slow", ["bp.read"]);
-  await refuse(page, "/api/v1/auth/mfa/totp/challenge", 401, "MFA_CHALLENGE_EXPIRED");
+test("five wrong codes: identity's lock says 15 minutes", async ({ page }) => {
+  await standIn(page, "e2e-locked", ["bp.read"]);
+  await refuse(page, "/api/v1/auth/staff/session", 423, "ACCOUNT_LOCKED");
   await password(page);
-  await page.getByLabel("Authenticator code").fill("123456");
-  await page.getByRole("button", { name: "Verify" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Sign-in took too long. Enter your email and password again.");
+  await code(page, CODE);
+  await expect(page.getByRole("alert")).toHaveText("Five wrong codes: sign-in is locked for 15 minutes. Try again later.");
+  await expect(page.getByLabel("Authenticator code")).toBeVisible();
+});
+
+test("an account identity grants nothing goes back to the password step", async ({ page }) => {
+  await standIn(page, "e2e-nogrant", ["bp.read"]);
+  await refuse(page, "/api/v1/auth/staff/session", 403, "AUTHORIZATION_ERROR");
+  await password(page);
+  await code(page, CODE);
+  await expect(page.getByRole("alert")).toHaveText("Your account has no Buddy Point permissions.");
   await expect(page.getByLabel(/^Password$/)).toBeVisible();
 });
 
-test("the token is renewed through identity before it ends", async ({ page }) => {
+test("an account without an authenticator enrols with its code, then signs in with the first code", async ({ page }) => {
+  const calls = await standIn(page, "e2e-enrol", ["bp.read"], { enrolled: false });
+  await password(page, "e2e-enrol@tripbuddy.la");
+  await code(page, CODE);
+  await expect(page.getByRole("alert")).toHaveText(
+    "Your authenticator is not set up yet. Enter the enrolment code your team lead gave you.",
+  );
+
+  await page.getByLabel("Enrolment code").fill("used-code");
+  await page.getByRole("button", { name: "Set up" }).click();
+  await expect(page.getByRole("alert")).toHaveText(/That enrolment code does not work/);
+
+  await page.getByLabel("Enrolment code").fill(ENROLMENT_CODE);
+  await page.getByRole("button", { name: "Set up" }).click();
+  await expect(page.getByRole("link", { name: "Open in authenticator app" })).toHaveAttribute(
+    "href",
+    "otpauth://totp/TripBuddy:e2e-enrol?secret=JBSWY3DPEHPK3PXP&issuer=TripBuddy",
+  );
+  await expect(page.getByText("JBSWY3DPEHPK3PXP", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Recovery code" }).getByRole("listitem")).toHaveCount(10);
+
+  await page.getByRole("button", { name: "I saved them: continue" }).click();
+  await code(page, CODE);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  expect(calls).toEqual(["backend /login", "staff/session", "staff/totp/enroll", "staff/totp/enroll", "staff/session"]);
+});
+
+test("the pass is renewed through identity before it ends", async ({ page }) => {
   const calls = await signIn(page, "e2e-renew", ["bp.read"], { ttlSeconds: 62 });
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect.poll(() => calls.filter((c) => c === "/api/v1/auth/refresh").length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => calls.includes("staff/refresh"), { timeout: 10_000 }).toBe(true);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+});
+
+test("an expired backend token is refreshed at the backend, then the renewal goes through", async ({ page }) => {
+  const calls = await signIn(page, "e2e-backend-expired", ["bp.read"], { ttlSeconds: 62, backendExpires: true });
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect.poll(() => calls.slice(2, 5), { timeout: 10_000 }).toEqual(["staff/refresh", "backend /refresh", "staff/refresh"]);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });

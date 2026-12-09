@@ -10,9 +10,11 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// Dashboard is the cmd/dashboard configuration. It holds no secret: Environment and RunbookURL
-// reach the browser through /config.json; IdentityURL is where the sign-in calls are forwarded.
+// Dashboard is the cmd/dashboard configuration. It holds no secret: BackendURL, Environment and
+// RunbookURL reach the browser through /config.json; IdentityURL is where the staff session calls
+// are forwarded.
 type Dashboard struct {
+	BackendURL      string        `env:"BACKEND_URL,required,notEmpty"`
 	IdentityURL     string        `env:"IDENTITY_URL,required,notEmpty"`
 	Environment     string        `env:"ENVIRONMENT" envDefault:"dev"`
 	RunbookURL      string        `env:"RUNBOOK_URL" envDefault:"https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md"`
@@ -26,7 +28,7 @@ func LoadDashboard() (Dashboard, error) {
 	if err != nil {
 		return Dashboard{}, fmt.Errorf("config: %w", err)
 	}
-	errs := []error{checkURL("IDENTITY_URL", c.IdentityURL)}
+	errs := []error{checkURL("BACKEND_URL", c.BackendURL), checkURL("IDENTITY_URL", c.IdentityURL)}
 	if !slices.Contains([]string{"dev", "uat", "prod"}, c.Environment) {
 		errs = append(errs, errors.New("ENVIRONMENT must be dev, uat or prod"))
 	}

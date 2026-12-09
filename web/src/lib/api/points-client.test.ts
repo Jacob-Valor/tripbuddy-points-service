@@ -9,6 +9,8 @@ const session = (accessToken: string): Session => ({
   accessToken,
   expiresAt: Date.now() + 60_000,
   refreshToken: "r",
+  backendAccess: "b",
+  backendRefresh: "br",
   subject: "staff-a",
   appUser: "",
   permissions: ["bp.approve"],

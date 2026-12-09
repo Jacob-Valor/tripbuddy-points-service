@@ -1,6 +1,6 @@
 // Package dashboard serves the built points dashboard (web/dist): the single-page app with its
 // fallback, cache rules, pre-compressed files, security headers and the runtime /config.json
-// (AdminDashboard draft 1 §4.4–4.5), and forwards the staff sign-in calls to identity. It knows no
+// (AdminDashboard draft 1 §4.4–4.5), and forwards the staff session calls to identity. It knows no
 // domain and holds no secrets.
 package dashboard
 
@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -27,6 +26,7 @@ import (
 
 // RuntimeConfig is what the browser app reads from /config.json, so one image runs in every environment.
 type RuntimeConfig struct {
+	BackendURL  string `json:"backend_url"` // staff sign-in (tripbuddy-backend /api/v1/auth/login and refresh)
 	Environment string `json:"environment"`
 	RunbookURL  string `json:"runbook_url"` // the on-call runbook link the screens show (RUNBOOK_URL, as in the Telegram alerts)
 }
@@ -35,20 +35,21 @@ const (
 	cacheImmutable = "public, max-age=31536000, immutable"
 	cacheNo        = "no-cache"
 	// identityTimeout bounds a whole identity call (connect, answer, body), well inside the
-	// server's 30 s WriteTimeout so staff see the outage text; maxIdentityBody caps a sign-in body
-	// (an email, a password or a code is a few hundred bytes).
+	// server's 30 s WriteTimeout so staff see the outage text; maxIdentityBody caps a staff session
+	// body (a code and a refresh token are a few hundred bytes).
 	identityTimeout = 10 * time.Second
 	maxIdentityBody = 64 << 10
 )
 
-// identityPaths are the identity calls the sign-in makes (password, authenticator step and
-// step-up, renewal, sign-out). The browser sends them to this host and they are forwarded to
-// identity, so it needs no CORS (identity draft 3 §6.1); no other identity route is reachable here.
+// identityPaths are identity's staff session routes (identity draft 3 §6.1, ID26): open the
+// session with a TOTP code, renew it, step up, enrol an authenticator. The browser sends them to this
+// host and they are forwarded to identity's staff-only host, so it needs no CORS; no other identity
+// route is reachable here.
 var identityPaths = map[string]bool{
-	"/api/v1/auth/login":              true,
-	"/api/v1/auth/mfa/totp/challenge": true,
-	"/api/v1/auth/refresh":            true,
-	"/api/v1/auth/logout":             true,
+	"/api/v1/auth/staff/session":     true,
+	"/api/v1/auth/staff/refresh":     true,
+	"/api/v1/auth/staff/step-up":     true,
+	"/api/v1/auth/staff/totp/enroll": true,
 }
 
 type handler struct {
@@ -60,11 +61,15 @@ type handler struct {
 }
 
 // NewHandler serves files (the dist folder) and forwards identityPaths to identityURL. The CSP
-// allows connections to this origin only.
+// allows connections to this origin and the backend only.
 func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handler, error) {
-	u, err := url.Parse(identityURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return nil, errors.New("dashboard: IDENTITY_URL must be an absolute http(s) URL")
+	backend, err := absolute("BACKEND_URL", cfg.BackendURL)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := absolute("IDENTITY_URL", identityURL)
+	if err != nil {
+		return nil, err
 	}
 	conf, err := json.Marshal(cfg)
 	if err != nil {
@@ -72,7 +77,7 @@ func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handle
 	}
 	own := map[string]string{
 		"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+			"font-src 'self'; connect-src 'self' " + backend.Scheme + "://" + backend.Host + "; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		"X-Content-Type-Options":       "nosniff",
 		"X-Frame-Options":              "DENY",
 		"Referrer-Policy":              "no-referrer",
@@ -81,7 +86,15 @@ func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handle
 		"Cross-Origin-Resource-Policy": "same-origin",
 		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=()",
 	}
-	return &handler{files: files, config: conf, identity: forward(u, own), headers: own, timeout: identityTimeout}, nil
+	return &handler{files: files, config: conf, identity: forward(identity, own), headers: own, timeout: identityTimeout}, nil
+}
+
+func absolute(name, raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil, fmt.Errorf("dashboard: %s must be an absolute http(s) URL", name)
+	}
+	return u, nil
 }
 
 // forward sends a request to identity with the host's name and the caller's address chain. An

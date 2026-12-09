@@ -6,6 +6,8 @@ const staff = (subject: string, appUser: string): Session => ({
   accessToken: "t",
   expiresAt: 0,
   refreshToken: "r",
+  backendAccess: "b",
+  backendRefresh: "br",
   subject,
   appUser,
   permissions: ["bp.approve"],

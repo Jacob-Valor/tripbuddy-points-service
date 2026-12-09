@@ -1,12 +1,12 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { identity, type Tokens } from "../../lib/api/identity-client";
-import { can, loadSession, type Permission, refreshDelay, type Session, saveSession, sessionFrom } from "./session";
+import { can, loadSession, type Permission, refreshDelay, type Session, saveSession } from "./session";
+import { renew } from "./staff-pass";
 
 export type Auth = {
   session: Session | null;
-  // Opens the session from the tokens of a finished sign-in (the authenticator step).
-  start: (tokens: Tokens) => void;
-  // Proves the authenticator code again for this session and renews the token, which then carries it.
+  // Opens the session a finished sign-in made (staff-pass.ts sessionFrom).
+  start: (s: Session) => void;
+  // Proves the authenticator code again; identity answers with a pass carrying a fresh auth_time.
   stepUp: (code: string) => Promise<void>;
   signOut: () => void;
 };
@@ -17,8 +17,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(loadSession);
   // The latest session for callbacks that outlive a render (the renewal timer, the step-up prompt).
   const current = useRef(session);
-  // One renewal at a time: a refresh token is single use, and spending it twice ends the session.
-  const renewing = useRef<Promise<void> | null>(null);
+  // Renewal and step-up both spend the single-use refresh token, so they run one after the other;
+  // spending one twice ends the session.
+  const spending = useRef<Promise<unknown>>(Promise.resolve());
 
   const update = useCallback((s: Session | null) => {
     saveSession(s);
@@ -26,49 +27,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(s);
   }, []);
 
-  const start = useCallback((tokens: Tokens) => update(sessionFrom(tokens, Date.now())), [update]);
-
-  // Any failure signs out: a removed permission must stop working within one token's life, and a
-  // refresh token identity refused (spent, past the 12-hour cap, account blocked) cannot be retried.
-  const renew = useCallback((): Promise<void> => {
-    renewing.current ??= (async () => {
-      const s = current.current;
-      if (!s) return;
-      try {
-        update(sessionFrom(await identity.refresh(s.refreshToken), Date.now()));
-      } catch {
-        update(null);
-      }
-    })().finally(() => {
-      renewing.current = null;
-    });
-    return renewing.current;
-  }, [update]);
-
-  const stepUp = useCallback(
-    async (code: string) => {
-      const s = current.current;
-      if (!s) return;
-      await identity.stepUp(s.accessToken, code);
-      await renew();
+  // totpCode: a step-up; without it, a renewal.
+  const spend = useCallback(
+    (totpCode?: string): Promise<void> => {
+      const run = spending.current.then(async () => {
+        const s = current.current;
+        if (s) update(await renew(s, totpCode));
+      });
+      spending.current = run.catch(() => undefined);
+      return run;
     },
-    [renew],
+    [update],
   );
 
-  const signOut = useCallback(() => {
-    const s = current.current;
-    update(null);
-    // Ends the session at identity too, so its refresh token is dead; the screen has already signed out either way.
-    if (s) identity.logout(s.accessToken).catch(() => undefined);
-  }, [update]);
+  // Any renewal failure signs out: a removed grant must stop working within one pass's life, and a
+  // refresh token identity refused (spent, past the 12-hour cap, account blocked) cannot be retried.
+  const renewOrSignOut = useCallback(() => spend().catch(() => update(null)), [spend, update]);
+
+  // Identity has no staff sign-out (draft 3 §6.1), and the backend sign-in never had one here: the
+  // tab forgets both; the staff refresh token ends at the 12-hour cap.
+  const signOut = useCallback(() => update(null), [update]);
 
   useEffect(() => {
     if (!session) return;
-    const timer = setTimeout(renew, refreshDelay(session, Date.now()));
+    const timer = setTimeout(renewOrSignOut, refreshDelay(session, Date.now()));
     return () => clearTimeout(timer);
-  }, [session, renew]);
+  }, [session, renewOrSignOut]);
 
-  return <Ctx.Provider value={{ session, start, stepUp, signOut }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ session, start: update, stepUp: spend, signOut }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth(): Auth {

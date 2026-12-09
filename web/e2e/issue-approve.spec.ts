@@ -57,9 +57,9 @@ test("issue log: A requests a sponsor purchase, B approves, a refund too big sta
   await b.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(b.getByRole("main").getByText("Pending", { exact: true })).toBeVisible();
 
-  // A sign-in older than STEP_UP_MAX_AGE: the server refuses, the dashboard asks for the
-  // authenticator code, identity's step-up and a refresh bring a fresh auth_time, and the same
-  // approve reaches the server again (which now answers on the money).
+  // A code proven longer ago than STEP_UP_MAX_AGE: the server refuses, the dashboard asks for the
+  // authenticator code, identity's staff step-up answers with a pass carrying a fresh auth_time,
+  // and the same approve reaches the server again (which now answers on the money).
   const stale = await browser.newPage();
   await stale.addInitScript(en);
   const identity = await signIn(stale, `e2e-is-${ts}`, ["bp.read", "bp.approve"], { authAgeSeconds: 600 });
@@ -82,7 +82,7 @@ test("issue log: A requests a sponsor purchase, B approves, a refund too big sta
   await expect(approve.getByRole("alert")).toHaveText(
     "The account holds fewer points than this request takes; it stays pending.",
   );
-  expect(identity.slice(-2)).toEqual(["/api/v1/auth/mfa/totp/challenge", "/api/v1/auth/refresh"]);
+  expect(identity.slice(-2)).toEqual(["staff/step-up", "staff/step-up"]);
 
   const reader = await browser.newPage();
   await reader.addInitScript(en);

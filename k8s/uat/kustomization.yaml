@@ -12,6 +12,7 @@ configMapGenerator:
   literals:
   - LOG_LEVEL=info
   - ENVIRONMENT=uat
+  - BACKEND_URL=https://api-uat.tripbuddy.co
   - IDENTITY_URL=https://identity-uat.tripbuddy.co
   - MONITOR_SINK=telegram
   - RUNBOOK_URL=https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md

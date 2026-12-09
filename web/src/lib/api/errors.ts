@@ -1,7 +1,7 @@
 import type { I18nKey, Translate } from "../i18n";
 
 // The server's envelope error; screens branch on code and show message (never their own text for money errors).
-// details carries the envelope's numbers (identity's seconds_until_unlock). Status 0 is for failures
+// details carries the envelope's numbers (seconds_until_unlock, retry_after_seconds). Status 0 is for failures
 // raised by the client itself (a download that failed its checksum).
 export class ApiError extends Error {
   constructor(
@@ -27,7 +27,7 @@ export function toApiError(res: { status: number; statusText: string }, body: un
   return new ApiError(res.status, e?.code ?? `HTTP_${res.status}`, e?.message ?? res.statusText, e?.details ?? {});
 }
 
-// readEnvelope is for plain fetch calls (identity sign-in); the points client's answers go through unwrap.
+// readEnvelope is for plain fetch calls (the backend sign-in, identity's staff routes); the points client's answers go through unwrap.
 export async function readEnvelope<T>(res: Response): Promise<T> {
   let body: Envelope = {};
   try {

@@ -12,15 +12,15 @@ their slices, sponsor campaigns and sponsor statements. Built here, served by `c
 | Node | 26 LTS (`.nvmrc`) runs Vite, Playwright and the budget script; the nix shell has Node 26 and bun |
 | API types | `src/lib/api/generated/admin.ts` (types, and runtime lists of the contract's enums: permissions, ledger types and categories, alert severities, adjustment statuses) from `../contracts/http/admin.openapi.json`: `bun run types` (CI: `types-diff`), with the generator locked in `tools/openapi-types` (it needs the TypeScript 5 API) |
 | Policy | Numbers the server enforces (approval threshold, adjustment cap, reason length, LAK per point, lock days, issue cap, sponsor LAK per point, campaign quota cap) come from `/api/v1/admin/me` (`settings`), never from the web |
-| Sign-in | Identity's staff session (intent 0040, tripbuddy-auth): `POST /api/v1/auth/login` (`client_id` `points-dashboard-web`) → authenticator challenge → `POST /api/v1/auth/mfa/totp/challenge` with the 6-digit code or a recovery code → 15-minute EdDSA token (`aud=points-dashboard`, `bp.*`) and a rotating refresh token, renewed through `POST /api/v1/auth/refresh` a minute before it ends; Sign out calls `POST /api/v1/auth/logout`. A staff API `STEP_UP_REQUIRED` or `MFA_REQUIRED` opens the code prompt: identity step-up (same challenge route with the bearer token), a refresh, then the refused call once more. The browser calls these paths on its own origin: `cmd/dashboard` forwards them to `IDENTITY_URL` (identity draft 3 §6.1), vite to `IDENTITY_URL` (default identity's `make local-run`, `:8080`). TOTP enrolment is not in the dashboard |
-| Runtime config | `/config.json` (`environment`, `runbook_url`) from `cmd/dashboard`; in dev and preview from `vite.config.ts` |
+| Sign-in | ID26 (intent 0040): email and password at tripbuddy-backend (`BACKEND_URL`, `/api/v1/auth/login`, renewed at `/api/v1/auth/refresh`); then the 6-digit code or a recovery code with that backend token to identity's `POST /api/v1/auth/staff/session` → 15-minute EdDSA pass (`aud=points-dashboard`, `bp.*`) and a single-use staff refresh token, renewed through `staff/refresh` a minute before the pass ends (12-hour cap). No authenticator yet: the enrolment step (`staff/totp/enroll`, enrolment code from two super-admins) shows the otpauth link, key and recovery codes. A staff API `STEP_UP_REQUIRED` or `MFA_REQUIRED` opens the code prompt: `staff/step-up` gives a pass with a fresh `auth_time`, then the refused call goes once more. Sign out forgets the session in the tab (identity has no staff sign-out). The `staff/*` paths go to this origin: `cmd/dashboard` forwards them to `IDENTITY_URL`, vite to `IDENTITY_URL` (default :8080). Texts load with the sign-in (`src/features/auth/locales/`) |
+| Runtime config | `/config.json` (`backend_url`, `environment`, `runbook_url`) from `cmd/dashboard`; in dev and preview from `vite.config.ts` |
 
 ```bash
 bun install
-bun run dev             # http://localhost:5173, staff API proxied to :8081 (make up), sign-in to IDENTITY_URL
+bun run dev             # http://localhost:5173, staff API proxied to :8081 (make up), password to BACKEND_URL, staff session to IDENTITY_URL
 bun run build           # dist/ (+ .br/.gz); keeps dist/.gitkeep for the Go embed
 bun test                # unit tests in src/
-bun run e2e             # Playwright: needs `make up` (staff API + dev JWKS) and a build; identity is answered in the browser (e2e/fixtures/login.ts)
+bun run e2e             # Playwright: needs `make up` (staff API + dev JWKS) and a build; the backend sign-in and identity's staff routes are answered in the browser (e2e/fixtures/login.ts)
 bun run lint && bun run typecheck && bun run budget
 ```
 

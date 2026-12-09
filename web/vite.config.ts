@@ -8,6 +8,7 @@ import { compression } from "vite-plugin-compression2";
 // In production cmd/dashboard serves /config.json from env; dev and preview serve it here.
 function devRuntimeConfig(): Plugin {
   const body = JSON.stringify({
+    backend_url: process.env.BACKEND_URL ?? "http://localhost:8000",
     environment: "dev",
     runbook_url: process.env.RUNBOOK_URL ?? "https://github.com/paperplanehq/tripbuddy-points-service/blob/main/ops/monitor.md",
   });
@@ -22,11 +23,11 @@ function devRuntimeConfig(): Plugin {
 }
 
 // The staff API is same-origin in production (ingress path); locally it is cmd/admin on :8081.
-// Identity's sign-in paths are forwarded by cmd/dashboard in production; locally they go to
-// identity's `make local-run` on :8080. The e2e run answers them in the browser (web/e2e/fixtures).
+// Identity's staff session paths are forwarded by cmd/dashboard in production; locally they go to
+// IDENTITY_URL. The e2e run answers them, and the backend sign-in, in the browser (web/e2e/fixtures).
 const proxy = {
   "/api/v1/admin": process.env.ADMIN_URL ?? "http://localhost:8081",
-  "/api/v1/auth": process.env.IDENTITY_URL ?? "http://localhost:8080",
+  "/api/v1/auth/staff": process.env.IDENTITY_URL ?? "http://localhost:8080",
 };
 
 export default defineConfig({

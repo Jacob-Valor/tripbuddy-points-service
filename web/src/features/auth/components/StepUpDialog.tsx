@@ -1,17 +1,18 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
-import { useI18n } from "../../../lib/i18n";
-import { identityError } from "../identity-errors";
+import { useAuthI18n } from "../i18n";
 import { setReauthPrompt } from "../reauth";
 import { useAuth } from "../SessionProvider";
+import { signInError } from "../signin-errors";
 import { CodeField } from "./CodeField";
 
 // The prompt behind reauthenticate(): a staff API call refused with STEP_UP_REQUIRED or
-// MFA_REQUIRED opens it over the page; the code goes to identity's step-up and the session is
-// renewed, then the refused call is sent again (points-client). Cancel leaves the refusal on screen.
+// MFA_REQUIRED opens it over the page; the code goes to identity's staff step-up, which answers
+// with a pass carrying a fresh auth_time, then the refused call is sent again (points-client).
+// Cancel leaves the refusal on screen.
 export function StepUpDialog() {
-  const { t } = useI18n();
+  const { t } = useAuthI18n();
   const { stepUp } = useAuth();
   const [answer, setAnswer] = useState<((proven: boolean) => void) | null>(null);
   const [value, setValue] = useState("");
@@ -40,7 +41,7 @@ export function StepUpDialog() {
       await stepUp(value);
       close(true);
     } catch (err) {
-      setError(identityError(err, t).text);
+      setError(signInError(err, t).text);
       setValue("");
     } finally {
       setBusy(false);
