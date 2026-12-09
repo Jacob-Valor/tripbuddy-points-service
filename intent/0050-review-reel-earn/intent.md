@@ -50,9 +50,9 @@ module, monitor, contracts, dashboard).
 Money rules (AGENTS.md, skill `ledger-money-rules`): append-only, never below 0 with the rest to
 `fraud_write_offs`, unique `rule_key` (`review:{review_id}:earn:{user_id}:1`, take-back `…:take_back:…:1`),
 one transaction, integers, Lao day. Refusal order as for posts: kill switch → `user_banned` →
-`not_eligible`. Kill switches `earn.rule.review` and `earn.category.create`. Migrations 00051,
-00052 and 00060 (`v_review_queue.written_at` for the spot-check deadline; parallel branches hold
-the numbers between), plus 00063 (seeds `earn.rule.review` off; review fix). The monitor reads
+`not_eligible`. Kill switches `earn.rule.review` and `earn.category.create`. Migrations 00052,
+00053 and 00060 (`v_review_queue.written_at` for the spot-check deadline; parallel branches hold
+the numbers between), plus 00054 (seeds `earn.rule.review` off; review fix). The monitor reads
 only views. Money
 change: tech-lead review.
 

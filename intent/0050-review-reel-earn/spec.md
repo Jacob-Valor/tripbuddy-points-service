@@ -25,7 +25,7 @@ write-intent.
    1. A review row for `review_id` exists → `already_processed` (a later `review.created` for an
       edited review earns nothing extra). A row of another user → 422.
    2. `earn.rule.review` or `earn.category.create` off (read before the transaction) → `paused`.
-      `earn.rule.review` is seeded **off** (migration 00063, with its `kill_switch_changes` row, as
+      `earn.rule.review` is seeded **off** (migration 00054, with its `kill_switch_changes` row, as
       `earn.rule.sponsor_activity` in 00028): nothing pays until a person turns it on after the
       product owner accepts the rules. **[proposal]**
    3. `user_banned`, then `not_eligible` (as posts).
@@ -109,7 +109,7 @@ write-intent.
 ### Monitor
 9. P2 rule `review_queue_old`: the oldest queue item's `queued_at` is more than [36 h] ago (Spec
    §6, Appendix A "review queue 36 h"); one alert, resolves when the queue is younger. Read only
-   through the view `v_review_queue` (migration 00052). Playbook `ops/monitor.md
+   through the view `v_review_queue` (migration 00053). Playbook `ops/monitor.md
    review_queue_old`; band in `ops/bands.yaml`. It stays as the early warning before req. 10.
 10. P2 rule `review_escalated`: at least one flagged item was queued more than [48 h] ago (Spec §4.4
     "If items wait > 48 h … the rest are escalated"); the message gives how many and the oldest
@@ -134,12 +134,12 @@ write-intent.
     past [48 h] is therefore escalated (req. 10). Assumed, to confirm (product owner).
 
 ## Design
-- Migration 00051: `reviews` (PK `review_id`; user, place, vendor, `written_at`, `action_day`,
+- Migration 00052: `reviews` (PK `review_id`; user, place, vendor, `written_at`, `action_day`,
   stars, text length and hash, photo and video counts, visited, `qualified`, `points`, `outcome`,
   `status` CHECK in (refused, flagged, approved, rejected, deleted), `flags` text[],
   `spot_check`, `spot_checked_at`, `queued_at`, `entry_id` → `point_entries`, `paid`,
   `taken_back`, `written_off`, `decided_by/at`, `decision_reason`, `event_id`, timestamps) and
-  `review_media` (user, hash, review). Migration 00052: view `v_review_queue`. Migration 00063:
+  `review_media` (user, hash, review). Migration 00053: view `v_review_queue`. Migration 00054:
   `earn.rule.review` seeded off with its audit row (a row set before it is turned off too).
 - Grants (`db/roles.sql`): `points_app` SELECT, INSERT, UPDATE on `reviews`, SELECT, INSERT on
   `review_media`, SELECT on `v_review_queue`; `points_admin` SELECT, UPDATE on `reviews`, SELECT on
@@ -182,7 +182,7 @@ write-intent.
 - Review decisions with `bp.adjust` and step-up, as adjustments and issues **[proposal]**: the
   conservative reading of the review finding (tech lead; docs name no moderator permission, so
   the permission stays `bp.adjust`).
-- Review earning seeded off (migration 00063) **[proposal]**: the conservative default for a new
+- Review earning seeded off (migration 00054) **[proposal]**: the conservative default for a new
   earn rule; turning it on is the product owner's call (`ops/kill-switches.md`).
 - Visited is the backend's boolean: assumed, to confirm (backend lead).
 - Spec §4.4 auto-approval of low-risk items after 48 h: not built (req. 11: every flagged item had a

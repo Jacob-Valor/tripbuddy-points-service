@@ -4,16 +4,18 @@ product owner accepts intent, spec and plan together with the code in this PR.
 
 ## Files that change
 - `intent/0050-review-reel-earn/{intent,spec,plan}.md`.
-- `db/migrations/00051_reviews.sql` (new): `reviews` (one row per decided review: rule inputs,
+- `db/migrations/00052_reviews.sql` (new): `reviews` (one row per decided review: rule inputs,
   outcome, status, flags, spot-check and queue state, entry, paid / taken back / written off,
   staff decision) and `review_media` (user, file hash, review).
-- `db/migrations/00052_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
+- `db/migrations/00053_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
   queued_at)`, the monitor's only way to the queue.
 - `db/migrations/00060_review_queue_written_at.sql` (new): `v_review_queue` gains `written_at`
   (`CREATE OR REPLACE VIEW`, grant kept) for `review_spotcheck_late`.
-- `db/migrations/00063_review_switch_off.sql` (new, review fix): seeds `earn.rule.review` off with
+- `db/migrations/00054_review_switch_off.sql` (new, review fix): seeds `earn.rule.review` off with
   its `kill_switch_changes` row (precedent 00028); a row set before it is turned off too. No
   `KeyPattern` change: the key already matches `earn.rule.<name>`. **[proposal]**
+- `web/src/features/kill-switches/incident.ts` (review round 2): `earn.rule.review` joins
+  `OFF_BY_DEFAULT`, so its seeded-off state is not counted as a "switches off" incident.
 - `db/roles.sql`: `points_app` SELECT, INSERT, UPDATE `reviews`; SELECT, INSERT `review_media`;
   SELECT `v_review_queue`. `points_admin` SELECT, UPDATE `reviews`; SELECT `user_status`,
   `earn_eligibility`; INSERT `fraud_write_offs`, `budget_draws` (a staff approval books an earn, a

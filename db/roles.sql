@@ -27,7 +27,7 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_app;
 GRANT SELECT, INSERT, UPDATE ON monitor_alerts, monitor_state TO points_app;
 -- Reporting views (00006), read by cmd/monitor and cmd/reconcile; admin entries (00018), cmd/monitor.
 GRANT SELECT ON v_earn_entries, v_inbound_events, v_wallet_ledger_mismatch, v_admin_entries TO points_app;
--- Voucher views (00057, intent 0055), cmd/monitor's vendor and voucher rules.
+-- Voucher views (00060, intent 0055), cmd/monitor's vendor and voucher rules.
 GRANT SELECT ON v_voucher_issues, v_voucher_redemptions TO points_app;
 -- Request nonces (00012): the API records each signed call's nonce; cmd/retention deletes expired
 -- ones (DELETE … WHERE expires_at needs SELECT). No UPDATE: a used nonce never changes.
@@ -69,26 +69,26 @@ GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
--- Vendor payable (00058, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
+-- Vendor payable (00061, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
 -- account on its first owed line and appends owed lines (append-only); cmd/reconcile reads them and
 -- the payment requests. No UPDATE or DELETE. INSERT on point_accounts is not limited to vendor:
 -- rows (accepted risk, intent 0026 plan.md "Risks").
 GRANT SELECT, INSERT ON point_accounts, vendor_payable_entries TO points_app;
 GRANT SELECT ON vendor_payment_requests TO points_app;
--- Reviews (00051, intent 0050): review.created / review.deleted record and move the review row and
+-- Reviews (00052, intent 0050): review.created / review.deleted record and move the review row and
 -- its media hashes in the event transaction; own-venue reads vendor_staff (granted below). The
--- monitor reads the queue only through v_review_queue (00052; written_at since 00060).
+-- monitor reads the queue only through v_review_queue (00053; written_at since 00060).
 GRANT SELECT, INSERT, UPDATE ON reviews TO points_app;
 GRANT SELECT, INSERT ON review_media TO points_app;
 GRANT SELECT ON v_review_queue TO points_app;
--- Daily streak (00053, intent 0051): a counted open appends its day and saved days (append-only);
+-- Daily streak (00055, intent 0051): a counted open appends its day and saved days (append-only);
 -- the app's streak read and the backend's 8 PM reminder list read them.
 GRANT SELECT, INSERT ON streak_days TO points_app;
--- User ages (00054, intent 0052): user.age_changed upserts a row (version guard); every earn reads
--- it. Account deletions (00055, intent 0053): the deletion events upsert a row; earns and
+-- User ages (00057, intent 0052): user.age_changed upserts a row (version guard); every earn reads
+-- it. Account deletions (00058, intent 0053): the deletion events upsert a row; earns and
 -- cmd/deletion read it. No DELETE: a state is replaced by a newer version, never removed.
 GRANT SELECT, INSERT, UPDATE ON user_ages, account_deletions TO points_app;
--- Test group (00055, intent 0054): earns read the run and append a user's assignment once
+-- Test group (00058, intent 0054): earns read the run and append a user's assignment once
 -- (append-only); only the staff API starts or ends a run.
 GRANT SELECT ON test_group_changes TO points_app;
 GRANT SELECT, INSERT ON test_group_members TO points_app;
@@ -135,7 +135,7 @@ GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_a
 GRANT SELECT ON account_balances TO points_admin;
 GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
--- Vendor payable (00058-00059, intent 0026): staff request and decide payments (UPDATE only moves a
+-- Vendor payable (00061-00062, intent 0026): staff request and decide payments (UPDATE only moves a
 -- pending row to its decision, trigger), open and close disputes (UPDATE only closes, trigger),
 -- append paid and refunded lines and, before a decision, the vendor's missing owed lines
 -- (point_accounts INSERT just above). Payments read the payout.all kill switch (SELECT above). No
@@ -155,7 +155,7 @@ GRANT INSERT (user_id, updated_at), UPDATE (updated_at) ON creators TO points_ad
 GRANT SELECT, UPDATE ON reviews TO points_admin;
 GRANT SELECT ON user_status, earn_eligibility TO points_admin;
 GRANT INSERT ON fraud_write_offs, budget_draws TO points_admin;
--- Test group (00055, intent 0054): staff start and end a run (append-only) and read group sizes.
+-- Test group (00058, intent 0054): staff start and end a run (append-only) and read group sizes.
 GRANT SELECT, INSERT ON test_group_changes TO points_admin;
 GRANT SELECT ON test_group_members TO points_admin;
 -- A flagged review's approval re-checks the author through EarnRefusal (intents 0050, 0052-0054):

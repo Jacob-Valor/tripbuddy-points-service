@@ -2,7 +2,7 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/migrations/00055_deletion_test_group.sql` (with intent 0054), `db/roles.sql`,
+- `db/migrations/00058_deletion_test_group.sql` (with intent 0054), `db/roles.sql`,
   `db/queries/ledger.sql`; `make sqlc`.
 - `internal/earn/lifecycle.go` (`OutcomeDeletionPending`), `internal/earn/campaign.go`.
 - `internal/ledger/lifecycle.go` (`AccountDeletion`, `prepareAccountDeletion`, refusal in
@@ -42,4 +42,4 @@ both reconciles clean). Named tests: `docs/must-test.md` "Account lifecycle (int
 
 ## What the code does differently (integration with reviews and the streak, 2026-12-09)
 `EarnRefusal` now also refuses reviews (event and flagged approval) and streak opens; migration
-00056 widens the review and streak outcome CHECKs. Details: `intent/0052-age-check/plan.md`.
+00059 widens the review and streak outcome CHECKs. Details: `intent/0052-age-check/plan.md`.

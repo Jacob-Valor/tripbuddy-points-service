@@ -11,7 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
-// memRepo's streak_days, with the table's keys and CHECKs (00053) as errors.
+// memRepo's streak_days, with the table's keys and CHECKs (00055) as errors.
 
 func (m *memRepo) StreakState(_ context.Context, userID string) (ledger.StreakRecord, error) {
 	var rec ledger.StreakRecord

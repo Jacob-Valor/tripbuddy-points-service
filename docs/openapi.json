@@ -1483,6 +1483,7 @@
                 "type": "string"
               },
               "voucher_id": {
+                "description": "The voucher redeemed; null unless result is redeemed (another result never names the voucher)",
                 "type": [
                   "integer",
                   "null"

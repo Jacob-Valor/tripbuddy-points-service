@@ -159,7 +159,7 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Test group: new users assigned once by bucket, test users `test_group`, existing users never assigned, sizes counted, run end releases at once, second start/end conflict | `TestHTTPTestGroup` (integration), `TestTestGroupAssignsNewUsersOnce`, `TestTestGroupEndAndNewRun`, `TestTestGroupSplitDropsWhenFull`, `TestTestGroupsChange` |
 | Staff `/test-group`: read needs `bp.report`, change `bp.kill_switch`, start needs step-up | `TestTestGroupRoutes` (`internal/server/staff`) |
 | Staff user status (intent 0057): `GET /api/v1/admin/users/{id}/status` needs `bp.read`; 404 `NOT_FOUND` only when points holds no row of the user, each absent section `null`; ban, eligibility, deletion (forfeit due = requested_at + `DELETION_GRACE_DAYS`), age flags on the Lao date (flip at 17:00 UTC, no birth date), test group withheld exactly as the earn rule (control, ended run, older run, length passed), wallet locked clamped; read in one snapshot as `points_admin` | `TestUserStatusRoute`, `TestUserStatusAgeOnLaoDate` (`internal/server/staff`), `TestUserStatusTestGroup`, `TestUserStatusErrors` (`internal/ledger`), `TestStaffUserStatus` (`internal/ledger/pgrepo`), `TestLoadAdminDefaults`, `TestLoadAdminRejects` (`internal/platform/config`) |
-| Table CHECKs and append-only triggers of 00054/00055; Go vocab matches the CHECKs | `TestLifecycleTableChecks` (integration), `TestTestGroupVocabularyMatchesTheMigration`, campaign outcomes test (`db`) |
+| Table CHECKs and append-only triggers of 00057/00058; Go vocab matches the CHECKs | `TestLifecycleTableChecks` (integration), `TestTestGroupVocabularyMatchesTheMigration`, campaign outcomes test (`db`) |
 
 ## Kill switches (intent 0002)
 

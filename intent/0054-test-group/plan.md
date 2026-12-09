@@ -2,7 +2,7 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/migrations/00055_deletion_test_group.sql` (with intent 0053), `db/roles.sql`,
+- `db/migrations/00058_deletion_test_group.sql` (with intent 0053), `db/roles.sql`,
   `db/queries/ledger.sql` (`TestGroupRun`, `TestGroupMember`, `TestGroupCounts`,
   `InsertTestGroupMember`, `InsertTestGroupChange`, `LastTestGroupStart`, `LockTestGroup`); `make sqlc`.
 - `internal/earn/lifecycle.go`, `internal/earn/settings.go` (`TestGroup`), `internal/earn/campaign.go`.
@@ -35,6 +35,6 @@ tests: `docs/must-test.md` "Account lifecycle (intents 0052-0054)".
 
 ## What the code does differently (integration with reviews and the streak, 2026-12-09)
 `EarnRefusal` now also refuses reviews (event and flagged approval) and streak opens; migration
-00056 widens the review and streak outcome CHECKs. Details: `intent/0052-age-check/plan.md`.
+00059 widens the review and streak outcome CHECKs. Details: `intent/0052-age-check/plan.md`.
 A paused streak open assigns nobody (it asks `stateRefusal` with `Paused`), like a paused post:
 only a first sight that could pay assigns (`TestStreakPausedAssignsNoTestGroup`).
