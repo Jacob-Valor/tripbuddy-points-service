@@ -36,9 +36,9 @@ describe("nextGoto", () => {
     expect(nextGoto({ armedAt: 0 }, "p", 10).to).toBe("/vendors");
   });
 
-  test("G then H opens Vouchers and G then E opens Rewards", () => {
+  test("G then H opens Vouchers and G then D opens Rewards (E is Creators)", () => {
     expect(nextGoto({ armedAt: 0 }, "h", 10).to).toBe("/vouchers");
-    expect(nextGoto({ armedAt: 0 }, "e", 10).to).toBe("/rewards");
+    expect(nextGoto({ armedAt: 0 }, "d", 10).to).toBe("/rewards");
   });
 
   test("every page has its own letter", () => {

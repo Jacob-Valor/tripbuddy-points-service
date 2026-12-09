@@ -13,7 +13,7 @@ Status: draft. Accepted by: <tech lead>, <date>.
 - `web/`: `src/features/vouchers/` (api, lookup, status, rewards, errors, i18n + locales, components),
   routes `_staff/vouchers/` (index + lazy, `$voucherId.lazy`), `_staff/rewards/` (index + lazy),
   `_staff/vendors/$vendorId_.staff.lazy` (`/vendors/$vendorId/staff`), nav items Vouchers (G H) and
-  Rewards (G E), main locales (nav
+  Rewards (G D; G E is the team's Creators), main locales (nav
   labels), generated `src/lib/api/generated/admin.ts`, `src/routeTree.gen.ts`.
 - Tests: `internal/adjust/refusal_test.go` (rules, in memory), `internal/adjust/pgrepo/refusal_test.go`
   (Postgres as points_admin), `internal/ledger/voucher_staff_test.go`,
