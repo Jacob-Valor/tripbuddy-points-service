@@ -56,3 +56,5 @@ issue-approve.spec.ts step-up); `go test ./internal/dashboard/ -run TestForwards
 - Own wallet (intent 0029 outcome 3): the pending row and the create toast say an adjustment to
   your own wallet (by `sub` or `app_sub`) always needs a second person; the new-adjustment form
   shows "needs a second person" for it at any amount (`ownWallet`, `DecisionButtons.test.ts`).
+  The reason shows to every viewer of the request page (`bp.read`), not only approvers; Approve is
+  hidden from the wallet owner by `sub` or `app_sub`, matching #68's `SELF_ADJUSTMENT`.

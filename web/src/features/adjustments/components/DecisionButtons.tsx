@@ -10,17 +10,17 @@ import { useAuth, useCan } from "../../auth/SessionProvider";
 import type { Session } from "../../auth/session";
 import { type Adjustment, useApprove, useReject } from "../api";
 
-// Approve is never offered to the request's requester (SAME_APPROVER, also a database CHECK) nor
-// to the owner of the wallet it moves (the pass's app_sub, SELF_ADJUSTMENT); the server refuses
-// both anyway. Either may still reject.
-export function offersApprove(a: Pick<Adjustment, "requested_by" | "user_id">, s: Session | null): boolean {
-  return a.requested_by !== s?.subject && !(s?.appUser && a.user_id === s.appUser);
-}
-
 // The request moves the signed-in staff member's own wallet (by sub or the pass's app_sub): it
 // always waits for a second person (intent 0029), and the screens say so.
 export function ownWallet(a: Pick<Adjustment, "user_id">, s: Session | null): boolean {
   return !!s && (a.user_id === s.subject || (s.appUser !== "" && a.user_id === s.appUser));
+}
+
+// Approve is never offered to the request's requester (SAME_APPROVER, also a database CHECK) nor
+// to the owner of the wallet it moves (SELF_ADJUSTMENT); the server refuses both anyway. Either
+// may still reject.
+export function offersApprove(a: Pick<Adjustment, "requested_by" | "user_id">, s: Session | null): boolean {
+  return a.requested_by !== s?.subject && !ownWallet(a, s);
 }
 
 // Approve / reject a pending request. The requester's Withdraw is the reject call: the server
@@ -34,7 +34,11 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (a.status !== "pending" || !mayApprove) return null;
+  if (a.status !== "pending") return null;
+  // Why it waits, for everyone who can see it (a requester may lack bp.approve).
+  if (!mayApprove) {
+    return ownWallet(a, session) ? <p className="text-sm text-muted">{t("adj.ownWalletWaits")}</p> : null;
+  }
   const own = a.requested_by === session?.subject;
   const summary = (
     <span>

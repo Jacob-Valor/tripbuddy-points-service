@@ -22,6 +22,9 @@ describe("offersApprove", () => {
   test("never the owner of the wallet it moves", () => {
     expect(offersApprove(request, staff("staff-b", "u_42"))).toBe(false);
   });
+  test("never the owner by sub either (the server refuses SELF_ADJUSTMENT)", () => {
+    expect(offersApprove({ requested_by: "staff-a", user_id: "staff-c" }, staff("staff-c", ""))).toBe(false);
+  });
   test("a pass without app_sub matches no wallet", () => {
     expect(offersApprove({ requested_by: "staff-a", user_id: "" }, staff("staff-b", ""))).toBe(true);
   });
