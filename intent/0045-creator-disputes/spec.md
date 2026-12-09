@@ -1,7 +1,13 @@
-# Spec: Creator statement disputes and creator cash corrections (from intent.md 2026-12-09)
+# Spec: Creator statement disputes and creator cash requests (from intent.md 2026-12-09)
 Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6), write-intent. Line numbers
 as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in the spec is marked
 **[proposal]** with its reason.
+
+## Build order
+0041 → 0042 → **0045** → 0043 → 0044 → 0046. Each takes the next free migration number at build
+time (00028 is the highest on `develop`) and renumbers on rebase; `make check` after every rebase.
+This intent's migration needs 0041's `creators` table and grants, and 0042's
+`creator_budget_holds` (a foreign key below).
 
 ## Terms
 - **Statement month M**: a calendar month of creator earnings. Its final amount is fixed on the 15th
@@ -10,19 +16,24 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
 - **Lao time**: Asia/Vientiane (UTC+7). Every date below is a Lao date; times are stored UTC.
 - **Working day**: Monday to Friday, 08:00-18:00 Lao time (SLA :153). No holiday calendar
   **[proposal]**: none exists; finance may add one (open question 7).
+- **Build day**: 0043's `PAYOUT_BUILD_DAY` [21] **[proposal of 0043]**, the first day the monthly
+  batch for M may be built.
+- **Creator cash request**: an `adjustment_requests` row with `target = 'creator_cash'` (req. 8).
+  Its approval is the only way this intent changes what a creator is owed.
 
 ## Requirements
 
 ### Disputes
 1. New table `creator_disputes` (data shape in Design). One row per dispute. Its `status` is one of
    `open`, `no_change`, `corrected`. Only `open` changes; `no_change` and `corrected` are final.
-2. `POST /api/v1/admin/creator-disputes` (`bp.adjust`) records a dispute. Body: `user_id` (the
-   creator, same bounds as an adjustment's `user_id`), `period_month` (`YYYY-MM`), `channel`
-   (`whatsapp`, `messenger`, `in_app`, `email`, `other` **[proposal]**: Spec :316 names WhatsApp and
-   Messenger "to confirm"), `received_at` (UTC ISO-8601 with offset: when the creator's message
-   arrived), `summary` (the creator's claim, 5 to [1,000] characters after trimming
-   **[proposal]**: same minimum as a reason, a cap so a chat log is not pasted in), `claimed_lak`
-   (optional integer ≥ 0: the amount the creator says is right). Answer 201 with the dispute.
+2. `POST /api/v1/admin/creator-disputes` records a dispute (`bp.adjust` **[proposal]**: open
+   question 4). Body: `user_id` (the creator, same bounds as an adjustment's `user_id`,
+   `internal/adjust/adjust.go:141`), `period_month` (`YYYY-MM`), `channel` (`whatsapp`,
+   `messenger`, `in_app`, `email`, `other` **[proposal]**: Spec :316 names WhatsApp and Messenger
+   "to confirm"), `received_at` (UTC ISO-8601 with offset: when the creator's message arrived),
+   `summary` (the creator's claim, 5 to [1,000] characters after trimming **[proposal]**: same
+   minimum as a reason, a cap so a chat log is not pasted in), `claimed_lak` (optional integer ≥
+   0: the amount the creator says is right). Answer 201 with the dispute.
    - 422 `VALIDATION_ERROR`: a field out of bounds; `period_month` is not before the current Lao
      month; `received_at` is in the future or before the first day of M+1 (a month cannot be
      disputed before it ends).
@@ -33,82 +44,126 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
      valid dispute.
 3. Each dispute shows, computed and never stored:
    - `late`: true when the Lao date of `received_at` is after the 20th of M+1 (Spec :246).
-   - `first_answer_due`: 18:00 on the first working day after the Lao date of `received_at` (SLA
-     :167, [1 working day]).
-   - `resolve_due`: 00:00 on the 25th of M+1, before the payment day (SLA :167); for a `late`
+   - `first_answer_due`: 18:00 on the first working day after the Lao date of `received_at`
+     **[proposal]**: our reading of "[1 working day]" (SLA :167).
+   - `resolve_due`: 00:00 on the 25th of M+1, before the payment day (SLA :167). For a `late`
      dispute, 00:00 on the 25th of the month after the Lao month of `received_at` **[proposal]**:
      the next payment it can still reach.
    - `first_answer_at`: `answered_at`, or `resolved_at` when no answer was marked (closing a
      dispute answers it).
    - `overdue`: `first_answer_due` passed with no `first_answer_at`, or `resolve_due` passed while
      `open`.
-   - `pay_by` (only when `corrected`): for an on-time dispute, the later of the end of the 25th of
-     M+1 and 18:00 on the second working day after the correction's approval (SLA :266, late
-     payment within [2 working days]); for a `late` one, the end of the 25th of the month after
-     the approval's Lao month (next regular batch, open question 5).
-4. `POST /api/v1/admin/creator-disputes/{id}/answered` (`bp.adjust`) records the first answer:
-   `answered_by` = caller, `answered_at` = now. Calling it again returns the dispute unchanged. 409
-   `DISPUTE_CLOSED` when the dispute is not `open`.
-5. `POST /api/v1/admin/creator-disputes/{id}/no-change` (`bp.adjust`, body `reason`, 5+
-   characters) closes it as `no_change`. 409 `DISPUTE_CLOSED` when not `open`; 409
+   - `pay_by` (only when `corrected`; A = the Lao date of the correction's approval)
+     **[proposal]**: the spec gives only "by the [25th]" (Spec :247) and the late-payment remedy
+     (SLA :266).
+     - On-time dispute, A before the build day of M+1: the end of the 25th of M+1 (the monthly
+       batch).
+     - On-time dispute, A on or after the build day of M+1: the later of the end of the 25th of
+       M+1 and 18:00 on the second working day after A (an extra batch, SLA :266 "within [2
+       working days]").
+     - `late` dispute: the end of the 25th of A's month if A is before that month's build day,
+       otherwise the end of the 25th of the next month (the next regular batch).
+     - `pay_by` is a target. 0043's rules still decide whether the creator gets a line (minimum,
+       holds, `payout_ready`); the [100,000 LAK] minimum is waived only for a creator who already
+       has a `payout` row in a batch for M (0043 req. 3.6(c)).
+4. `POST /api/v1/admin/creator-disputes/{id}/answered` (`bp.adjust` **[proposal]**) records the
+   first answer: `answered_by` = caller, `answered_at` = now. Calling it again returns the dispute
+   unchanged. 409 `DISPUTE_CLOSED` when the dispute is not `open`.
+5. `POST /api/v1/admin/creator-disputes/{id}/no-change` (`bp.adjust` **[proposal]**, body
+   `reason`, 5+ characters) closes it as `no_change`. 409 `DISPUTE_CLOSED` when not `open`; 409
    `CORRECTION_PENDING` while its linked request is `pending`.
-6. `GET /api/v1/admin/creator-disputes` (`bp.read`): filters `status`, `period_month`, `user_id`,
-   `overdue=true`; newest `received_at` first; `limit` as the adjustments list (50, max 200).
-   `GET /api/v1/admin/creator-disputes/{id}` (`bp.read`) adds the creator's statement for M (req.
-   14) and the linked request.
+6. `GET /api/v1/admin/creator-disputes` (`bp.read` **[proposal]**): filters `status`,
+   `period_month`, `user_id`, `overdue=true`; newest `received_at` first; `limit` as the
+   adjustments list (50, max 200, `adjust.go:57-58`). `GET /api/v1/admin/creator-disputes/{id}`
+   (`bp.read`) adds the creator's statement for M (req. 15) and the linked request.
 7. Audit (same transaction, `subject_type` `creator_dispute`): `creator_dispute.opened`,
    `creator_dispute.answered`, `creator_dispute.no_change`, `creator_dispute.corrected`, with
    before and after.
 
-### Creator cash requests (the correction flow; intent 0043 uses it for `fraud_deduction`)
+### Creator cash requests (disputes, fraud found later, budget holds)
 8. `adjustment_requests` gains a `target`: `wallet` (every row today, points) or `creator_cash`
-   (LAK). A `creator_cash` request has a `creator_kind`, `adjustment` or `fraud_deduction`, and its
-   `amount` is integer LAK. Spec §6 :308: each manual change to `creator_earnings` is an
-   `adjustment_requests` row.
+   (LAK). Spec §6 :308: each manual change to `creator_earnings` is an `adjustment_requests` row.
+   A `creator_cash` request has one `creator_kind`:
+
+   | `creator_kind` | Used by | `amount` | Approval writes | `creator_earnings` key |
+   |---|---|---|---|---|
+   | `adjustment` | disputes (this intent), other corrections | ≠ 0 | one `adjustment` row | `adjustment:<request id>` |
+   | `fraud_deduction` | fraud found later (0043) | < 0 (00014:232) | one `fraud_deduction` row | `fraud_deduction:<request id>` |
+   | `hold_release` | budget hold (0042) | the hold's `amount_lak` | one `hold_release` row (kind from 0042's migration) | `hold_release:<hold_id>` |
+   | `cancel_hold` | budget hold (0042) | the hold's `amount_lak` (shown, never paid) | **no money row** | none |
+
+   `hold_id` (FK to 0042's `creator_budget_holds.id`) is set exactly for `hold_release` and
+   `cancel_hold`. 0042 keeps no decision table: an approved request with that `hold_id` is the
+   hold's decision, and a hold is open while none exists.
 9. `POST /api/v1/admin/adjustments` (`bp.adjust`, unchanged for wallet requests) accepts `target:
-   "creator_cash"`, `creator_kind`, and optional `dispute_id`. Rules for `creator_cash`:
+   "creator_cash"`, `creator_kind`, and either `dispute_id` (only with `adjustment`) or `hold_id`
+   (required with `hold_release` and `cancel_hold`). Rules for `creator_cash`:
    - `needs_approval` is always true, whatever the amount (Spec :308, A :451). Nothing applies at
      once.
-   - `amount` ≠ 0 and within ±[2,000,000] LAK **[proposal]**: the cap per creator per month (Spec A
-     :426); one correction never exceeds a month's legal maximum. `fraud_deduction` needs `amount` <
-     0 (00014:232).
-   - It is left out of the [1,000]-point threshold sums (points and LAK never mix; Spec B.3 :510).
-   - With `dispute_id`: the dispute must be `open`, have the same `user_id`, have no linked
-     `pending` request (409 `DISPUTE_CLOSED`, 422 `VALIDATION_ERROR`, 409 `CORRECTION_PENDING`),
-     and `creator_kind` must be `adjustment`. The request and the link
-     (`creator_disputes.adjustment_request_id`) are written in one transaction.
-   - The `reason` is shown to the creator (Spec :308: "the user's History shows the reason only").
-     The dashboard says so next to the field.
+   - `Request` branches on target. The ±1,000,000-point cap (`adjust.go:145-146`) applies to
+     `wallet` only. A `creator_cash` `amount` is ≠ 0 and within ±[2,000,000] LAK **[proposal]**:
+     the cap per creator per month (Spec A :426); one correction never exceeds a month's legal
+     maximum.
+   - It is left out of the [1,000]-point threshold sums: the query `AdjustTotals`
+     (`db/queries/adjust.sql:38-44`) counts only `target = 'wallet'` (points and LAK never mix;
+     Spec B.3 :510).
+   - With `dispute_id`: the dispute must be `open`, have the same `user_id`, and have no linked
+     `pending` request (409 `DISPUTE_CLOSED`, 422 `VALIDATION_ERROR`, 409 `CORRECTION_PENDING`).
+     The request and the link (`creator_disputes.adjustment_request_id`) are written in one
+     transaction.
+   - With `hold_id`: the hold must exist for the same `user_id` (422 `VALIDATION_ERROR`), have no
+     `approved` request (409 `HOLD_DECIDED`) and no `pending` one (409 `HOLD_PENDING`). The server
+     sets `amount` to the hold's `amount_lak`; a body `amount` that differs is 422. The whole hold
+     is decided, never part of it (0042).
+   - The `reason` of `adjustment`, `fraud_deduction` and `hold_release` is shown to the creator
+     (Spec :308: "the user's History shows the reason only"). The dashboard says so next to the
+     field.
 10. Approve (`POST /api/v1/admin/adjustments/{id}/approve`, `bp.approve`, step-up) keeps every
-    existing rule: 403 `SAME_APPROVER`, 403 `SELF_ADJUSTMENT` (intent 0029), 409
-    `ALREADY_DECIDED`, 409 `ADJUSTMENT_EXPIRED` after [72 h] (intent 0022). For `creator_cash`, one
-    transaction:
-    1. locks the request and, if one links to it, the dispute;
-    2. inserts the `creator_earnings` row: `kind` = `creator_kind`, `amount_lak` = `amount`,
-       `idempotency_key` `<creator_kind>:<request id>`, `approval_id` = request id, `reason` = the
-       request's reason, `created_by` = the approver;
-    3. stores the request `approved` with `creator_entry_id`;
-    4. stores the linked dispute `corrected` (`resolved_by` = approver, `resolved_at` = now,
+    existing rule: 403 `SAME_APPROVER`, 403 `SELF_ADJUSTMENT` (intent 0029; it compares the
+    approver with `user_id`, the creator), 409 `ALREADY_DECIDED`, 409 `ADJUSTMENT_EXPIRED` after
+    [72 h] (intent 0022). `approve` branches on target: `wallet` posts the ledger entry as today
+    (`adjust.go:330-347`); `creator_cash` runs one transaction in this lock order (0b lock order,
+    `creators` row first):
+    1. read the request's `user_id`; `EnsureCreator` and `LockCreator` (`FOR UPDATE`) on 0041's
+       `creators` row;
+    2. lock the request (`FOR UPDATE`) and run the existing checks (expired, decided, same
+       person);
+    3. lock the linked dispute, if any;
+    4. unless `cancel_hold`: insert the `creator_earnings` row through `creatorcash/pgrepo`'s
+       insert (0042): `kind` = `creator_kind`, `amount_lak` = `amount`, key as in req. 8,
+       `approval_id` = request id, `reason` = the request's reason, `created_by` = the approver;
+    5. store the request `approved`, with `creator_entry_id` (NULL for `cancel_hold`);
+    6. store the linked dispute `corrected` (`resolved_by` = approver, `resolved_at` = now,
        `resolution_reason` = the request's reason);
-    5. writes the audit rows (`adjustment.approved`, `creator_dispute.corrected`).
-    A unique violation on `idempotency_key` means already applied: return the stored request.
-11. Reject, withdraw and expiry are unchanged. They write nothing to the dispute. A dispute whose
-    linked request is no longer `pending` and not `approved` is `open` again for a new decision; the
-    dispute shows the linked request's status, so the two never disagree. Expiry is lazy today
-    (`internal/adjust/adjust.go:222-249`), so every dispute read and the `CORRECTION_PENDING` check
-    expire stale requests first, as the adjustments list does.
+    7. write the audit rows (`adjustment.approved`, `creator_dispute.corrected`).
+
+    A retried approve finds the request `approved` and returns it (`adjust.go:287-289`). A unique
+    violation on the `creator_earnings` key while the request is still `pending` means a row
+    someone else wrote: answer 500, log it as a money bug, write nothing.
+11. Reject, withdraw and expiry are unchanged and take no `creators` lock (they change nothing
+    owed). They write nothing to the dispute or the hold. A dispute or hold whose request is no
+    longer `pending` and not `approved` is open again for a new decision; the dispute shows the
+    linked request's status, so the two never disagree. Expiry is lazy today
+    (`internal/adjust/adjust.go:222-249`), so every dispute read and the `CORRECTION_PENDING`,
+    `HOLD_PENDING` checks expire stale requests first, as the adjustments list does.
 12. `GET /api/v1/admin/adjustments` gains a `target` filter and returns `target`, `creator_kind`,
-    `creator_entry_id`. `GET /api/v1/admin/me` `settings` gains `creator_max_amount_lak`.
+    `hold_id`, `creator_entry_id`. `GET /api/v1/admin/me` `settings` gains
+    `creator_max_amount_lak`.
+13. **Who creates owed cash** **[proposal]**: approving a creator cash request needs `bp.approve`
+    and step-up, not 0043's `bp.payout`. The payout batch approval (0043: `bp.payout` +
+    `bp.approve` + step-up) is the second gate before money leaves. Finance decides (open
+    question 10).
 
 ### Payment (intent 0043)
-13. A dispute never holds a payment (intent outcome 5, open question 3). The payout batch (intent
-    0043) pays what the creator's `creator_earnings` rows add up to when it is built, so a
-    correction approved before then is in it. Intent 0043 allows more batches for the same month and
-    waives the [100,000 LAK] minimum for a creator already paid in a batch for that month. Its build
-    screen shows the count of `open` disputes for M, read-only, as a warning.
+14. **No dispute holds a payment** **[proposal]**: open question 3's default; the spec does not say.
+    The payout batch (0043) pays what the creator's `creator_earnings` rows add up to when it is
+    built, so a correction approved before then is in it. A correction approved after the monthly
+    batch for M is paid in an extra batch for M, which 0043 allows on any day after M is closed
+    (the late-payment promise of `pay_by` depends on it). 0043's build screen shows the count of
+    `open` disputes for M, read-only, as a warning.
 
 ### Dashboard
-14. **Creator disputes** page (`bp.read` to see; buttons by permission):
+15. **Creator disputes** page (`bp.read` to see; buttons by permission):
     - List: creator, month, channel, received, `late`, first answer due, resolve due, status,
       overdue marked, sorted by the nearer due time. Filters as req. 6.
     - **Record dispute** form (req. 2), month preset to the last closed month.
@@ -119,11 +174,14 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
       **No change** (reason dialog), **Propose correction** (amount in LAK, signed, and a reason the
       creator reads; files req. 9 with `dispute_id`).
     - Amounts in LAK with the LAK formatter, never as points (Spec :244).
-15. **Adjustments** page: creator cash requests appear with a "Creator cash (LAK)" label and a link
-    to their dispute; approve and reject work as today.
+16. **Adjustments** page: creator cash requests appear with a "Creator cash (LAK)" label, their
+    `creator_kind`, and a link to their dispute or hold; approve and reject work as today.
+17. **Budget holds** (0042's "Creator cash" screen, its holds list): **Release** and **Cancel**
+    (`bp.adjust`, reason dialog) file req. 9 with `hold_id`; the row shows the pending request and
+    its status. 0042 says these buttons belong to 0045.
 
 ## Design
-- **Migration** (number given at build time; intents 0041-0044 and 0046 also add migrations):
+- **Migration** (next free number at build time, after 0041's and 0042's; see Build order):
   - `creator_disputes`:
     - `id uuid PRIMARY KEY DEFAULT gen_random_uuid()`,
       `user_id text NOT NULL CHECK (user_id <> '')`,
@@ -143,74 +201,106 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
       resolution_reason IS NULL))`,
       `CHECK (status <> 'corrected' OR adjustment_request_id IS NOT NULL)`,
       `CHECK (resolution_reason IS NULL OR char_length(btrim(resolution_reason)) >= 5)`.
-    - `UNIQUE (user_id, period_month) WHERE status = 'open'` (partial unique index, req. 2);
-      index `(status, received_at DESC)`; unique index on `adjustment_request_id` where not null
-      (one request corrects one dispute).
+    - Partial unique index on `(user_id, period_month) WHERE status = 'open'` (req. 2); index
+      `(status, received_at DESC)`; unique index on `adjustment_request_id` where not null (one
+      request corrects one dispute).
     - Trigger: refuses DELETE, TRUNCATE, and any UPDATE of a row whose old `status` is not `open`
       (closed is final). Column grants (below) stop changes to the identity columns.
-  - `adjustment_requests` (00007, 00017 stay as they are):
+  - `adjustment_requests` (00007 and 00017 stay as they are):
     - `ADD target text NOT NULL DEFAULT 'wallet' CHECK (target IN ('wallet', 'creator_cash'))`,
-      `ADD creator_kind text NULL CHECK (creator_kind IN ('adjustment', 'fraud_deduction'))`,
-      `ADD creator_entry_id bigint NULL REFERENCES creator_earnings (id)`.
+      `ADD creator_kind text NULL CHECK (creator_kind IN ('adjustment', 'fraud_deduction',
+      'hold_release', 'cancel_hold'))`, `ADD hold_id bigint NULL REFERENCES creator_budget_holds
+      (id)`, `ADD creator_entry_id bigint NULL REFERENCES creator_earnings (id)`.
     - `CHECK ((target = 'creator_cash') = (creator_kind IS NOT NULL))`,
       `CHECK (target = 'wallet' OR needs_approval)`,
-      `CHECK (creator_kind IS DISTINCT FROM 'fraud_deduction' OR amount < 0)`.
-    - `adjustment_entry` redefined: `(status = 'approved') = (entry_id IS NOT NULL OR
-      creator_entry_id IS NOT NULL)`, `entry_id IS NULL OR target = 'wallet'`,
+      `CHECK (creator_kind IS DISTINCT FROM 'fraud_deduction' OR amount < 0)`,
+      `CHECK (COALESCE(creator_kind IN ('hold_release', 'cancel_hold'), false) = (hold_id IS NOT
+      NULL))`,
+      `CHECK (creator_kind NOT IN ('hold_release', 'cancel_hold') OR amount > 0)`.
+    - `adjustment_entry` (00007:21) redefined. Approved means an entry, except an approved
+      `cancel_hold`, which has none:
+      `(status = 'approved' AND creator_kind IS DISTINCT FROM 'cancel_hold') =
+      (entry_id IS NOT NULL OR creator_entry_id IS NOT NULL)`,
+      `entry_id IS NULL OR target = 'wallet'`,
       `creator_entry_id IS NULL OR target = 'creator_cash'`.
-- **Grants** (`db/roles.sql`): `points_admin` SELECT, INSERT on `creator_disputes`, UPDATE
-  (`answered_by`, `answered_at`, `status`, `adjustment_request_id`, `resolved_by`, `resolved_at`,
-  `resolution_reason`); it already has SELECT, INSERT on `creator_earnings` (`db/roles.sql:146`)
-  and its grants on `adjustment_requests`. No grant to `points_app`.
-- **Queries**: `db/queries/adjust.sql` threshold sums (`Totals`) count only `target = 'wallet'`;
-  new queries for disputes in the creator module's query file (intent 0042), `make sqlc`.
-- **Code** (module first, AGENTS.md):
-  - The creator cash module from intent 0042 owns disputes: pure rules (deadlines from
-    `received_at` and M, the working-day clock, `late`, `pay_by`, state checks), `handler/` for the
-    routes, `pgrepo/` for the table and the row insert.
-  - `internal/adjust`: a request has a target. Approve picks the apply step by target: the ledger
-    for `wallet` (today), the creator cash module for `creator_cash`. `adjust/pgrepo` owns the
-    transaction, as it does for the ledger today.
-  - `internal/arch_test.go`: add the edge adjust → creator module.
+    - Unique index on `hold_id WHERE status IN ('pending', 'approved')`: a hold has at most one
+      live request and is decided once (0042 relies on it).
+  - View `v_creator_cash_unapproved` **[proposal]**, owner's rights like `v_admin_entries`
+    (00018:1-3): every `creator_earnings` row of kind `adjustment`, `fraud_deduction` or
+    `hold_release` with no `adjustment_requests` row where `target = 'creator_cash'`, `status =
+    'approved'`, `creator_entry_id` = the row's id, `id::text` = its `approval_id`, the same
+    `user_id`, `creator_kind` and `amount`, and `decided_by <> requested_by`.
+- **Grants** (`db/roles.sql`):
+  - `points_admin`: SELECT, INSERT on `creator_disputes`, UPDATE (`answered_by`, `answered_at`,
+    `status`, `adjustment_request_id`, `resolved_by`, `resolved_at`, `resolution_reason`). It
+    already has SELECT, INSERT on `creator_earnings` (`db/roles.sql:146`) and its grants on
+    `adjustment_requests`; SELECT on `creator_budget_holds` (0042). The `creators` lock needs
+    INSERT (`EnsureCreator`) and UPDATE (`updated_at`) on `creators`, granted in 0041's migration
+    (0b resolution M3).
+  - `points_app`: SELECT on `v_creator_cash_unapproved` only (it never reads
+    `adjustment_requests`, `db/roles.sql:28-29`).
+- **Queries**: `db/queries/adjust.sql`: `AdjustTotals` adds `AND target = 'wallet'`; the insert
+  and decide queries take the new columns; the dispute queries go in the same file (sqlc package
+  `adjustdb`); `make sqlc`.
+- **Code** (module first, AGENTS.md; 0b resolution M4):
+  - `internal/adjust` owns disputes and creator cash requests: pure rules (deadlines from
+    `received_at` and M, the working-day clock, `late`, `pay_by`, state checks, the request
+    checks of req. 9) with table tests; `handler/` for the dispute routes; `pgrepo/` for the
+    table and the transaction.
+  - On approval of a `creator_cash` request, `adjust/pgrepo` locks the `creators` row through
+    0041's `LockCreator` and writes the money row through `internal/creatorcash/pgrepo` (0042), as
+    it uses `ledger/pgrepo.WithTx` for points today.
+  - `internal/arch_test.go`: add the edges `adjust → creatorcash` and `adjust → creator` (the
+    lock; 0041's module, which writes no money).
   - `internal/server/staff/router.go`: mount the dispute routes behind `Need` (no step-up on
     dispute routes; step-up stays on approve and reject).
+  - `cmd/reconcile`: exits 1 when `v_creator_cash_unapproved` has a row **[proposal]** (exit 1 =
+    money bug, the existing meaning).
 - **Contract**: `contracts/http/admin.openapi.json` adds the dispute paths, the `CreatorDispute`
-  schema, the new error codes and the request fields; `make openapi`.
+  schema, the new error codes (`DISPUTE_OPEN`, `DISPUTE_CLOSED`, `CORRECTION_PENDING`,
+  `HOLD_DECIDED`, `HOLD_PENDING`) and the request fields; `make openapi`.
 - **Events**: none. The backend sends nothing new.
-- **Kill switches**: none new **[proposal]**: a dispute and a correction pay nothing by themselves;
-  money leaves only through a payout batch, which `payout.all` stops (intent 0043).
-- **Monitor**: no new rule **[proposal]** (T38: no alert ships without a playbook). Overdue disputes
-  show on the dashboard.
+- **Kill switches**: none new **[proposal]**: a dispute and a creator cash request pay nothing by
+  themselves; money leaves only through a payout batch, which `payout.all` stops (0043).
+- **Monitor**: no new rule **[proposal]** (T38: no alert ships without a playbook). Overdue
+  disputes show on the dashboard; unapproved rows fail the nightly reconcile.
 
 ## Money and security check
 - **Append-only.** `creator_earnings` keeps its triggers (00014:285-291). A correction is a new
-  `adjustment` row; a closed month's rows never change. A closed dispute cannot change (trigger).
-- **Never below 0.** Applies to point wallets, not creator cash. A negative correction can leave the
-  creator owing; the batch pays only a positive amount owed, and the rest is taken from future
-  earnings as for fraud (Spec :250). See Areas of concern.
-- **Unique key.** `adjustment:<request id>` and `fraud_deduction:<request id>` (00014 CHECK `LIKE
-  kind || ':%'` holds). A retried approve returns the stored request. The partial unique index stops
-  a second open dispute for the same creator and month.
-- **One transaction.** Request decision, `creator_earnings` row, dispute status and audit rows
-  commit together (req. 10).
+  row; a closed month's rows never change. A closed dispute cannot change (trigger). 0042's holds
+  are never updated; the approved request is the decision.
+- **Never below 0.** Applies to point wallets, not creator cash. Every write of owed cash here
+  takes the `creators` row lock first, as 0041, 0043 and 0046 do, so 0046's "cash never below 0"
+  check and 0043's Owed(M) never race a correction. A negative correction can leave the creator
+  owing; the batch pays only a positive amount owed, and the rest is taken from future earnings as
+  for fraud (Spec :250).
+- **Unique key.** `adjustment:<request id>`, `fraud_deduction:<request id>`,
+  `hold_release:<hold_id>` (00014 CHECK `LIKE kind || ':%'` holds). A retried approve returns the
+  stored request; a collision while pending is a money bug (req. 10). The `hold_id` index decides
+  a hold once; the partial unique index stops a second open dispute for the same creator and month.
+- **One transaction.** `creators` lock, request decision, `creator_earnings` row, dispute status
+  and audit rows commit together (req. 10).
 - **Integers.** `amount` (int4 holds ±2,000,000), `amount_lak` and `claimed_lak` are integers.
 - **Lao day.** Every deadline is computed on the Lao date (Terms); stored times are UTC.
 - **Second person.** `needs_approval` is true for every creator cash request (CHECK), and the
   existing `adjustment_second_person` CHECK refuses a decision by the requester. The approver is
   never the creator (`SELF_ADJUSTMENT`). Approving needs step-up (Spec §6 :310).
-- **Who can do what.** `bp.adjust`: record, answer, close with no change, propose a correction.
-  `bp.approve`: approve or reject. `bp.read`: see. Per-user staff rate limits apply (intent 0021).
-  Every action is in `audit_log` with the actor.
+- **Who can do what** **[proposal]** (open question 4): `bp.adjust` records, answers, closes with
+  no change, and requests a correction, release or cancel. `bp.approve` approves or rejects.
+  `bp.read` sees. Per-user staff rate limits apply (intent 0021). Every action is in `audit_log`
+  with the actor.
 - **Personal data.** `summary` holds the claim only, never bank or ID numbers (dashboard hint). The
-  creator's bank account is intent 0043's.
+  creator's bank account is 0043's.
 
 ## Areas of concern
-- **`points_app` can insert any `creator_earnings` kind** (`db/roles.sql:139`), so an `adjustment`
-  row could appear without an approved request. The CHECK only needs a non-empty `approval_id`.
-  Proposal: a nightly check in `cmd/reconcile` that every `adjustment` and `fraud_deduction` row
-  has an approved `creator_cash` request whose `creator_entry_id` is that row (exit 1 = money bug),
-  or a trigger limiting `points_app` to `post_day` and `month_close`. Owner: tech lead (with intent
-  0042, which writes `post_day`).
+- **`points_app` can insert any `creator_earnings` kind** (`db/roles.sql:139`). The CHECK needs
+  only a non-empty `approval_id` (00014:257), so `points_app` (the public API, `cmd/monitor`,
+  `cmd/reconcile`, `cmd/import-wallets`) could write `adjustment`, `fraud_deduction` or
+  `hold_release` without an approved request. Proposal: the reconcile view above. A stronger
+  option for the tech lead: an allow-list for `points_app` (trigger on `current_user`, or RLS
+  `WITH CHECK`) of `post_day`, `month_close` (0042), `migration` (`cmd/import-wallets`, which runs
+  as the runtime role, `cmd/import-wallets/main.go:5`) and `to_points` (0046). 0043's
+  `payout_without_batch` view covers `payout`. Owner: tech lead.
 - **A correction is dated when approved**, not in the disputed month: `period_month` is allowed only
   on `month_close` rows (00014:246-248). The link to M is the dispute. Monthly totals by
   `created_at` (D.9c) count it in the month of approval. Owner: finance.
@@ -219,7 +309,7 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
 - **Founding Creator top-up** (intent 0044, kind `guarantee_topup`) is never recomputed. When a
   correction raises M's view cash by d for a creator with a top-up t for M, staff enter d − min(d,
   t) by hand: the raise less the part of the top-up it makes unnecessary. The detail shows both
-  rows. Owner: finance.
+  rows. A `hold_release` for a topped-up month is netted by 0044's rule. Owner: finance.
 - **Staff-entered `received_at`** is trusted: it sets `late` and the deadlines. The audit row keeps
   both `received_at` and `opened_at`. Owner: product owner.
 - **SLA numbers are not yet promises** (SLA §2: measured 30 days, met 2 months, remedy agreed, in
@@ -231,9 +321,13 @@ as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in th
 2. Record disputes in points. Default: yes, `creator_disputes`. Product owner, tech lead.
 3. Hold the payment. Default: no. Product owner, finance.
 4. Permissions. Default: reuse `bp.adjust`, `bp.approve`, `bp.read`. Product owner.
-5. Dispute after the 20th. Default: recorded as late, next regular batch. Product owner.
-6. Correction after the 25th batch. Default: extra batch within [2 working days]. Finance.
+5. Dispute after the 20th. Default: recorded as late, paid in the next regular batch. Product
+   owner.
+6. Correction after the monthly batch. Default: extra batch, `pay_by` as req. 3; the minimum is
+   waived only when the creator was already paid for M (0043). Finance.
 7. Working day and holidays. Default: Monday to Friday, 08:00-18:00, no holidays. Finance, product
    owner.
 8. Size and sign of a correction. Default: either sign, ±[2,000,000] LAK. Finance.
 9. Extend `adjustment_requests` or a new table. Default: extend. Tech lead.
+10. Approving creator cash with `bp.approve` alone. Default: yes, the batch approval is the second
+    gate; alternative: also require `bp.payout`. Finance.

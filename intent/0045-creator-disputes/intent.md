@@ -35,16 +35,16 @@ wrong amount, and this service has nothing for either:
    batch (intent 0043), or what happens to a dispute that arrives after the 20th or is accepted
    after the 25th.
 
-Who is affected: every creator paid from 0b (Phase 0b, launch 17-23 Dec 2026), the staff who answer
-them, finance who pay, and the second approver.
+Who is affected: every creator paid from Phase 0b (intent 0041's `CREATOR_LAUNCH_DAY`, planned
+2026-12-17), the staff who answer them, finance who pay, and the second approver.
 
 ## Proposed outcome
 1. A creator with a question about a monthly statement contacts TripBuddy through the human contact
    the app links to (Spec :316). Staff record the dispute in the points dashboard the same day:
    creator, statement month, channel, when the message arrived, what the creator claims.
-2. The dashboard lists disputes with two due times: first answer (by the end of the next working
-   day) and resolved (before the 25th payment). Overdue ones are marked. Staff mark the first
-   answer when they send it.
+2. The dashboard lists disputes with two due times: first answer (by 18:00 on the next working day
+   **[proposal]**, our reading of "[1 working day]") and resolved (before the 25th payment).
+   Overdue ones are marked. Staff mark the first answer when they send it.
 3. A dispute ends one of two ways.
    - **No change.** Staff record why, and the creator is told.
    - **Corrected.** Staff file a creator cash correction (amount in LAK, a reason the creator will
@@ -53,23 +53,31 @@ them, finance who pay, and the second approver.
      withdrawn or expired correction leaves the dispute open for a new decision.
 4. The correction flow is the existing staff adjustment flow (`adjustment_requests`), extended to
    creator cash as Spec §6 :308 says: always a second person, 72 h expiry, withdraw, the same
-   step-up and self-adjustment rules. Intent 0043 uses the same flow for `fraud_deduction` rows.
-5. **An open dispute does not hold the payment.** The 25th batch pays what the creator's rows add up
-   to when finance builds it. A correction approved before the batch is built is in it. A correction
-   for an on-time dispute approved after that month's batch was built is paid in an extra batch
-   within [2 working days] of its approval (SLA :266), which intent 0043 allows.
-6. A dispute that arrives after the 20th is still recorded, marked late, and decided the same way.
-   Its correction is paid in the next regular batch.
+   step-up and self-adjustment rules. The same **creator cash request** serves intent 0043
+   (`fraud_deduction` for fraud found later) and intent 0042 (release or cancel a budget hold: a
+   release writes a `hold_release` row, a cancel writes no money). Every approval locks the
+   creator's `creators` row (intent 0041) before it writes, as every other writer of owed cash does.
+5. **An open dispute does not hold the payment** **[proposal]** (open question 3). The 25th batch
+   pays what the creator's rows add up to when finance builds it. A correction approved before the
+   batch is built is in it. A correction for an on-time dispute approved after that month's batch
+   was built is paid in an extra batch within [2 working days] of its approval (SLA :266)
+   **[proposal]**, which intent 0043 allows on any day after the month is closed.
+6. A dispute that arrives after the 20th is still recorded, marked late, and decided the same way
+   **[proposal]**. Its correction is paid in the next regular batch: the coming 25th if it is
+   approved before that month's build day, otherwise the 25th after.
 
 ## Affected users and systems
 - Creators: get a dated answer and a correction they can see. The reason on the correction is shown
   to them (Spec §6 :308: "the user's History shows the reason only").
-- Staff with `bp.adjust` (record, answer, decide) and `bp.approve` (approve the correction): points
-  dashboard (`web/`), new dispute screens, creator cash requests in the adjustments screen.
-- Finance: payout batches (intent 0043) include approved corrections; the build screen shows how
-  many disputes are still open for that month.
-- This service: a new `creator_disputes` table and staff routes, `adjustment_requests` extended to
-  creator cash (new migration), the creator cash module (intent 0042) writes the row.
+- Staff with `bp.adjust` (record, answer, decide, request a correction or a hold decision) and
+  `bp.approve` (approve): points dashboard (`web/`), new dispute screens, creator cash requests in
+  the adjustments screen, Release and Cancel on intent 0042's budget holds list.
+- Finance: payout batches (intent 0043) include approved corrections and hold releases; the build
+  screen shows how many disputes are still open for that month.
+- This service: a new `creator_disputes` table and staff routes in `internal/adjust`,
+  `adjustment_requests` extended to creator cash (new migration). On approval `adjust` writes the
+  row through `internal/creatorcash` (intent 0042) after locking the `creators` row of
+  `internal/creator` (intent 0041).
 - tripbuddy-backend and app: link the human contact on the creator statement screen, with the
   dispute deadline. No new event or API in this intent.
 - Identity: nothing new if the existing permissions are reused (open question 4).
@@ -82,8 +90,10 @@ them, finance who pay, and the second approver.
   whatever the size. Decisions #16 (threshold; "payout batches always") is still open.
 - A new table or column needs a new migration; 00014 and 00007 are never edited.
 - Money change: tech-lead review (AGENTS.md). Payment rules: finance.
-- Depends on intent 0042 (the creator cash module and the `post_day` rows that make a statement)
-  and intent 0043 (batches, the extra batch, the open-dispute count on the build screen).
+- Build order for the six 0b intents: 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each takes the next
+  free migration number at build time and renumbers on rebase. This one needs 0041's `creators`
+  table and grants and 0042's `creator_budget_holds`, `hold_release` kind and `creatorcash` module;
+  intent 0043 needs this one (batches, the extra batch, the open-dispute count).
 
 ## Out of scope
 - An in-app dispute form or a dispute event from the backend (open question 1 gives the data shape
@@ -110,14 +120,16 @@ Each has a proposed default; the code follows the default unless the owner decid
 3. **Does an open dispute hold the creator's payment?** Default: no (outcome 5); the creator gets
    the amount nobody disputes on time. Alternative: hold the creator's whole line until resolved.
    Decides: product owner, finance.
-4. **Permissions.** Default: record, answer and decide need `bp.adjust`; approve needs `bp.approve`
-   and step-up; read needs `bp.read`. No new permission. Alternative: `bp.dispute` for support staff
-   who may not move money. Decides: product owner (identity adds the grant if chosen).
+4. **Permissions.** Default: record, answer, decide and request need `bp.adjust`; approve needs
+   `bp.approve` and step-up; read needs `bp.read`. No new permission. Alternative: `bp.dispute`
+   for support staff who may not move money. Decides: product owner (identity adds the grant if
+   chosen).
 5. **A dispute after the 20th.** Default: recorded, marked late, decided the same way, its
    correction paid in the next regular batch. Alternative: refused. Decides: product owner.
-6. **A correction approved after the 25th batch.** Default: on-time dispute, extra batch within
-   [2 working days] of approval, the [100,000 LAK] minimum not applied (intent 0043); late dispute,
-   next regular batch. Decides: finance.
+6. **A correction approved after the monthly batch.** Default: on-time dispute, extra batch within
+   [2 working days] of approval; the [100,000 LAK] minimum is waived only when the creator already
+   has a payout in a batch for that month (intent 0043), otherwise the usual carry-over applies;
+   late dispute, next regular batch. Decides: finance.
 7. **Working day.** Default: Monday to Friday, 08:00-18:00 Lao time (SLA :153), no holiday calendar
    until finance gives one. Decides: finance, product owner.
 8. **Size and sign of a correction.** Default: either sign, at most ±[2,000,000 LAK] per request
@@ -125,3 +137,7 @@ Each has a proposed default; the code follows the default unless the owner decid
    from future earnings as for fraud (Spec :250). Decides: finance.
 9. **Separate table for creator cash requests.** Default: extend `adjustment_requests` (Spec :308).
    Alternative: a new table like the issue log's approvals (intent 0030). Decides: tech lead.
+10. **Who may create owed cash.** Approving a creator cash request needs `bp.approve` and step-up;
+    intent 0043's batch approval needs `bp.payout` as well. Default: accept it, because the batch
+    approval is the second gate before money leaves. Alternative: require `bp.payout` on creator
+    cash approvals too. Decides: finance.
