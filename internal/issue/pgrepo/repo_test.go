@@ -490,8 +490,8 @@ func TestCampaignSummaryOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty, err := s.CampaignView(ctx, c.ID)
-	if err != nil || empty.PointsPerAction != 10 || empty.Summary.SponsorBalance != 1000 || empty.Summary.PaidPoints != 0 || len(empty.Summary.Refused) != 0 {
+	empty, err := s.Campaign(ctx, c.ID)
+	if err != nil || empty.PointsPerAction != 10 || empty.SponsorBalance != 1000 || empty.Summary.PaidPoints != 0 || len(empty.Summary.Refused) != 0 {
 		t.Fatalf("new campaign view = %+v %v", empty, err)
 	}
 	for i, u := range []string{"u1", "u1", "u2"} {
@@ -509,12 +509,54 @@ func TestCampaignSummaryOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	v, err := s.CampaignView(ctx, c.ID)
+	v, err := s.Campaign(ctx, c.ID)
 	if err != nil || v.Summary.PaidPoints != 30 || v.Summary.PaidUsers != 2 || v.Summary.Refused["daily_quota_reached"] != 2 ||
 		v.Summary.Refused["paused"] != 1 || len(v.Summary.Refused) != 2 {
 		t.Errorf("summary = %+v %v", v.Summary, err)
 	}
-	if _, err := s.CampaignView(ctx, "00000000-0000-4000-8000-000000000000"); code(err) != "NOT_FOUND" {
+	if _, err := s.Campaign(ctx, "00000000-0000-4000-8000-000000000000"); code(err) != "NOT_FOUND" {
 		t.Errorf("unknown campaign: %v", err)
+	}
+}
+
+// TestAccountSlicesOnPostgres: the account page's slices sum to its balance, an unknown account is
+// not found, and the campaign page lists the refund its end asked for (read as points_admin).
+func TestAccountSlicesOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	s, sp := service(), sponsor()
+	if _, err := s.Account(ctx, sp); code(err) != "NOT_FOUND" {
+		t.Fatalf("before the purchase: %v", err)
+	}
+	buy := request(t, s, issue.NewRequest{Kind: issue.KindIssue, AccountID: sp, Amount: 1000})
+	if _, err := s.Approve(ctx, buy.ID, "staff_b"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Account(ctx, sp)
+	if err != nil || a.Balance != 1000 || a.Kind != "sponsor" || len(a.Slices) != 16 {
+		t.Fatalf("account = %+v %v", a, err)
+	}
+	var sum int64
+	for _, b := range a.Slices {
+		sum += b
+	}
+	if sum != a.Balance {
+		t.Errorf("slices sum %d, balance %d", sum, a.Balance)
+	}
+	c, err := s.CreateCampaign(ctx, issue.NewCampaign{SponsorAccount: sp, Activity: "post", QuotaPerUserDay: 20, PointsPerAction: 10, StartsAt: at, EndsAt: at.Add(time.Hour), CreatedBy: "bd_a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, err := s.EndCampaign(ctx, c.ID, "bd_a", "campaign over")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Campaign(ctx, c.ID)
+	if err != nil || got.SponsorBalance != 1000 || len(got.Refunds) != 1 || got.Refunds[0].ID != end.Refunds[0].ID ||
+		len(got.RefundIDs) != 1 || got.Status != issue.CampaignEnded {
+		t.Fatalf("campaign = %+v %v", got, err)
+	}
+	if _, err := s.Campaign(ctx, "not-a-uuid"); code(err) != "NOT_FOUND" {
+		t.Errorf("malformed id: %v", err)
 	}
 }

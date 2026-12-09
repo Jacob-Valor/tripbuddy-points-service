@@ -59,19 +59,12 @@ type NewCampaign struct {
 	CreatedBy       string
 }
 
-// CampaignView is GET /campaigns/{id}: the campaign and what it has paid and refused (intent 0037).
-type CampaignView struct {
-	Campaign
-	Summary CampaignSummary `json:"summary"`
-}
-
 // CampaignSummary counts a campaign's decisions: points and users paid, refused actions per
-// outcome, and what its sponsor account holds now.
+// outcome (intent 0037).
 type CampaignSummary struct {
-	PaidPoints     int            `json:"paid_points"`
-	PaidUsers      int            `json:"paid_users"`
-	Refused        map[string]int `json:"refused"`
-	SponsorBalance int            `json:"sponsor_balance"`
+	PaidPoints int            `json:"paid_points"`
+	PaidUsers  int            `json:"paid_users"`
+	Refused    map[string]int `json:"refused"`
 }
 
 // Ended is what ending a campaign did: the campaign as stored and the refund requests it made,
@@ -79,6 +72,28 @@ type CampaignSummary struct {
 type Ended struct {
 	Campaign Campaign  `json:"campaign"`
 	Refunds  []Request `json:"refunds"`
+}
+
+// CampaignDetail is GET /campaigns/{id}: the campaign, what it has paid and refused (intent 0037),
+// what its sponsor account holds now and the refund requests ending it made (intent 0038), read in
+// one snapshot.
+type CampaignDetail struct {
+	Campaign
+	Summary        CampaignSummary `json:"summary"`
+	SponsorBalance int64           `json:"sponsor_balance"`
+	Refunds        []Request       `json:"refunds"`
+}
+
+// Campaign first expires stale requests, so a refund is never shown as still open.
+func (s *Service) Campaign(ctx context.Context, id string) (CampaignDetail, error) {
+	if err := s.expireStale(ctx); err != nil {
+		return CampaignDetail{}, err
+	}
+	c, ok, err := s.repo.Campaign(ctx, id)
+	if err == nil && !ok {
+		err = errNoCampaign
+	}
+	return c, err
 }
 
 // CampaignTx is the part of a transaction the campaigns need, next to Tx (one transaction for the
@@ -223,15 +238,6 @@ func RefundChunks(points int) []int {
 // Campaigns lists campaigns newest first, optionally of one status.
 func (s *Service) Campaigns(ctx context.Context, status string) ([]Campaign, error) {
 	return s.repo.Campaigns(ctx, status, MaxListLimit)
-}
-
-// CampaignView returns one campaign with its summary.
-func (s *Service) CampaignView(ctx context.Context, id string) (CampaignView, error) {
-	v, ok, err := s.repo.CampaignView(ctx, id)
-	if err == nil && !ok {
-		err = errNoCampaign
-	}
-	return v, err
 }
 
 func campaignEntry(c Campaign, actor, action, reason string, before *Campaign, at time.Time) audit.Entry {

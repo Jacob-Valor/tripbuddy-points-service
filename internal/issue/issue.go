@@ -100,6 +100,13 @@ type Account struct {
 	Balance int64  `json:"balance"`
 }
 
+// AccountDetail is an account with what each of its ledger.Slices slices holds; the slices sum to
+// Balance.
+type AccountDetail struct {
+	Account
+	Slices []int64 `json:"slices"`
+}
+
 // Tx is one database transaction: request rows, campaigns, audit rows and account balances commit
 // together.
 type Tx interface {
@@ -125,8 +132,10 @@ type Repo interface {
 	List(ctx context.Context, f Filter) ([]Request, error)
 	Accounts(ctx context.Context) ([]Account, error)
 	Campaigns(ctx context.Context, status string, limit int) ([]Campaign, error)
-	// CampaignView reads one campaign and its summary; ok is false when none has that id.
-	CampaignView(ctx context.Context, id string) (CampaignView, bool, error)
+	// Account is a budget or sponsor account; false when there is none with that id.
+	Account(ctx context.Context, id string) (AccountDetail, bool, error)
+	// Campaign is one campaign with its summary, sponsor's balance and refund requests; false when unknown.
+	Campaign(ctx context.Context, id string) (CampaignDetail, bool, error)
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 }
 
@@ -338,6 +347,21 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Request, error) {
 
 // Accounts lists every budget and sponsor account with the points it holds.
 func (s *Service) Accounts(ctx context.Context) ([]Account, error) { return s.repo.Accounts(ctx) }
+
+var errAccountNotFound = apperr.New(apperr.NotFound, "NOT_FOUND", "account not found")
+
+// Account is one budget or sponsor account with its slices. A malformed id is a validation error;
+// a well-formed one that is not a budget or sponsor account is not found.
+func (s *Service) Account(ctx context.Context, id string) (AccountDetail, error) {
+	if _, err := ledger.ParseAccount(id); err != nil {
+		return AccountDetail{}, apperr.Validation("account id is not an account key")
+	}
+	a, ok, err := s.repo.Account(ctx, id)
+	if err == nil && !ok {
+		err = errAccountNotFound
+	}
+	return a, err
+}
 
 func (s *Service) expireStale(ctx context.Context) error {
 	now := s.now().UTC()

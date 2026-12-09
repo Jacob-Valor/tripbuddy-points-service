@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,8 @@ type Issues interface {
 	CreateCampaign(ctx context.Context, n issue.NewCampaign) (issue.Campaign, error)
 	EndCampaign(ctx context.Context, id, actor, reason string) (issue.Ended, error)
 	Campaigns(ctx context.Context, status string) ([]issue.Campaign, error)
-	CampaignView(ctx context.Context, id string) (issue.CampaignView, error)
+	Account(ctx context.Context, id string) (issue.AccountDetail, error)
+	Campaign(ctx context.Context, id string) (issue.CampaignDetail, error)
 }
 
 type Staff struct {
@@ -159,16 +161,6 @@ func (h Staff) Campaigns(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccess(w, r, http.StatusOK, list, "Campaigns retrieved successfully")
 }
 
-// Campaign is one campaign with what it paid and refused (intent 0037).
-func (h Staff) Campaign(w http.ResponseWriter, r *http.Request) {
-	v, err := h.Issues.CampaignView(r.Context(), chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.Fail(w, r, h.Log, err)
-		return
-	}
-	httpx.WriteSuccess(w, r, http.StatusOK, v, "Campaign retrieved successfully")
-}
-
 type campaignBody struct {
 	SponsorAccount  string    `json:"sponsor_account"`
 	Activity        string    `json:"activity"`
@@ -205,4 +197,38 @@ func (h Staff) EndCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, e, "Campaign ended")
+}
+
+// Account reads one account; its id holds a colon, which clients send escaped (%3A). chi routes on
+// the raw path when there is one and then hands the parameter over still escaped: decode it once,
+// only then (a double-encoded %253A stays malformed).
+func (h Staff) Account(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if r.URL.RawPath != "" {
+		var err error
+		if id, err = url.PathUnescape(id); err != nil {
+			httpx.Fail(w, r, h.Log, apperr.Validation("account id is not an account key"))
+			return
+		}
+	}
+	a, err := h.Issues.Account(r.Context(), id)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, a, "Account retrieved successfully")
+}
+
+// Campaign is one campaign with what it paid and refused (intent 0037), its sponsor's balance and
+// the refund requests ending it made (intent 0038).
+func (h Staff) Campaign(w http.ResponseWriter, r *http.Request) {
+	c, err := h.Issues.Campaign(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	if c.Refunds == nil {
+		c.Refunds = []issue.Request{}
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, c, "Campaign retrieved successfully")
 }

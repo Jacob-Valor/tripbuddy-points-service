@@ -90,7 +90,16 @@ WHERE (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status))
 ORDER BY c.created_at DESC, c.id
 LIMIT sqlc.arg(row_limit)::int;
 
--- name: GetCampaign :one
+-- name: GetAccount :one
+SELECT a.id, a.kind, COALESCE(b.balance, 0)::bigint AS balance
+FROM point_accounts a LEFT JOIN account_balances b ON b.account_id = a.id
+WHERE a.id = $1 AND a.kind IN ('budget', 'sponsor');
+
+-- name: AccountSlices :many
+-- A read for the dashboard: no lock, the slices as last committed.
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice;
+
+-- name: CampaignByID :one
 SELECT c.*,
        ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
              WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
@@ -103,5 +112,7 @@ SELECT outcome, count(*)::int AS actions, count(DISTINCT user_id)::int AS users,
 FROM campaign_decisions WHERE campaign_id = $1
 GROUP BY outcome ORDER BY outcome;
 
--- name: AccountBalance :one
-SELECT COALESCE(sum(balance), 0)::bigint FROM account_slices WHERE account_id = $1;
+-- name: CampaignRefunds :many
+SELECT i.* FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
+WHERE r.campaign_id = $1
+ORDER BY i.amount, i.id;

@@ -50,7 +50,7 @@ func TestCreateCampaignChecks(t *testing.T) {
 	if c.PointsPerAction != 5 {
 		t.Errorf("points_per_action = %d", c.PointsPerAction)
 	}
-	if _, err := s.CampaignView(ctx, "nope"); code(err) != "NOT_FOUND" {
+	if _, err := s.Campaign(ctx, "nope"); code(err) != "NOT_FOUND" {
 		t.Errorf("unknown campaign view: %v", err)
 	}
 }
@@ -176,5 +176,34 @@ func TestNoCampaignWhileARefundIsPending(t *testing.T) {
 	now = at.Add(issue.RequestTTL)
 	if _, err := s.CreateCampaign(ctx, campaign("sponsor:s_air")); err != nil {
 		t.Fatalf("after the refund expired: %v", err)
+	}
+}
+
+// TestCampaignReadShowsItsRefunds: the campaign page lists the refunds ending it made, and a stale
+// one is shown expired, never still open.
+func TestCampaignReadShowsItsRefunds(t *testing.T) {
+	m, now := newMem(), at
+	s := svc(m, &now)
+	ctx := context.Background()
+	m.balances["sponsor:s_cola"] = 960
+	m.sponsors["sponsor:s_cola"] = true
+	c, err := s.CreateCampaign(ctx, campaign("sponsor:s_cola"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, err := s.EndCampaign(ctx, c.ID, "bd_a", "campaign over")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Campaign(ctx, c.ID)
+	if err != nil || got.SponsorBalance != 960 || len(got.Refunds) != 1 || got.Refunds[0].ID != end.Refunds[0].ID {
+		t.Fatalf("campaign = %+v %v", got, err)
+	}
+	now = at.Add(issue.RequestTTL + time.Minute)
+	if got, err = s.Campaign(ctx, c.ID); err != nil || got.Refunds[0].Status != issue.StatusExpired {
+		t.Errorf("after the TTL: %+v %v", got.Refunds, err)
+	}
+	if _, err := s.Campaign(ctx, "nope"); code(err) != "NOT_FOUND" {
+		t.Errorf("unknown: %v", err)
 	}
 }

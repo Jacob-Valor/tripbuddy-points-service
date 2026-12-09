@@ -311,6 +311,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. One budget or sponsor account with what each of its 16 slices holds; the slices sum to the balance (intent 0038). */
+        get: operations["getAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/campaigns": {
         parameters: {
             query?: never;
@@ -336,7 +353,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037). */
+        /** @description Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037), its sponsor account's balance and the refund requests ending it made (intent 0038). First stores every stale pending request as expired. */
         get: operations["getCampaign"];
         put?: never;
         post?: never;
@@ -427,6 +444,14 @@ export interface components {
             lock_days: number;
             /** @description A request still pending this many hours after requested_at expires: it can no longer be approved, rejected or withdrawn. */
             approval_expiry_hours: number;
+            /** @description One issue log request moves at most this many points. */
+            issue_max_amount: number;
+            /** @description LAK a sponsor pays per point bought and gets back per point refunded (the server computes lak_paid). */
+            sponsor_point_lak: number;
+            /** @description Highest quota_per_user_day a campaign may have. */
+            campaign_max_quota_per_user_day: number;
+            /** @description An issue log request still pending this many hours after created_at expires: it can no longer be approved, rejected or withdrawn. */
+            issue_expiry_hours: number;
         };
         Me: {
             subject: string;
@@ -575,6 +600,10 @@ export interface components {
             kind: "budget" | "sponsor";
             balance: number;
         };
+        AccountDetail: components["schemas"]["Account"] & {
+            /** @description what slice 0 to 15 holds; they sum to balance */
+            slices: number[];
+        };
         /**
          * @description active until ended (by staff); ended keeps refund_ids, the refund requests of the unused sponsor points, when there were any.
          * @enum {unknown}
@@ -603,12 +632,7 @@ export interface components {
             /** @description the refund requests ending made, largest first (one per 10,000,000 points); absent when none */
             refund_ids?: string[];
         };
-        CampaignEnd: {
-            campaign: components["schemas"]["Campaign"];
-            /** @description pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing */
-            refunds: components["schemas"]["IssueRequest"][];
-        };
-        CampaignView: components["schemas"]["Campaign"] & {
+        CampaignDetail: components["schemas"]["Campaign"] & {
             summary: {
                 /** @description points paid by awarded actions */
                 paid_points: number;
@@ -618,9 +642,16 @@ export interface components {
                 refused: {
                     [key: string]: number;
                 };
-                /** @description what the sponsor account's slices hold now */
-                sponsor_balance: number;
             };
+            /** @description what the sponsor account holds now */
+            sponsor_balance: number;
+            /** @description the refund requests ending made, largest first, as stored now */
+            refunds: components["schemas"]["IssueRequest"][];
+        };
+        CampaignEnd: {
+            campaign: components["schemas"]["Campaign"];
+            /** @description pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing */
+            refunds: components["schemas"]["IssueRequest"][];
         };
     };
     responses: never;
@@ -1921,6 +1952,77 @@ export interface operations {
             };
         };
     };
+    getAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["AccountDetail"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND (no budget or sponsor account with this id) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (the id is not an account key) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listCampaigns: {
         parameters: {
             query?: {
@@ -2087,7 +2189,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Success"] & {
-                        data?: components["schemas"]["CampaignView"];
+                        data?: components["schemas"]["CampaignDetail"];
                     };
                 };
             };

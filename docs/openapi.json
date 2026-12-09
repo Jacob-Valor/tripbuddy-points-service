@@ -25,6 +25,31 @@
         ],
         "type": "object"
       },
+      "AccountDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Account"
+          },
+          {
+            "properties": {
+              "slices": {
+                "description": "what slice 0 to 15 holds; they sum to balance",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 16,
+                "minItems": 16,
+                "type": "array"
+              }
+            },
+            "required": [
+              "slices"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Adjustment": {
         "properties": {
           "amount": {
@@ -243,6 +268,63 @@
         ],
         "type": "object"
       },
+      "CampaignDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Campaign"
+          },
+          {
+            "properties": {
+              "refunds": {
+                "description": "the refund requests ending made, largest first, as stored now",
+                "items": {
+                  "$ref": "#/components/schemas/IssueRequest"
+                },
+                "type": "array"
+              },
+              "sponsor_balance": {
+                "description": "what the sponsor account holds now",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "summary": {
+                "properties": {
+                  "paid_points": {
+                    "description": "points paid by awarded actions",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "paid_users": {
+                    "description": "users paid at least once",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "refused": {
+                    "additionalProperties": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "description": "decided actions per refusing outcome (paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty); absent outcomes had none",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "paid_points",
+                  "paid_users",
+                  "refused"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "summary",
+              "sponsor_balance",
+              "refunds"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "CampaignEnd": {
         "properties": {
           "campaign": {
@@ -267,55 +349,6 @@
         "enum": [
           "active",
           "ended"
-        ]
-      },
-      "CampaignView": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Campaign"
-          },
-          {
-            "properties": {
-              "summary": {
-                "properties": {
-                  "paid_points": {
-                    "description": "points paid by awarded actions",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "paid_users": {
-                    "description": "users paid at least once",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "refused": {
-                    "additionalProperties": {
-                      "minimum": 1,
-                      "type": "integer"
-                    },
-                    "description": "decided actions per refusing outcome (paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached, sponsor_empty); absent outcomes had none",
-                    "type": "object"
-                  },
-                  "sponsor_balance": {
-                    "description": "what the sponsor account's slices hold now",
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "paid_points",
-                  "paid_users",
-                  "refused",
-                  "sponsor_balance"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "summary"
-            ],
-            "type": "object"
-          }
         ]
       },
       "Entry": {
@@ -717,6 +750,18 @@
             "description": "An adjustment of up to this many points (alone, per user 24 h, per requester Lao day) applies at once; above it, a second person approves.",
             "type": "integer"
           },
+          "campaign_max_quota_per_user_day": {
+            "description": "Highest quota_per_user_day a campaign may have.",
+            "type": "integer"
+          },
+          "issue_expiry_hours": {
+            "description": "An issue log request still pending this many hours after created_at expires: it can no longer be approved, rejected or withdrawn.",
+            "type": "integer"
+          },
+          "issue_max_amount": {
+            "description": "One issue log request moves at most this many points.",
+            "type": "integer"
+          },
           "lock_days": {
             "description": "The earn lock in whole days, rounded down (an entry becomes spendable at created_at plus the lock, which may be a fraction of a day longer than this).",
             "type": "integer"
@@ -732,6 +777,10 @@
           "point_value_lak": {
             "description": "LAK value of one point (the monthly report's).",
             "type": "integer"
+          },
+          "sponsor_point_lak": {
+            "description": "LAK a sponsor pays per point bought and gets back per point refunded (the server computes lak_paid).",
+            "type": "integer"
           }
         },
         "required": [
@@ -740,7 +789,11 @@
           "min_reason_len",
           "point_value_lak",
           "lock_days",
-          "approval_expiry_hours"
+          "approval_expiry_hours",
+          "issue_max_amount",
+          "sponsor_point_lak",
+          "campaign_max_quota_per_user_day",
+          "issue_expiry_hours"
         ],
         "type": "object"
       },
@@ -973,6 +1026,109 @@
               }
             },
             "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}": {
+      "get": {
+        "description": "Needs `bp.read` in the token's bp claim. One budget or sponsor account with what each of its 16 slices holds; the slices sum to the balance (intent 0038).",
+        "operationId": "getAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AccountDetail"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND (no budget or sponsor account with this id)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR (the id is not an account key)"
           },
           "429": {
             "content": {
@@ -1888,7 +2044,7 @@
     },
     "/api/v1/admin/campaigns/{id}": {
       "get": {
-        "description": "Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037).",
+        "description": "Needs `bp.read` in the token's bp claim. One campaign with what it paid and refused (intent 0037), its sponsor account's balance and the refund requests ending it made (intent 0038). First stores every stale pending request as expired.",
         "operationId": "getCampaign",
         "parameters": [
           {
@@ -1912,7 +2068,7 @@
                     {
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/CampaignView"
+                          "$ref": "#/components/schemas/CampaignDetail"
                         }
                       }
                     }

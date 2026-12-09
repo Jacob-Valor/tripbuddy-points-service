@@ -57,6 +57,96 @@ func (r *Repo) Accounts(ctx context.Context) ([]issue.Account, error) {
 	return out, nil
 }
 
+// Account reads the account and its slices in one read-only snapshot, so a draw committing between
+// the two reads cannot show slices that do not add up to the balance.
+func (r *Repo) Account(ctx context.Context, id string) (issue.AccountDetail, bool, error) {
+	var (
+		out issue.AccountDetail
+		ok  bool
+	)
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
+		q := r.q.WithTx(t)
+		row, err := q.GetAccount(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		slices, err := q.AccountSlices(ctx, id)
+		if err != nil {
+			return err
+		}
+		ok = true
+		out = issue.AccountDetail{Account: issue.Account{ID: row.ID, Kind: row.Kind, Balance: row.Balance}, Slices: make([]int64, ledger.Slices)}
+		for _, s := range slices {
+			out.Slices[s.Slice] = s.Balance
+		}
+		return nil
+	})
+	if err != nil {
+		return issue.AccountDetail{}, false, pgutil.Busy(ctx, err)
+	}
+	return out, ok, nil
+}
+
+// Campaign reads the campaign, its decisions per outcome, its refund requests and its sponsor
+// balance in one read-only snapshot, so the numbers on the page agree with each other.
+func (r *Repo) Campaign(ctx context.Context, id string) (issue.CampaignDetail, bool, error) {
+	var uid pgtype.UUID
+	if err := uid.Scan(id); err != nil {
+		return issue.CampaignDetail{}, false, nil
+	}
+	var (
+		out issue.CampaignDetail
+		ok  bool
+	)
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
+		q := r.q.WithTx(t)
+		row, err := q.CampaignByID(ctx, uid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ok = true
+		out.Campaign = toCampaign(issuedb.Campaign{ID: row.ID, SponsorAccount: row.SponsorAccount, Activity: row.Activity,
+			QuotaPerUserDay: row.QuotaPerUserDay, PointsPerAction: row.PointsPerAction, StartsAt: row.StartsAt, EndsAt: row.EndsAt,
+			Status: row.Status, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, EndedBy: row.EndedBy, EndedAt: row.EndedAt,
+			EndReason: row.EndReason})
+		for _, rid := range row.RefundIds {
+			out.RefundIDs = append(out.RefundIDs, rid.String())
+		}
+		rows, err := q.CampaignSummary(ctx, uid)
+		if err != nil {
+			return err
+		}
+		out.Summary.Refused = map[string]int{}
+		for _, s := range rows {
+			if s.Outcome == "awarded" {
+				out.Summary.PaidPoints, out.Summary.PaidUsers = int(s.Points), int(s.Users)
+				continue
+			}
+			out.Summary.Refused[s.Outcome] = int(s.Actions)
+		}
+		refunds, err := q.CampaignRefunds(ctx, uid)
+		if err != nil {
+			return err
+		}
+		out.Refunds = toRequests(refunds)
+		acc, err := q.GetAccount(ctx, out.SponsorAccount)
+		out.SponsorBalance = acc.Balance
+		return err
+	})
+	if err != nil {
+		return issue.CampaignDetail{}, false, pgutil.Busy(ctx, err)
+	}
+	return out, ok, nil
+}
+
 func (r *Repo) InTx(ctx context.Context, fn func(issue.Tx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
 		return fn(tx{q: issuedb.New(t), Writer: auditpg.NewWriter(t)})
@@ -211,54 +301,6 @@ func (r *Repo) Campaigns(ctx context.Context, status string, limit int) ([]issue
 		out = append(out, c)
 	}
 	return out, nil
-}
-
-// CampaignView reads the campaign, its decisions per outcome and its sponsor balance in one
-// snapshot.
-func (r *Repo) CampaignView(ctx context.Context, id string) (issue.CampaignView, bool, error) {
-	var uid pgtype.UUID
-	if err := uid.Scan(id); err != nil {
-		return issue.CampaignView{}, false, nil
-	}
-	var (
-		v  issue.CampaignView
-		ok bool
-	)
-	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
-	err := pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
-		q := r.q.WithTx(t)
-		row, err := q.GetCampaign(ctx, uid)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		ok = true
-		v.Campaign = toCampaign(issuedb.Campaign{ID: row.ID, SponsorAccount: row.SponsorAccount, Activity: row.Activity,
-			QuotaPerUserDay: row.QuotaPerUserDay, PointsPerAction: row.PointsPerAction, StartsAt: row.StartsAt, EndsAt: row.EndsAt,
-			Status: row.Status, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, EndedBy: row.EndedBy, EndedAt: row.EndedAt,
-			EndReason: row.EndReason})
-		for _, id := range row.RefundIds {
-			v.RefundIDs = append(v.RefundIDs, id.String())
-		}
-		rows, err := q.CampaignSummary(ctx, uid)
-		if err != nil {
-			return err
-		}
-		v.Summary.Refused = map[string]int{}
-		for _, s := range rows {
-			if s.Outcome == "awarded" {
-				v.Summary.PaidPoints, v.Summary.PaidUsers = int(s.Points), int(s.Users)
-				continue
-			}
-			v.Summary.Refused[s.Outcome] = int(s.Actions)
-		}
-		balance, err := q.AccountBalance(ctx, row.SponsorAccount)
-		v.Summary.SponsorBalance = int(balance)
-		return err
-	})
-	return v, ok, pgutil.Busy(ctx, err)
 }
 
 var errNoSponsorAccount = apperr.Validation("sponsor_account does not exist: record the sponsor's first purchase (issue) before its campaign")

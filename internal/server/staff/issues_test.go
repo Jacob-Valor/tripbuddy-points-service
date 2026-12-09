@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 // issuesFake records what the issue routes pass on; the real rules are tested in internal/issue.
@@ -61,9 +62,23 @@ func (f *issuesFake) EndCampaign(_ context.Context, id, actor, _ string) (issue.
 
 func (f *issuesFake) Campaigns(context.Context, string) ([]issue.Campaign, error) { return nil, nil }
 
-func (f *issuesFake) CampaignView(_ context.Context, id string) (issue.CampaignView, error) {
-	return issue.CampaignView{Campaign: issue.Campaign{ID: id, Status: issue.CampaignActive},
-		Summary: issue.CampaignSummary{PaidPoints: 30, PaidUsers: 2, Refused: map[string]int{"sponsor_empty": 1}, SponsorBalance: 70}}, nil
+// Account knows one sponsor account; the real id checks are tested in internal/issue.
+func (f *issuesFake) Account(_ context.Context, id string) (issue.AccountDetail, error) {
+	if id != "sponsor:s_cola" {
+		return issue.AccountDetail{}, apperr.New(apperr.NotFound, "NOT_FOUND", "account not found")
+	}
+	slices := make([]int64, 16)
+	slices[0], slices[15] = 600, 400
+	return issue.AccountDetail{Account: issue.Account{ID: id, Kind: "sponsor", Balance: 1000}, Slices: slices}, nil
+}
+
+func (f *issuesFake) Campaign(_ context.Context, id string) (issue.CampaignDetail, error) {
+	if id != "c-1" {
+		return issue.CampaignDetail{}, apperr.New(apperr.NotFound, "NOT_FOUND", "campaign not found")
+	}
+	return issue.CampaignDetail{Campaign: issue.Campaign{ID: id, Status: issue.CampaignEnded, RefundIDs: []string{"i-9"}}, SponsorBalance: 1000,
+		Summary: issue.CampaignSummary{PaidPoints: 30, PaidUsers: 2, Refused: map[string]int{"sponsor_empty": 1}},
+		Refunds: []issue.Request{{ID: "i-9", Kind: issue.KindRefund, Amount: -1000, Status: issue.StatusPending}}}, nil
 }
 
 // TestIssueRoutes: the requester and approver are the token's subject (never the body), each route
@@ -148,7 +163,48 @@ func TestCampaignRoutes(t *testing.T) {
 	status, env = call(t, h, http.MethodGet, "/api/v1/admin/campaigns/c-1", "reader", "")
 	data, _ := env["data"].(map[string]any)
 	summary, _ := data["summary"].(map[string]any)
-	if status != http.StatusOK || summary["paid_points"] != float64(30) || summary["sponsor_balance"] != float64(70) {
+	if status != http.StatusOK || summary["paid_points"] != float64(30) || data["sponsor_balance"] != float64(1000) || summary["sponsor_balance"] != nil {
 		t.Errorf("summary: %d %v", status, env)
+	}
+}
+
+// TestAccountSlicesRoute: bp.read only, unknown is 404, the 16 slices sum to the balance.
+func TestAccountSlicesRoute(t *testing.T) {
+	h := newRouter(&fake{})
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor:s_cola", "report", ""); status != http.StatusForbidden {
+		t.Errorf("without bp.read: %d %v", status, env)
+	}
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor:s_none", "reader", ""); status != http.StatusNotFound || errCode(env) != "NOT_FOUND" {
+		t.Errorf("unknown: %d %v", status, env)
+	}
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor%3As_cola", "reader", ""); status != http.StatusOK {
+		t.Errorf("escaped colon, as the dashboard sends it: %d %v", status, env)
+	}
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor%253As_cola", "reader", ""); status == http.StatusOK {
+		t.Errorf("double-encoded colon is decoded once only, never served: %d %v", status, env)
+	}
+	status, env := call(t, h, http.MethodGet, "/api/v1/admin/accounts/sponsor:s_cola", "reader", "")
+	data, _ := env["data"].(map[string]any)
+	slices, _ := data["slices"].([]any)
+	var sum float64
+	for _, b := range slices {
+		sum += b.(float64)
+	}
+	if status != http.StatusOK || len(slices) != 16 || sum != data["balance"] {
+		t.Errorf("account: %d %v", status, env)
+	}
+}
+
+// TestCampaignGetRoute: the campaign page gets its refund requests and the sponsor's balance.
+func TestCampaignGetRoute(t *testing.T) {
+	h := newRouter(&fake{})
+	if status, env := call(t, h, http.MethodGet, "/api/v1/admin/campaigns/c-2", "reader", ""); status != http.StatusNotFound {
+		t.Errorf("unknown: %d %v", status, env)
+	}
+	status, env := call(t, h, http.MethodGet, "/api/v1/admin/campaigns/c-1", "reader", "")
+	data, _ := env["data"].(map[string]any)
+	refunds, _ := data["refunds"].([]any)
+	if status != http.StatusOK || len(refunds) != 1 || data["sponsor_balance"] != 1000.0 || refunds[0].(map[string]any)["id"] != "i-9" {
+		t.Errorf("campaign: %d %v", status, env)
 	}
 }

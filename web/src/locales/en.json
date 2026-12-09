@@ -270,5 +270,10 @@
   "wallet.rejectedBy": "Rejected by {who} · {when}",
   "wallet.waitingPill": "{n} waiting for approval",
   "wallet.liveAll": "Activity shows {r} of {n} entries",
-  "wallet.liveOne": "Activity shows {f}: {r} of {n} entries"
+  "wallet.liveOne": "Activity shows {f}: {r} of {n} entries",
+  "nav.issues": "Issue log",
+  "nav.accounts": "Accounts",
+  "nav.campaigns": "Campaigns",
+  "nav.statements": "Sponsor statements",
+  "nav.group.funds": "Funds"
 }

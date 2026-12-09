@@ -11,15 +11,121 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const accountBalance = `-- name: AccountBalance :one
-SELECT COALESCE(sum(balance), 0)::bigint FROM account_slices WHERE account_id = $1
+const accountSlices = `-- name: AccountSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice
 `
 
-func (q *Queries) AccountBalance(ctx context.Context, accountID string) (int64, error) {
-	row := q.db.QueryRow(ctx, accountBalance, accountID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+type AccountSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// A read for the dashboard: no lock, the slices as last committed.
+func (q *Queries) AccountSlices(ctx context.Context, accountID string) ([]AccountSlicesRow, error) {
+	rows, err := q.db.Query(ctx, accountSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccountSlicesRow
+	for rows.Next() {
+		var i AccountSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const campaignByID = `-- name: CampaignByID :one
+SELECT c.id, c.sponsor_account, c.activity, c.quota_per_user_day, c.starts_at, c.ends_at, c.status, c.created_by, c.created_at, c.ended_by, c.ended_at, c.end_reason, c.points_per_action,
+       ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
+             WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
+FROM campaigns c
+WHERE c.id = $1
+`
+
+type CampaignByIDRow struct {
+	ID              pgtype.UUID
+	SponsorAccount  string
+	Activity        string
+	QuotaPerUserDay int32
+	StartsAt        pgtype.Timestamptz
+	EndsAt          pgtype.Timestamptz
+	Status          string
+	CreatedBy       string
+	CreatedAt       pgtype.Timestamptz
+	EndedBy         pgtype.Text
+	EndedAt         pgtype.Timestamptz
+	EndReason       pgtype.Text
+	PointsPerAction pgtype.Int4
+	RefundIds       []pgtype.UUID
+}
+
+func (q *Queries) CampaignByID(ctx context.Context, id pgtype.UUID) (CampaignByIDRow, error) {
+	row := q.db.QueryRow(ctx, campaignByID, id)
+	var i CampaignByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.SponsorAccount,
+		&i.Activity,
+		&i.QuotaPerUserDay,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.EndedBy,
+		&i.EndedAt,
+		&i.EndReason,
+		&i.PointsPerAction,
+		&i.RefundIds,
+	)
+	return i, err
+}
+
+const campaignRefunds = `-- name: CampaignRefunds :many
+SELECT i.id, i.kind, i.account_id, i.from_account, i.amount, i.lak_paid, i.reason, i.requested_by, i.created_at, i.status, i.decided_by, i.decided_at, i.decision_reason FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
+WHERE r.campaign_id = $1
+ORDER BY i.amount, i.id
+`
+
+func (q *Queries) CampaignRefunds(ctx context.Context, campaignID pgtype.UUID) ([]IssueLog, error) {
+	rows, err := q.db.Query(ctx, campaignRefunds, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IssueLog
+	for rows.Next() {
+		var i IssueLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.AccountID,
+			&i.FromAccount,
+			&i.Amount,
+			&i.LakPaid,
+			&i.Reason,
+			&i.RequestedBy,
+			&i.CreatedAt,
+			&i.Status,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DecisionReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const campaignSummary = `-- name: CampaignSummary :many
@@ -238,50 +344,22 @@ func (q *Queries) ExpireIssues(ctx context.Context, arg ExpireIssuesParams) ([]I
 	return items, nil
 }
 
-const getCampaign = `-- name: GetCampaign :one
-SELECT c.id, c.sponsor_account, c.activity, c.quota_per_user_day, c.starts_at, c.ends_at, c.status, c.created_by, c.created_at, c.ended_by, c.ended_at, c.end_reason, c.points_per_action,
-       ARRAY(SELECT r.issue_id FROM campaign_refunds r JOIN issue_log i ON i.id = r.issue_id
-             WHERE r.campaign_id = c.id ORDER BY i.amount, r.issue_id)::uuid[] AS refund_ids
-FROM campaigns c
-WHERE c.id = $1
+const getAccount = `-- name: GetAccount :one
+SELECT a.id, a.kind, COALESCE(b.balance, 0)::bigint AS balance
+FROM point_accounts a LEFT JOIN account_balances b ON b.account_id = a.id
+WHERE a.id = $1 AND a.kind IN ('budget', 'sponsor')
 `
 
-type GetCampaignRow struct {
-	ID              pgtype.UUID
-	SponsorAccount  string
-	Activity        string
-	QuotaPerUserDay int32
-	StartsAt        pgtype.Timestamptz
-	EndsAt          pgtype.Timestamptz
-	Status          string
-	CreatedBy       string
-	CreatedAt       pgtype.Timestamptz
-	EndedBy         pgtype.Text
-	EndedAt         pgtype.Timestamptz
-	EndReason       pgtype.Text
-	PointsPerAction pgtype.Int4
-	RefundIds       []pgtype.UUID
+type GetAccountRow struct {
+	ID      string
+	Kind    string
+	Balance int64
 }
 
-func (q *Queries) GetCampaign(ctx context.Context, id pgtype.UUID) (GetCampaignRow, error) {
-	row := q.db.QueryRow(ctx, getCampaign, id)
-	var i GetCampaignRow
-	err := row.Scan(
-		&i.ID,
-		&i.SponsorAccount,
-		&i.Activity,
-		&i.QuotaPerUserDay,
-		&i.StartsAt,
-		&i.EndsAt,
-		&i.Status,
-		&i.CreatedBy,
-		&i.CreatedAt,
-		&i.EndedBy,
-		&i.EndedAt,
-		&i.EndReason,
-		&i.PointsPerAction,
-		&i.RefundIds,
-	)
+func (q *Queries) GetAccount(ctx context.Context, id string) (GetAccountRow, error) {
+	row := q.db.QueryRow(ctx, getAccount, id)
+	var i GetAccountRow
+	err := row.Scan(&i.ID, &i.Kind, &i.Balance)
 	return i, err
 }
 

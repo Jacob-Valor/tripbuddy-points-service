@@ -93,3 +93,27 @@ test("a refused sign-in shows the error and stays on the login page", async ({ p
   await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
   expect(exchanged).toBe(false);
 });
+
+for (const lang of ["en", "lo"] as const) {
+  test(`every Funds page renders its heading without console errors (${lang})`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
+    await page.addInitScript((l) => localStorage.setItem("lang", l), lang);
+    await signIn(page, `e2e-funds-${lang}`, ["bp.read", "bp.adjust", "bp.approve", "bp.report"]);
+    await expect(page.locator("#sidebar")).toBeVisible();
+    const pages: [string, RegExp][] = [
+      ["/issues", lang === "en" ? /^Issue log$/ : /^ບັນທຶກການອອກຄະແນນ$/],
+      ["/accounts", lang === "en" ? /^Accounts$/ : /^ບັນຊີ$/],
+      ["/accounts/budget:reserve", /^budget:reserve$/],
+      ["/campaigns", lang === "en" ? /^Campaigns$/ : /^ແຄມເປນ$/],
+      ["/statements", lang === "en" ? /^Sponsor statements$/ : /^ໃບແຈ້ງຍອດຜູ້ສະໜັບສະໜູນ$/],
+    ];
+    for (const [path, name] of pages) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    }
+    expect(errors).toEqual([]);
+  });
+}

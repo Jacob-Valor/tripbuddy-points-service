@@ -11,6 +11,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
@@ -52,6 +53,28 @@ func (m *mem) Accounts(context.Context) ([]issue.Account, error) {
 	return out, nil
 }
 
+func (m *mem) Account(_ context.Context, id string) (issue.AccountDetail, bool, error) {
+	b, ok := m.balances[id]
+	if !ok {
+		return issue.AccountDetail{}, false, nil
+	}
+	slices := make([]int64, ledger.Slices)
+	slices[0] = int64(b)
+	return issue.AccountDetail{Account: issue.Account{ID: id, Balance: int64(b)}, Slices: slices}, true, nil
+}
+
+func (m *mem) Campaign(_ context.Context, id string) (issue.CampaignDetail, bool, error) {
+	c, ok := m.camps[id]
+	if !ok {
+		return issue.CampaignDetail{}, false, nil
+	}
+	out := issue.CampaignDetail{Campaign: c, Summary: issue.CampaignSummary{Refused: map[string]int{}}, SponsorBalance: int64(m.balances[c.SponsorAccount])}
+	for _, rid := range c.RefundIDs {
+		out.Refunds = append(out.Refunds, m.reqs[rid])
+	}
+	return out, true, nil
+}
+
 func (m *mem) Campaigns(_ context.Context, status string, limit int) ([]issue.Campaign, error) {
 	var out []issue.Campaign
 	for _, c := range m.camps {
@@ -60,11 +83,6 @@ func (m *mem) Campaigns(_ context.Context, status string, limit int) ([]issue.Ca
 		}
 	}
 	return out, nil
-}
-
-func (m *mem) CampaignView(_ context.Context, id string) (issue.CampaignView, bool, error) {
-	c, ok := m.camps[id]
-	return issue.CampaignView{Campaign: c, Summary: issue.CampaignSummary{SponsorBalance: m.balances[c.SponsorAccount]}}, ok, nil
 }
 
 func (m *mem) InTx(_ context.Context, fn func(issue.Tx) error) error {
@@ -427,5 +445,22 @@ func TestRefundOfAnUnknownSponsorIsRefused(t *testing.T) {
 		Reason: "refund unused", RequestedBy: "finance_a"})
 	if code(err) != "VALIDATION_ERROR" || m.sponsors["sponsor:nobody"] || len(m.reqs) != 0 || len(m.audits) != 0 {
 		t.Fatalf("err = %v, sponsors %v, requests %d", err, m.sponsors, len(m.reqs))
+	}
+}
+
+// TestAccountReadChecksTheID: a malformed key is the caller's mistake (422), an account that is not
+// a budget or sponsor account is not found.
+func TestAccountReadChecksTheID(t *testing.T) {
+	m, now := newMem(), at
+	s := svc(m, &now)
+	m.balances["sponsor:s_cola"] = 7
+	if _, err := s.Account(context.Background(), "nonsense"); code(err) != "VALIDATION_ERROR" {
+		t.Errorf("malformed: %v", err)
+	}
+	if _, err := s.Account(context.Background(), "sponsor:s_none"); code(err) != "NOT_FOUND" {
+		t.Errorf("unknown: %v", err)
+	}
+	if a, err := s.Account(context.Background(), "sponsor:s_cola"); err != nil || a.Balance != 7 || len(a.Slices) != ledger.Slices {
+		t.Errorf("known: %+v %v", a, err)
 	}
 }

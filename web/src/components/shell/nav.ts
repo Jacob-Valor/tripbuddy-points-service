@@ -6,13 +6,23 @@ import type { FileRoutesByTo } from "../../routeTree.gen";
 // profile (reached from the account menu). Renaming a route fails to compile here.
 export type NavPath = Exclude<keyof FileRoutesByTo, "/login" | "/profile" | `${string}$${string}`>;
 
-export type NavIcon = "overview" | "alerts" | "adjustments" | "wallets" | "reports" | "switches";
-export type NavCount = "alerts" | "pending" | "off";
+export type NavIcon =
+  | "overview"
+  | "alerts"
+  | "adjustments"
+  | "wallets"
+  | "reports"
+  | "switches"
+  | "issues"
+  | "accounts"
+  | "campaigns"
+  | "statements";
+export type NavCount = "alerts" | "pending" | "off" | "issues";
 // `goto` is the letter of "G then <letter>" (AppShell); the hint in the sidebar derives from it.
 export type NavItem = { to: NavPath; key: I18nKey; icon: NavIcon; perm: Permission; goto: string; count?: NavCount };
-export type NavGroup = { key: "monitor" | "points" | "controls"; items: NavItem[] };
+export type NavGroup = { key: "monitor" | "points" | "funds" | "controls"; items: NavItem[] };
 
-// Spec §3: three groups in the order staff check them. The one table of pages: nav, "G then" jumps
+// Spec §3 (and intent 0038: Funds, option C's accounts and sponsors, after Points): four groups in the order staff check them. The one table of pages: nav, "G then" jumps
 // and the search palette's pages all read it.
 const NAV: NavGroup[] = [
   {
@@ -28,6 +38,15 @@ const NAV: NavGroup[] = [
       { to: "/adjustments", key: "nav.adjustments", icon: "adjustments", perm: "bp.read", goto: "a", count: "pending" },
       { to: "/wallets", key: "nav.wallets", icon: "wallets", perm: "bp.read", goto: "w" },
       { to: "/reports", key: "nav.reports", icon: "reports", perm: "bp.report", goto: "r" },
+    ],
+  },
+  {
+    key: "funds",
+    items: [
+      { to: "/issues", key: "nav.issues", icon: "issues", perm: "bp.read", goto: "i", count: "issues" },
+      { to: "/accounts", key: "nav.accounts", icon: "accounts", perm: "bp.read", goto: "b" },
+      { to: "/campaigns", key: "nav.campaigns", icon: "campaigns", perm: "bp.read", goto: "c" },
+      { to: "/statements", key: "nav.statements", icon: "statements", perm: "bp.report", goto: "s" },
     ],
   },
   {

@@ -1,5 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowUpDown, Bell, FileText, LayoutGrid, type LucideIcon, Power, Wallet } from "lucide-react";
+import {
+  ArrowUpDown,
+  Bell,
+  FileSpreadsheet,
+  FileText,
+  Landmark,
+  LayoutGrid,
+  type LucideIcon,
+  Megaphone,
+  NotebookPen,
+  Power,
+  Wallet,
+} from "lucide-react";
 import { useId } from "react";
 import { cn } from "../../lib/cn";
 import { type Translate, useI18n } from "../../lib/i18n";
@@ -14,6 +26,10 @@ const icons: Record<NavIcon, LucideIcon> = {
   wallets: Wallet,
   reports: FileText,
   switches: Power,
+  issues: NotebookPen,
+  accounts: Landmark,
+  campaigns: Megaphone,
+  statements: FileSpreadsheet,
 };
 
 export function NavLink({

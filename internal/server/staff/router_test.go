@@ -44,6 +44,7 @@ var staffTokens = tokens{
 	"full":     staffToken("staff-a", now, "pwd"),
 	"approver": staffToken("staff-b", now, "pwd"),
 	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}, SessionID: "sess-r"},
+	"report":   {Subject: "staff-f", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.report"}, SessionID: "sess-f"},
 	"totp":     staffToken("staff-t", now, "pwd", "totp"),
 	"adjuster": {Subject: "staff-j", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.adjust"}, SessionID: "sess-j"},
 	"stale":    staffToken("staff-s", now.Add(-5*time.Minute-time.Second), "pwd", "totp"),
@@ -206,7 +207,8 @@ func TestPermissionPerRoute(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"/api/v1/admin/me", "/api/v1/admin/adjustments", "/api/v1/admin/adjustments/adj-1",
-		"/api/v1/admin/kill-switches", "/api/v1/admin/wallets/u1", "/api/v1/admin/alerts"} {
+		"/api/v1/admin/kill-switches", "/api/v1/admin/wallets/u1", "/api/v1/admin/alerts",
+		"/api/v1/admin/accounts/sponsor:s_cola", "/api/v1/admin/campaigns/c-1"} {
 		if status, env := call(t, h, http.MethodGet, path, "reader", ""); status != http.StatusOK {
 			t.Errorf("reader GET %s: %d %v", path, status, env)
 		}
@@ -318,7 +320,8 @@ func TestMeShowsPermissionsAndPolicy(t *testing.T) {
 		t.Errorf("me = %v", data)
 	}
 	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0,
-		"approval_expiry_hours": 72.0}
+		"approval_expiry_hours": 72.0, "issue_max_amount": 10_000_000.0, "sponsor_point_lak": 12.0, "campaign_max_quota_per_user_day": 10_000.0,
+		"issue_expiry_hours": 72.0}
 	if got := data["settings"].(map[string]any); !maps.Equal(got, want) {
 		t.Errorf("settings = %v, want %v", got, want)
 	}
