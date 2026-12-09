@@ -14,7 +14,10 @@ Status: draft. Skills applied: write-intent (repo, as files).
 4. Ban form: kind `timed` (default) or `cheating`; for timed an end in Lao time (datetime-local,
    UTC+7) that is in the future and at most [365 days] ahead, sent as UTC; for cheating `until: null`;
    reason at least [5] characters once trimmed, sent trimmed. A cheating ban needs a second,
-   explicit confirm that names its effect (points lost, vouchers cancelled, creator earnings held).
+   explicit confirm that names what really happens today: `user.banned` stops earning and spending
+   (new vouchers); points, open vouchers (still redeemable) and creator earnings stay; unbanning
+   restores earning and spending. Losing the points, cancelling open vouchers and holding creator
+   earnings on a cheating ban (Spec §3.2) are not built (intent "Out of scope"); the text says so.
 5. Unban form: reason, same rule. Unban shows when the backend says banned, Ban otherwise.
 6. One `Idempotency-Key` per submit: reused when the same body is sent again from the same dialog
    (after an outage or a refusal), new when the body changes or the dialog is opened again.
@@ -56,8 +59,10 @@ backend audit log only.
   120 minutes end), so a ban in that window can be refused. Staff retry after the renewal or sign in
   again — assumed acceptable (tech lead).
 - **Lao texts** written by the engineer — assumed, to confirm (Lao-speaking product owner).
-- **Cheating-ban confirm wording** says points are lost at once; the proposal's open question on
-  who confirms forfeiture is unresolved — assumed, to confirm (Product + Finance).
+- **Cheating-ban confirm wording** names only what is built (earning and spending stop, unban
+  restores them) and says forfeiture and voucher cancel are not built yet. When the points side
+  builds them (later intent), the text changes with it; who confirms the forfeit is still open
+  (Product + Finance).
 
 ## Open questions carried from intent.md
 See Areas of concern; permission names (tech lead + backend lead).

@@ -43,3 +43,10 @@ stack and Playwright's Chromium (`bun run e2e`).
   (`backend-e2e-ban-1`).
 - A backend token past its 120 minutes is refreshed only at the next pass renewal, so a ban sent in
   that window can get `AUTHENTICATION_ERROR` (spec "Areas of concern").
+
+## What the code does differently (review fixes, 2026-12-10)
+- The cheating-ban texts (`ban.kindHelp.cheating`, `ban.cheatingEffect`, English and Lao) said the
+  user loses their points, open vouchers are cancelled and creator earnings are held, and that an
+  unban gives nothing back. None of that is built: `user.banned` only refuses earning and spending,
+  voucher redeem has no ban check, and `user.unbanned` restores both. The texts now say exactly
+  that, and that forfeiture and voucher cancel are not built yet (spec req. 4).
