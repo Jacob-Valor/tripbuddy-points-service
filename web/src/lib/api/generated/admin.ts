@@ -509,6 +509,10 @@ export interface components {
             success: true;
             data: unknown;
             message: string;
+            /**
+             * Format: date-time
+             * @description UTC, RFC 3339 with microseconds and Z, e.g. 2026-12-09T11:06:35.910361Z
+             */
             timestamp: string;
             request_id: string;
         };
