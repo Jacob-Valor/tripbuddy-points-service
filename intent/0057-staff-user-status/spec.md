@@ -28,8 +28,9 @@ Status: draft. Skills applied: ledger-money-rules, write-intent (repo, as files)
 9. Backend ban contract written as a proposal: `contracts/http/backend-ban.proposal.md`.
 
 ## Design
-- No migration. `db/roles.sql`: `points_admin` gets SELECT on `user_status`, `earn_eligibility`,
-  `user_ages`, `account_deletions` (it already reads the test group tables and wallets).
+- No migration. `db/roles.sql`: `points_admin` needs SELECT on `user_status`, `earn_eligibility`,
+  `user_ages`, `account_deletions`; it already has them (review queue, intent 0050; flagged-review
+  approval, intents 0052-0054), as it has the test group tables and wallets.
 - Query `StaffUserState` (`db/queries/ledger.sql`): one row, LEFT JOINs from the user id to the four
   event tables. Reuses `TestGroupMember`, `TestGroupRun`, `WalletWithLocked`.
 - `ledger.UserStatuses` (service, `internal/ledger/userstatus.go`) with port `UserStatusRepo`;
