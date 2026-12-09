@@ -48,11 +48,16 @@ tripbuddy-point 30587ae. tripbuddy-auth#1 (5642914) has none of these routes yet
    | `STATUS_UNAVAILABLE` | identity: `/auth/me` timeout or 5xx (draft 3:291) | sign-in unavailable | stays |
    | `IDENTITY_UNAVAILABLE` | this host's forwarder (502) | sign-in unavailable | stays |
    | `AUTHORIZATION_ERROR` | identity: not `ADMIN_*` or no grant (draft 3:229); code as identity's other 403s (tripbuddy-auth `pkg/identityclient/http.go:41, 55`) [proposal] | no Buddy Point permissions | password |
-   | `MFA_INVALID` | identity: wrong code (tripbuddy-auth `internal/auth/mfa.go:30`) | code not right | stays |
-   | `MFA_ENROLMENT_REQUIRED` | identity: no authenticator; draft 3:267 names only `details.reason=mfa_required` [proposal] | not set up yet | enrolment |
+   | `MFA_INVALID` | identity: wrong code; the design names no code, taken from tripbuddy-auth `internal/auth/mfa.go:30` [proposal] | code not right | stays |
+   | `MFA_ENROLMENT_REQUIRED` | identity: no authenticator; the design names only the reason (next row) [proposal] | not set up yet | enrolment |
+   | any code, 403 with `details.reason=mfa_required` | identity: not enrolled while `STAFF_REQUIRE_TOTP` is on (draft 3:267; new details go in `details.reason`, draft 3:156) | not set up yet | enrolment |
    | `MFA_ENROLMENT_CODE_INVALID` | identity: enrolment code used, expired, unapproved or another account's (draft 3:232); tripbuddy-auth's existing code [proposal] | enrolment code does not work | stays |
 
-   Anything else: "Sign-in failed: message".
+   Anything else: "Sign-in failed: message". Named by the design: `AUTHENTICATION_ERROR`,
+   `ACCOUNT_DISABLED`, `STATUS_UNAVAILABLE` (draft 3:291), the `mfa_required` reason (draft 3:267)
+   and the backend's `ACCOUNT_LOCKED` (draft 3:155). Five codes are proposals for tripbuddy-auth#1:
+   `ACCOUNT_LOCKED` for identity's TOTP lock, `AUTHORIZATION_ERROR`, `MFA_INVALID`,
+   `MFA_ENROLMENT_REQUIRED`, `MFA_ENROLMENT_CODE_INVALID`.
 8. Same origin: `cmd/dashboard` forwards exactly the four `staff/*` paths above (POST) to
    `IDENTITY_URL` (required, absolute http(s)), with #69's hardening: 10 s deadline for the whole
    call, 64 KiB body cap (413 `REQUEST_TOO_LARGE`), browser cookie and query dropped, identity's

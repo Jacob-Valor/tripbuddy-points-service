@@ -77,7 +77,19 @@ above's first version (identity password login):
 - Enrolment is built (`EnrolStep.tsx`), inside the lazy `/login` chunk; a separate route would have
   to carry the backend token across a navigation.
 - Sign out makes no call (identity has no staff sign-out; develop never called the backend's).
-- Error table follows the staff routes (spec requirement 7); four codes are proposals for
-  tripbuddy-auth#1.
+- Error table follows the staff routes (spec requirement 7); five codes are proposals for
+  tripbuddy-auth#1 (`ACCOUNT_LOCKED` for the TOTP lock, `AUTHORIZATION_ERROR`, `MFA_INVALID`,
+  `MFA_ENROLMENT_REQUIRED`, `MFA_ENROLMENT_CODE_INVALID`); the design's 403
+  `details.reason=mfa_required` also opens the enrolment step.
 - Departure: the sign-in texts moved to `features/auth/locales/` (lazy, like Funds) and Funds'
   hook became the shared `lib/i18n-scoped.ts`; without it the first screen measured 150.1 KB.
+
+## Changes after review (independent verdict on cf0c150)
+- When identity refused the repeat after a backend refresh (a wrong step-up code), the new backend
+  pair was lost and the session kept the spent one, so the next attempt signed the person out.
+  `renew` now hands the renewed pair to `keep` before the repeat, and `SessionProvider` saves it
+  (never into a session signed out meanwhile). Test: "backend refreshed, repeat refused".
+- The design's not-enrolled answer (403, `details.reason=mfa_required`, draft 3:267) opens the
+  enrolment step whatever its code.
+- Citations: backend sign-in is draft 3 §6.4 (draft 3:375); the error table names which codes the
+  design gives and marks the five proposals.

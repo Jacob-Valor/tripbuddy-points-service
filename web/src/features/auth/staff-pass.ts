@@ -39,8 +39,9 @@ export function sessionFrom(t: StaffTokens, backend: BackendLogin, now: number):
 // Spends the session's staff refresh token at identity: a renewal, or a step-up with totpCode.
 // Identity checks the backend token first and answers AUTHENTICATION_ERROR when the backend refused
 // it (it lasts 120 minutes); nothing was spent then, so the backend token is refreshed once and the
-// call repeated.
-export async function renew(s: Session, totpCode?: string): Promise<Session> {
+// call repeated. The backend refresh spent the old backend pair, so the new one goes to keep before
+// the repeat: a refused repeat (a wrong step-up code) must not leave the session on a dead pair.
+export async function renew(s: Session, totpCode: string | undefined, keep: (s: Session) => void): Promise<Session> {
   const call = (backendAccess: string) =>
     totpCode === undefined
       ? identity.refresh(backendAccess, s.refreshToken)
@@ -51,6 +52,7 @@ export async function renew(s: Session, totpCode?: string): Promise<Session> {
   } catch (e) {
     if (!(e instanceof ApiError) || e.code !== "AUTHENTICATION_ERROR") throw e;
     const renewed = await backendAuth.refresh(s.backendRefresh);
+    keep({ ...s, backendAccess: renewed.access_token, backendRefresh: renewed.refresh_token });
     return sessionFrom(await call(renewed.access_token), renewed, Date.now());
   }
 }

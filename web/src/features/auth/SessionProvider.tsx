@@ -32,7 +32,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (totpCode?: string): Promise<void> => {
       const run = spending.current.then(async () => {
         const s = current.current;
-        if (s) update(await renew(s, totpCode));
+        // A sign-out while identity answers wins: nothing is saved into a closed session.
+        const save = (next: Session) => {
+          if (current.current) update(next);
+        };
+        if (s) save(await renew(s, totpCode, save));
       });
       spending.current = run.catch(() => undefined);
       return run;

@@ -78,7 +78,7 @@ describe("renew", () => {
   });
 
   test("a renewal spends the staff refresh token with the session's backend token, which it keeps", async () => {
-    const s = await renew(session);
+    const s = await renew(session, undefined, () => {});
     expect(calls).toEqual([
       { url: "/api/v1/auth/staff/refresh", auth: "Bearer b", body: { refresh_token: "r", audience: "points-dashboard" } },
     ]);
@@ -87,7 +87,7 @@ describe("renew", () => {
 
   test("a step-up whose backend token expired refreshes it at the backend once and repeats the same call", async () => {
     identityAnswers = [{ status: 401, body: backendRefused }];
-    const s = await renew(session, "123456");
+    const s = await renew(session, "123456", () => {});
     expect(calls.map((c) => [c.url, c.auth, c.body.refresh_token, c.body.totp_code])).toEqual([
       ["/api/v1/auth/staff/step-up", "Bearer b", "r", "123456"],
       ["https://backend.test/api/v1/auth/refresh", undefined, "br", undefined],
@@ -96,11 +96,25 @@ describe("renew", () => {
     expect([s.refreshToken, s.backendAccess, s.backendRefresh]).toEqual(["r2", "b2", "br2"]);
   });
 
+  test("backend refreshed, repeat refused: the renewed backend pair is kept with the unspent refresh token", async () => {
+    identityAnswers = [
+      { status: 401, body: backendRefused },
+      { status: 401, body: { success: false, error: { code: "MFA_INVALID", message: "wrong code" } } },
+    ];
+    const kept: Session[] = [];
+    const e = await renew(session, "000000", (s) => kept.push(s)).catch((x) => x);
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e.code).toBe("MFA_INVALID");
+    expect(kept.map((s) => [s.accessToken, s.refreshToken, s.backendAccess, s.backendRefresh])).toEqual([
+      ["t", "r", "b2", "br2"],
+    ]);
+  });
+
   test("any other refusal is not retried", async () => {
     identityAnswers = [
       { status: 401, body: { success: false, error: { code: "AUTH_REFRESH_TOKEN_INVALID", message: "spent" } } },
     ];
-    const e = await renew(session).catch((x) => x);
+    const e = await renew(session, undefined, () => {}).catch((x) => x);
     expect(e).toBeInstanceOf(ApiError);
     expect(e.code).toBe("AUTH_REFRESH_TOKEN_INVALID");
     expect(calls).toHaveLength(1);

@@ -1,7 +1,7 @@
 import { config } from "../config";
 import { readEnvelope } from "./errors";
 
-// tripbuddy-backend sign-in, unchanged for staff (ID26, identity draft 3 §6.5): the backend access
+// tripbuddy-backend sign-in, unchanged for staff (ID26, identity draft 3 §6.4, draft 3:375): the backend access
 // token it returns is what identity's staff routes check (identity-client.ts).
 export type BackendTokens = { access_token: string; refresh_token: string; expires_in: number };
 

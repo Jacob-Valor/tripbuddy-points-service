@@ -68,6 +68,16 @@ describe("signInError", () => {
     });
   });
 
+  test("the design's not-enrolled answer (403, details.reason mfa_required) opens the enrolment step, whatever the code", () => {
+    for (const code of ["AUTHORIZATION_ERROR", "MFA_REQUIRED"]) {
+      expect(signInError(new ApiError(403, code, "", { reason: "mfa_required" }), inEnglish)).toEqual({
+        text: "Your authenticator is not set up yet. Enter the enrolment code your team lead gave you.",
+        back: "enrol",
+      });
+    }
+    expect(signInError(new ApiError(401, "MFA_INVALID", "", { reason: "mfa_required" }), inEnglish).back).toBeUndefined();
+  });
+
   test("anything else shows the server's message under the generic heading", () => {
     expect(signInError(new ApiError(503, "SERVICE_UNAVAILABLE", "try again"), inEnglish)).toEqual({
       text: "Sign-in failed: try again",
