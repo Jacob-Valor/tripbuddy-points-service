@@ -152,22 +152,18 @@ Each has a proposed default; the owner is named.
 10. **Order against the cap and the budget.** Default **[proposal]**: the top-up is computed last and
     sits outside budget B. The cap cannot cut it: a topped-up creator ends at exactly 150,000 LAK,
     below 2,000,000. Owner: Finance.
-11. **A creator banned, held or not eligible in the month.** Default **[proposal]**: no top-up for a
-    month in which the creator was not eligible on every Lao day, or is banned when the line is
-    computed; such a month still counts towards the 6. Owner: product owner.
+11. **A creator banned or not a Founding Creator for the whole month.** Default **[proposal]**: no
+    top-up for a month in which the creator's basis was not `founding` on every Lao day (for
+    example a revoked invite), or who is banned when the line is computed; such a month still
+    counts towards the 6. `payout_ready` plays no part (question 13). Owner: product owner.
 12. **A line nobody reviews.** Default **[proposal]**: it stays pending, never expires, and joins the
     payout batch after it is approved. Owner: Finance.
-13. **Does `payout_ready` gate earning?** Intent 0041 open question 3, an owner decision. Both
-    outcomes and their effect here:
-    - (A) Earning gate (0041's default): a Founding Creator who is not `payout_ready` on any day of
-      the month is `not_eligible` for that month's guarantee. One verified on 3 January loses the
-      January guarantee, and January still counts towards the 6. Founding Creator KYC then becomes
-      part of the 0b launch go / no-go.
-    - (B) Payout-only gate (Spec §5.1, `BuddyPoint_Spec_draft_16.md:247`): the guarantee ignores
-      `payout_ready`; the top-up is owed, and 0043's rule `not_payout_ready` holds the payment until
-      the check passes.
-    The guarantee reads eligibility only through 0041's `EligibleOn`, so either answer needs no
-    change here. Owner: product owner.
+13. **Does `payout_ready` gate earning?** **Decided by the owner 2026-12-09: payout-only gate**
+    (Spec §5.1, `BuddyPoint_Spec_draft_16.md:247`, "Identity check before the first payout"). A
+    Founding Creator's month counts for the guarantee whether or not `payout_ready` is true in that
+    month. The top-up is owed cash, and intent 0043's rule `not_payout_ready` holds it until the
+    check passes. A Founding Creator verified on 3 January keeps the January guarantee. The
+    rejected option (an earning gate) would have cost them January.
 14. **A hold released after a top-up.** Default **[proposal]**: the release pays what is left of the
     hold after that month's approved top-up, and pays nothing when the top-up covers it. A release
     while the month's line is still pending is refused until the line is decided. Owner: Finance.

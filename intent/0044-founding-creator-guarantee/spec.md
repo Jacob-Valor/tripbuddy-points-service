@@ -51,8 +51,10 @@ below is a small dashboard PR on top of 0041; Part 2 follows 0043 and is built o
 6. **Lines, job `cmd/guarantee`.** For month M the job writes one `guarantee_lines` row per creator
    for whom M is a guarantee month. The outcome is the first that applies:
    1. `guarantee_off`: `creator.guarantee` is off.
-   2. `not_eligible`: `EligibleOn(...).Eligible` is false on at least one Lao day of M, or the
-      creator is banned (`user_status`) when the line is computed **[proposal]**.
+   2. `not_eligible`: the `Basis` from `EligibleOn` is not `founding` on at least one Lao day of M
+      (for example an invite revoked during M), or the creator is banned (`user_status`) when the
+      line is computed **[proposal]**. `payout_ready` is not checked (owner decision 2026-12-09,
+      below).
    3. `too_few_posts`: eligible posts in M (req. 7) < [8] (`BuddyPoint_RewardMechanism_draft_16.md:248`).
    4. `earned_enough`: earned (req. 8) ≥ [150,000] LAK.
    5. `pending`: `topup_lak` = [150,000] − earned (`BuddyPoint_HowItWorks_draft_16.md:68`).
@@ -125,16 +127,16 @@ below is a small dashboard PR on top of 0041; Part 2 follows 0043 and is built o
     (req. 18, the hold-release writer) carries this rule, and intent 0045 allows an approved
     release with entry NULL.
 
-### Does `payout_ready` gate earning? (intent 0041 open question 3, owner decision)
-- (A) Earning gate, 0041's default: `EligibleOn` needs `payout_ready`, so a Founding Creator who is
-  not ready on any day of M gets `not_eligible` (req. 6.2) for M. One verified on 3 January loses
-  the January guarantee, and January still counts towards the [6]. Founding Creator KYC then
-  belongs in the 0b launch go / no-go.
-- (B) Payout-only gate (Spec §5.1, `BuddyPoint_Spec_draft_16.md:247`, "Identity check before the
-  first payout"): `EligibleOn` drops `payout_ready`, the line ignores it, and 0043's rule
-  `not_payout_ready` holds the owed top-up until the check passes.
+### `payout_ready` gates payout, not the guarantee (owner decision 2026-12-09)
+Intent 0041 open question 3 is decided: **payout-only gate** (Spec §5.1,
+`BuddyPoint_Spec_draft_16.md:247`, "Identity check before the first payout"). For this intent:
+- A Founding Creator's month counts for the guarantee whether or not `payout_ready` is true on any
+  day of it. `cmd/guarantee` never reads `payout_ready`, and no outcome depends on it.
+- The approved top-up is owed cash. Intent 0043's rule `not_payout_ready` holds it, with the rest
+  of the creator's owed cash, until the check passes.
+- A Founding Creator verified on 3 January keeps the January guarantee.
 
-Either way this spec needs no change: it reads eligibility only through `EligibleOn`.
+The rejected option was the earning gate, under which that creator would have lost January.
 
 ## Design
 
@@ -258,8 +260,9 @@ keys. This intent does not redefine them. The rules it needs there:
 - **Hold release netting spans three intents.** Req. 13 lives in 0042's hold-release writer and
   needs 0045 to accept an approved release with entry NULL. If either drops it, a release after a
   top-up pays both. Owner: tech lead.
-- **The `payout_ready` gate.** Outcome (A) costs a late-verified Founding Creator their first
-  month's guarantee; (B) keeps it and holds the payment. Owner: product owner (0041 open question 3).
+- **Owed cash before the identity check.** Under the payout-only gate (owner decision 2026-12-09),
+  a top-up can be owed to a creator who never passes the check; 0043 holds it, and nothing here
+  pays it out. Owner: Finance.
 - **The window moves.** Identity can revoke an invite or change dates. The window is read per month
   from the snapshot in force on its last day, a decided line never changes, and the lifetime limits
   stop a second window. Owner: tech lead.
@@ -279,6 +282,6 @@ invites (identity + product owner, default the points dashboard calling identity
 Finance, default req. 4); 8 earned (Finance, default req. 8); 9 new kind (tech lead, default
 `guarantee_topup`); 10 order against cap and budget (Finance, default last and outside budget B);
 11 banned or not eligible in the month (product owner, default no top-up, month still counts); 12
-unreviewed line (Finance, default pending, no expiry); 13 `payout_ready` gate (product owner, both
-outcomes above); 14 hold release after a top-up (Finance, default req. 13); 15 lifetime limits (BD +
+unreviewed line (Finance, default pending, no expiry); 13 `payout_ready` gate (decided by the owner
+2026-12-09: payout-only); 14 hold release after a top-up (Finance, default req. 13); 15 lifetime limits (BD +
 Finance, default 6 per creator and 10 creators ever).
