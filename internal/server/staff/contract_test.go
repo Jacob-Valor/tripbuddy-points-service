@@ -91,15 +91,15 @@ func TestStaffRoutesDocumentRateLimit(t *testing.T) {
 	}
 }
 
-// TestAudienceMatchesDashboard: the dashboard asks the backend for a token with this audience and
-// rejects a token without it, so the two literals must agree.
+// TestAudienceMatchesDashboard: the dashboard rejects an identity token without this audience, so
+// the two literals must agree.
 func TestAudienceMatchesDashboard(t *testing.T) {
-	raw, err := os.ReadFile("../../../web/src/lib/api/backend-client.ts")
+	raw, err := os.ReadFile("../../../web/src/lib/api/identity-client.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := `AUDIENCE = "` + auth.StaffAudience + `"`; !strings.Contains(string(raw), want) {
-		t.Errorf("web/src/lib/api/backend-client.ts does not contain %s", want)
+		t.Errorf("web/src/lib/api/identity-client.ts does not contain %s", want)
 	}
 }
 

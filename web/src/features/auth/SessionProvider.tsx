@@ -1,76 +1,74 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { type BackendTokens, backendAuth, type StaffToken } from "../../lib/api/backend-client";
-import { ApiError } from "../../lib/api/errors";
-import { can, claimsOf, loadSession, type Permission, refreshDelay, type Session, saveSession } from "./session";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { identity, type Tokens } from "../../lib/api/identity-client";
+import { can, loadSession, type Permission, refreshDelay, type Session, saveSession, sessionFrom } from "./session";
 
 export type Auth = {
   session: Session | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  // Opens the session from the tokens of a finished sign-in (the authenticator step).
+  start: (tokens: Tokens) => void;
+  // Proves the authenticator code again for this session and renews the token, which then carries it.
+  stepUp: (code: string) => Promise<void>;
   signOut: () => void;
 };
 
 const Ctx = createContext<Auth | null>(null);
 
-function toSession(staff: StaffToken, backend: Pick<BackendTokens, "access_token" | "refresh_token">): Session {
-  const c = claimsOf(staff.access_token);
-  return {
-    staffToken: staff.access_token,
-    staffExpiresAt: Date.now() + staff.expires_in * 1000,
-    backendAccess: backend.access_token,
-    backendRefresh: backend.refresh_token,
-    subject: c.sub,
-    permissions: c.bp,
-  };
-}
-
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(loadSession);
+  // The latest session for callbacks that outlive a render (the renewal timer, the step-up prompt).
+  const current = useRef(session);
+  // One renewal at a time: a refresh token is single use, and spending it twice ends the session.
+  const renewing = useRef<Promise<void> | null>(null);
 
   const update = useCallback((s: Session | null) => {
     saveSession(s);
+    current.current = s;
     setSession(s);
   }, []);
 
-  const signIn = useCallback(
-    async (email: string, password: string) => {
-      const backend = await backendAuth.login(email, password);
-      update(toSession(await backendAuth.staffToken(backend.access_token), backend));
+  const start = useCallback((tokens: Tokens) => update(sessionFrom(tokens, Date.now())), [update]);
+
+  // Any failure signs out: a removed permission must stop working within one token's life, and a
+  // refresh token identity refused (spent, past the 12-hour cap, account blocked) cannot be retried.
+  const renew = useCallback((): Promise<void> => {
+    renewing.current ??= (async () => {
+      const s = current.current;
+      if (!s) return;
+      try {
+        update(sessionFrom(await identity.refresh(s.refreshToken), Date.now()));
+      } catch {
+        update(null);
+      }
+    })().finally(() => {
+      renewing.current = null;
+    });
+    return renewing.current;
+  }, [update]);
+
+  const stepUp = useCallback(
+    async (code: string) => {
+      const s = current.current;
+      if (!s) return;
+      await identity.stepUp(s.accessToken, code);
+      await renew();
     },
-    [update],
+    [renew],
   );
 
-  const signOut = useCallback(() => update(null), [update]);
+  const signOut = useCallback(() => {
+    const s = current.current;
+    update(null);
+    // Ends the session at identity too, so its refresh token is dead; the screen has already signed out either way.
+    if (s) identity.logout(s.accessToken).catch(() => undefined);
+  }, [update]);
 
-  // Renew a minute before the staff token ends; refresh the backend login first when it expired.
-  // Any failure signs out: a removed permission must stop working within one staff token's life.
   useEffect(() => {
     if (!session) return;
-    const timer = setTimeout(
-      async () => {
-        try {
-          let backend: Pick<BackendTokens, "access_token" | "refresh_token"> = {
-            access_token: session.backendAccess,
-            refresh_token: session.backendRefresh,
-          };
-          let staff: StaffToken;
-          try {
-            staff = await backendAuth.staffToken(backend.access_token);
-          } catch (e) {
-            if (!(e instanceof ApiError) || e.status !== 401) throw e;
-            backend = await backendAuth.refresh(backend.refresh_token);
-            staff = await backendAuth.staffToken(backend.access_token);
-          }
-          update(toSession(staff, backend));
-        } catch {
-          update(null);
-        }
-      },
-      refreshDelay(session, Date.now()),
-    );
+    const timer = setTimeout(renew, refreshDelay(session, Date.now()));
     return () => clearTimeout(timer);
-  }, [session, update]);
+  }, [session, renew]);
 
-  return <Ctx.Provider value={{ session, signIn, signOut }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ session, start, stepUp, signOut }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth(): Auth {

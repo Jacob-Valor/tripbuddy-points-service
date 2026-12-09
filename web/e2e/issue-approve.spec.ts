@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signIn } from "./fixtures/login";
+import { CODE, signIn } from "./fixtures/login";
 
 const en = () => localStorage.setItem("lang", "en");
 
@@ -57,15 +57,32 @@ test("issue log: A requests a sponsor purchase, B approves, a refund too big sta
   await b.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(b.getByRole("main").getByText("Pending", { exact: true })).toBeVisible();
 
+  // A sign-in older than STEP_UP_MAX_AGE: the server refuses, the dashboard asks for the
+  // authenticator code, identity's step-up and a refresh bring a fresh auth_time, and the same
+  // approve reaches the server again (which now answers on the money).
   const stale = await browser.newPage();
   await stale.addInitScript(en);
-  await signIn(stale, `e2e-is-${ts}`, ["bp.read", "bp.approve"], { authAgeSeconds: 600 });
+  const identity = await signIn(stale, `e2e-is-${ts}`, ["bp.read", "bp.approve"], { authAgeSeconds: 600 });
   await expect(stale.getByRole("heading", { name: "Overview" })).toBeVisible();
   await stale.goto(refundUrl);
   await stale.getByRole("button", { name: "Approve" }).click();
-  await stale.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(stale.getByRole("dialog").getByRole("alert")).toHaveText("Confirm with your authenticator code and try again.");
-  await expect(stale.getByRole("dialog")).toBeVisible();
+  const approve = stale.getByRole("dialog", { name: "Approve this request?" });
+  const stepUp = stale.getByRole("dialog", { name: "Confirm it's you" });
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await stepUp.getByRole("button", { name: "Cancel" }).click();
+  await expect(approve.getByRole("alert")).toHaveText("Confirm with your authenticator code and try again.");
+
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await stepUp.getByLabel("Authenticator code").fill("000000");
+  await stepUp.getByRole("button", { name: "Confirm" }).click();
+  await expect(stepUp.getByRole("alert")).toHaveText("That code is not right. Check your authenticator app and try again.");
+  await stepUp.getByLabel("Authenticator code").fill(CODE);
+  await stepUp.getByRole("button", { name: "Confirm" }).click();
+  await expect(stepUp).toBeHidden();
+  await expect(approve.getByRole("alert")).toHaveText(
+    "The account holds fewer points than this request takes; it stays pending.",
+  );
+  expect(identity.slice(-2)).toEqual(["/api/v1/auth/mfa/totp/challenge", "/api/v1/auth/refresh"]);
 
   const reader = await browser.newPage();
   await reader.addInitScript(en);

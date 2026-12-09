@@ -7,11 +7,18 @@ import { Dialog } from "../../../components/ui/dialog";
 import { errorText } from "../../../lib/api/errors";
 import { useI18n } from "../../../lib/i18n";
 import { useAuth, useCan } from "../../auth/SessionProvider";
+import type { Session } from "../../auth/session";
 import { type Adjustment, useApprove, useReject } from "../api";
 
-// Approve / reject a pending request. The requester never sees Approve on their own request; the
-// server refuses it anyway (SAME_APPROVER) and the database has a CHECK for it. The requester's
-// Withdraw is the reject call: the server records it as withdrawn (T23 option (a)).
+// Approve is never offered to the request's requester (SAME_APPROVER, also a database CHECK) nor
+// to the owner of the wallet it moves (the pass's app_sub, SELF_ADJUSTMENT); the server refuses
+// both anyway. Either may still reject.
+export function offersApprove(a: Pick<Adjustment, "requested_by" | "user_id">, s: Session | null): boolean {
+  return a.requested_by !== s?.subject && !(s?.appUser && a.user_id === s.appUser);
+}
+
+// Approve / reject a pending request. The requester's Withdraw is the reject call: the server
+// records it as withdrawn (T23 option (a)).
 export function DecisionButtons({ a }: { a: Adjustment }) {
   const { t } = useI18n();
   const { session } = useAuth();
@@ -30,7 +37,7 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
   );
   return (
     <div className="flex gap-2">
-      {!own && (
+      {offersApprove(a, session) && (
         <Button variant="primary" onClick={() => setApproving(true)}>
           {t("adj.approve")}
         </Button>

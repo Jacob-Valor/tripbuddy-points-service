@@ -1,24 +1,24 @@
-import { AUDIENCE } from "../../lib/api/backend-client";
 import type { components } from "../../lib/api/generated/admin";
+import { AUDIENCE, type Tokens } from "../../lib/api/identity-client";
 
-// Staff session: a short-lived points-dashboard token from tripbuddy-backend (T4; its `expires_in`
-// says how long), renewed a minute before it ends with the backend access token (refreshed through
-// /auth/refresh when needed). Kept in sessionStorage: closing the tab signs out. The server checks
-// every token; claims read here only drive the screens.
+// Staff session: identity's 15-minute points-dashboard token (`expires_in` says how long) and its
+// rotating refresh token, renewed a minute before the token ends until identity's 12-hour session
+// cap. Kept in sessionStorage: closing the tab signs out. The server checks every token; claims
+// read here only drive the screens.
 const REFRESH_MARGIN_MS = 60_000;
 
 export type Permission = components["schemas"]["Permission"];
 
 export type Session = {
-  staffToken: string;
-  staffExpiresAt: number; // epoch ms
-  backendAccess: string;
-  backendRefresh: string;
+  accessToken: string;
+  expiresAt: number; // epoch ms
+  refreshToken: string;
   subject: string;
+  appUser: string; // the staff member's own app account (wallet user_id), claim app_sub; "" when the pass has none
   permissions: string[];
 };
 
-export type Claims = { sub: string; bp: string[] };
+export type Claims = { sub: string; appSub: string; bp: string[] };
 
 export function claimsOf(token: string): Claims {
   const part = token.split(".")[1];
@@ -26,11 +26,28 @@ export function claimsOf(token: string): Claims {
   const raw = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
   const aud = typeof raw.aud === "string" ? [raw.aud] : Array.isArray(raw.aud) ? (raw.aud as string[]) : [];
   if (!aud.includes(AUDIENCE)) throw new Error(`token is not for ${AUDIENCE}`);
-  return { sub: String(raw.sub ?? ""), bp: Array.isArray(raw.bp) ? (raw.bp as string[]) : [] };
+  return {
+    sub: String(raw.sub ?? ""),
+    appSub: typeof raw.app_sub === "string" ? raw.app_sub : "",
+    bp: Array.isArray(raw.bp) ? (raw.bp as string[]) : [],
+  };
+}
+
+// The session identity's tokens open (a sign-in, a renewal); throws for a token not for this dashboard.
+export function sessionFrom(t: Tokens, now: number): Session {
+  const c = claimsOf(t.access_token);
+  return {
+    accessToken: t.access_token,
+    expiresAt: now + t.expires_in * 1000,
+    refreshToken: t.refresh_token,
+    subject: c.sub,
+    appUser: c.appSub,
+    permissions: c.bp,
+  };
 }
 
 export function refreshDelay(s: Session, now: number): number {
-  return Math.max(0, s.staffExpiresAt - REFRESH_MARGIN_MS - now);
+  return Math.max(0, s.expiresAt - REFRESH_MARGIN_MS - now);
 }
 
 export function can(s: Session | null, perm: Permission): boolean {
@@ -44,7 +61,7 @@ export function loadSession(): Session | null {
   if (!raw) return null;
   try {
     const s = JSON.parse(raw) as Session;
-    return s.staffExpiresAt > Date.now() ? s : null;
+    return s.expiresAt > Date.now() ? s : null;
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
 // Runtime settings from cmd/dashboard's /config.json, so one build runs in every environment.
 type Environment = "dev" | "uat" | "prod";
-export type RuntimeConfig = { backend_url: string; environment: Environment; runbook_url: string };
+export type RuntimeConfig = { environment: Environment; runbook_url: string };
 
 let current: RuntimeConfig | null = null;
 

@@ -2,6 +2,7 @@ package dashboard_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,11 +22,13 @@ var files = fstest.MapFS{
 	"favicon.svg":             {Data: []byte("<svg/>")},
 }
 
-var cfg = dashboard.RuntimeConfig{BackendURL: "https://api.tripbuddy.la", Environment: "uat", RunbookURL: "https://runbook.example/monitor"}
+var cfg = dashboard.RuntimeConfig{Environment: "uat", RunbookURL: "https://runbook.example/monitor"}
+
+const identityURL = "https://identity.tripbuddy.la"
 
 func get(t *testing.T, path string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	h, err := dashboard.NewHandler(files, cfg)
+	h, err := dashboard.NewHandler(files, cfg, identityURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +73,7 @@ func TestIndexNoCache(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	want := map[string]string{
 		"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-			"font-src 'self'; connect-src 'self' https://api.tripbuddy.la; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		"X-Content-Type-Options":       "nosniff",
 		"X-Frame-Options":              "DENY",
 		"Referrer-Policy":              "no-referrer",
@@ -95,7 +98,7 @@ func TestConfigJSONFromEnv(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["backend_url"] != "https://api.tripbuddy.la" || got["environment"] != "uat" || got["runbook_url"] != "https://runbook.example/monitor" || len(got) != 3 {
+	if got["environment"] != "uat" || got["runbook_url"] != "https://runbook.example/monitor" || len(got) != 2 {
 		t.Errorf("config = %v", got)
 	}
 	if res.Header().Get("Cache-Control") != "no-store" {
@@ -125,7 +128,7 @@ func TestHealthzNeedsIndex(t *testing.T) {
 	if res := get(t, "/healthz"); res.Code != http.StatusOK {
 		t.Errorf("healthz = %d", res.Code)
 	}
-	empty, err := dashboard.NewHandler(fstest.MapFS{".gitkeep": {}}, cfg)
+	empty, err := dashboard.NewHandler(fstest.MapFS{".gitkeep": {}}, cfg, identityURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +140,7 @@ func TestHealthzNeedsIndex(t *testing.T) {
 }
 
 func TestOnlyGetAndHead(t *testing.T) {
-	h, _ := dashboard.NewHandler(files, cfg)
+	h, _ := dashboard.NewHandler(files, cfg, identityURL)
 	res := httptest.NewRecorder()
 	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/", nil))
 	if res.Code != http.StatusMethodNotAllowed {
@@ -145,9 +148,75 @@ func TestOnlyGetAndHead(t *testing.T) {
 	}
 }
 
-func TestBadBackendURLRefused(t *testing.T) {
-	if _, err := dashboard.NewHandler(files, dashboard.RuntimeConfig{BackendURL: "api.tripbuddy.la"}); err == nil {
-		t.Error("relative backend URL accepted")
+func TestBadIdentityURLRefused(t *testing.T) {
+	if _, err := dashboard.NewHandler(files, cfg, "identity.tripbuddy.la"); err == nil {
+		t.Error("relative identity URL accepted")
+	}
+}
+
+// The sign-in calls reach identity unchanged on its own host, with the caller's address added to
+// the forwarded chain; every other identity route stays unreachable through this host.
+func TestForwardsSignInCallsToIdentity(t *testing.T) {
+	type seen struct{ method, path, host, body, auth, xff string }
+	var got []seen
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, seen{r.Method, r.URL.Path, r.Host, string(b), r.Header.Get("Authorization"), r.Header.Get("X-Forwarded-For")})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"success":false,"error":{"code":"INVALID_CREDENTIALS"}}`))
+	}))
+	defer identity.Close()
+	h, err := dashboard.NewHandler(files, cfg, identity.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"email":"s@tripbuddy.la"}`))
+		req.RemoteAddr = "203.0.113.9:4000"
+		req.Header.Set("X-Forwarded-For", "198.51.100.7")
+		req.Header.Set("Authorization", "Bearer t")
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		return res
+	}
+	host := strings.TrimPrefix(identity.URL, "http://")
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/mfa/totp/challenge", "/api/v1/auth/refresh", "/api/v1/auth/logout"} {
+		got = nil
+		res := send(http.MethodPost, path)
+		want := seen{"POST", path, host, `{"email":"s@tripbuddy.la"}`, "Bearer t", "198.51.100.7, 203.0.113.9"}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s reached identity as %+v, want %+v", path, got, want)
+		}
+		if res.Code != http.StatusUnauthorized || !strings.Contains(res.Body.String(), "INVALID_CREDENTIALS") {
+			t.Errorf("%s answered %d %q, want identity's answer", path, res.Code, res.Body.String())
+		}
+	}
+	got = nil
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/auth/register"},
+		{http.MethodPost, "/api/v1/auth/mfa/totp/enroll"},
+		{http.MethodPost, "/api/v1/auth/login/"},
+		{http.MethodPut, "/api/v1/auth/login"},
+	} {
+		if res := send(c.method, c.path); res.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s = %d, want 405", c.method, c.path, res.Code)
+		}
+	}
+	if len(got) != 0 {
+		t.Errorf("identity reached by %+v", got)
+	}
+}
+
+func TestIdentityDownIsBadGateway(t *testing.T) {
+	h, err := dashboard.NewHandler(files, cfg, "http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", strings.NewReader("{}")))
+	if res.Code != http.StatusBadGateway {
+		t.Errorf("identity down = %d, want 502", res.Code)
 	}
 }
 

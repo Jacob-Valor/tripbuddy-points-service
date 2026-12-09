@@ -1,6 +1,7 @@
 // Package dashboard serves the built points dashboard (web/dist): the single-page app with its
 // fallback, cache rules, pre-compressed files, security headers and the runtime /config.json
-// (AdminDashboard draft 1 §4.4–4.5). It knows no domain and holds no secrets.
+// (AdminDashboard draft 1 §4.4–4.5), and forwards the staff sign-in calls to identity. It knows no
+// domain and holds no secrets.
 package dashboard
 
 import (
@@ -8,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"path"
 	"strconv"
@@ -18,7 +21,6 @@ import (
 
 // RuntimeConfig is what the browser app reads from /config.json, so one image runs in every environment.
 type RuntimeConfig struct {
-	BackendURL  string `json:"backend_url"` // staff sign-in (tripbuddy-backend)
 	Environment string `json:"environment"`
 	RunbookURL  string `json:"runbook_url"` // the on-call runbook link the screens show (RUNBOOK_URL, as in the Telegram alerts)
 }
@@ -28,26 +30,37 @@ const (
 	cacheNo        = "no-cache"
 )
 
-type handler struct {
-	files   fs.FS
-	headers map[string]string
-	config  []byte
+// identityPaths are the identity calls the sign-in makes (password, authenticator step and
+// step-up, renewal, sign-out). The browser sends them to this host and they are forwarded to
+// identity, so it needs no CORS (identity draft 3 §6.1); no other identity route is reachable here.
+var identityPaths = map[string]bool{
+	"/api/v1/auth/login":              true,
+	"/api/v1/auth/mfa/totp/challenge": true,
+	"/api/v1/auth/refresh":            true,
+	"/api/v1/auth/logout":             true,
 }
 
-// NewHandler serves files (the dist folder). The CSP allows connections to this origin and the backend only.
-func NewHandler(files fs.FS, cfg RuntimeConfig) (http.Handler, error) {
-	u, err := url.Parse(cfg.BackendURL)
+type handler struct {
+	files    fs.FS
+	headers  map[string]string
+	config   []byte
+	identity http.Handler
+}
+
+// NewHandler serves files (the dist folder) and forwards identityPaths to identityURL. The CSP
+// allows connections to this origin only.
+func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handler, error) {
+	u, err := url.Parse(identityURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return nil, errors.New("dashboard: BACKEND_URL must be an absolute http(s) URL")
+		return nil, errors.New("dashboard: IDENTITY_URL must be an absolute http(s) URL")
 	}
 	conf, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, err
 	}
-	backend := u.Scheme + "://" + u.Host
-	return &handler{files: files, config: conf, headers: map[string]string{
+	return &handler{files: files, config: conf, identity: forward(u), headers: map[string]string{
 		"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-			"font-src 'self'; connect-src 'self' " + backend + "; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		"X-Content-Type-Options":       "nosniff",
 		"X-Frame-Options":              "DENY",
 		"Referrer-Policy":              "no-referrer",
@@ -58,9 +71,29 @@ func NewHandler(files fs.FS, cfg RuntimeConfig) (http.Handler, error) {
 	}}, nil
 }
 
+// forward sends a request to identity with the host's name and the caller's address chain; an
+// unreachable identity answers 502, which the app shows as an outage.
+func forward(identity *url.URL) http.Handler {
+	return &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(identity)
+			r.Out.Header["X-Forwarded-For"] = r.In.Header["X-Forwarded-For"]
+			r.SetXForwarded()
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			slog.ErrorContext(r.Context(), "identity unreachable", slog.String("path", r.URL.Path), slog.Any("error", err))
+			http.Error(w, "identity unreachable", http.StatusBadGateway)
+		},
+	}
+}
+
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for k, v := range h.headers {
 		w.Header().Set(k, v)
+	}
+	if r.Method == http.MethodPost && identityPaths[r.URL.Path] {
+		h.identity.ServeHTTP(w, r)
+		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
