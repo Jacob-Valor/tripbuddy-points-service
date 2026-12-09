@@ -125,10 +125,11 @@ the schema before its own migration.
    Line states and causes:
    - `open` → `paid`, `failed` or `cancelled`;
    - `failed` → `paid` (req. 11);
-   - `cancelled` with cause `hold` → `paid` (req. 11, confirmed record);
+   - `cancelled` with cause `hold` or `bank_changed` → `paid` (req. 11, confirmed record, only for
+     a line with an `export_id`);
    - `cancelled` causes: `batch_not_approved` (the batch was rejected, withdrawn or expired, same
-     transaction), `hold` (req. 13), `superseded` (req. 11). A `superseded` line never goes to
-     `paid`.
+     transaction), `hold` (req. 13), `bank_changed` (req. 10), `superseded` (req. 11). A
+     `superseded` line never goes to `paid`.
    Any transaction that leaves an `approved` batch with no `open` line sets it `closed`: a
    record, a supersede, or a build, approve, export or record that cancels a held creator's last
    open line. A `pending` batch with no payable open line is refused on approve (409
@@ -147,15 +148,21 @@ the schema before its own migration.
       never interleave. The first export fixes the file's lines: every `open` line whose creator
       has no open hold and is not banned. Each gets `export_id`. The open lines of held or banned
       creators are cancelled in the same transaction (cause `hold`, audit `payout_line.cancelled`)
-      and never written. Every later download returns the same rows in the same order. A line
-      `cancelled` since then, for any cause (`hold` or `superseded`), is left out of the download;
-      each download first cancels the open lines of creators held or banned since (cause `hold`).
-      The new hash is stored, and the screen names each line left out. Lines already recorded
-      `paid` stay in a re-download, and the screen marks them "already paid: do not transfer
-      again".
+      and never written. Every later download returns the same rows in the same order, except:
+      - a line `cancelled` since then, for any cause, is left out;
+      - a line recorded `failed` is left out **[proposal: its amount goes into a later batch, so
+        it must never be a payable row again]**;
+      - each download first cancels the open lines of creators held or banned since (cause
+        `hold`).
+      Every line left out counts on the "not in the file" side of the total check. The new hash
+      is stored, and the screen names each line left out. Lines already recorded `paid` stay in a
+      re-download, and the screen marks them "already paid: do not transfer again".
     - **Bank check.** For each row the server reads the account number from identity. If the last
-      4 digits differ from the line's → 409 `BANK_ACCOUNT_CHANGED`, no file **[proposal: the
-      approver approved that account]**.
+      4 digits differ from the line's, that one line is cancelled (cause `bank_changed`, audit
+      `payout_line.cancelled`) and left out; it counts on the "not in the file" side and its
+      amount stays owed for a later batch. The rest of the file is sent **[proposal: the approver
+      approved that account; one changed account must not block every other creator in the
+      batch]**.
     - **Total check, from the file itself.** The server parses the bytes it is about to send:
       `file_gross_lak` = Σ `gross_lak` of the file rows, `file_net_lak` = Σ `net_lak`. It is a
       match when every row's `gross_lak` and `net_lak` equal its line's, and `file_gross_lak` + Σ
@@ -172,7 +179,7 @@ the schema before its own migration.
     - **Confirmed record of a transfer already made**: the same route with `{"bank_reference",
       "confirm_reason"}` (reason ≥ 5 characters). It needs `bp.approve` as well as `bp.payout`,
       and step-up. It records a `failed` line whose transfer landed after all, a line `cancelled`
-      with cause `hold`, or an `open` line of a held or banned creator. **It is never refused for a
+      with cause `hold` or `bank_changed` that has an `export_id`, or an `open` line of a held or banned creator. **It is never refused for a
       hold or a ban** **[proposal: the ledger must show money that left the bank; a hold only stops
       new exports; the hold stays open]**. Audit `payout_line.paid_confirmed`.
     - Both records:
@@ -212,9 +219,14 @@ the schema before its own migration.
     - `ban_cheating`, `ban_timed`, `ban_unknown`: written by the `user.banned` handler (cmd/api,
       `points_app`) through a narrow port called inside the event transaction, after
       `user_status`, under the creator's `creators` lock when the row exists, for a user with a
-      `creators` row or a `creator_earnings` row. The port only inserts the hold row (with the
-      event id and `ban_kind`) or, on `user.unbanned`, releases it (system, outcome `released`);
-      it writes no line, batch or audit row, and the hold row is the record. Cheating or unknown:
+      `creators` row or a `creator_earnings` row. **The port runs only when `applyUserStatus`
+      applied the event** (outcome `applied`; never on `stale_version`,
+      `internal/ledger/service.go:213-227`), so a late, older `user.banned` never opens a hold
+      after a newer unban. On `user.banned` it inserts a ban hold, or, when the user already has
+      an open ban hold, updates that hold's `kind`, `ends_at`, `review_due_at` and `event_id`
+      (a timed ban made a cheating ban, a new end time), so the one-open-ban-hold index never
+      fails. On `user.unbanned` it releases the open ban hold (system, outcome `released`). It
+      writes no line, batch or audit row; the hold row is the record. Cheating or unknown:
       `review_due_at` = ban time + [90 days] (Spec:194, Spec:415). Timed: `ends_at` stored
       (Spec:198).
     - `fraud_review`: placed by one staff member (`POST /api/v1/admin/payouts/holds`, body
@@ -292,9 +304,9 @@ the schema before its own migration.
     bigint ≥ 0, `net_lak` (CHECK = gross − withholding, > 0), `bank`, `account_last4` (4 digits),
     `paid_anyway`, `deletion`, `late` (booleans), `released_hold_id` NULL, `status` in (`open`,
     `paid`, `failed`, `cancelled`), `cancel_cause` in (`batch_not_approved`, `hold`,
-    `superseded`) (set iff `cancelled`), `export_id` NULL, `payout_entry_id` bigint NULL
-    REFERENCES `creator_earnings` (set iff `paid`), `bank_reference`, `failed_reason`,
-    `after_hold_reason`, `recorded_by`, `recorded_at`. Unique partial index (`user_id`) WHERE
+    `bank_changed`, `superseded`) (set iff `cancelled`), `export_id` NULL, `payout_entry_id`
+    bigint NULL REFERENCES `creator_earnings` (set iff `paid`), `bank_reference`, `failed_reason`,
+    `confirm_reason`, `recorded_by`, `recorded_at`. Unique partial index (`user_id`) WHERE
     `status = 'open'`. The guard allows only the transitions of req. 7 and never changes
     `batch_id`, `user_id`, `gross_lak`, `withholding_lak` or `net_lak`.
   - `creator_payout_exports`: append-only (`money_append_only`, 00014:268). `id`, `batch_id`,
@@ -305,19 +317,26 @@ the schema before its own migration.
     `placed_at`, `ends_at`, `review_due_at`, `released_by`, `released_at`, `release_reason`,
     `outcome` in (`released`, `cancelled`), `request_id` (uuid, set iff `cancelled`, REFERENCES
     `adjustment_requests`, 00007:7). One open ban hold per user (partial unique index). The guard
-    allows one release.
+    allows one release, and on an open ban hold an update of `kind`, `ends_at`, `review_due_at`
+    and `event_id` (req. 13).
   - `user_status.deleted_at` timestamptz NULL (req. 14).
   - View `v_payout_batch_mismatch` (req. 19).
 - **Grants (`db/roles.sql`, not the migration).** `db/roles.sql` starts by revoking everything
   from `points_app` and `points_admin` (`db/roles.sql:15`, `:76`) and is re-run after every
   migrate (`:1`), so every grant this spec needs is a `db/roles.sql` change:
-  - `points_admin`: SELECT and INSERT on the four tables, UPDATE on the decision, record, cancel
-    and release columns, and SELECT on `user_status` (the builder's `held` and deletion rules
-    and the record's `CREATOR_HELD` read it in cmd/admin; `db/roles.sql:35` grants it to
-    `points_app` only).
-  - `points_app`: SELECT, INSERT and UPDATE (release columns) on `creator_payout_holds` (the ban
-    port), and SELECT on the view (the monitor). Nothing on lines, batches or `audit_log` for
-    payouts.
+  - `points_admin`: SELECT and INSERT on the four tables; UPDATE on these columns only:
+    - `creator_payout_batches`: `status`, `decided_by`, `decided_at`, `decision_reason`,
+      `approved_total_lak`, `closed_at`;
+    - `creator_payout_lines`: `status`, `cancel_cause`, `export_id`, `payout_entry_id`,
+      `bank_reference`, `failed_reason`, `confirm_reason`, `recorded_by`, `recorded_at`;
+    - `creator_payout_holds`: `released_by`, `released_at`, `release_reason`, `outcome`,
+      `request_id`;
+    and SELECT on `user_status` (the builder's `held` and deletion rules and the record's
+    `CREATOR_HELD` read it in cmd/admin; `db/roles.sql:35` grants it to `points_app` only).
+  - `points_app`: SELECT and INSERT on `creator_payout_holds`, and UPDATE on its `kind`,
+    `ends_at`, `review_due_at`, `event_id` (a newer ban) and `released_by`, `released_at`,
+    `release_reason`, `outcome` (an unban) (the ban port); SELECT on the view (the monitor).
+    Nothing on lines, batches or `audit_log` for payouts.
   - `points_report`: SELECT on the four tables.
   - The `creators` lock grant is 0041's (see the contract).
 - **Module `internal/payout`** (pure): Owed(M) and the decision table of req. 4, the batch and
@@ -327,11 +346,13 @@ the schema before its own migration.
   the staff routes; `payout/pgrepo` (sqlc `payoutdb`, `db/queries/payout.sql`) inserts `payout`
   rows (its only `creator_earnings` kind) and writes its own tables. It calls
   `creator/pgrepo.LockCreator` (adapter → adapter is allowed) and `creator.Deadline` (req. 2).
-  The `user.banned` and `user.unbanned` handlers reach holds through a method on the ledger's
-  `Tx`, which `ledger/pgrepo`'s transaction repo delegates to `payout/pgrepo` on the same
-  `pgx.Tx` (adapter → adapter, as `adjust/pgrepo` builds `ledgerpg.WithTx(t)`,
-  `internal/adjust/pgrepo/repo.go:56`); it runs inside the event transaction, and the ledger gets
-  no `payout` import. The 0b edge table shared by 0041-0046, copied verbatim
+  The `user.banned` and `user.unbanned` handlers reach holds through a port `ledger.BanHolds`.
+  `cmd/api` passes `ledgerpg.New` a factory `func(pgx.Tx) ledger.BanHolds`, implemented by
+  `payout/pgrepo`; the ledger's transaction repo calls it with its own `pgx.Tx`, so the port runs
+  in the event transaction. `ledger/pgrepo` never imports `payout`: `TestForbiddenEdges` checks
+  edges transitively (`internal/arch_test.go:78-80`), and `payout/pgrepo` writes audit rows,
+  which the existing row ledger ↛ audit forbids (`internal/arch_test.go:122`). The 0b edge table
+  shared by 0041-0046, copied verbatim
   (`internal/arch_test.go` `TestForbiddenEdges`):
 
   | Module | May import (new edges in bold) |
@@ -377,7 +398,7 @@ the schema before its own migration.
      by a hold and lines already paid.
   4. **Record transfer**: per line, a bank reference and **Paid**, or **Failed** with a reason;
      **Confirm transfer already made** (approver, step-up, reason) on a failed line, a line
-     cancelled by a hold, or a held creator's line. Progress shows paid, failed, cancelled and
+     cancelled by a hold or a bank change after export, or a held creator's line. Progress shows paid, failed, cancelled and
      open counts.
   5. **Held list**: open holds by kind, ban end time, "review due" from `review_due_at`. **Place
      fraud hold** and **Release** (outcome `released`, or `cancelled` with the 0045 request). A
