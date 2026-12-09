@@ -306,6 +306,9 @@ func TestOwnWalletNeedsASecondPerson(t *testing.T) {
 	if !r.NeedsApproval || r.Status != adjust.StatusPending || len(w.entries) != 0 {
 		t.Fatalf("own 5 points applied at once: %+v %v", r, w.entries)
 	}
+	if row, err := json.Marshal(w.audits[len(w.audits)-1].After); err != nil || !strings.Contains(string(row), `"actor_app_user":"u-self"`) {
+		t.Errorf("request audit row = %s %v", row, err)
+	}
 	if _, err := newSvc(w).Approve(context.Background(), r.ID, "staff-a", "u-self"); code(err) != "SAME_APPROVER" {
 		t.Errorf("requester approves own: %v", err)
 	}
