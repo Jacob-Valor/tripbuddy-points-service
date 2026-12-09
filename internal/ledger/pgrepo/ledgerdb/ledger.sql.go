@@ -1045,7 +1045,7 @@ const getReview = `-- name: GetReview :one
 SELECT review_id, user_id, place_id, vendor_id, written_at, action_day, stars, text_length, text_sha256, photo_count, video_count, visited, qualified, points, outcome, status, flags, spot_check, spot_checked_at, queued_at, entry_id, paid, taken_back, written_off, decided_by, decided_at, decision_reason, event_id, created_at, updated_at FROM reviews WHERE review_id = $1
 `
 
-// Reviews (migration 00051, intent 0050).
+// Reviews (migration 00052, intent 0050).
 func (q *Queries) GetReview(ctx context.Context, reviewID string) (Review, error) {
 	row := q.db.QueryRow(ctx, getReview, reviewID)
 	var i Review

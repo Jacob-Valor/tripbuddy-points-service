@@ -586,13 +586,17 @@ func TestLateDisputeHoldsOnlyWhatIsUnpaid(t *testing.T) {
 	for _, c := range []struct {
 		name                 string
 		paidNov, held, decOK int64
+		more                 []int64 // November lines disputed after voucher 1's; each holds nothing more
 	}{
 		// November's 17,500 paid in full on 4 Dec: voucher 1's 10,000 is paid, nothing to hold.
-		{"paid line", 17_500, 0, 9_999},
+		{"paid line", 17_500, 0, 9_999, nil},
 		// 12,500 of November paid: 5,000 of it is unpaid, at most that much of voucher 1 is held.
-		{"part paid", 12_500, 5_000, 9_999},
+		{"part paid", 12_500, 5_000, 9_999, nil},
+		// Same, then the other 7,500 of November (vouchers 2 and 4) is disputed too: voucher 1 already
+		// holds the whole unpaid 5,000, so 5,000 stays the total and December stays payable.
+		{"part paid, every line disputed", 12_500, 5_000, 9_999, []int64{2, 4}},
 		// Nothing paid: the whole line is held; the rest of November and December may be paid.
-		{"unpaid", 0, 10_000, 17_499},
+		{"unpaid", 0, 10_000, 17_499, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			now := dec4
@@ -611,6 +615,13 @@ func TestLateDisputeHoldsOnlyWhatIsUnpaid(t *testing.T) {
 			d, err := svc.OpenDispute(ctx, dispute)
 			if err != nil || d.HeldLAK != c.held {
 				t.Fatalf("late dispute holds %d, want %d (%v)", d.HeldLAK, c.held, err)
+			}
+			for _, id := range c.more {
+				more := dispute
+				more.VoucherID = &id
+				if d, err := svc.OpenDispute(ctx, more); err != nil || d.HeldLAK != 0 {
+					t.Fatalf("dispute on voucher %d holds %d, want 0 (%v)", id, d.HeldLAK, err)
+				}
 			}
 			if _, err := svc.RequestPayment(ctx, december(c.decOK+1)); code(err) != "INSUFFICIENT_BALANCE" {
 				t.Errorf("above December's line: %v", err)

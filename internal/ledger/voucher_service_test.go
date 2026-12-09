@@ -308,16 +308,17 @@ func TestVoucherRedeem(t *testing.T) {
 	if res, _ := f.vs.Redeem(ctx, ledger.RedeemRequest{ScanID: reqID(2), VendorID: vendor, StaffUserID: "u", Code: v.Code, BillAmountLAK: 20000}); res.Scan.Result != ledger.ScanNotStaff {
 		t.Errorf("not staff = %+v", res)
 	}
-	if res, _ := f.redeem(v.Code, 3, 100); res.Scan.Result != ledger.ScanBillTooLow || res.Voucher != nil {
+	if res, _ := f.redeem(v.Code, 3, 100); res.Scan.Result != ledger.ScanBillTooLow || res.Voucher != nil || res.Scan.VoucherID != nil {
 		t.Errorf("too low = %+v", res)
 	}
-	if res, err := f.redeem(v.Code, 3, 100); err != nil || !res.Duplicate || res.Voucher != nil {
+	if res, err := f.redeem(v.Code, 3, 100); err != nil || !res.Duplicate || res.Voucher != nil || res.Scan.VoucherID != nil {
 		t.Errorf("too low replay = %+v, %v", res, err)
 	}
 	at := occurred.Add(time.Minute)
 	res, err := f.vs.Redeem(ctx, ledger.RedeemRequest{ScanID: reqID(4), VendorID: vendor, StaffUserID: staff,
 		Code: strings.ToLower(v.Code), BillAmountLAK: 20000, ScannedAt: &at})
-	if err != nil || res.Scan.Result != ledger.ScanRedeemed || res.Voucher.Status != ledger.VoucherRedeemed {
+	if err != nil || res.Scan.Result != ledger.ScanRedeemed || res.Voucher.Status != ledger.VoucherRedeemed ||
+		res.Scan.VoucherID == nil || *res.Scan.VoucherID != res.Voucher.ID {
 		t.Fatalf("redeem = %+v, %v", res, err)
 	}
 	again, err := f.vs.Redeem(ctx, ledger.RedeemRequest{ScanID: reqID(4), VendorID: vendor, StaffUserID: staff,

@@ -9,7 +9,11 @@ INSERT INTO kill_switch_changes (key, off, reason, actor_id)
 VALUES ('earn.rule.streak', true, 'Daily streak starts off (intent 0051)', 'migration');
 
 -- +goose Down
+-- Removes only this migration's own audit line; the switch row goes only when no other change of it
+-- is left (same as 00054), so a person's later change and its state survive a rollback.
 ALTER TABLE kill_switch_changes DISABLE TRIGGER kill_switch_changes_no_update_delete;
-DELETE FROM kill_switch_changes WHERE key = 'earn.rule.streak';
+DELETE FROM kill_switch_changes WHERE key = 'earn.rule.streak' AND actor_id = 'migration'
+    AND reason = 'Daily streak starts off (intent 0051)';
 ALTER TABLE kill_switch_changes ENABLE TRIGGER kill_switch_changes_no_update_delete;
-DELETE FROM kill_switches WHERE key = 'earn.rule.streak';
+DELETE FROM kill_switches WHERE key = 'earn.rule.streak'
+    AND NOT EXISTS (SELECT 1 FROM kill_switch_changes c WHERE c.key = 'earn.rule.streak');
