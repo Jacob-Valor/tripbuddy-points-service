@@ -696,7 +696,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. One user's vouchers, newest first, 50 per page. */
+        /** @description Needs `bp.read` in the token's bp claim. One user's vouchers, newest first, 50 per page. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`. */
         get: operations["listUserVouchers"];
         put?: never;
         post?: never;
@@ -713,7 +713,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. One voucher by id, with every scan stored for it, oldest first. */
+        /** @description Needs `bp.read` in the token's bp claim. One voucher by id, with every scan stored for it, oldest first. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`. */
         get: operations["getVoucher"];
         put?: never;
         post?: never;
@@ -730,7 +730,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. One voucher by its backup code (case, spaces, - and O/I/L forgiven as at a scan), with its scans. */
+        /** @description Needs `bp.read` in the token's bp claim. One voucher by its backup code (case, spaces, - and O/I/L forgiven as at a scan), with its scans. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`. */
         get: operations["getVoucherByCode"];
         put?: never;
         post?: never;
@@ -1558,6 +1558,7 @@ export interface components {
             user_id: string;
             reward_id: string;
             vendor_id: string;
+            /** @description The whole code for staff with `bp.adjust`; otherwise masked: 6 `*` then the last 4 characters (a live code works like cash at the shop). */
             code: string;
             cost_points: number;
             face_value_lak: number;
@@ -1581,7 +1582,7 @@ export interface components {
         };
         /** @enum {string} */
         VoucherStatus: "issued" | "redeemed" | "cancelled" | "expired" | "refused";
-        /** @description One stored scan of a voucher (voucher_scans, intent 0034), as staff see it. */
+        /** @description One stored scan of a voucher (voucher_scans, intent 0034), as staff see it. code is the code as scanned or typed; without `bp.adjust` all but its last 4 characters are `*`. */
         VoucherScan: {
             /** Format: uuid */
             scan_id: string;

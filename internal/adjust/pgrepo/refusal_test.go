@@ -89,10 +89,10 @@ func TestRefusalRefundOnPostgres(t *testing.T) {
 	if _, err := s.Request(ctx, adjust.NewRefusal{VoucherID: v.ID, Reason: "asked twice", RequestedBy: "staff-c"}); code(err) != ledger.CodeRefundRequested {
 		t.Errorf("second request = %v", err)
 	}
-	if _, err := s.Approve(ctx, r.ID, "staff-a"); code(err) != "SAME_APPROVER" {
+	if _, err := s.Approve(ctx, r.ID, "staff-a", ""); code(err) != "SAME_APPROVER" {
 		t.Errorf("self approve = %v", err)
 	}
-	got, err := s.Approve(ctx, r.ID, "staff-b")
+	got, err := s.Approve(ctx, r.ID, "staff-b", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestRefusalRefundOnPostgres(t *testing.T) {
 		t.Error("wallet and ledger disagree")
 	}
 	// Retried approval: the same answer, still one refund.
-	again, err := s.Approve(ctx, r.ID, "staff-c")
+	again, err := s.Approve(ctx, r.ID, "staff-c", "")
 	if err != nil || again.DecidedBy != "staff-b" {
 		t.Errorf("retry = %+v, %v", again, err)
 	}
@@ -135,6 +135,37 @@ func TestRefusalRefundOnPostgres(t *testing.T) {
 	if _, err := s.Get(ctx, "not-a-uuid"); code(err) != "NOT_FOUND" {
 		t.Errorf("get bad id = %v", err)
 	}
+}
+
+// TestRefusalOwnVoucherOnPostgres: a staff member whose subject or app account owns the voucher
+// cannot approve its refund; nothing moves until someone else does.
+func TestRefusalOwnVoucherOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	v := openVoucher(t)
+	clock := time.Now().UTC()
+	s := refusalsAt(&clock)
+	r, err := s.Request(ctx, adjust.NewRefusal{VoucherID: v.ID, Reason: "Shop refused the voucher, ticket 13", RequestedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, r.ID, v.UserID, ""); code(err) != "SELF_ADJUSTMENT" {
+		t.Errorf("owner approve = %v", err)
+	}
+	if _, err := s.Approve(ctx, r.ID, "staff-b", v.UserID); code(err) != "SELF_ADJUSTMENT" {
+		t.Errorf("owner approve by app_sub = %v", err)
+	}
+	wantStatus(t, v, ledger.VoucherIssued)
+	if n := count(t, `SELECT count(*) FROM point_entries WHERE user_id = $1 AND type = 'refund'`, v.UserID); n != 0 {
+		t.Errorf("refunds = %d", n)
+	}
+	if n := count(t, `SELECT count(*) FROM voucher_refusal_requests WHERE id = $1 AND status = 'pending'`, r.ID); n != 1 {
+		t.Error("request is no longer pending")
+	}
+	if got, err := s.Approve(ctx, r.ID, "staff-b", "u-other"); err != nil || got.Status != adjust.StatusApproved {
+		t.Fatalf("approve by someone else = %+v, %v", got, err)
+	}
+	wantStatus(t, v, ledger.VoucherRefused)
 }
 
 // TestRefusalSecondPersonInDatabase: the CHECK refuses an approval by the requester even when the
@@ -172,7 +203,7 @@ func TestRefusalExpiresOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock = clock.Add(adjust.RequestTTL)
-	if _, err := s.Approve(ctx, r.ID, "staff-b"); code(err) != "ADJUSTMENT_EXPIRED" {
+	if _, err := s.Approve(ctx, r.ID, "staff-b", ""); code(err) != "ADJUSTMENT_EXPIRED" {
 		t.Fatalf("approve after 72 h = %v", err)
 	}
 	if n := count(t, `SELECT count(*) FROM voucher_refusal_requests WHERE id = $1 AND status = 'expired' AND decided_by = 'system'
@@ -217,7 +248,7 @@ func TestRefusalAfterVoucherClosed(t *testing.T) {
 		Cancel(ctx, v.UserID, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Approve(ctx, r.ID, "staff-b"); code(err) != ledger.CodeVoucherClosed {
+	if _, err := s.Approve(ctx, r.ID, "staff-b", ""); code(err) != ledger.CodeVoucherClosed {
 		t.Fatalf("approve = %v", err)
 	}
 	if n := count(t, `SELECT count(*) FROM voucher_refusal_requests WHERE id = $1 AND status = 'pending'`, r.ID); n != 1 {
@@ -250,7 +281,7 @@ func TestConcurrentRefusalApprovalsRefundOnce(t *testing.T) {
 	errs := make(chan error, 8)
 	for i := range 8 {
 		wg.Go(func() {
-			_, err := s.Approve(ctx, r.ID, fmt.Sprintf("staff-%d", i+2))
+			_, err := s.Approve(ctx, r.ID, fmt.Sprintf("staff-%d", i+2), "")
 			errs <- err
 		})
 	}
@@ -298,7 +329,7 @@ func TestRefusalRefundInShadow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Approve(ctx, r.ID, "staff-b")
+	got, err := s.Approve(ctx, r.ID, "staff-b", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +356,7 @@ func TestRefusalPaysDownWriteOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Approve(ctx, r.ID, "staff-b")
+	got, err := s.Approve(ctx, r.ID, "staff-b", "")
 	if err != nil {
 		t.Fatal(err)
 	}

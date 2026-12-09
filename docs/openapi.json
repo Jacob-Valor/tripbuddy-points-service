@@ -2847,7 +2847,7 @@
         "type": "object"
       },
       "VoucherScan": {
-        "description": "One stored scan of a voucher (voucher_scans, intent 0034), as staff see it.",
+        "description": "One stored scan of a voucher (voucher_scans, intent 0034), as staff see it. code is the code as scanned or typed; without `bp.adjust` all but its last 4 characters are `*`.",
         "properties": {
           "bill_amount_lak": {
             "type": [
@@ -8634,7 +8634,7 @@
     },
     "/api/v1/admin/vouchers": {
       "get": {
-        "description": "Needs `bp.read` in the token's bp claim. One user's vouchers, newest first, 50 per page.",
+        "description": "Needs `bp.read` in the token's bp claim. One user's vouchers, newest first, 50 per page. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`.",
         "operationId": "listUserVouchers",
         "parameters": [
           {
@@ -8736,7 +8736,7 @@
     },
     "/api/v1/admin/vouchers/by-code/{code}": {
       "get": {
-        "description": "Needs `bp.read` in the token's bp claim. One voucher by its backup code (case, spaces, - and O/I/L forgiven as at a scan), with its scans.",
+        "description": "Needs `bp.read` in the token's bp claim. One voucher by its backup code (case, spaces, - and O/I/L forgiven as at a scan), with its scans. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`.",
         "operationId": "getVoucherByCode",
         "parameters": [
           {
@@ -8839,7 +8839,7 @@
     },
     "/api/v1/admin/vouchers/{id}": {
       "get": {
-        "description": "Needs `bp.read` in the token's bp claim. One voucher by id, with every scan stored for it, oldest first.",
+        "description": "Needs `bp.read` in the token's bp claim. One voucher by id, with every scan stored for it, oldest first. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`.",
         "operationId": "getVoucher",
         "parameters": [
           {

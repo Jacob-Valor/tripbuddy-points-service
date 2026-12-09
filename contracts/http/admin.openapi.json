@@ -2132,7 +2132,8 @@
           },
           "code": {
             "type": "string",
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{10}$"
+            "pattern": "^([0-9A-HJKMNP-TV-Z]{10}|\\*{6}[0-9A-HJKMNP-TV-Z]{4})$",
+            "description": "The whole code for staff with `bp.adjust`; otherwise masked: 6 `*` then the last 4 characters (a live code works like cash at the shop)."
           },
           "cost_points": {
             "type": "integer"
@@ -2213,7 +2214,7 @@
       },
       "VoucherScan": {
         "type": "object",
-        "description": "One stored scan of a voucher (voucher_scans, intent 0034), as staff see it.",
+        "description": "One stored scan of a voucher (voucher_scans, intent 0034), as staff see it. code is the code as scanned or typed; without `bp.adjust` all but its last 4 characters are `*`.",
         "required": [
           "scan_id",
           "code",
@@ -7203,7 +7204,7 @@
     "/api/v1/admin/vouchers": {
       "get": {
         "operationId": "listUserVouchers",
-        "description": "Needs `bp.read` in the token's bp claim. One user's vouchers, newest first, 50 per page.",
+        "description": "Needs `bp.read` in the token's bp claim. One user's vouchers, newest first, 50 per page. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`.",
         "responses": {
           "429": {
             "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
@@ -7300,7 +7301,7 @@
     "/api/v1/admin/vouchers/{id}": {
       "get": {
         "operationId": "getVoucher",
-        "description": "Needs `bp.read` in the token's bp claim. One voucher by id, with every scan stored for it, oldest first.",
+        "description": "Needs `bp.read` in the token's bp claim. One voucher by id, with every scan stored for it, oldest first. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`.",
         "responses": {
           "429": {
             "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
@@ -7388,7 +7389,7 @@
     "/api/v1/admin/vouchers/by-code/{code}": {
       "get": {
         "operationId": "getVoucherByCode",
-        "description": "Needs `bp.read` in the token's bp claim. One voucher by its backup code (case, spaces, - and O/I/L forgiven as at a scan), with its scans.",
+        "description": "Needs `bp.read` in the token's bp claim. One voucher by its backup code (case, spaces, - and O/I/L forgiven as at a scan), with its scans. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`.",
         "responses": {
           "429": {
             "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",

@@ -80,7 +80,7 @@ undo, set it back to `"false"` (no data changes either way).
 | Page loads but API calls 403/404 at the edge | ingress allow-list (`points-staff`, D2) | add the office/VPN range in `k8s/<env>/manifests.yaml` |
 | Blank page | browser console; `curl https://points-admin.<domain>/healthz` (503 = image built without the app) | rebuild the dashboard image (`docker build --target dashboard .`) |
 | Approve answers `SAME_APPROVER` | the approver requested it | another person with `bp.approve` approves |
-| Approve answers `SELF_ADJUSTMENT` | the request moves the approver's own wallet (`user_id` = their `sub` or claim `app_sub`, intent 0029) | another person with `bp.approve` approves |
+| Approve answers `SELF_ADJUSTMENT` | the request moves the approver's own wallet (`user_id` = their `sub` or claim `app_sub`, intent 0029), or the voucher refund is for the approver's own voucher (intent 0056) | another person with `bp.approve` approves |
 | Approve or reject answers `ADJUSTMENT_EXPIRED` (409) | the request was pending 72 h or more; it is now stored as `expired` (audit `adjustment.expired`, actor `system`) | if the correction is still needed, request it again |
 | Withdraw answers `ALREADY_DECIDED` (409) | someone approved, rejected or withdrew it first; the page shows the stored status after a refresh | an approved one moved points: correct it with a new adjustment |
 | Approve answers `INSUFFICIENT_BALANCE` | the user spent points since the request | reject and request the smaller amount |
