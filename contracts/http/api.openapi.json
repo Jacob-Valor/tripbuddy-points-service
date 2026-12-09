@@ -141,7 +141,7 @@
           },
           "outcome": {
             "type": "string",
-            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; user events: applied or stale_version",
+            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; review.created: awarded, held_for_review, already_processed, paused, user_banned, not_eligible, phone_unverified, own_venue, place_review_limit, daily_review_limit or daily_cap_reached; review.deleted: taken_back, not_earned, unlocked or already_processed; user events: applied or stale_version",
             "enum": [
               "awarded",
               "phone_unverified",
@@ -162,12 +162,16 @@
               "campaign_ended",
               "outside_window",
               "daily_quota_reached",
-              "sponsor_empty"
+              "sponsor_empty",
+              "own_venue",
+              "place_review_limit",
+              "daily_review_limit",
+              "held_for_review"
             ]
           },
           "amount": {
             "type": "integer",
-            "description": "Points moved, signed: positive for post.created and an awarded campaign.activity_completed, zero or negative for post.deleted"
+            "description": "Points moved, signed: positive for post.created, an awarded review.created and an awarded campaign.activity_completed, zero or negative for post.deleted and review.deleted"
           },
           "rule_key": {
             "type": "string"
@@ -182,7 +186,7 @@
           "written_off": {
             "type": "integer",
             "minimum": 1,
-            "description": "post.deleted: the part of the take-back the balance no longer held, recorded in fraud_write_offs; absent when 0"
+            "description": "post.deleted, review.deleted: the part of the take-back the balance no longer held, recorded in fraud_write_offs; absent when 0"
           },
           "duplicate": {
             "type": "boolean"
@@ -709,7 +713,7 @@
             "Signed": []
           }
         ],
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed campaign.activity_completed and creator.eligibility_changed in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, review.created, review.deleted, user.banned, user.unbanned and user.earning_changed campaign.activity_completed and creator.eligibility_changed in contracts/events/",
         "parameters": [
           {
             "name": "X-Event-Id",
@@ -764,6 +768,12 @@
                   },
                   {
                     "$ref": "../events/creator.eligibility_changed.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../events/review.created.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../events/review.deleted.v1.schema.json"
                   }
                 ]
               }

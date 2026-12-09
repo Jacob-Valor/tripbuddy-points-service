@@ -38,6 +38,9 @@ type memRepo struct {
 	gated      []string                           // GateSponsor calls, in order
 	creators   ledger.CreatorEvents               // the creator port; nil when a test sends no creator event
 	vs         memVouchers                        // voucher rows (memvoucher_test.go)
+	reviews    map[string]ledger.Review
+	media      map[string]string // user|sha256 → first review id
+	staff      map[string]bool   // vendor|user → active vendor_staff
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -57,6 +60,9 @@ func newMemRepo() *memRepo {
 		camps:      map[string]ledger.Campaign{},
 		cdecisions: map[string]ledger.CampaignDecision{},
 		ends:       map[string][ledger.Slices]int{},
+		reviews:    map[string]ledger.Review{},
+		media:      map[string]string{},
+		staff:      map[string]bool{},
 	}
 }
 
@@ -95,6 +101,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		funders: map[string][]ledger.FunderBalance{}, gaps: slices.Clone(m.gaps), writeOffs: slices.Clone(m.writeOffs),
 		moves: slices.Clone(m.moves), budgets: maps.Clone(m.budgets), draws: slices.Clone(m.draws),
 		cdecisions: maps.Clone(m.cdecisions), ends: maps.Clone(m.ends), endGaps: slices.Clone(m.endGaps),
+		reviews: maps.Clone(m.reviews), media: maps.Clone(m.media),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
@@ -106,6 +113,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		m.funders, m.gaps, m.writeOffs, m.moves = saved.funders, saved.gaps, saved.writeOffs, saved.moves
 		m.budgets, m.draws, m.cdecisions = saved.budgets, saved.draws, saved.cdecisions
 		m.ends, m.endGaps = saved.ends, saved.endGaps
+		m.reviews, m.media = saved.reviews, saved.media
 		return err
 	}
 	return nil

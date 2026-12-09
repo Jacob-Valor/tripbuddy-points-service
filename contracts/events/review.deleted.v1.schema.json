@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "review.deleted.v1",
+  "title": "review.deleted v1 (tripbuddy-backend → points-service)",
+  "description": "Sent when a published review is deleted (intent 0039; Spec §3.1). A paid review deleted while its points are still locked is taken back once (rule_key review:{review_id}:take_back:{user_id}:1), clamped at the balance, the rest written off; deleted after the points unlocked they stay (unlocked). A flagged review leaves the staff queue and is never paid. A deletion processed before its review.created decides the review, so the late review.created earns nothing.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "review.deleted"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the review was deleted; within 5 min ahead and 7 days behind the receiver. Compared with the earn entry's spendable_after"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "review_id",
+        "user_id"
+      ],
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "As sent in review.created"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The review's author, as sent in review.created"
+        }
+      }
+    }
+  }
+}

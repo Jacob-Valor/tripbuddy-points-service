@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "review.created.v1",
+  "title": "review.created v1 (tripbuddy-backend → points-service)",
+  "description": "Sent when a review is published (intent 0039; Spec §1.3, §4.4). points-service decides its points (stars [5], text ≥ [30] characters [+10], ≥ [4] photos or a video [+15], visited [+10]; [3] reviews with points per Lao day; once per place per [30] days; category create, [150]/day cap), runs the exact-duplicate check (same text hash by any account within [30] days, a file hash already used by the same account) and pays an unflagged review at once, locked until occurred_at + [7 days]; a flagged one waits in the staff review queue. A review is decided once: a later review.created for the same review_id (an edit) earns nothing. The backend sends hashes, never the text or files.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "review.created"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the review was written (published); within 5 min ahead and 7 days behind the receiver. Its Lao day is the review's day for the limits; the points unlock 7 × 24 h after it"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "review_id",
+        "user_id",
+        "place_id",
+        "phone_verified",
+        "stars",
+        "text_length",
+        "photo_sha256",
+        "video_sha256",
+        "visited"
+      ],
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The backend's review id"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The author (same value as the JWT sub)"
+        },
+        "place_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The reviewed place"
+        },
+        "vendor_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The partner vendor whose venue the place is, when it is one: its active staff earn nothing here (Spec §4.1, vendor_staff)"
+        },
+        "phone_verified": {
+          "type": "boolean",
+          "description": "The author's phone is verified at occurred_at"
+        },
+        "stars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "text_length": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Review text length in characters (Unicode code points), surrounding whitespace trimmed"
+        },
+        "text_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Lowercase hex SHA-256 of the UTF-8 review text with surrounding whitespace trimmed; absent when there is no text"
+        },
+        "photo_sha256": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": "Lowercase hex SHA-256 of each photo file, as uploaded; [] when none"
+        },
+        "video_sha256": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": "Lowercase hex SHA-256 of each video file, as uploaded; [] when none"
+        },
+        "visited": {
+          "type": "boolean",
+          "description": "In the last [7] days the author had a confirmed hangout stay or redeemed a voucher at this place (computed by the backend)"
+        },
+        "phone_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    }
+  }
+}

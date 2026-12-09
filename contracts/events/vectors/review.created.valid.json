@@ -1,0 +1,24 @@
+{
+  "expect": "accepted",
+  "event": {
+    "event_id": "8c1e4b2a-3d5f-4a7b-9e0c-1f2a3b4c5d60",
+    "type": "review.created",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "review_id": "r_310",
+      "user_id": "u_42",
+      "place_id": "pl_77",
+      "vendor_id": "v_9",
+      "phone_verified": true,
+      "stars": 5,
+      "text_length": 64,
+      "text_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "photo_sha256": [
+        "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+        "fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13"
+      ],
+      "video_sha256": [],
+      "visited": true
+    }
+  }
+}

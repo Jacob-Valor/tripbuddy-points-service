@@ -110,6 +110,25 @@ func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
 	}
 }
 
+// Review statuses, outcomes and flags (00031, intent 0039) are the Go ones.
+func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00031_reviews.sql")
+	sameSet(t, "reviews.status", ledger.ReviewStatuses, sqlList(t, sql, "status"))
+	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, sql, "outcome"))
+	m := regexp.MustCompile(`flags <@ ARRAY\[([^\]]*)\]`).FindStringSubmatch(sql)
+	if m == nil {
+		t.Fatal("no flags <@ ARRAY[...] in the migration")
+	}
+	var flags []string
+	for _, v := range strings.Split(m[1], ",") {
+		flags = append(flags, strings.Trim(strings.TrimSpace(v), "'"))
+	}
+	sameSet(t, "reviews.flags", earn.ReviewFlags, flags)
+	if !regexp.MustCompile(killswitch.KeyPattern).MatchString(earn.RuleSwitchKey(earn.RuleReview)) {
+		t.Errorf("%s does not fit the key grammar", earn.RuleSwitchKey(earn.RuleReview))
+	}
+}
+
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
 func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 	b, err := os.ReadFile("queries/report.sql")

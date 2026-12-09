@@ -133,9 +133,13 @@ For `user.banned` / `user.unbanned` / `user.earning_changed` / `creator.eligibil
 (§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`. For
 `campaign.activity_completed` it is `awarded`, `already_processed`, `paused`, `user_banned`,
 `not_eligible`, `campaign_ended`, `outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
+For `review.created` it is `awarded`, `held_for_review`, `already_processed`, `paused`,
+`user_banned`, `not_eligible`, `phone_unverified`, `own_venue`, `place_review_limit`,
+`daily_review_limit` or `daily_cap_reached`; for `review.deleted` `taken_back`, `not_earned`,
+`unlocked` or `already_processed` (§6).
 
 `paused` means a kill switch was off when the event was processed (`earn.rule.post` or
-`earn.category.create` for a post; `earn.rule.sponsor_activity`, `earn.category.play` or
+`earn.category.create` for a post or reel; `earn.rule.review` or `earn.category.create` for a review; `earn.rule.sponsor_activity`, `earn.category.play` or
 `game.sponsor.{sid}` for a campaign action; see `ops/kill-switches.md`): amount 0, no ledger entry,
 and the post or action is recorded as decided (not qualified). It is **never paid later**, even
 after the switch is turned back on, and it does not use a daily bracket slot. The relay must not
@@ -206,6 +210,7 @@ Sent when a post is published (not on draft save or edit).
 | `new_media_count` | ≥ 0; photos/videos uploaded for this post (not reused) |
 | `caption_length` | ≥ 0; caption length in characters (Unicode code points) |
 | `phone_verified` | the author's phone is verified at `occurred_at` |
+| `kind` | optional (intent 0039): `post` (also when absent) or `reel`; anything else is 422. A reel is decided by exactly the post rules below, in the same `post_id` namespace and `rule_key`, and taken back by `post.deleted`; only the entry's `reason` differs (`Reel`, shown in History) |
 | `phone_id` | optional, 1–128 bytes; the author's verified phone record id (Spec B.1 "who"); stored on the entry, no rule reads it yet |
 | `device_id` | optional, 1–128 bytes; the app install id from `expo-secure-store` (Spec §3.0); stored on the entry for the 1a anti-fraud checks |
 | `occurred_at` | RFC 3339 with offset; the Lao day (UTC+7) of this time sets the daily limits. Must be within [5 min] ahead of and [7 days] behind the service clock, otherwise 422 (stops a bad producer clock from opening a fresh daily cap on another day) |
@@ -498,10 +503,94 @@ open fraud write-off (`write_off_recoveries`, migration 00050). A redelivery is 
 second `vendor.closed` with another `event_id` finds nothing open. The backend also sends the
 vendor's rewards again with `hidden_from` so nothing new is issued. A vendor leaving **with notice**
 is not this event. Schema: `contracts/events/vendor.closed.v1.schema.json`.
+### `review.created` — live (points side; the tripbuddy-backend producer is still to build)
+
+Sent through the outbox when a review is published (not on edit). Schema:
+`contracts/events/review.created.v1.schema.json` (intent 0039). The backend sends hashes, never the
+review text or files.
+
+```json
+{
+  "event_id": "8c1e4b2a-3d5f-4a7b-9e0c-1f2a3b4c5d60",
+  "type": "review.created",
+  "occurred_at": "2026-11-23T03:15:00Z",
+  "data": {
+    "review_id": "r_310",
+    "user_id": "u_42",
+    "place_id": "pl_77",
+    "vendor_id": "v_9",
+    "phone_verified": true,
+    "stars": 5,
+    "text_length": 64,
+    "text_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "photo_sha256": ["60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"],
+    "video_sha256": [],
+    "visited": true
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `review_id` | required, non-empty; the backend's review id (global: another user's id is 422) |
+| `user_id` | required, non-empty; same value as the JWT `sub` |
+| `place_id` | required, non-empty; the reviewed place |
+| `vendor_id` | optional; the partner vendor whose venue the place is. An **active** `vendor_staff` row (vendor, user) makes the review `own_venue` (Spec §4.1) |
+| `phone_verified` | the author's phone is verified at `occurred_at` |
+| `stars` | 1–5 |
+| `text_length` | ≥ 0; text length in characters (Unicode code points), surrounding whitespace trimmed |
+| `text_sha256` | optional, 64 lowercase hex: SHA-256 of the UTF-8 text, surrounding whitespace trimmed; absent when there is no text |
+| `photo_sha256`, `video_sha256` | required arrays (may be empty), at most [20] each, 64 lowercase hex: SHA-256 of each file as uploaded |
+| `visited` | the backend's answer: a confirmed hangout stay or a redeemed voucher at this place in the last [7] days |
+| `phone_id`, `device_id` | optional, 1–128 bytes; stored on the entry as for `post.created` |
+| `occurred_at` | when the review was written; same [5 min] / [7 days] window; its Lao day is the review's day for the limits and the cap, and the points unlock [7 × 24 h] after it |
+
+Checks, in order (one transaction under the wallet lock; Spec §1.3, §4.4):
+
+1. **`already_processed`**: a review row exists (an edit, or a `review.deleted` that came first).
+2. **`paused`**: `earn.rule.review` or `earn.category.create` was off.
+3. **`user_banned`**, then **`not_eligible`**: as for posts.
+4. **`phone_unverified`**.
+5. **`own_venue`**: the author is active staff of `vendor_id`.
+6. Points: [5] stars + [10] text ≥ [30] + [15] ≥ [4] photos or ≥ 1 video + [10] visited (max [40]).
+7. **`place_review_limit`**: a qualified review of the same place within [30 × 24 h].
+8. **`daily_review_limit`**: [3] qualified reviews already on that Lao day.
+9. **`daily_cap_reached`**: no room under the [150]/day counting cap; else amount = min(points, room).
+10. Automatic check (exact matches): the same `text_sha256` (text ≥ [30]) on any account's review
+    within [30 × 24 h] (`duplicate_text`), or a photo/video hash this user already used on another
+    review (`photo_reused`) → **`held_for_review`**: amount 0, no entry, the review waits in the
+    staff queue (`GET /api/v1/admin/reviews`); approving it later pays it (re-clamped to the room
+    left on its day), rejecting it pays nothing.
+11. **`awarded`**: an `earn` entry, category `create`, `rule_key` `review:{review_id}:earn:{user_id}:1`,
+    reason `Review`, `spendable_after` = `occurred_at` + [7 × 24 h]. [10%] of awarded reviews (by
+    review id) also wait in the queue as a spot-check; rejecting one takes the points back (clamped,
+    the rest written off).
+
+Every outcome but the first stores the review (and its file hashes), so a review is never paid
+later under a new `event_id`.
+
+### `review.deleted` — live (points side; the tripbuddy-backend producer is still to build)
+
+Sent when a published review is deleted. Schema: `contracts/events/review.deleted.v1.schema.json`.
+
+```json
+{
+  "event_id": "8c1e4b2a-3d5f-4a7b-9e0c-1f2a3b4c5d61",
+  "type": "review.deleted",
+  "occurred_at": "2026-11-24T03:15:00Z",
+  "data": { "review_id": "r_310", "user_id": "u_42" }
+}
+```
+
+Effect, as `post.deleted`: **`taken_back`** while the points are locked (`rule_key`
+`review:{review_id}:take_back:{user_id}:1`, reason `ReviewDeleted`, clamped at the balance, the
+rest in `fraud_write_offs`); **`unlocked`** after; **`not_earned`** when nothing was paid (a
+flagged review leaves the queue; an unknown review is recorded as deleted so its late
+`review.created` earns nothing); **`already_processed`** when deleted or rejected before. A ban or
+kill switch does not stop it.
 
 ### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
 
-- `review.approved` — planned: pay review points once a moderator approves.
 - `user.phone_verified` — planned: lets the service keep its own verified flag.
 - `campaign.activity_completed` — planned (intent 0037): pay a sponsor campaign's points per action
   from the sponsor's account, at most its quota per user per Lao day; proposed payload in

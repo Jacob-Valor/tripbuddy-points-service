@@ -21,6 +21,8 @@ type Settings struct {
 	MaxFutureSkew time.Duration
 	// MaxEventAge is the oldest occurred_at accepted; the relay retries for about a day.
 	MaxEventAge time.Duration
+	// Review holds the review rule's values (intent 0039).
+	Review ReviewSettings
 }
 
 // Default is the product spec (docs/spec-source.md).
@@ -35,6 +37,7 @@ var Default = Settings{
 	CountingCategories: []string{CategoryDaily, CategoryCreate, CategoryVisit},
 	MaxFutureSkew:      5 * time.Minute,
 	MaxEventAge:        7 * 24 * time.Hour,
+	Review:             DefaultReview,
 }
 
 const (
