@@ -27,6 +27,7 @@ func facts() report.Facts {
 		ExpiringSoon:    40,
 		PrevClosings:    []int64{900, 1000}, // September, October
 		CacheDifference: 0,
+		Vendors:         report.VendorPayables{Opening: 100_000, Owed: 45_000, Paid: -100_000, Refunded: 5_000, Closing: 50_000, Held: 10_000, Unposted: 0},
 	}
 }
 
@@ -69,6 +70,15 @@ func TestMonthlyReportTotals(t *testing.T) {
 		{"trend", "2026-10", "1000", "10000"},
 		{"trend", "2026-11", "1225", "12250"},
 		{"check", "cache_difference", "0", "0"},
+		// Vendor payables (intent 0026): LAK only, points 0, adding up on their own.
+		{"vendor_payables", "opening", "0", "100000"},
+		{"vendor_payables", "owed", "0", "45000"},
+		{"vendor_payables", "paid", "0", "-100000"},
+		{"vendor_payables", "refunded", "0", "5000"},
+		{"vendor_payables", "closing", "0", "50000"},
+		{"vendor_payables", "difference", "0", "0"},
+		{"vendor_payables", "held_in_dispute", "0", "10000"},
+		{"check", "vendor_unposted", "0", "0"},
 	}
 	for _, c := range checks {
 		p, l := line(t, run, c.section, c.name)
@@ -154,6 +164,9 @@ func (m *memStore) Get(_ context.Context, month time.Time) (report.Run, bool, er
 	return r, ok, nil
 }
 func (m *memStore) List(context.Context) ([]report.Run, error) { return nil, nil }
+func (m *memStore) VendorPayables(context.Context, time.Time, time.Time) (report.VendorPayables, error) {
+	return report.VendorPayables{Opening: 50_000, Owed: 20_000, Paid: -50_000, Closing: 20_000}, nil
+}
 
 // A stored run is final, so a month that has not ended yet must never be stored.
 func TestMonthlyRefusesUnfinishedMonth(t *testing.T) {
@@ -184,7 +197,7 @@ func TestMonthlyBuildsOnceWithTrend(t *testing.T) {
 	if run.Closing != 1100 || run.CreatedBy != "report-job" || st.saves != 1 {
 		t.Fatalf("run = closing %d by %q, saves %d", run.Closing, run.CreatedBy, st.saves)
 	}
-	for _, line := range []string{"trend,2026-09,900,", "trend,2026-10,1000,", "trend,2026-11,1100,"} {
+	for _, line := range []string{"trend,2026-09,900,", "trend,2026-10,1000,", "trend,2026-11,1100,", "vendor_payables,owed,0,20000"} {
 		if !strings.Contains(string(run.CSV), line) {
 			t.Errorf("csv lacks %q:\n%s", line, run.CSV)
 		}

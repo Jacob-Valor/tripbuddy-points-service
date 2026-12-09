@@ -3,6 +3,8 @@
 // and with their entry moves (intent 0033); every budget and sponsor account with the approved
 // issue log minus the earn draws (intent 0030), and every end account's slices with its entry moves
 // plus its gaps (intent 0036), whatever the switch: with it off neither side changes.
+// Every vendor payable owed line matches its redeemed voucher and every approved vendor payment
+// has its line (intent 0026), whatever the switch.
 // Read-only, exits 1 when any disagrees. Runs as the runtime role (DATABASE_URL); no arguments.
 package main
 
@@ -16,6 +18,8 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
+	payablepg "github.com/paperplanehq/tripbuddy-points-service/internal/payable/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
@@ -55,6 +59,10 @@ var errAccountMismatch = errors.New("budget and sponsor accounts disagree with t
 // and gaps (intent 0036).
 var errEndMismatch = errors.New("end accounts disagree with their moves")
 
+// errVendorMismatch makes reconcile exit 1 when the vendor payable disagrees with the redeemed
+// vouchers or the approved payments (intent 0026).
+var errVendorMismatch = errors.New("vendor payable disagrees with the redeemed vouchers")
+
 // gapWindow is how far back shadow gaps are logged: one nightly run's worth.
 const gapWindow = 24 * time.Hour
 
@@ -75,7 +83,25 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	// Every check runs even when an earlier one failed, so one run reports all of them; any failure
 	// still exits 1. ReconcileFunders reads the shadow switch in its own snapshot.
 	return errors.Join(reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo),
-		reconcileEndAccounts(ctx, log, repo), reconcileFunders(ctx, log, repo))
+		reconcileEndAccounts(ctx, log, repo), reconcileFunders(ctx, log, repo), reconcileVendors(ctx, log, payablepg.New(pool)))
+}
+
+// reconcileVendors: sum of owed lines = sum of redeemed vouchers' shares (less the ones redeemed
+// inside payable.PostingWindow, still waiting for cmd/payables), line by line.
+func reconcileVendors(ctx context.Context, log *slog.Logger, c payable.Checker) error {
+	sum, err := payable.Reconcile(ctx, c, time.Now())
+	if err != nil {
+		return fmt.Errorf("reconcile vendor payable: %w", err)
+	}
+	log.Info("reconcile vendor payable", slog.Int64("owed_total_lak", sum.OwedTotal), slog.Int64("redeemed_share_lak", sum.RedeemedShare),
+		slog.Int64("unposted_share_lak", sum.UnpostedShare), slog.Int("stale_unposted", sum.StaleUnposted),
+		slog.Int("owed_mismatches", sum.OwedMismatches), slog.Int("payment_mismatches", sum.PaymentMismatches),
+		slog.Int("negative_vendors", sum.NegativeVendors))
+	if !sum.OK() {
+		return fmt.Errorf("%w: %d stale unposted vouchers, %d owed lines, %d payments, %d negative vendors", errVendorMismatch,
+			sum.StaleUnposted, sum.OwedMismatches, sum.PaymentMismatches, sum.NegativeVendors)
+	}
+	return nil
 }
 
 func reconcileWallets(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {

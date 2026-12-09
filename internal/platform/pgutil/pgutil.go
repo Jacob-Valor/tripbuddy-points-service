@@ -60,6 +60,8 @@ var (
 	ExpireVouchers = Profile{ApplicationName: "points-expire-vouchers", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// Deletion is the daily account deletion forfeit (cmd/deletion): one connection, one transaction per user.
 	Deletion = Profile{ApplicationName: "points-deletion", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
+	// Payables posts vendor owed lines (cmd/payables, intent 0026): one connection, one batch per transaction.
+	Payables = Profile{ApplicationName: "points-payables", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// ImportWallets is the one-off old wallet migration (cmd/import-wallets): one transaction per user.
 	ImportWallets = Profile{ApplicationName: "points-import-wallets", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 )

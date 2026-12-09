@@ -67,6 +67,11 @@ GRANT SELECT ON campaigns TO points_app;
 GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- End-account slices (00027, intent 0036): the shadow moves end slices in place (UPDATE above, no
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
+-- Vendor payable (00037, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
+-- account on its first owed line and appends owed lines (append-only); cmd/reconcile reads them and
+-- the payment requests. No UPDATE or DELETE.
+GRANT SELECT, INSERT ON point_accounts, vendor_payable_entries TO points_app;
+GRANT SELECT ON vendor_payment_requests TO points_app;
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
 -- Reviews (00051, intent 0050): review.created / review.deleted record and move the review row and
@@ -112,6 +117,12 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
 -- Adjustments append their entry moves (00023); sponsor statements (staff route, intent 0033) read
+-- Vendor payable (00037-00038, intent 0026): staff request and decide payments (UPDATE only moves a
+-- pending row to its decision, trigger), open and close disputes (UPDATE only closes, trigger),
+-- append paid and refunded lines and, before a decision, the vendor's missing owed lines
+-- (point_accounts INSERT above). No DELETE anywhere.
+GRANT SELECT, INSERT, UPDATE ON vendor_payment_requests, vendor_disputes TO points_admin;
+GRANT SELECT, INSERT ON vendor_payable_entries TO points_admin;
 -- them.
 GRANT SELECT, INSERT ON entry_moves TO points_admin;
 -- Entries the staff API posts move end slices too (00027, UPDATE on account_slices below): a staff
@@ -178,6 +189,8 @@ GRANT SELECT ON v_points_given_monthly, v_end_totals_monthly, v_sponsor_statemen
 -- Month close (00026, intent 0031): cmd/close reads the ledger and wallets (above) and appends
 -- period_closes; no role may change a stored close (trigger), no other role reads it yet.
 GRANT SELECT, INSERT ON period_closes TO points_report;
+-- Vendor payables line of the monthly report (intent 0026): read only.
+GRANT SELECT ON point_accounts, vendor_payable_entries, vendor_disputes TO points_report;
 
 -- Phase 1a money tables (00014). points_app issues, cancels, expires and redeems vouchers, applies
 -- reward and staff snapshots from backend events, and appends creator post_day rows. A voucher's

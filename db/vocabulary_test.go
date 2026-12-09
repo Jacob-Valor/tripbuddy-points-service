@@ -17,6 +17,7 @@ import (
 	issuelog "github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
@@ -265,5 +266,26 @@ func TestTestGroupVocabularyMatchesTheMigration(t *testing.T) {
 	}
 	if m := regexp.MustCompile(`bucket BETWEEN 0 AND (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(earn.TestGroupBuckets-1) {
 		t.Errorf("test_group_members bucket CHECK = %v, earn.TestGroupBuckets = %d", m, earn.TestGroupBuckets)
+	}
+}
+
+// Vendor payable kinds, statuses and limits (00037-00038) are the Go ones (intent 0026).
+func TestVendorPayableVocabularyMatchesTheMigrations(t *testing.T) {
+	sql := migration(t, "00037_vendor_payable.sql")
+	reqs := after(t, sql, "CREATE TABLE vendor_payment_requests")
+	sameSet(t, "vendor_payment_requests.kind", payable.Kinds, sqlList(t, reqs, "kind"))
+	sameSet(t, "vendor_payment_requests.status", payable.Statuses, sqlList(t, reqs, "status"))
+	sameSet(t, "vendor_payable_entries.kind", payable.EntryKinds, sqlList(t, after(t, sql, "CREATE TABLE vendor_payable_entries"), "kind"))
+	sameSet(t, "vendor_disputes.status", payable.DisputeStatuses,
+		sqlList(t, after(t, migration(t, "00038_vendor_disputes.sql"), "CREATE TABLE vendor_disputes"), "status"))
+	for _, want := range []string{
+		"amount_lak <= " + strconv.Itoa(payable.MaxAmountLAK),
+		"BETWEEN 1 AND " + strconv.Itoa(payable.MaxBankReference),
+		"vendor:" + strings.TrimSuffix(strings.TrimPrefix(payable.VendorIDPattern, "^"), "$"),
+		">= " + strconv.Itoa(audit.MinReasonLen),
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("00037 does not contain %q", want)
+		}
 	}
 }

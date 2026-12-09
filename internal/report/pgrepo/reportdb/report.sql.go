@@ -432,6 +432,54 @@ func (q *Queries) ReportMovement(ctx context.Context, arg ReportMovementParams) 
 	return i, err
 }
 
+const reportVendorPayables = `-- name: ReportVendorPayables :one
+SELECT
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month < $1::date), 0)::bigint                     AS opening,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month = $1::date AND kind = 'owed'), 0)::bigint     AS owed,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month = $1::date AND kind = 'paid'), 0)::bigint     AS paid,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month = $1::date AND kind = 'refunded'), 0)::bigint AS refunded,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month <= $1::date), 0)::bigint                     AS closing,
+    (SELECT COALESCE(sum(d.held_lak), 0) FROM vendor_disputes d
+     WHERE d.status = 'open' AND d.month <= $1::date)::bigint                                      AS held,
+    (SELECT COALESCE(sum(v.tripbuddy_share_lak), 0) FROM vouchers v
+     WHERE v.status = 'redeemed' AND v.received_at < $2::timestamptz
+       AND NOT EXISTS (SELECT 1 FROM vendor_payable_entries x WHERE x.voucher_id = v.id))::bigint            AS unposted
+FROM vendor_payable_entries
+`
+
+type ReportVendorPayablesParams struct {
+	Month pgtype.Date
+	T1    pgtype.Timestamptz
+}
+
+type ReportVendorPayablesRow struct {
+	Opening  int64
+	Owed     int64
+	Paid     int64
+	Refunded int64
+	Closing  int64
+	Held     int64
+	Unposted int64
+}
+
+// Vendor payables line (intent 0026): the vendors' LAK accounts for the Lao month (lao_month is the
+// statement month of each line), held = open disputes on lines up to it as of the run, unposted =
+// redeemed vouchers received before the month end with no owed line yet (must be 0). LAK, never points.
+func (q *Queries) ReportVendorPayables(ctx context.Context, arg ReportVendorPayablesParams) (ReportVendorPayablesRow, error) {
+	row := q.db.QueryRow(ctx, reportVendorPayables, arg.Month, arg.T1)
+	var i ReportVendorPayablesRow
+	err := row.Scan(
+		&i.Opening,
+		&i.Owed,
+		&i.Paid,
+		&i.Refunded,
+		&i.Closing,
+		&i.Held,
+		&i.Unposted,
+	)
+	return i, err
+}
+
 const sponsorMoves = `-- name: SponsorMoves :one
 WITH m AS (
     SELECT amount, created_at >= $2::timestamptz AS in_month,

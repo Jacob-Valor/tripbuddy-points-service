@@ -169,3 +169,19 @@ SELECT l.user_id,
                  WHERE s.user_id = l.linked_user_id AND s.active), '{}')::text[] AS staff_vendors
 FROM links l
 ORDER BY l.user_id, l.linked_user_id;
+-- name: ReportVendorPayables :one
+-- Vendor payables line (intent 0026): the vendors' LAK accounts for the Lao month (lao_month is the
+-- statement month of each line), held = open disputes on lines up to it as of the run, unposted =
+-- redeemed vouchers received before the month end with no owed line yet (must be 0). LAK, never points.
+SELECT
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month < sqlc.arg(month)::date), 0)::bigint                     AS opening,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month = sqlc.arg(month)::date AND kind = 'owed'), 0)::bigint     AS owed,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month = sqlc.arg(month)::date AND kind = 'paid'), 0)::bigint     AS paid,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month = sqlc.arg(month)::date AND kind = 'refunded'), 0)::bigint AS refunded,
+    COALESCE(sum(amount_lak) FILTER (WHERE lao_month <= sqlc.arg(month)::date), 0)::bigint                     AS closing,
+    (SELECT COALESCE(sum(d.held_lak), 0) FROM vendor_disputes d
+     WHERE d.status = 'open' AND d.month <= sqlc.arg(month)::date)::bigint                                      AS held,
+    (SELECT COALESCE(sum(v.tripbuddy_share_lak), 0) FROM vouchers v
+     WHERE v.status = 'redeemed' AND v.received_at < sqlc.arg(t1)::timestamptz
+       AND NOT EXISTS (SELECT 1 FROM vendor_payable_entries x WHERE x.voucher_id = v.id))::bigint            AS unposted
+FROM vendor_payable_entries;

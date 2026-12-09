@@ -68,6 +68,15 @@ func (s *Store) CacheAndExpiry(ctx context.Context, now time.Time) (int64, int64
 	return r.CacheDifference, r.ExpiringWithin3Months, pgutil.Busy(ctx, err)
 }
 
+func (s *Store) VendorPayables(ctx context.Context, month, t1 time.Time) (report.VendorPayables, error) {
+	r, err := s.q.ReportVendorPayables(ctx, reportdb.ReportVendorPayablesParams{Month: date(month), T1: ts(t1)})
+	if err != nil {
+		return report.VendorPayables{}, pgutil.Busy(ctx, err)
+	}
+	return report.VendorPayables{Opening: r.Opening, Owed: r.Owed, Paid: r.Paid, Refunded: r.Refunded, Closing: r.Closing,
+		Held: r.Held, Unposted: r.Unposted}, nil
+}
+
 func (s *Store) Save(ctx context.Context, r report.Run) (report.Run, error) {
 	_, err := s.q.InsertReportRun(ctx, reportdb.InsertReportRunParams{
 		Month: date(r.Month), Csv: r.CSV, Sha256: r.SHA256, Rows: int32(r.Rows), //nolint:gosec // a few dozen rows

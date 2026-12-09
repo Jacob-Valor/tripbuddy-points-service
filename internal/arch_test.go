@@ -60,10 +60,10 @@ func isPgx(path string) bool {
 // owns them. A module's routes are its handler subpackage; internal/server only mounts them.
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
-		"internal/report", "internal/issue", "internal/creator", "internal/review"}
+		"internal/report", "internal/issue", "internal/creator", "internal/review", "internal/payable"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgrepo", "internal/platform/pgutil",
 		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgrepo", "internal/monitor/notify",
-		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/review/pgrepo"}
+		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/review/pgrepo", "internal/payable/pgrepo"}
 )
 
 func isAdapter(path string) bool {
@@ -131,6 +131,28 @@ var forbidden = []struct {
 	{"internal/auth", "internal/review", "token code knows no module", ""},
 	{"internal/clients", "internal/review", "a client wraps one outside system", ""},
 	{"internal/dashboard", "internal/review", "the dashboard server only serves files", ""},
+	// The vendor payable (intent 0026) uses audit and earn (Lao months) only; its LAK never meets
+	// the points code, and no module reaches it (the report reads its tables with its own query).
+	{"internal/server/public", "internal/payable", "the vendor payable is staff-only (cmd/admin)", ""},
+	{"internal/payable", "internal/ledger", "vendor LAK never touches points", ""},
+	{"internal/payable", "internal/issue", "the vendor payable is its own area", ""},
+	{"internal/payable", "internal/adjust", "the vendor payable is its own area", ""},
+	{"internal/payable", "internal/killswitch", "the vendor payable is its own area", ""},
+	{"internal/payable", "internal/monitor", "the vendor payable is its own area", ""},
+	{"internal/payable", "internal/report", "the vendor payable is its own area", ""},
+	{"internal/payable", "internal/server", "modules do not mount routes", ""},
+	{"internal/earn", "internal/payable", "earn rules are pure", ""},
+	{"internal/ledger", "internal/payable", "points never depend on vendor LAK", ""},
+	{"internal/issue", "internal/payable", "the issue log is its own area", ""},
+	{"internal/adjust", "internal/payable", "adjustments are their own area", ""},
+	{"internal/killswitch", "internal/payable", "kill switches are their own area", ""},
+	{"internal/monitor", "internal/payable", "the monitor is its own area", ""},
+	{"internal/audit", "internal/payable", "the audit log records, it knows no area", ""},
+	{"internal/report", "internal/payable", "the report reads vendor tables through its own query", ""},
+	{"internal/platform", "internal/payable", "platform code knows no module", ""},
+	{"internal/auth", "internal/payable", "token code knows no module", ""},
+	{"internal/clients", "internal/payable", "a client wraps one outside system", ""},
+	{"internal/dashboard", "internal/payable", "the dashboard server only serves files", ""},
 	{"internal/earn", "internal/ledger", "earn rules are below the ledger", ""},
 	{"internal/earn", "internal/killswitch", "earn rules are pure", ""},
 	{"internal/earn", "internal/monitor", "earn rules are pure", ""},

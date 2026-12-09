@@ -29,6 +29,15 @@ type Funder struct {
 	NetCredits int64
 }
 
+// VendorPayables is the vendors' LAK accounts for the month (intent 0026): what TripBuddy owes
+// vendors for redeemed vouchers. LAK only, on its own lines, never added to points (like creator
+// cash, Business §7.4). Paid is negative, so opening + owed + paid + refunded = closing.
+type VendorPayables struct {
+	Opening, Owed, Paid, Refunded, Closing int64
+	Held                                   int64 // lines held by open disputes, as of the run
+	Unposted                               int64 // redeemed before the month end, no owed line yet; must be 0
+}
+
 // Facts is everything the report reads for one Lao month.
 type Facts struct {
 	Month           time.Time // first day of the Lao month, as a UTC date
@@ -37,6 +46,7 @@ type Facts struct {
 	CacheDifference int64   // D.9c: wallet cache minus ledger, as of the run
 	ExpiringSoon    int64   // D.9c: balances of users last active 9-12 months ago
 	PrevClosings    []int64 // closing of the two months before, oldest first
+	Vendors         VendorPayables
 }
 
 // Settings are the Business §7.4 values; bracketed values in the spec.
@@ -124,6 +134,17 @@ func Build(f Facts, s Settings, at time.Time, by string) Run {
 		point("trend", f.Month.AddDate(0, i-len(closings)+1, 0).Format("2006-01"), c)
 	}
 	point("check", "cache_difference", f.CacheDifference)
+	// LAK lines: the points column is 0, so no one adds them to points.
+	v := f.Vendors
+	lakLine := func(section, line string, lak int64) { add(section, line, 0, lak) }
+	lakLine("vendor_payables", "opening", v.Opening)
+	lakLine("vendor_payables", "owed", v.Owed)
+	lakLine("vendor_payables", "paid", v.Paid)
+	lakLine("vendor_payables", "refunded", v.Refunded)
+	lakLine("vendor_payables", "closing", v.Closing)
+	lakLine("vendor_payables", "difference", v.Closing-(v.Opening+v.Owed+v.Paid+v.Refunded))
+	lakLine("vendor_payables", "held_in_dispute", v.Held)
+	lakLine("check", "vendor_unposted", v.Unposted)
 	w.Flush()
 
 	var prev int64
@@ -143,6 +164,8 @@ type Store interface {
 	Movement(ctx context.Context, t0, t1 time.Time) (Movement, error)
 	Funders(ctx context.Context, t1 time.Time) ([]Funder, error)
 	CacheAndExpiry(ctx context.Context, now time.Time) (cacheDifference, expiringSoon int64, err error)
+	// VendorPayables reads the vendor payable for the month (first day) ending at t1.
+	VendorPayables(ctx context.Context, month, t1 time.Time) (VendorPayables, error)
 	// Save stores r unless the month already has a run; it returns the stored run.
 	Save(ctx context.Context, r Run) (Run, error)
 	Get(ctx context.Context, month time.Time) (Run, bool, error)
@@ -182,6 +205,9 @@ func (s *Service) Monthly(ctx context.Context, month time.Time, by string) (Run,
 	}
 	now := s.now()
 	if f.CacheDifference, f.ExpiringSoon, err = s.store.CacheAndExpiry(ctx, now); err != nil {
+		return Run{}, err
+	}
+	if f.Vendors, err = s.store.VendorPayables(ctx, month, t1); err != nil {
 		return Run{}, err
 	}
 	for back := 2; back >= 1; back-- {
