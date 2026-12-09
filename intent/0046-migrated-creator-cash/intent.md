@@ -18,11 +18,14 @@ The product rule has two halves:
   (`BuddyPoint_RewardMechanism_draft_16.md:245`; Spec Appendix A,
   `BuddyPoint_Spec_draft_16.md:421`).
 
-The second half conflicts with Spec B.3: "Points and cash never share a table, and no endpoint
-converts one into the other" (`BuddyPoint_Spec_draft_16.md:510`). The table also cannot hold it:
-`creator_earnings` allows six kinds, and the only negative kind without a payout is `adjustment` or
-`fraud_deduction`, both of which need a second approver
-(`db/migrations/00014_spend_and_creator_cash.sql:215`, `:230-235`, `:257`).
+The second half already sits inside the Spec: §5.1 says migrated cash "of creators who never
+qualify goes back to points (Business §6.3)" (`BuddyPoint_Spec_draft_16.md:247`), while Spec B.3
+says "Points and cash never share a table, and no endpoint converts one into the other"
+(`BuddyPoint_Spec_draft_16.md:510`). The table cannot hold it either. `creator_earnings` allows
+six kinds (`db/migrations/00014_spend_and_creator_cash.sql:215`). `adjustment` and
+`fraud_deduction` need a second approver (`:257`). `month_close` takes any sign without one
+(`:234`), but it is the monthly close row, with `period_month` and key
+`month_close:<user>:<YYYY-MM>` (`:246-249`). No kind fits a one-way return.
 
 How many users this touches is unknown. Spec D.6 has run only on the development database (33
 users, intent 0025). The old creator points come from a parked feature (`SCAN_CREATOR_SHARE`,
@@ -42,7 +45,8 @@ Finance (`draft_16/Decisions.md:62`).
   runs the return. The creator cash owed falls by the returned LAK; the points liability rises by
   the points × 10 LAK, plus at most 9 LAK of rounding per user.
 - No endpoint, no screen, and no person can turn points into cash, or cash into points, in any
-  other case. Spec B.3 gets one written exception for this rule (owner decision).
+  other case. Spec B.3 gets one written exception for this rule (pending owner decision, open
+  question 1).
 - **Built only if needed.** If the production import writes no `migration` cash row, the code is
   not built and this intent closes with the policy answers only.
 
@@ -60,8 +64,8 @@ Finance (`draft_16/Decisions.md:62`).
 ## Constraints
 - Money rules (AGENTS.md, skill `ledger-money-rules`). Both ledgers stay append-only. Unique
   `rule_key` and unique `idempotency_key`: a re-run never returns twice. One transaction holds the
-  wallet lock, the cash row, the point entry, the wallet update and the record. Integer LAK and
-  integer points. The day is the Lao date.
+  `creators` lock, the wallet lock, the cash row, the point entry, the wallet update and the
+  record. Integer LAK and integer points. The day is the Lao date.
 - Creator cash is LAK and is never points (Decision C1, `draft_16/Decisions.md:150`). This rule
   moves value one way only: unclaimed migrated cash into points. Points never become cash.
 - Every manual change to a `creator_earnings` row needs two approvers
@@ -71,8 +75,10 @@ Finance (`draft_16/Decisions.md:62`).
   `draft_16/Decisions.md:59`).
 - The deadline is about six months after launch (mid-2027). The code is not needed before then, so
   it waits for the production import result and the owner's answers.
-- Depends on intent 0041 (the `creator.eligibility_changed` event and the `creators` row) and
-  intent 0043 (payout builder).
+- Depends on intent 0041 (the `creator.eligibility_changed` event, the `creators` row and the one
+  0b launch day setting `CREATOR_LAUNCH_DAY`), intent 0042 (its "creator cash kinds and switches"
+  migration adds the kind `to_points`) and intent 0043 (payout builder, `user_status.deleted_at`).
+  Build order for step 0b: 0041 → 0042 → 0045 → 0043 → 0044 → 0046.
 
 ## Out of scope
 - Paying migrated cash. That is intent 0043's normal payout, with the requirements written in
@@ -82,15 +88,17 @@ Finance (`draft_16/Decisions.md:62`).
   conversion of non-migration cash (`post_day`, `month_close`, `adjustment`) into points.
 - Reminders to affected users before the deadline (backend and app lane; points can give the
   list). The History text for the reason code (backend and app).
-- Account deletion: points receives no deletion event today. The deletion payout rule (Spec §3.2,
-  `BuddyPoint_Spec_draft_16.md:193`) belongs to intent 0043.
+- The deletion payout rule (Spec §3.2, `BuddyPoint_Spec_draft_16.md:195`): intent 0043, which also
+  adds `user.deleted` and `user_status.deleted_at`. This intent only skips deleted users (question
+  6).
 - A dashboard screen. The return shows in the staff wallet lookup as an entry, and as a
   `creator_earnings` row wherever 0043 lists a creator's cash rows.
 
 ## Open questions
 Each has a proposed default, used by `spec.md` until someone decides otherwise.
-1. **Product owner, with Finance and Legal: Spec B.3 vs Business §6.3.** Proposed: keep B.3 for
-   every endpoint and every person, and add one exception. Unclaimed migrated creator cash returns
+1. **Product owner, with Finance and Legal: Spec B.3 vs Spec §5.1 and Business §6.3.** The
+   conflict is inside the Spec (`:247` against `:510`). Proposed: keep B.3 for every endpoint and
+   every person, and add one exception. Unclaimed migrated creator cash returns
    to points once per user, after the deadline, by a system run that finance signs off. It moves
    one way only, and there is no endpoint for it. Spec B.3 text: "…and no endpoint converts one
    into the other. One exception (Business §6.3): migrated creator cash not claimed within
@@ -100,24 +108,28 @@ Each has a proposed default, used by `spec.md` until someone decides otherwise.
    `BuddyPoint_Spec_draft_16.md:247` and `BuddyPoint_RewardMechanism_draft_16.md:245`: 18+,
    verified identity (KYC `creator_payout`) and accepted Creator Terms. The follower and view
    target and Founding Creator status do not count. Being payout-ready once before the deadline is
-   enough, even if it later lapses (`payout_ready_first_at` is never cleared).
-3. **Product owner: when the 6 months start.** Proposed: the Phase 0b launch day is the Lao date
-   from which a creator can actually become payout-ready in production. That is the later of two
-   days: the day the 0b features are switched on, and the day identity's `creator_payout` check
-   and the Creator Terms consent go live. The planned date is 17 Dec 2026
-   (`BuddyPoint_RewardMechanism_draft_16.md:388`). 0b has its own go / no-go and legal gate
-   (`:416`) and may start later. The deadline is that date + 6 calendar months at 00:00 Lao time.
+   enough, even if it later lapses (`payout_ready_first_at` is never cleared or moved later).
+3. **Product owner: the deadline.** The 0b launch day is the one setting `CREATOR_LAUNCH_DAY`
+   defined by intent 0041 (the later of the day 0b is switched on in production and the day
+   identity's `creator_payout` check and Creator Terms consent go live; planned 2026-12-17
+   **[proposal]**, `BuddyPoint_RewardMechanism_draft_16.md:388`, `:416`). 0043 and 0044 use the
+   same setting, so there is one deadline. Proposed here: the deadline is that day + 6 calendar
+   months at 00:00 Lao time, clamped to the month's last day when the month is shorter. The last
+   day to qualify is the day before.
 4. **Finance: rounding.** Proposed: round up to a whole point. For example, 12,345 LAK becomes
    1,235 points, worth 12,350 LAK. "Never forfeited" rules out rounding down. TripBuddy adds at most
    9 LAK per user.
 5. **Product owner and Finance: automatic or two-person.** Proposed: automatic per row, with no
    `approval_id`. Each amount follows from stored rows that B.0 step 4 has already checked. The
-   human gate is on the run: dry run, finance signs off the list and totals, then `-apply`.
+   human gate is on the run: dry run, finance signs off the list and totals, then ops runs it with
+   `RETURN_APPLY=true`.
    Alternative: each return as a two-person creator-cash adjustment. That needs an adjustment path
    for `creator_earnings` that does not exist yet.
 6. **Product owner: which users are skipped.** Proposed: a banned user is skipped while banned
-   (cash held, Spec §3.2 `BuddyPoint_Spec_draft_16.md:191-197`). They are returned on a re-run
-   after the ban ends, or never if the cash is cancelled. A user who may not earn
+   (cash held, Spec §3.2 `BuddyPoint_Spec_draft_16.md:191-198`). They are returned on a re-run
+   after the ban ends, or never if the cash is cancelled. A deleted user (`user_status.deleted_at`
+   set, intent 0043) is skipped: points on a deleted account are lost after the grace period
+   (`:195`), so the cash stays for 0043's deletion rule. A user who may not earn
    (`earn_eligibility.can_earn = false`, vendor or staff member) still gets the points back. This
    returns value they already own, and the import entry ignored eligibility too.
 7. **Product owner: spike rules.** Proposed: leave the return out of `v_earn_entries`, as the
@@ -127,12 +139,21 @@ Each has a proposed default, used by `spec.md` until someone decides otherwise.
 8. **Finance: Decision #13** confirms the whole rule (B.0 step 3 and this return) before the code
    PR's command runs in production.
 9. **Tech lead: where the code lives.** Proposed: the ledger module, beside the old wallet
-   migration (`internal/ledger/migration.go`). The ledger already writes the `migration` cash row
-   there. It reads and locks 0041's `creators` row through its own sqlc query, as the ledger reads
-   `campaigns` in intent 0037.
+   migration (`internal/ledger/migration.go`), as in the 0b module map (0041 `creator`, 0042
+   `creatorcash`, 0043 `payout`, 0045 `adjust`, 0046 ledger). The ledger already writes the
+   `migration` cash row there. It inserts and locks 0041's `creators` row through its own sqlc
+   queries, as the ledger reads `campaigns` in intent 0037, so no new import edge.
 10. **Product owner: reminders.** Proposed: the app reminds affected users [30] and [7] days before
     the deadline, like expiry reminders (`BuddyPoint_Spec_draft_16.md:505`). Backend lane; the dry
     run gives the list.
+11. **Product owner: does `payout_ready` gate earning? (0041 open question 3, kept open.)** The
+    0046 rule is the same under both outcomes; only what else the creator holds changes.
+    - (A) Earning gate (0041 default): a creator earns no `post_day` cash before
+      `payout_ready`. A creator not ready by the deadline holds only migrated cash (and any
+      correction), so the return takes it all.
+    - (B) Payout-only gate (Spec §5.1 `:247`): a creator may earn `post_day` cash before
+      `payout_ready`, and 0043's `not_payout_ready` holds it. At the deadline the return takes
+      only min(migrated LAK, balance); the earned cash stays cash and waits for 0043.
 
 Acceptance: the product owner merges this PR (intent and spec together). The tech lead reviews it,
 because it is a money change. The code waits for the answers above and for a non-zero count of

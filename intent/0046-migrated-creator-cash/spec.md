@@ -1,7 +1,11 @@
 # Spec: Migrated creator cash: paid or back to points (from intent.md 2026-12-09)
 Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6); intents 0025, 0028, 0037,
-0041, 0043; spec source `docs/spec-source.md` (draft 16). Values in [brackets] are settings; values
-marked **[proposal]** are not in the spec and wait for the owner named in intent.md.
+0041, 0042, 0043, 0045; spec source `docs/spec-source.md` (draft 16). Values in [brackets] are
+settings; values marked **[proposal]** are not in the spec and wait for the owner named in
+intent.md.
+
+Build order for step 0b: 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each code PR takes the next free
+migration number at build time, renumbers on rebase, and runs `make check` after every rebase.
 
 ## Requirements
 1. **Build gate [proposal].** The code PR starts only when the production import has written at
@@ -9,33 +13,46 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
    (`wallet_migrations.creator_lak_carried > 0`, migration 00019). With none, nothing below is
    built, and the intent closes with the policy answers and the spec text changes (Areas of
    concern).
-2. **Deadline.** `CREATOR_LAUNCH_DAY` **[proposal]** (env of the return command, `YYYY-MM-DD`, no
-   default) is the Phase 0b launch day as defined in intent.md question 3. The deadline is
+2. **Deadline.** The 0b launch day is intent 0041's setting `CREATOR_LAUNCH_DAY` (Lao date, no
+   default; the later of the day 0b is switched on in production and the day identity's
+   `creator_payout` KYC and Creator Terms consent go live; planned 2026-12-17 **[proposal]**).
+   0043 and 0044 read the same setting; there is no other definition. The deadline is
    `CREATOR_LAUNCH_DAY` + [6] calendar months (Spec A, `BuddyPoint_Spec_draft_16.md:421`), at
-   00:00 Asia/Vientiane. When the target month is shorter, it is that month's last day
-   **[proposal]**. Example: launch day 2026-12-17 gives a deadline of 2027-06-17 00:00 Lao time,
-   which is 2027-06-16T17:00:00Z.
+   00:00 Asia/Vientiane **[proposal]**. When the target month is shorter, it is that month's last
+   day **[proposal]**. Example: launch day 2026-12-17 gives a deadline of 2027-06-17 00:00 Lao
+   time, which is 2027-06-16T17:00:00Z; 2027-06-16 is the last day to qualify.
 3. **Qualified in time.** A user qualified in time when 0041's `creators.payout_ready_first_at` is
    set and is before the deadline. `payout_ready` is 18+, KYC `creator_payout` and Creator Terms
-   accepted (`BuddyPoint_Spec_draft_16.md:247`). No `creators` row means never qualified.
+   accepted (`BuddyPoint_Spec_draft_16.md:247`). No `creators` row, or `version` 0, means never
+   qualified.
 4. **Paid half (no new code here).** The migrated cash of a user who qualified in time is part of
    the amount they are owed and is paid by 0043's payout once it reaches the [100,000 LAK] minimum
    (or by 0043's carry-over rule) (`BuddyPoint_Spec_draft_16.md:247-248`). Requirements on other
    intents:
-   - **0041:** `payout_ready_first_at` is the `occurred_at` of the first event that makes
-     `payout_ready` true. It is never cleared or moved. The `creator.eligibility_changed` handler
-     locks the `creators` row `FOR UPDATE`.
-   - **0043:** the payout builder locks the `creators` row `FOR UPDATE` before it reads the amount
-     owed. From the deadline on, it leaves out the `migration` row amount of a creator who did not
-     qualify in time (req. 3) and has no `to_points` row. That cash belongs to points now.
+   - **0041:** `payout_ready_first_at` is the earliest `occurred_at` of any snapshot with
+     `payout_ready` true. It is never cleared or moved later; a late snapshot may move it earlier
+     (0041 req. 6). The `creator.eligibility_changed` handler locks the `creators` row
+     `FOR UPDATE`, and 0041's migration grants `UPDATE (updated_at) ON creators` to `points_app`
+     so this run can lock it too.
+   - **0043:** the payout builder locks the `creators` row `FOR UPDATE` (in `user_id` order)
+     before it reads the amount owed. From the deadline on, it leaves out the `migration` row
+     amount of a creator who did not qualify in time (req. 3) and has no `to_points` row. That
+     cash belongs to points now.
+   - **0045:** a creator cash approval locks the same `creators` row before it writes, so a
+     correction cannot slip between this run's balance read and its insert. If 0045 keeps a
+     trigger that limits which kinds `points_app` may write, `to_points` is on its list.
 5. **Return run.** A command, dry run by default, writes nothing before the deadline + [7 days]
-   **[proposal]**. The 7 days are the event window of `docs/events.md` §3 (`occurred_at` at most 7
-   days back). So every eligibility event that occurred before the deadline has arrived or been
-   refused before any return is written. A user is **due** when all of these hold:
+   **[proposal]**. The 7 days are the event window of `docs/events.md` §4 (`:105`: `occurred_at`
+   more than [7 days] old is refused). So every eligibility event that occurred before the deadline
+   has arrived or been refused before any return is written. A user is **due** when all of these
+   hold:
    - they have a `migration` row and no `to_points` row;
    - they did not qualify in time (req. 3);
    - they are not banned (`user_status.banned`, intent 0017; Spec §3.2: creator earnings are held
-     while banned, `BuddyPoint_Spec_draft_16.md:191-197`);
+     while banned, `BuddyPoint_Spec_draft_16.md:191-198`);
+   - they are not deleted (`user_status.deleted_at` NULL, intent 0043 req. 13) **[proposal]**: the
+     cash stays for 0043's deletion rule (Spec §3.2 `:195`). Until 0043 lands there is no
+     `deleted_at` column, and this check is left out;
    - they have no open payout line (0043's batch, pending or approved, transfer not recorded);
    - the amount of req. 6 is above 0.
 
@@ -52,8 +69,8 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
    (`point_entries.amount` is an integer) fails the run. It cannot happen for an amount the import
    accepted.
 7. **Cash row**, in `creator_earnings`:
-   - new kind `to_points`, `amount_lak = −returned_lak`, `idempotency_key = 'to_points:' || user_id`
-     (one per user, like `migration:<user_id>`);
+   - kind `to_points` (added by intent 0042's migration, Design), `amount_lak = −returned_lak`,
+     `idempotency_key = 'to_points:' || user_id` (one per user, like `migration:<user_id>`);
    - `approval_id` NULL **[proposal]** (system rule, intent.md question 5);
    - `reason` "Migrated creator cash not claimed in time, returned as points";
    - `created_by = 'system'`, `created_at` = run time.
@@ -77,7 +94,9 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
    `user:{id}:tripbuddy` from `budget:system` as for the import entry (`creditSource`,
    `internal/ledger/shadow.go:337`). No category budget is drawn (`drawBudget`, `:146`).
 9. **One transaction per user, lock order:**
-   1. the `creators` row `FOR UPDATE` when it exists (0041 and 0043 lock it first too);
+   1. 0041's `EnsureCreator` (insert `version` 0, `payout_ready` false, `ON CONFLICT DO NOTHING`)
+      and `LockCreator` (`FOR UPDATE`), as 0041 req. 6 asks of every writer. 0041, 0043 and 0045
+      take this row first too;
    2. the wallet row `FOR UPDATE`;
    3. re-read req. 5 and req. 6 under these locks;
    4. write the cash row, the entry, the wallet update, the shadow and the record (req. 10).
@@ -94,8 +113,9 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
     - one line per due user (internal `user_id`, migration LAK, balance, returned LAK, points), so
       finance can check the list and the app lane can send reminders.
 
-    `-apply` writes, then checks every record against its rows (req. 10 relations) and exits 1 on
-    any difference. Nothing is applied before finance has signed off the dry-run totals (runbook).
+    With `RETURN_APPLY=true` the run writes, then checks every record against its rows (req. 10
+    relations) and exits 1 on any difference. Nothing is applied before finance has signed off the
+    dry-run totals (runbook).
 12. **Monitor.** `v_earn_entries` leaves out `source_type = 'migrated_cash'` as it does
     `migration` (00019:70-74), so the return never pages `points_spike` or `points_day_high`
     **[proposal]**, intent.md question 7. The entry is type `earn`, so `v_admin_entries` (type
@@ -107,19 +127,23 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
 14. **Report.** The monthly report's creator cash owed (D.9c, the sum of `creator_earnings` rows)
     drops by `returned_lak`. The points show under earned `admin` for the Lao month of the run,
     like the import (`ops/wallet-migration.md`, "What finance gets").
+15. **Both outcomes of 0041 open question 3** (does `payout_ready` gate earning; owner decision,
+    kept open). This rule is the same under both.
+    - (A) Earning gate (0041 default): no `post_day` cash before `payout_ready`. A creator not
+      ready by the deadline holds only migrated cash and any correction, so req. 6 returns it all.
+    - (B) Payout-only gate (Spec §5.1 `:247`): `post_day` cash may exist before `payout_ready`,
+      held by 0043's `not_payout_ready`. Req. 6 returns only min(migrated LAK, balance); the earned
+      cash stays cash and waits for 0043.
 
 ## Design
-- **Migration** (next free number when the code is written; 00029 on today's `develop`, and 0b
-  intents 0041 to 0045 add their own). It never edits 00014.
-  - `creator_earnings`: drop and re-add the kind CHECK (`creator_earnings_kind_check`) with
-    `to_points`. Re-add `creator_earnings_sign_by_kind` with `kind = 'to_points' AND amount_lak <
-    0`. Re-add `creator_earnings_reason` with `to_points` in its list. Add
-    `creator_earnings_to_points CHECK (kind <> 'to_points' OR idempotency_key = 'to_points:' ||
-    user_id)`. `creator_earnings_approval` stays as it is: `to_points` is not in its list, so
-    `approval_id` must be NULL. The `post_day`, `month_close` and `payout` CHECKs already force
-    the other columns NULL. The 00021 precedent (`kill_switches_key_check`) re-adds a CHECK the
-    same way. Intent 0044 adds kind `guarantee_topup` by redefining the same CHECKs: whichever
-    migration merges second keeps every kind.
+- **Migration of this intent** (next free number at build time; build order above). It never
+  edits 00014 and does **not** redefine the `creator_earnings` CHECKs.
+  - Kind `to_points` comes from intent 0042's one migration "creator cash kinds and switches",
+    which redefines the CHECKs once with every new 0b kind. The rules 0046 needs from it:
+    `to_points` in the kind list; `amount_lak < 0`; not in the approval list (`approval_id` NULL);
+    in the reason list (reason ≥ 5 characters); `created_by = 'system'`; key
+    `to_points:<user_id>`. The key rule is enforced by this intent's guard trigger below.
+    The `post_day`, `month_close` and `payout` CHECKs already force the other columns NULL.
   - `migrated_cash_returns`:
     - columns `user_id text PRIMARY KEY`, `migration_lak bigint > 0`,
       `returned_lak bigint > 0 CHECK (returned_lak <= migration_lak)`,
@@ -128,26 +152,29 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
       `entry_id bigint UNIQUE REFERENCES point_entries`,
       `returned_at timestamptz CHECK (returned_at >= deadline)`;
     - a guard trigger, as `wallet_migrations_guard` (00019:29-47). The cash row must be the
-      user's `to_points` row with `amount_lak = −returned_lak`. The entry must be the user's
-      `migrated_cash` earn with `rule_key` as in req. 8, `amount = points`, category `admin`,
-      `spendable_after` NULL. The user's `migration` row must equal `migration_lak`;
+      user's `to_points` row with `amount_lak = −returned_lak` and key `to_points:<user_id>`. The
+      entry must be the user's `migrated_cash` earn with `rule_key` as in req. 8,
+      `amount = points`, category `admin`, `spendable_after` NULL. The user's `migration` row must
+      equal `migration_lak`;
     - `money_append_only` triggers (UPDATE, DELETE, TRUNCATE).
   - `v_earn_entries`: `WHERE type = 'earn' AND source_type NOT IN ('migration', 'migrated_cash')`.
-  - Down: drops the table and the view change. It fails while a `to_points` row exists: the old
-    kind CHECK refuses it, and money rows are never deleted.
-- **Grants** (`db/roles.sql`): `points_app` gets SELECT, INSERT on `migrated_cash_returns`, and
-  SELECT on `creators` if 0041 has not granted it. It already has INSERT on `creator_earnings`
-  (`:139`) and on the ledger. `points_report` gets SELECT on `migrated_cash_returns` (finance).
+  - Down: drops the table and restores the 00019 view.
+- **Grants** (`db/roles.sql`): `points_app` gets SELECT, INSERT on `migrated_cash_returns`. It
+  already has INSERT on `creator_earnings` (`:139`) and on the ledger, and 0041's migration gives
+  it the `creators` grants (SELECT, INSERT, `UPDATE (updated_at)`). `points_report` gets SELECT on
+  `migrated_cash_returns` (finance).
 - **Code** (tech lead decides, intent.md question 9; proposed): the ledger module, next to
   `Migrator` (`internal/ledger/migration.go`). It has a pure `PlanReturn(migrationLAK, balanceLAK)
   (returnedLAK, points)` with table tests, and `Returner.Run(ctx, opts{LaunchDay, Apply})`. The
   ledger repo gets its own sqlc queries (`db/queries/ledger.sql`): due users, lock `creators`,
   balance, insert `to_points`, insert record, record check. Same pattern as the ledger reading
-  `campaigns` in intent 0037. No new module edge (`internal/arch_test.go`).
+  `campaigns` in intent 0037. 0b module map: 0041 `internal/creator` (eligibility, no money),
+  0042 `internal/creatorcash`, 0043 `internal/payout`, 0045 `adjust`, 0046 the ledger. The ledger
+  imports none of them, so `internal/arch_test.go` gets no new edge.
 - **Command:** `cmd/return-migrated-cash` **[proposal]**, role `points_app` (`DATABASE_URL`), env
   `CREATOR_LAUNCH_DAY` and `RETURN_APPLY` (as `cmd/expire`: dry run unless true). It takes no
-  arguments and runs as a one-off, like `/import-wallets`. Ops re-runs it for users skipped as
-  banned or with an open payout line. It is not scheduled.
+  arguments and runs as a one-off, like `/import-wallets`. There is no `-apply` flag. Ops re-runs
+  it for users skipped as banned, deleted or with an open payout line. It is not scheduled.
 - **Runbook** `ops/migrated-cash.md`:
   - finance confirms `CREATOR_LAUNCH_DAY` and Decision #13;
   - the dry run on the deadline + 7 days;
@@ -165,8 +192,8 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
   (triggers, 00001, 00014:285-291, new). The return adds a negative cash row. It changes no
   `migration` row.
 - **Never below 0:** the wallet only grows. The creator's cash balance never goes below 0:
-  `returned_lak` ≤ the balance read under the `creators` lock that 0043's payout also takes, and
-  the payout leaves this cash out (req. 4).
+  `returned_lak` ≤ the balance read under the `creators` lock that 0043's payout and 0045's
+  approval also take first, and the payout leaves this cash out (req. 4).
 - **Unique keys:** `rule_key` and `idempotency_key` are unique, and the record's PK is `user_id`. A
   re-run or a crashed run returns once.
 - **One transaction:** the creators lock, the wallet lock, the cash row, the entry, the wallet
@@ -180,16 +207,18 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
   used. A wrong `CREATOR_LAUNCH_DAY` shows on every record, and finance checks the date first.
 
 ## Areas of concern
-- **Spec B.3 vs Business §6.3** (`BuddyPoint_Spec_draft_16.md:510`,
-  `BuddyPoint_RewardMechanism_draft_16.md:245`). This is the only place cash becomes points. The
-  proposed answer and the B.3 text are in intent.md question 1. Owner: product owner, with Finance
-  and Legal.
+- **Spec B.3 vs Spec §5.1 and Business §6.3.** The conflict is inside the Spec: §5.1 says migrated
+  cash of creators who never qualify "goes back to points" (`BuddyPoint_Spec_draft_16.md:247`),
+  B.3 says no endpoint converts one into the other (`:510`); Business agrees with §5.1
+  (`BuddyPoint_RewardMechanism_draft_16.md:245`). This is the only place cash becomes points. The
+  proposed answer and the B.3 text are in intent.md question 1 (pending owner decision). Owner:
+  product owner, with Finance and Legal.
 - **"Every manual change to a creator_earnings row" needs two approvers**
   (`BuddyPoint_Spec_draft_16.md:308`, A `:451`). The return is read as a system row, like
   `post_day` and `month_close`, which need none (00014:257). If the owner reads it as a manual
-  change, each return becomes a two-person creator-cash adjustment: `adjustment` with
-  `approval_id`, and no `to_points` kind. That path is not built anywhere yet. Owner: product owner
-  and Finance.
+  change, each return becomes a two-person creator cash request of intent 0045 (`adjustment` with
+  `approval_id`), and `to_points` is not used. That flow is proposed in 0045, not built. Owner:
+  product owner and Finance.
 - **E-money** (Decision #10, `draft_16/Decisions.md:59`; Business §11.1). Value moves from cash
   owed into closed-loop points, never the other way. Whether that changes the e-money answer
   for points is Legal's call. Owner: Legal.
@@ -197,26 +226,29 @@ marked **[proposal]** are not in the spec and wait for the owner named in intent
   source_type `migration`" (`:297`) adds `migrated_cash`. Business §3 "Not counted" (`:93`) adds
   the return. Appendix A `:421` names the deadline definition. Owner: product owner (spec repo).
 - **The clock may start before creators can qualify.** Identity has built only KYC `level_1` and
-  `level_2`, not `creator_payout` (`tripbuddy-auth/internal/auth/kyc.go:51-212`). This is why the
-  launch day is the later of the 0b switch-on and identity's check going live (intent.md question
-  3). Owner: product owner, identity lead.
-- **Ban type unknown.** `user.banned` carries no reason (`docs/events.md` §6), so a cheating ban and
-  a timed ban both skip the return until unban. Cancelling cash after a confirmed cheating ban is
-  the ban-hold work (0043), not this return. Once that cash is cancelled, req. 6 gives 0 and the
-  user is never returned. Owner: product owner.
-- **Deletion.** Points has no deletion signal. A user deleted before the run still gets points,
-  which the deletion rule then loses after [30] days (`BuddyPoint_Spec_draft_16.md:193`). Owner:
+  `level_2`, not `creator_payout` (`tripbuddy-auth/internal/auth/kyc.go:51-212`). This is why
+  0041's `CREATOR_LAUNCH_DAY` is the later of the 0b switch-on and identity's check going live.
+  Owner: product owner, identity lead.
+- **Ban type.** `user.banned` carries no reason today (`docs/events.md` §6); 0043 proposes
+  `ban_kind`. Either way, a cheating ban and a timed ban both skip the return until unban.
+  Cancelling cash after a confirmed cheating ban is the ban-hold work (0043), not this return.
+  Once that cash is cancelled, req. 6 gives 0 and the user is never returned. Owner: product
+  owner.
+- **Deletion.** Points has no deletion signal until 0043's `user.deleted` lands. Before that, a
+  user deleted before the run still gets points, which the deletion rule then loses after [30]
+  days (`BuddyPoint_Spec_draft_16.md:195`). After it, deleted users are skipped (req. 5). Owner:
   intent 0043 (deletion payout).
 
 ## Open questions carried from intent.md
 1. Spec B.3 exception, one way, system only (product owner, Finance, Legal).
 2. "Qualifies" = `payout_ready` once before the deadline (product owner).
-3. Launch day = the later of the 0b switch-on and the day identity's `creator_payout` check and
-   Creator Terms go live; deadline + 6 months at 00:00 Lao time (product owner).
+3. Deadline = 0041's `CREATOR_LAUNCH_DAY` + 6 calendar months at 00:00 Lao time, clamped to the
+   month end (product owner).
 4. Round up to a whole point (Finance).
 5. Automatic per row, finance signs off the run (product owner, Finance).
-6. Skip banned users; return to users who may not earn (product owner).
+6. Skip banned and deleted users; return to users who may not earn (product owner).
 7. Leave the return out of the spike rules (product owner).
-8. Decision #13 confirmed before `-apply` in production (Finance).
+8. Decision #13 confirmed before the run with `RETURN_APPLY=true` in production (Finance).
 9. Ledger module, its own queries (tech lead).
 10. Reminders [30] and [7] days before, app lane (product owner).
+11. Does `payout_ready` gate earning (0041 open question 3; both outcomes in req. 15).
