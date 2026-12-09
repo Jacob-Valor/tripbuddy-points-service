@@ -1,0 +1,47 @@
+# Plan: Voucher staff side (Phase 1a) (from spec.md 2026-12-09)
+Status: draft. Accepted by: <tech lead>, <date>.
+
+## Files that change
+- `db/migrations/00045_voucher_refusal_requests.sql`; `db/roles.sql` (points_admin grant).
+- `db/queries/adjust.sql` (insert/lock/get/decide/expire/list refusals), `db/queries/ledger.sql`
+  (voucher by code, scans of a voucher, reward snapshots page, vendor staff) + generated sqlc.
+- `internal/ledger/voucher_staff.go` (+ JSON tags on `RewardSnapshot`, `VendorStaff`),
+  `internal/ledger/pgrepo/voucher_staff.go`, `internal/ledger/handler/staff_vouchers.go`.
+- `internal/adjust/refusal.go`, `internal/adjust/pgrepo/refusal.go`, `internal/adjust/handler/refusals.go`.
+- `internal/server/staff/router.go` (routes, `Deps.Refusals`, `Deps.VoucherDesk`), `cmd/admin/main.go`.
+- `contracts/http/admin.openapi.json`, `docs/openapi.json`; `ARCHITECTURE.md` (adjust and ledger rows, joins).
+- `web/`: `src/features/vouchers/` (api, lookup, status, rewards, errors, i18n + locales, components),
+  routes `_staff/vouchers/` (index + lazy, `$voucherId.lazy`), `_staff/rewards/` (index + lazy),
+  `_staff/vendors/$vendorId.lazy`, nav items Vouchers (G V) and Rewards (G E), main locales (nav
+  labels), generated `src/lib/api/generated/admin.ts`, `src/routeTree.gen.ts`.
+- Tests: `internal/adjust/refusal_test.go` (rules, in memory), `internal/adjust/pgrepo/refusal_test.go`
+  (Postgres as points_admin), `internal/ledger/voucher_staff_test.go`,
+  `internal/ledger/pgrepo/voucher_staff_test.go`, `internal/server/staff/vouchers_test.go` (+ fakes in
+  `router_test.go`, enum check in `contract_test.go`); web `lookup`, `status`, `rewards`, `errors`,
+  locales and nav tests.
+
+## Order of work
+1. Migration, grants, queries, `make sqlc`.
+2. Ledger refusal + reads with in-memory tests (coverage floor 95 %).
+3. adjust `Refusals` (mirror of adjustments) with table tests; adapter; Postgres tests.
+4. Handlers, routes, contract, `make openapi`; route tests.
+5. Dashboard screens (lazy), texts, `bun run types`; web checks and bundle budget.
+6. `make check`, `make cover-check`, plan-sync.
+
+## Risks
+- Money change (refund path reused, new caller): tech-lead review. The riskiest step is the shared
+  transaction; Postgres tests cover approve once, concurrent approvals, rollback on a closed voucher,
+  write-off pay-down and the funder shadow on.
+- First-screen bundle: 148.5 → 149.2 KB gzip of 150 (two nav items, two route search checks).
+
+## Proof
+- `go test ./internal/adjust/... ./internal/ledger/... ./internal/server/staff/` (Postgres):
+  `TestRefusalRefundOnPostgres` (refund written once, retried approval, audit rows, wallet = ledger),
+  `TestRefusalSecondPersonInDatabase` (CHECKs, no DELETE), `TestRefusalExpiresOnPostgres`,
+  `TestRefusalAfterVoucherClosed`, `TestConcurrentRefusalApprovalsRefundOnce`,
+  `TestRefusalRefundInShadow`, `TestRefusalPaysDownWriteOff`, `TestVoucherDeskOnPostgres`;
+  `TestVoucherRefundRoutes`, `TestVoucherReadRoutes`, `TestRoutesMatchContract`.
+- `make check`, `make cover-check`; in `web/`: install, typecheck, lint, test, types-diff, build + budget.
+
+## What the code does differently from the spec
+Nothing.
