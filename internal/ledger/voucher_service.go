@@ -448,7 +448,7 @@ func (x *Vouchers) answerScan(ctx context.Context, tx VoucherTx, r RedeemRequest
 		res, _, err := x.storedScan(ctx, tx, r.ScanID, sha)
 		return res, err
 	}
-	res := RedeemResult{Scan: s}
+	res := RedeemResult{Scan: answered(s)}
 	if s.Result == ScanRedeemed {
 		v, err := tx.RedeemVoucher(ctx, st.Voucher.ID, s)
 		if err != nil {
@@ -469,7 +469,7 @@ func (x *Vouchers) storedScan(ctx context.Context, tx VoucherTx, scanID string, 
 	if !bytes.Equal(s.RequestSHA256, sha) {
 		return RedeemResult{}, false, apperr.New(apperr.Invalid, CodeScanReused, "scan_id was used for another scan")
 	}
-	res := RedeemResult{Scan: s, Duplicate: true}
+	res := RedeemResult{Scan: answered(s), Duplicate: true}
 	if s.Result == ScanRedeemed && s.VoucherID != nil {
 		v, found, err := tx.LockVoucher(ctx, *s.VoucherID)
 		if err != nil {
@@ -480,6 +480,15 @@ func (x *Vouchers) storedScan(ctx context.Context, tx VoucherTx, scanID string, 
 		}
 	}
 	return res, true, nil
+}
+
+// answered is the scan as staff see it: the stored row keeps the voucher it matched, but only a
+// redeemed scan names it (the others are for staff who may not redeem it).
+func answered(s Scan) Scan {
+	if s.Result != ScanRedeemed {
+		s.VoucherID = nil
+	}
+	return s
 }
 
 // MaxBillLAK bounds a bill so it stays far inside bigint and a typo cannot pass as a real bill.

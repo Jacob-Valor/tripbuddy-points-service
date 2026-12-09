@@ -4,10 +4,10 @@ Status: built on `feature/vendor-payable` (vendor half only). Accepted by: <prod
 ## Files that change
 As built:
 - `intent/0026-party-accounts/{spec,plan}.md`.
-- `db/migrations/00058_vendor_payable.sql`: vendor kind and `vendor_lak` CHECK on `point_accounts`;
+- `db/migrations/00061_vendor_payable.sql`: vendor kind and `vendor_lak` CHECK on `point_accounts`;
   `vendor_payment_requests` (CHECKs, guard and no-truncate triggers); `vendor_payable_entries`
   (shape CHECK, unique keys, append-only triggers). Down reverses it.
-- `db/migrations/00059_vendor_disputes.sql`: `vendor_disputes`, one open dispute per voucher, guard.
+- `db/migrations/00062_vendor_disputes.sql`: `vendor_disputes`, one open dispute per voucher, guard.
 - `db/queries/payable.sql` (new sqlc package `payabledb`, `sqlc.yaml`); `db/queries/report.sql`
   `ReportVendorPayables`; `db/roles.sql` grants (`points_app`, `points_admin`, `points_report`).
 - `internal/payable/payable.go` (rules, ports, `Service`: `RequestPayment`, `Approve`, `Reject`,
@@ -114,8 +114,8 @@ Departures while building:
 - `make plan-sync BASE=develop` with the PR body naming this intent.
 
 ## What the code does differently (chain integration, 2026-12-09)
-- Migrations are `00058_vendor_payable.sql` and `00059_vendor_disputes.sql`: account lifecycle
-  (00054-00056) and the voucher views (00057) sit below this branch, and our unmerged Step 1a
+- Migrations are `00061_vendor_payable.sql` and `00062_vendor_disputes.sql`: account lifecycle
+  (00057-00059) and the voucher views (00060) sit below this branch, and our unmerged Step 1a
   migrations start at 00050 since the team's creator cash work takes 00029-00031 (2026-12-09).
 - The dashboard's "G then" letter for Vendor payables is `p`: `v` already opens Reviews (intent
   0050, earlier in the merge order). `goto.test.ts` checks every page has its own letter.

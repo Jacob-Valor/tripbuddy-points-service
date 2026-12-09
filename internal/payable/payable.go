@@ -80,7 +80,7 @@ const (
 )
 
 // VendorIDPattern is a vendor id: the kill switch redeem.vendor.<id> grammar (migration 00021) and
-// the vendor account key vendor:<id> (migration 00058).
+// the vendor account key vendor:<id> (migration 00061).
 const VendorIDPattern = `^[A-Za-z0-9_-]{1,64}$`
 
 var vendorID = regexp.MustCompile(VendorIDPattern)

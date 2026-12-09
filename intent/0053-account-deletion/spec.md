@@ -22,7 +22,7 @@ Status: draft. Skills applied: ledger-money-rules, write-intent (repo, as files)
    `account_deletions (pending, requested_at)`.
 
 ## Design
-- Migration `00055_deletion_test_group.sql` (shared with intent 0054): `account_deletions`
+- Migration `00058_deletion_test_group.sql` (shared with intent 0054): `account_deletions`
   (CHECK `pending = (requested_at IS NOT NULL)`, partial index on `requested_at WHERE pending`), the
   `campaign_decisions` outcome CHECK with `deletion_pending` and `test_group`. Grants to `points_app`.
 - Queries `UpsertAccountDeletion`, `AccountDeletion`, `DeletionsDue`, `CountDeletionForfeits`;

@@ -51,7 +51,7 @@ func TestReviewQueueMetric(t *testing.T) {
 	}
 }
 
-// TestReviewDueMetrics: v_review_queue carries written_at (00060); the monitor counts flagged items
+// TestReviewDueMetrics: v_review_queue carries written_at (00063); the monitor counts flagged items
 // queued more than 48 h ago and spot-check items written more than 5 days ago, strictly, and raises
 // review_escalated and review_spotcheck_late.
 func TestReviewDueMetrics(t *testing.T) {

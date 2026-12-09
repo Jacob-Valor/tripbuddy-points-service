@@ -60,7 +60,7 @@ func decideReview(t *testing.T, d ledger.ReviewDecision) (ledger.ReviewDecided, 
 	return out, err
 }
 
-// TestHTTPReviewSeededOff: migration 00063 seeds earn.rule.review off with its audit line, so a
+// TestHTTPReviewSeededOff: migration 00054 seeds earn.rule.review off with its audit line, so a
 // review pays nothing until a person turns the rule on.
 func TestHTTPReviewSeededOff(t *testing.T) {
 	requireDB(t)
