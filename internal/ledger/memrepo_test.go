@@ -23,6 +23,7 @@ type memRepo struct {
 	mismatches []ledger.WalletMismatch
 	funders    map[string][]ledger.FunderBalance // user → accounts, in lock order
 	gaps       []ledger.ShadowGap
+	moves      []memMove
 	shadow     bool // ledger.funder_shadow on
 	writeOffs  []ledger.WriteOff
 	failOn     string
@@ -76,13 +77,14 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		events: maps.Clone(m.events), decisions: maps.Clone(m.decisions), statuses: maps.Clone(m.statuses),
 		eligible: maps.Clone(m.eligible), entries: slices.Clone(m.entries), wallets: maps.Clone(m.wallets),
 		funders: map[string][]ledger.FunderBalance{}, gaps: slices.Clone(m.gaps), writeOffs: slices.Clone(m.writeOffs),
+		moves: slices.Clone(m.moves),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
 	}
 	if err := fn(m); err != nil {
 		m.events, m.decisions, m.statuses, m.eligible, m.entries, m.wallets = saved.events, saved.decisions, saved.statuses, saved.eligible, saved.entries, saved.wallets
-		m.funders, m.gaps, m.writeOffs = saved.funders, saved.gaps, saved.writeOffs
+		m.funders, m.gaps, m.writeOffs, m.moves = saved.funders, saved.gaps, saved.writeOffs, saved.moves
 		return err
 	}
 	return nil
@@ -406,4 +408,51 @@ func (m *memRepo) EarnToTakeBack(_ context.Context, earnKey, takeBackKey string)
 		return ledger.Earned{ID: id, Amount: e.Amount, ActionDay: e.ActionDay, FundedBy: e.FundedBy, SpendableAfter: e.SpendableAfter, TakenBack: taken}, true, nil
 	}
 	return ledger.Earned{}, false, nil
+}
+
+// memMove is a stored entry_moves row.
+type memMove struct {
+	ledger.EntryMove
+	EntryID int64
+	Seq     int
+	At      time.Time
+}
+
+func (m *memRepo) InsertEntryMoves(_ context.Context, entryID int64, at time.Time, moves []ledger.EntryMove) error {
+	if err := m.fail("InsertEntryMoves"); err != nil {
+		return err
+	}
+	for i, mv := range moves {
+		m.moves = append(m.moves, memMove{EntryMove: mv, EntryID: entryID, Seq: i + 1, At: at})
+	}
+	return nil
+}
+
+// MoveMismatches is the SQL query's rule: per (user of the entry, funder), moves into the user
+// account minus moves out equal the funder accounts' balance.
+func (m *memRepo) MoveMismatches(context.Context) ([]ledger.MoveMismatch, error) {
+	type key struct{ user, funder string }
+	net, held := map[key]int{}, map[key]int{}
+	for _, mv := range m.moves {
+		k := key{m.entries[mv.EntryID-1].UserID, mv.Funder}
+		if mv.To.Kind == ledger.KindUser {
+			net[k] += mv.Amount
+		} else {
+			net[k] -= mv.Amount
+		}
+	}
+	for u, accts := range m.funders {
+		for _, b := range accts {
+			held[key{u, b.Funder}] += b.Balance
+		}
+	}
+	var out []ledger.MoveMismatch
+	for _, src := range []map[key]int{held, net} {
+		for k := range src {
+			if held[k] != net[k] && !slices.ContainsFunc(out, func(x ledger.MoveMismatch) bool { return x.UserID == k.user && x.Funder == k.funder }) {
+				out = append(out, ledger.MoveMismatch{UserID: k.user, Funder: k.funder, AccountBalance: held[k], MovesNet: net[k]})
+			}
+		}
+	}
+	return out, m.fail("MoveMismatches")
 }

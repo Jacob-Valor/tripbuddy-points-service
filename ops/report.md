@@ -51,6 +51,25 @@ month of `created_at`, as in the report, so a closed month gives the CSV's movem
 Example: `SELECT * FROM v_points_given_monthly WHERE lao_month = '2026-11-01' ORDER BY category, funded_by;`
 If the picture does not add up, the wallet cache disagrees with the ledger: run `/reconcile`.
 
+## Sponsor statements (intent 0033)
+
+`GET /api/v1/admin/sponsors/{id}/statement?month=YYYY-MM` (permission `bp.report`; the points
+dashboard's token, role `points_admin`) answers exactly what users did with one sponsor's points in a
+finished Lao month: `opening_held`, `given`, `returned` (refunds and lifted take-backs back into
+users), `redeemed`, `expired`, `taken_back`, `closing_held`, all integers, with
+`closing_held = opening_held + given + returned − redeemed − expired − taken_back`. It reads the
+funder-account moves (`entry_moves`, migration 00023), so unlike `v_sponsor_statement_monthly` it
+has a redeemed line. A month is refused (`MONTH_NOT_FINISHED`) until 15 minutes after it ended in
+Vientiane (1st of the next month, 00:15 Lao time): a move carries its entry's `created_at`, taken
+before the commit, so a write in flight at midnight can still land in the month; once served, a
+statement does not change. Same grace as the month close.
+
+The moves are written only while `ledger.funder_shadow` is on: a statement is exact from the day it
+went on, starts again after a shadow restart (`ops/kill-switches.md`), and is a shadow number until
+reads move to option C. Fraud take-backs of sponsor points are not refunded to the sponsor (owner
+default, intent 0033). If `/reconcile` reports `funder account moves mismatch` for a sponsor
+funder, do not send that sponsor a statement until it is resolved.
+
 ## When it fails
 
 1. `difference` ≠ 0: a new entry type or category is not in the movement lines. Do not sign off.

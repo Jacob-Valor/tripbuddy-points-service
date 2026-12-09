@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,9 @@ type FunderTx interface {
 	CreditFunder(ctx context.Context, userID string, b FunderBalance) error
 	DebitFunder(ctx context.Context, userID string, d Draw) error
 	InsertShadowGap(ctx context.Context, g ShadowGap) error
+	// InsertEntryMoves stores the entry's moves as entry_moves rows seq 1, 2, … in order, each at
+	// the entry's created_at (intent 0033).
+	InsertEntryMoves(ctx context.Context, entryID int64, at time.Time, moves []EntryMove) error
 }
 
 // ShadowGap is a shadow debit the funder accounts could not cover as A did.
@@ -41,14 +45,26 @@ type ShadowGap struct {
 	Missing int
 }
 
+// EntryMove is one entry_moves row: a Move the shadow made for a ledger entry, the funder of the
+// user account it touched and, for a spend, the spend rule that ordered it (M11; 0 otherwise).
+type EntryMove struct {
+	Move
+	Funder      string
+	RuleVersion RuleVersion
+}
+
 // OpeningDay is the Lao day of the account a user's pre-shadow balance opens on: no earn uses it,
 // so a same-day earn's lock never spreads over the old points, and it is spent first by v2.
 var OpeningDay = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// OpeningBudget is the budget the opening move comes from: the TripBuddy-funded points a user held
+// before the shadow opened their accounts, whose categories the wallet total no longer tells.
+const OpeningBudget = "opening"
+
 // applyShadow moves the user's funder accounts for entry e (id entryID), which A has just inserted
 // and applied to the wallet in the same transaction; before is the wallet balance before e. It
 // never refuses what A accepted: a debit the accounts cannot cover takes what exists and records a
-// gap for cmd/reconcile.
+// gap for cmd/reconcile. Every account change is also stored as an entry move (intent 0033).
 //
 // The switch is read here, inside the transaction and after the wallet lock: every write of a user
 // then sees the same switch state as the write that opened the user's accounts, so a write that
@@ -62,6 +78,7 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 	if err != nil {
 		return err
 	}
+	var moves []EntryMove
 	if len(accts) == 0 && before > 0 {
 		// First touch: open with the balance A already holds. Every point written before the shadow
 		// is TripBuddy-funded (no sponsor earn exists yet); A keeps enforcing its own locks.
@@ -70,9 +87,16 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 			return err
 		}
 		accts = []FunderBalance{open}
+		moves = append(moves, EntryMove{Move: Move{From: Account{Kind: KindBudget, Name: OpeningBudget},
+			To: userAccount(e.UserID, FundedTripbuddy), Amount: before}, Funder: FundedTripbuddy})
 	}
 	if e.Amount > 0 {
-		return tx.CreditFunder(ctx, e.UserID, FunderBalance{Funder: entryFunder(e), LaoDay: e.ActionDay, Balance: e.Amount, SpendableAfter: e.SpendableAfter})
+		funder := entryFunder(e)
+		if err := tx.CreditFunder(ctx, e.UserID, FunderBalance{Funder: funder, LaoDay: e.ActionDay, Balance: e.Amount, SpendableAfter: e.SpendableAfter}); err != nil {
+			return err
+		}
+		moves = append(moves, EntryMove{Move: Move{From: creditSource(e), To: userAccount(e.UserID, funder), Amount: e.Amount}, Funder: funder})
+		return tx.InsertEntryMoves(ctx, entryID, e.CreatedAt, moves)
 	}
 	need := -e.Amount
 	var (
@@ -112,6 +136,18 @@ func applyShadow(ctx context.Context, tx FunderTx, before int, e NewEntry, entry
 			return err
 		}
 	}
+	if len(draws) > 0 {
+		debits, err := debitMoves(e, draws)
+		if err != nil {
+			return err
+		}
+		moves = append(moves, debits...)
+	}
+	if len(moves) > 0 {
+		if err := tx.InsertEntryMoves(ctx, entryID, e.CreatedAt, moves); err != nil {
+			return err
+		}
+	}
 	if gap != nil {
 		return tx.InsertShadowGap(ctx, *gap)
 	}
@@ -134,4 +170,68 @@ func entryFunder(e NewEntry) string {
 		return e.FundedBy
 	}
 	return FundedTripbuddy
+}
+
+// userAccount is a user's funder account. Unlike UserAccount it does not refuse a user id holding
+// ':' (the shadow never fails A's write over a key); readers take the user from the entry.
+func userAccount(userID, funder string) Account {
+	return Account{Kind: KindUser, UserID: userID, Funder: funder}
+}
+
+// shadowUserAccount is userAccount as drawMoves' account constructor.
+func shadowUserAccount(userID string) func(funder string) (Account, error) {
+	return func(funder string) (Account, error) { return userAccount(userID, funder), nil }
+}
+
+// creditSource is where a credit's points come from (design §6): a sponsor-funded earn or staff
+// credit from the sponsor's account; a TripBuddy one from the budget its category draws
+// (CategoryBudget, the names intent 0030 seeds), or budget:system for a category no earn budget
+// pays (admin: staff credits and the wallet import); a credit that undoes an end (a refunded
+// spend, a lifted take-back or expiry) from that end account.
+func creditSource(e NewEntry) Account {
+	switch e.Type {
+	case TypeSpend, TypeRefund:
+		return Account{Kind: KindEnd, Name: EndRedeemed}
+	case TypeTakeBack:
+		return Account{Kind: KindEnd, Name: EndTakenBack}
+	case TypeExpiry:
+		return Account{Kind: KindEnd, Name: EndExpired}
+	}
+	if sid, ok := strings.CutPrefix(e.FundedBy, sponsorPrefix); ok {
+		return Account{Kind: KindSponsor, Name: sid}
+	}
+	if b, ok := categoryBudgets[e.Category]; ok { // CategoryBudget's map, as an Account
+		return Account{Kind: KindBudget, Name: b}
+	}
+	return Account{Kind: KindBudget, Name: BudgetSystem}
+}
+
+// debitEnd is where a debit's points finish (design §6): a spend is redeemed, an expiry expired;
+// a take-back, staff debit or any other debit is taken back.
+func debitEnd(entryType string) Account {
+	switch entryType {
+	case TypeSpend:
+		return Account{Kind: KindEnd, Name: EndRedeemed}
+	case TypeExpiry:
+		return Account{Kind: KindEnd, Name: EndExpired}
+	}
+	return Account{Kind: KindEnd, Name: EndTakenBack}
+}
+
+// debitMoves turns a debit's draws (at least one) into one move per funder account (its days add
+// up), in draw order, through drawMoves; a spend's moves carry ShadowRule.
+func debitMoves(e NewEntry, draws []Draw) ([]EntryMove, error) {
+	moves, err := drawMoves(shadowUserAccount(e.UserID), draws, debitEnd(e.Type))
+	if err != nil {
+		return nil, err
+	}
+	var version RuleVersion
+	if e.Type == TypeSpend {
+		version = ShadowRule
+	}
+	out := make([]EntryMove, 0, len(moves))
+	for _, m := range moves {
+		out = append(out, EntryMove{Move: m, Funder: m.From.Funder, RuleVersion: version})
+	}
+	return out, nil
 }

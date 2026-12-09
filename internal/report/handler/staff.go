@@ -1,5 +1,5 @@
-// Package handler is the monthly report's staff routes (cmd/admin, behind auth.StaffGuard). It only
-// reads stored runs; cmd/report makes them.
+// Package handler is the report's staff routes (cmd/admin, behind auth.StaffGuard): stored monthly
+// runs (cmd/report makes them) and sponsor statements.
 package handler
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -22,9 +23,54 @@ type Reports interface {
 	Get(ctx context.Context, month time.Time) (report.Run, bool, error)
 }
 
+// Statements builds sponsor statements (report.Statements, intent 0033).
+type Statements interface {
+	Sponsor(ctx context.Context, sid string, month time.Time) (report.Statement, error)
+}
+
 type Staff struct {
-	Reports Reports
-	Log     *slog.Logger
+	Reports    Reports
+	Statements Statements
+	Log        *slog.Logger
+}
+
+type statementView struct {
+	SponsorID   string    `json:"sponsor_id"`
+	Month       string    `json:"month"`
+	From        time.Time `json:"from"`
+	To          time.Time `json:"to"`
+	OpeningHeld int64     `json:"opening_held"`
+	Given       int64     `json:"given"`
+	Returned    int64     `json:"returned"`
+	Redeemed    int64     `json:"redeemed"`
+	Expired     int64     `json:"expired"`
+	TakenBack   int64     `json:"taken_back"`
+	ClosingHeld int64     `json:"closing_held"`
+}
+
+// SponsorStatement is one sponsor's statement for a finished Lao month (?month=YYYY-MM).
+func (h Staff) SponsorStatement(w http.ResponseWriter, r *http.Request) {
+	month, err := time.Parse("2006-01", r.URL.Query().Get("month"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, apperr.Validation("month must be YYYY-MM"))
+		return
+	}
+	// chi hands over the raw path segment when the client escaped it (RawPath).
+	sid, err := url.PathUnescape(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, h.Log, apperr.Validation("sponsor id is not a valid path segment"))
+		return
+	}
+	st, err := h.Statements.Sponsor(r.Context(), sid, month)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, statementView{
+		SponsorID: st.SponsorID, Month: st.Month.Format("2006-01"), From: st.From, To: st.To,
+		OpeningHeld: st.OpeningHeld, Given: st.Given, Returned: st.Returned, Redeemed: st.Redeemed,
+		Expired: st.Expired, TakenBack: st.TakenBack, ClosingHeld: st.ClosingHeld,
+	}, "Sponsor statement retrieved successfully")
 }
 
 type reportView struct {

@@ -489,6 +489,70 @@
         ],
         "type": "object"
       },
+      "SponsorStatement": {
+        "description": "One sponsor's points in users' accounts for a Lao month, from the funder-account moves (intent 0033). closing_held = opening_held + given + returned - redeemed - expired - taken_back. Shadow numbers while ledger.funder_shadow runs; exact from the day the shadow went on.",
+        "properties": {
+          "closing_held": {
+            "description": "The sponsor's points users held at to",
+            "type": "integer"
+          },
+          "expired": {
+            "description": "Expired (end:expired)",
+            "type": "integer"
+          },
+          "from": {
+            "description": "Start of the Lao month (Asia/Vientiane midnight) as a UTC instant, included",
+            "format": "date-time",
+            "type": "string"
+          },
+          "given": {
+            "description": "Moved from the sponsor's account into users (sponsor earns)",
+            "type": "integer"
+          },
+          "month": {
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": "string"
+          },
+          "opening_held": {
+            "description": "The sponsor's points users held at from",
+            "type": "integer"
+          },
+          "redeemed": {
+            "description": "Spent by users (end:redeemed)",
+            "type": "integer"
+          },
+          "returned": {
+            "description": "Moved back into users from an end account (refunds, lifted take-backs)",
+            "type": "integer"
+          },
+          "sponsor_id": {
+            "type": "string"
+          },
+          "taken_back": {
+            "description": "Taken back for fraud or by a staff debit (end:taken_back); not refunded to the sponsor",
+            "type": "integer"
+          },
+          "to": {
+            "description": "Start of the next Lao month as a UTC instant, excluded",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sponsor_id",
+          "month",
+          "from",
+          "to",
+          "opening_held",
+          "given",
+          "returned",
+          "redeemed",
+          "expired",
+          "taken_back",
+          "closing_held"
+        ],
+        "type": "object"
+      },
       "Success": {
         "properties": {
           "data": {},
@@ -1412,6 +1476,16 @@
             },
             "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (off: false only; auth_time missing or older than STEP_UP_MAX_AGE)"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1670,6 +1744,109 @@
               }
             },
             "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/sponsors/{id}/statement": {
+      "get": {
+        "description": "Needs `bp.report` in the token's bp claim. A finished Lao month only: served from 15 minutes after its end (Asia/Vientiane midnight), so no late write can still change it.",
+        "operationId": "getSponsorStatement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/SponsorStatement"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK (a sponsor with no moves is all zeros)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR (sponsor id or month), MONTH_NOT_FINISHED (the month has not ended in Lao time, or ended less than 15 minutes ago)"
           },
           "429": {
             "content": {
@@ -2308,6 +2485,16 @@
               }
             },
             "description": "INVALID_SIGNATURE"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md)"
           },
           "422": {
             "content": {

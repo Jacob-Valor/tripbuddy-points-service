@@ -88,3 +88,29 @@ SELECT month, csv, sha256, rows, closing, difference, alert, created_at, created
 
 -- name: ListReportRuns :many
 SELECT month, sha256, rows, closing, difference, alert, created_at, created_by FROM report_runs ORDER BY month DESC LIMIT 36;
+
+-- name: SponsorMoves :one
+-- A sponsor statement (intent 0033) from entry_moves (00023): funder is 'sponsor:{sid}', which is also
+-- the sponsor's account key. Each move has one user side; other is the account on the far side.
+-- Held = moves into the users' sponsor:{sid} accounts minus moves out, before start and before end;
+-- the lines are the month's moves by far account; others counts moves with any account a
+-- statement has no line for (none can be written today).
+WITH m AS (
+    SELECT amount, created_at >= sqlc.arg(start_at)::timestamptz AS in_month,
+           to_account LIKE 'user:%' AS into_user,
+           CASE WHEN to_account LIKE 'user:%' THEN from_account ELSE to_account END AS other
+    FROM entry_moves
+    WHERE funder = sqlc.arg(funder)::text AND created_at < sqlc.arg(end_at)::timestamptz
+)
+SELECT
+    coalesce(sum(CASE WHEN into_user THEN amount ELSE -amount END) FILTER (WHERE NOT in_month), 0)::bigint AS held_at_start,
+    coalesce(sum(CASE WHEN into_user THEN amount ELSE -amount END), 0)::bigint                            AS held_at_end,
+    coalesce(sum(amount) FILTER (WHERE in_month AND into_user AND other = sqlc.arg(funder)::text), 0)::bigint AS given,
+    coalesce(sum(amount) FILTER (WHERE in_month AND into_user
+        AND other IN ('end:redeemed', 'end:expired', 'end:taken_back')), 0)::bigint                       AS returned,
+    coalesce(sum(amount) FILTER (WHERE in_month AND NOT into_user AND other = 'end:redeemed'), 0)::bigint   AS redeemed,
+    coalesce(sum(amount) FILTER (WHERE in_month AND NOT into_user AND other = 'end:expired'), 0)::bigint    AS expired,
+    coalesce(sum(amount) FILTER (WHERE in_month AND NOT into_user AND other = 'end:taken_back'), 0)::bigint AS taken_back,
+    coalesce(sum(amount) FILTER (WHERE NOT (other IN ('end:redeemed', 'end:expired', 'end:taken_back')
+        OR (into_user AND other = sqlc.arg(funder)::text))), 0)::bigint                                   AS others
+FROM m;
