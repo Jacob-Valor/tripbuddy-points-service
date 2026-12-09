@@ -218,52 +218,26 @@ func (s *Service) applyReview(ctx context.Context, tx Tx, ev Event, c earn.Revie
 	if err != nil {
 		return res, err
 	}
-	prior, ok, err := tx.Review(ctx, c.ReviewID)
+	decided, err := reviewDecided(ctx, tx, c)
 	if err != nil {
 		return res, err
 	}
-	if ok {
-		if prior.UserID != c.UserID {
-			return res, apperr.Validation("data.review_id belongs to another user")
-		}
-		// Decided by an earlier event (or deleted first): edits earn nothing extra (Spec §1.3).
+	if decided { // by an earlier event (or deleted first): edits earn nothing extra (Spec §1.3)
 		res.Outcome = earn.OutcomeAlreadyProcessed
 		return res, s.complete(ctx, tx, res)
 	}
-
-	media := slices.Concat(c.PhotoSHA256, c.VideoSHA256)
-	slices.Sort(media)
-	media = slices.Compact(media)
-	r := Review{
-		ReviewID: c.ReviewID, UserID: c.UserID, PlaceID: c.PlaceID, VendorID: c.VendorID, WrittenAt: written, ActionDay: day,
-		Stars: c.Stars, TextLength: c.TextLength, TextSHA256: c.TextSHA256, PhotoCount: len(c.PhotoSHA256),
-		VideoCount: len(c.VideoSHA256), Visited: c.Visited, Status: ReviewRefused, Flags: []string{}, EventID: ev.EventID, Media: media,
-	}
-	// A kill switch or the author's state (EarnRefusal: ban, eligibility, deletion, age, test group)
-	// refuses the review as it refuses a post.
-	r.Outcome, err = s.EarnRefusal(ctx, tx, EarnCheck{UserID: c.UserID, Paused: paused, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
-	if err != nil {
+	r := newReview(ev, c, written, day)
+	if err := s.judgeReview(ctx, tx, c, w, paused, &r); err != nil {
 		return res, err
 	}
-	if r.Outcome == "" {
-		if err := s.decideReview(ctx, tx, c, &r); err != nil {
-			return res, err
-		}
-	}
 	if r.Status == ReviewApproved {
-		posted, err := s.PostEntry(ctx, tx, s.reviewEarn(r, r.Points, c.PhoneID, c.DeviceID))
+		booked, err := s.payReview(ctx, tx, c, &r, &res)
 		if err != nil {
 			return res, err
 		}
-		if posted.Duplicate { // the entry predates the reviews row: already booked
+		if booked { // the entry predates the reviews row
 			res.Outcome = earn.OutcomeAlreadyProcessed
 			return res, s.complete(ctx, tx, res)
-		}
-		r.EntryID, r.Paid = &posted.Entry.ID, posted.Amount
-		res.EntryID, res.Amount = r.EntryID, posted.Amount
-		if s.settings.Review.SpotCheck(r.ReviewID) {
-			now := s.now().UTC()
-			r.SpotCheck, r.QueuedAt = true, &now
 		}
 	}
 	res.Outcome = r.Outcome
@@ -271,6 +245,58 @@ func (s *Service) applyReview(ctx context.Context, tx Tx, ev Event, c earn.Revie
 		return res, err
 	}
 	return res, s.complete(ctx, tx, res)
+}
+
+// reviewDecided reports a reviews row for the review already; one of another user is refused.
+func reviewDecided(ctx context.Context, tx Tx, c earn.ReviewCreated) (bool, error) {
+	prior, ok, err := tx.Review(ctx, c.ReviewID)
+	if err != nil || !ok {
+		return false, err
+	}
+	if prior.UserID != c.UserID {
+		return false, apperr.Validation("data.review_id belongs to another user")
+	}
+	return true, nil
+}
+
+// newReview is the undecided reviews row of the event, its media hashes sorted and deduplicated.
+func newReview(ev Event, c earn.ReviewCreated, written, day time.Time) Review {
+	media := slices.Concat(c.PhotoSHA256, c.VideoSHA256)
+	slices.Sort(media)
+	media = slices.Compact(media)
+	return Review{
+		ReviewID: c.ReviewID, UserID: c.UserID, PlaceID: c.PlaceID, VendorID: c.VendorID, WrittenAt: written, ActionDay: day,
+		Stars: c.Stars, TextLength: c.TextLength, TextSHA256: c.TextSHA256, PhotoCount: len(c.PhotoSHA256),
+		VideoCount: len(c.VideoSHA256), Visited: c.Visited, Status: ReviewRefused, Flags: []string{}, EventID: ev.EventID, Media: media,
+	}
+}
+
+// judgeReview fills r's decision: a kill switch or the author's state (EarnRefusal: ban,
+// eligibility, deletion, age, test group) refuses the review as it refuses a post; otherwise the
+// review rules and the automatic check decide.
+func (s *Service) judgeReview(ctx context.Context, tx Tx, c earn.ReviewCreated, w Wallet, paused bool, r *Review) error {
+	var err error
+	r.Outcome, err = s.EarnRefusal(ctx, tx, EarnCheck{UserID: c.UserID, Paused: paused, Day: r.ActionDay, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
+	if err != nil || r.Outcome != "" {
+		return err
+	}
+	return s.decideReview(ctx, tx, c, r)
+}
+
+// payReview posts an approved review's earn into r and res and samples it for the spot check.
+// booked reports an entry that predates the reviews row: nothing is filled then.
+func (s *Service) payReview(ctx context.Context, tx Tx, c earn.ReviewCreated, r *Review, res *EventResult) (booked bool, err error) {
+	posted, err := s.PostEntry(ctx, tx, s.reviewEarn(*r, r.Points, c.PhoneID, c.DeviceID))
+	if err != nil || posted.Duplicate {
+		return posted.Duplicate, err
+	}
+	r.EntryID, r.Paid = &posted.Entry.ID, posted.Amount
+	res.EntryID, res.Amount = r.EntryID, posted.Amount
+	if s.settings.Review.SpotCheck(r.ReviewID) {
+		now := s.now().UTC()
+		r.SpotCheck, r.QueuedAt = true, &now
+	}
+	return false, nil
 }
 
 // decideReview runs the review rules and the automatic check, filling r's decision.
