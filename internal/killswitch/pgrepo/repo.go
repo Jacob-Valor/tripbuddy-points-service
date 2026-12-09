@@ -4,16 +4,26 @@ package pgrepo
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo/killswitchdb"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
+
+// CodeShadowAccountsStale answers turning ledger.funder_shadow on again while funder_accounts still
+// holds rows from an earlier on period (migration 00022; ops/kill-switches.md says how to clear them).
+const CodeShadowAccountsStale = "SHADOW_ACCOUNTS_STALE"
+
+// shadowStaleConstraint is the name migration 00022's guard raises with.
+const shadowStaleConstraint = "kill_switches_funder_shadow_stale"
 
 type Repo struct {
 	pool *pgxpool.Pool
@@ -56,6 +66,11 @@ func (r *Repo) Save(ctx context.Context, s killswitch.Switch) (killswitch.Switch
 			Key: s.Key, Off: s.Off, Reason: s.Reason, ActorID: s.ChangedBy, ChangedAt: ts(s.ChangedAt),
 		})
 	})
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.ConstraintName == shadowStaleConstraint {
+		return killswitch.Switch{}, apperr.New(apperr.Conflict, CodeShadowAccountsStale,
+			"funder_accounts still holds an earlier period's balances: the schema owner clears them before the shadow is turned on again")
+	}
 	return saved, pgutil.Busy(ctx, err)
 }
 

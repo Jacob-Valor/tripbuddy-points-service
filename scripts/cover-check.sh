@@ -25,8 +25,11 @@ pct() {
   awk -v dir="$module/$1" 'NR > 1 {
       file = $1; sub(/:.*/, "", file); d = file; sub(/\/[^\/]*$/, "", d)
       if (d != dir) next
-      key = $1; if (seen[key]++) next   # a block appears once per test binary that loaded it
-      total += $2; if ($3 > 0) covered += $2
+      # A block appears once per test binary that loaded it (with -coverpkg, once per package):
+      # count its statements once, as covered when any binary ran it.
+      key = $1
+      if (!(key in stmts)) { stmts[key] = $2; total += $2 }
+      if ($3 > 0 && !(key in hit)) { hit[key] = 1; covered += $2 }
     }
     END { if (total) printf "%.1f", 100 * covered / total }' "$profile"
 }

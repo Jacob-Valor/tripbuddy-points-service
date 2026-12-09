@@ -29,6 +29,8 @@ type Reader interface {
 	MoveMismatches(ctx context.Context) ([]MoveMismatch, error)
 	// ShadowGaps lists shadow debits recorded at or after since that fell short or hit locked points.
 	ShadowGaps(ctx context.Context, since time.Time) ([]ShadowGap, error)
+	// ShadowOn reads ShadowSwitchKey in the snapshot; a key with no row is on.
+	ShadowOn(ctx context.Context) (bool, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no

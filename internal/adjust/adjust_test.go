@@ -160,6 +160,9 @@ func TestRequestNeedsUserAndRequester(t *testing.T) {
 	for _, n := range []adjust.NewRequest{
 		{UserID: "", Amount: 10, Reason: "event prize", RequestedBy: "a"},
 		{UserID: "u1", Amount: 10, Reason: "event prize", RequestedBy: ""},
+		{UserID: " u1", Amount: 10, Reason: "event prize", RequestedBy: "a"},  // pasted with a space
+		{UserID: "u1\n", Amount: 10, Reason: "event prize", RequestedBy: "a"}, // or a newline
+		{UserID: strings.Repeat("u", ledger.MaxIDLen+1), Amount: 10, Reason: "event prize", RequestedBy: "a"},
 	} {
 		if _, err := newSvc(w).Request(context.Background(), n); code(err) != "VALIDATION_ERROR" {
 			t.Errorf("%+v: err = %v", n, err)
@@ -167,6 +170,10 @@ func TestRequestNeedsUserAndRequester(t *testing.T) {
 	}
 	if len(w.requests) != 0 || len(w.audits) != 0 || len(w.entries) != 0 {
 		t.Errorf("rows written: %v %v %v", w.requests, w.audits, w.entries)
+	}
+	// The longest id still allowed is accepted.
+	if _, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: strings.Repeat("u", ledger.MaxIDLen), Amount: 10, Reason: "event prize", RequestedBy: "a"}); err != nil {
+		t.Errorf("%d-byte user_id: %v", ledger.MaxIDLen, err)
 	}
 }
 
