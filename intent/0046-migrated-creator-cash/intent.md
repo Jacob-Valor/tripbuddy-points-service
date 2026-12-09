@@ -146,14 +146,12 @@ Each has a proposed default, used by `spec.md` until someone decides otherwise.
 10. **Product owner: reminders.** Proposed: the app reminds affected users [30] and [7] days before
     the deadline, like expiry reminders (`BuddyPoint_Spec_draft_16.md:505`). Backend lane; the dry
     run gives the list.
-11. **Product owner: does `payout_ready` gate earning? (0041 open question 3, kept open.)** The
-    0046 rule is the same under both outcomes; only what else the creator holds changes.
-    - (A) Earning gate (0041 default): a creator earns no `post_day` cash before
-      `payout_ready`. A creator not ready by the deadline holds only migrated cash (and any
-      correction), so the return takes it all.
-    - (B) Payout-only gate (Spec §5.1 `:247`): a creator may earn `post_day` cash before
-      `payout_ready`, and 0043's `not_payout_ready` holds it. At the deadline the return takes
-      only min(migrated LAK, balance); the earned cash stays cash and waits for 0043.
+
+Decided (owner, 2026-12-09; 0041 open question 3): `payout_ready` is a **payout-only gate** (Spec
+§5.1 `:247`). Earning ignores it, so a creator may earn view cash (`post_day`) before they are
+payout-ready, and 0043's `not_payout_ready` holds that cash. For this intent: at the deadline the
+return takes only min(migrated LAK, the creator's cash balance); the earned view cash stays cash
+and waits for 0043.
 
 Acceptance: the product owner merges this PR (intent and spec together). The tech lead reviews it,
 because it is a money change. The code waits for the answers above and for a non-zero count of

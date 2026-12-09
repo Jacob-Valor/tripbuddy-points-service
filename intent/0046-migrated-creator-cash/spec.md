@@ -127,13 +127,11 @@ migration number at build time, renumbers on rebase, and runs `make check` after
 14. **Report.** The monthly report's creator cash owed (D.9c, the sum of `creator_earnings` rows)
     drops by `returned_lak`. The points show under earned `admin` for the Lao month of the run,
     like the import (`ops/wallet-migration.md`, "What finance gets").
-15. **Both outcomes of 0041 open question 3** (does `payout_ready` gate earning; owner decision,
-    kept open). This rule is the same under both.
-    - (A) Earning gate (0041 default): no `post_day` cash before `payout_ready`. A creator not
-      ready by the deadline holds only migrated cash and any correction, so req. 6 returns it all.
-    - (B) Payout-only gate (Spec §5.1 `:247`): `post_day` cash may exist before `payout_ready`,
-      held by 0043's `not_payout_ready`. Req. 6 returns only min(migrated LAK, balance); the earned
-      cash stays cash and waits for 0043.
+15. **Payout-only gate (owner decision 2026-12-09, 0041 open question 3).** Earning ignores
+    `payout_ready` (Spec §5.1 `:247`), so a creator not payout-ready by the deadline may hold
+    view cash (`post_day`, `month_close`) besides the migrated cash; 0043's `not_payout_ready`
+    holds it. Req. 6 returns only min(migrated LAK, balance); the view cash stays cash and waits
+    for 0043.
 
 ## Design
 - **Migration of this intent** (next free number at build time; build order above). It never
@@ -251,4 +249,5 @@ migration number at build time, renumbers on rebase, and runs `make check` after
 8. Decision #13 confirmed before the run with `RETURN_APPLY=true` in production (Finance).
 9. Ledger module, its own queries (tech lead).
 10. Reminders [30] and [7] days before, app lane (product owner).
-11. Does `payout_ready` gate earning (0041 open question 3; both outcomes in req. 15).
+
+Decided (owner, 2026-12-09): `payout_ready` gates payout only, not earning (req. 15).
