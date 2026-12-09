@@ -2,22 +2,28 @@
 Status: draft. Skills applied: ledger-money-rules (its rules applied to LAK in `creator_earnings`;
 Spec Appendix B, §6); `docs/events.md` §3–§6; intents 0002, 0017, 0018, 0037.
 
-Sources:
-- Business §6 (`BuddyPoint_RewardMechanism_draft_16.md:214-248`);
+Sources, all in `tripbuddy-point/draft_16/` at commit `ae8e7fc` (every spec-repo line number in
+this file is at that commit):
+- Business §6 (`BuddyPoint_RewardMechanism_draft_16.md:214-248`) and #22 (`:458`);
 - Spec §5.1 (`BuddyPoint_Spec_draft_16.md:238-251`), Appendix A (`:423-428`) and B.3 (`:510`);
 - HowItWorks 1.5 (`BuddyPoint_HowItWorks_draft_16.md:59-69`);
 - Sequences (`BuddyPoint_Sequences_draft_16.md:2160-2210`);
-- `Decisions.md` (C1 decided; #5, #10 and #11 open).
+- `Decisions.md` (C1 decided at `:151`; #5, #10 and #11 open at `:54`, `:59-60`).
 
 Every value the sources don't give is marked **[proposal]** with its reason. The 0b intents share
-one set of resolutions (main agent, 2026-12-09). This spec applies the ones that name 0042: H1, H2,
-M1 (decided as Business #22: payout-only gate), M2, M4, M5, M6 and the build order.
+one set of resolutions (main agent, 2026-12-09). This spec applies the ones that name 0042:
+- H1, H2, M2, M4, M5, M6 and the build order;
+- M1, decided as Business #22 (a payout-only gate);
+- round 2: N1 (the module table and writer rule), N2 (the guarantee lock) and N4 (the lock
+  order).
 
 ## Build order
 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each code PR takes the next free migration number at
-build time and renumbers on rebase. Run `make check` after every rebase. 0042 needs 0041's tables,
-its `creators` lock grant (M3) and `creator.EligibleOn`. 0045, 0043, 0044 and 0046 build on 0042's
-tables, its insert queries and the "creator cash kinds and switches" migration (req. 22).
+build time and renumbers on rebase. Run `make check` after every rebase.
+- 0042 needs 0041's tables, its `creators` lock (`creator/pgrepo.LockCreator`, grant M3) and
+  `creator.EligibleOn`.
+- 0045, 0043, 0044 and 0046 build on 0042's tables, the `creatorcash` service (0044, 0045) and
+  the "creator cash kinds and switches" migration (req. 22).
 
 ## Requirements
 
@@ -228,13 +234,15 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
     - Both tables are append-only. Intent 0043 checks the run row to know M is closed, and intent
       0044's job checks it before it runs.
 17. Locks (M5).
-    - A count for month M first takes a shared transaction-level advisory lock on M, then the
-      creator's `creators` row `FOR UPDATE` (0041 grants `points_app` `UPDATE (updated_at)`, M3).
-      With no `creators` row, `EligibleOn` already says "not eligible", so nothing owed is written.
+    - A count for month M first takes a shared transaction-level advisory lock on M. It then takes
+      the creator's `creators` row `FOR UPDATE` through `creator/pgrepo.LockCreator` (0041 grants
+      `points_app` `UPDATE (updated_at)`, M3). With no `creators` row, `EligibleOn` already says
+      "not eligible", so nothing owed is written and no row is inserted.
     - The close takes the exclusive advisory lock on M first, then every creator's `creators` row
-      of M in `user_id` order.
-    - The month lock always comes before any row lock. Intents 0043, 0045 and 0046 never take it,
-      so there is no cycle.
+      of M, in `user_id` order.
+    - The month lock always comes before any row lock. This is the one exception to 0041's rule
+      of "the `creators` row first" (N4). Intents 0043, 0044, 0045 and 0046 never take the month
+      lock, so there is no cycle.
     - A count in flight finishes before the close reads. A later count sees `month_closed`. So no
       correction is ever half in a close.
 
@@ -259,8 +267,9 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
         different `bp.approve` approver, step-up, [72 h] expiry, withdraw, `SAME_APPROVER` and
         `SELF_ADJUSTMENT`. The `creators` row is locked first (M5).
     - A hold is **open** while no approved request with its `hold_id` exists.
-    - An approved `hold_release` writes at most one `creator_earnings` row, through
-      `creatorcash/pgrepo`'s hold-release writer (edge `adjust → creatorcash`):
+    - An approved `hold_release` writes at most one `creator_earnings` row. The writer is the
+      `creatorcash` service, run inside 0045's approval transaction through
+      `creatorcash/pgrepo.WithTx` (edge `adjust → creatorcash`):
       - kind `hold_release`, `amount_lak` = the netted amount below (> 0 when written);
       - `approval_id` = the request id, a reason of ≥ 5 characters;
       - key `hold_release:<hold_id>`.
@@ -279,6 +288,9 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
         `GUARANTEE_PENDING`.
 
       This order is 0044's **[proposal]**.
+    - The hold-release writer reads the guarantee line under the creator's `creators` lock
+      (`LockCreator`), and 0044's `cmd/guarantee` takes the same lock before it reads F and the
+      hold releases (N2). So either the release sees the line, or the job sees the release.
     - An approved `cancel_hold` writes no money row.
     - A hold is released or cancelled whole, never in part **[proposal]**. Only the netting
       above lowers what a release pays.
@@ -400,22 +412,39 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
       `creator_earnings`, `roles.sql:139`);
     - `points_admin`: SELECT on all of them;
     - `points_report`: SELECT on closes, lines and holds.
-- **Modules (M4).**
-  - `internal/creatorcash` (0042) owns pay from views, the month close, holds and the
-    guarantee of intent 0044. Its pure package holds the rates and config check, the window, the
-    outcome order and the close math (req. 14-15), with table tests.
-  - `internal/creatorcash/pgrepo`, with its sqlc package `creatorcashdb` from
-    `db/queries/creator_cash.sql`, owns the `creator_earnings` insert queries. Intents 0043,
-    0044 and 0045 use them through the adapter.
-  - 0046's insert from the ledger adapter is a departure, listed in ARCHITECTURE.md by 0046.
-  - `internal/creatorcash/handler` serves req. 19-20.
-  - The event route's dispatcher hands the new type to `creatorcash`.
-  - Edges for `internal/arch_test.go`:
-    - `creatorcash → creator` (0041's `EligibleOn`);
-    - `creatorcash → earn`, for the Lao day helper **[proposal]**;
-    - `adjust → creatorcash` (0045).
-  - `cmd/creatorclose` does the wiring only. `internal/platform/config` gets `LoadCreatorClose`
-    and the shared rate settings.
+- **Modules (N1, binding for the 0b intents).** These are service packages, checked by
+  `internal/arch_test.go` `TestForbiddenEdges`:
+
+  | Module | May import (new edges in bold) |
+  |---|---|
+  | `creator` (0041) | nothing |
+  | `creatorcash` (0042, 0044) | **creator**, **earn**, **audit** |
+  | `adjust` (0045) | ledger, audit, earn (existing), **creatorcash**, **creator** |
+  | `payout` (0043) | **creator**, **audit** |
+  | `ledger` (0046) | earn (existing), **creator** |
+
+  - `internal/creatorcash` owns pay from views, the month close, holds and intent 0044's
+    guarantee. Its pure package holds the rates and config check, the window, the outcome order
+    and the close math (req. 14-15), with table tests. `internal/creatorcash/handler` serves
+    req. 19-20.
+  - **Creator events reach their module through ports, not imports.** The ledger's event handler
+    gets `creator.eligibility_changed` and `creator.views_qualified` through narrow port
+    interfaces wired in `cmd/api`, like `Switches` today. There is no `ledger → creatorcash` edge.
+  - **The writer rule.** Each adapter inserts only the `creator_earnings` kinds its module owns,
+    with its own sqlc queries:
+    - `creatorcash/pgrepo` (sqlc package `creatorcashdb` from `db/queries/creator_cash.sql`):
+      `post_day`, `month_close`, `guarantee_topup`, `hold_release`, `adjustment` and
+      `fraud_deduction`. 0045's approval runs `creatorcash` service calls inside
+      `adjust/pgrepo`'s transaction through `creatorcash/pgrepo.WithTx`. This is the pattern of
+      `ledger/pgrepo.WithTx` + `ApplyAdjustment`.
+    - `payout/pgrepo`: `payout`.
+    - `ledger/pgrepo`: `migration` (it exists) and `to_points`.
+  - **The `creators` row lock** lives in `creator/pgrepo` (`EnsureCreator`, `LockCreator`).
+    `creatorcash/pgrepo` calls `LockCreator`; an adapter may call another adapter. 0042 never
+    inserts a missing `creators` row. Only 0041's handler and 0045's approval do
+    (`EnsureCreator`).
+  - `cmd/creatorclose` and `cmd/api` do the wiring only. `internal/platform/config` gets
+    `LoadCreatorClose` and the shared rate settings.
 - **Ops.** `ops/creator-close.md` covers the schedule, the budget input, the exit codes and the
   re-run. `ops/report.md:34` wrongly says `creator_earnings` lives in tripbuddy-backend; it is in
   00014, so fix that line.
@@ -457,7 +486,7 @@ tables, its insert queries and the "creator cash kinds and switches" migration (
 - **One transaction per close.** At hundreds of creators this is small [inference: Business:225
   sizes the app at 10,000 monthly users]. Owner: tech lead.
 - **Bans.** Days decided `user_banned` never pay (req. 5). Spec §3.2 holds earnings already owed
-  for [90 days], or until a timed ban ends (`BuddyPoint_Spec_draft_16.md:194-197`). That hold is
+  for [90 days], or until a timed ban ends (`BuddyPoint_Spec_draft_16.md:194-198`). That hold is
   on payout (0043), not here. Owner: product owner.
 - **Qualification is a backend promise.** Points trusts the counts. Fraud found later goes through
   `fraud_deduction` (0045). Owner: backend lead and product owner.

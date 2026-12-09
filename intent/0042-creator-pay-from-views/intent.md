@@ -2,7 +2,7 @@
 Author: points service (Paper Plane), from the owner's decisions of 2026-12-09 (creator cash is
 LAK, never points; the backend qualifies views and sends a daily count; points pays). Origin: idea
 (Business §6.2, §6.3; Spec §5.1, Appendix A, B.3; Sequences "Creator cash: daily earnings and month
-close"). Record: none. Status: draft.
+close"; every spec-repo line number is at `tripbuddy-point` `ae8e7fc`). Record: none. Status: draft.
 
 ## Problem
 Creators can't earn any cash from their Reels and photo posts. Step 0b of the one launch promises
@@ -36,8 +36,10 @@ it, and nothing on `develop` (e4d9f0f) pays it.
    and the held overage isn't money owed, while the table's sum is "the amount owed"
    (00014:209-211). No kind or table records a hold.
 
-Scout research 0b (2026-12-09) ranks the view contract (its OPEN 1) and the finance numbers and
-formula (its OPEN 4) as the first blockers of every creator cash feature.
+The view contract and the finance numbers block every creator cash feature. The Sequences flow
+has no event for views (`BuddyPoint_Sequences_draft_16.md:2177`). Budget X and the rate-drop
+formula are open: "Monthly budget [X LAK]" (Business:244), "this formula is our reading"
+(`BuddyPoint_HowItWorks_draft_16.md:65`), and #5 is open (`Decisions.md:54`).
 
 ## Proposed outcome
 - The backend decides which views and clicks qualify. After each Lao day it sends points one
@@ -81,7 +83,7 @@ formula (its OPEN 4) as the first blockers of every creator cash feature.
   - the Lao day (Asia/Vientiane) for `earn_day` and for months.
 - A new kind or table needs a NEW migration; 00014 is never edited.
 - Points and cash never share a table, and no endpoint converts one into the other (Spec B.3,
-  `:510`). Creator cash is never shown as points (C1, `Decisions.md:150`).
+  `:510`). Creator cash is never shown as points (C1, `Decisions.md:151`).
 - Legal: creator cash tax, e-money status and the 18+ age are open (#10, #11, `Decisions.md:59-60`).
   So the earning switch ships **off**, and a person turns it on after Legal answers.
 - Rates, floors and the cap are open (#5, `Decisions.md:54`). They are settings, never constants
