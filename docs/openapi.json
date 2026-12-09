@@ -2850,6 +2850,16 @@
             },
             "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (off: false only; auth_time missing or older than STEP_UP_MAX_AGE)"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3852,6 +3862,16 @@
               }
             },
             "description": "INVALID_SIGNATURE"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md)"
           },
           "422": {
             "content": {

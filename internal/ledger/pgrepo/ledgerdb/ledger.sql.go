@@ -220,10 +220,12 @@ func (q *Queries) CloseEntryTotals(ctx context.Context, monthEnd pgtype.Timestam
 }
 
 const closeTrailEntries = `-- name: CloseTrailEntries :many
-SELECT user_id, id, type, amount, funded_by, action_day, spendable_after, created_at
-FROM point_entries
-WHERE user_id = ANY($1::text[]) AND created_at < $2::timestamptz
-ORDER BY user_id, id
+SELECT e.user_id, e.id, e.type, e.amount, e.funded_by, e.action_day, e.spendable_after, e.created_at,
+       r.action_day AS reverses_day
+FROM point_entries e
+LEFT JOIN point_entries r ON r.id = e.reverses_entry_id
+WHERE e.user_id = ANY($1::text[]) AND e.created_at < $2::timestamptz
+ORDER BY e.user_id, e.id
 `
 
 type CloseTrailEntriesParams struct {
@@ -240,8 +242,10 @@ type CloseTrailEntriesRow struct {
 	ActionDay      pgtype.Date
 	SpendableAfter pgtype.Timestamptz
 	CreatedAt      pgtype.Timestamptz
+	ReversesDay    pgtype.Date
 }
 
+// reverses_day: the shadow takes a post-deleted take-back from the reversed entry's day first.
 func (q *Queries) CloseTrailEntries(ctx context.Context, arg CloseTrailEntriesParams) ([]CloseTrailEntriesRow, error) {
 	rows, err := q.db.Query(ctx, closeTrailEntries, arg.UserIds, arg.MonthEnd)
 	if err != nil {
@@ -260,6 +264,7 @@ func (q *Queries) CloseTrailEntries(ctx context.Context, arg CloseTrailEntriesPa
 			&i.ActionDay,
 			&i.SpendableAfter,
 			&i.CreatedAt,
+			&i.ReversesDay,
 		); err != nil {
 			return nil, err
 		}

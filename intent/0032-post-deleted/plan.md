@@ -79,6 +79,10 @@ product owner accepts intent, spec and plan together with the code in this PR.
   entry was written.
 - `points_admin` gains SELECT on `fraud_write_offs`: the staff wallet view (`cmd/admin`) runs the
   same `WalletWithLocked` (found by `TestStaffApproveFlowEndToEnd`).
+- After #55 (month close) merged: its earn trail replays the shadow's debit order, so it uses the
+  same day-first take order (`takeOrder(funder, day)`); `CloseTrailEntries` returns the reversed
+  entry's `action_day` as `reverses_day`. Proof: the `TestEarnTrail` case "a post-deleted take-back
+  takes the day of the entry it reverses first, as the shadow".
 
 ## Departures from the design
 - Design §6 "Reversal (post deleted)" takes "up to what is unspent" from the slice that paid

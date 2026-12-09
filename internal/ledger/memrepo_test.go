@@ -399,6 +399,34 @@ func (m *memRepo) InsertWriteOff(_ context.Context, w ledger.WriteOff) error {
 	return nil
 }
 
+// takenBack is the (negative) sum of the take_back entries reversing entry id, as WalletWithLocked.
+func (m *memRepo) takenBack(id int64) int {
+	n := 0
+	for _, t := range m.entries {
+		if t.Type == ledger.TypeTakeBack && t.ReversesEntryID == id {
+			n += t.Amount
+		}
+	}
+	return n
+}
+
+func (m *memRepo) EarnToTakeBack(_ context.Context, earnKey, takeBackKey string) (ledger.Earned, bool, error) {
+	if err := m.fail("EarnToTakeBack"); err != nil {
+		return ledger.Earned{}, false, err
+	}
+	for i, e := range m.entries {
+		if e.RuleKey != earnKey {
+			continue
+		}
+		id := int64(i + 1)
+		taken := m.takenBack(id) != 0 || slices.ContainsFunc(m.writeOffs, func(w ledger.WriteOff) bool {
+			return w.UserID == e.UserID && w.Source == takeBackKey
+		})
+		return ledger.Earned{ID: id, Amount: e.Amount, ActionDay: e.ActionDay, FundedBy: e.FundedBy, SpendableAfter: e.SpendableAfter, TakenBack: taken}, true, nil
+	}
+	return ledger.Earned{}, false, nil
+}
+
 // memMove is a stored entry_moves row.
 type memMove struct {
 	ledger.EntryMove
@@ -564,34 +592,6 @@ func (m *memRepo) EndAccountMismatches(context.Context) ([]ledger.EndMismatch, e
 
 func (m *memRepo) EndSliceGaps(context.Context, time.Time) ([]ledger.EndSliceGap, error) {
 	return slices.Clone(m.endGaps), m.fail("EndSliceGaps")
-}
-
-// takenBack is the (negative) sum of the take_back entries reversing entry id, as WalletWithLocked.
-func (m *memRepo) takenBack(id int64) int {
-	n := 0
-	for _, t := range m.entries {
-		if t.Type == ledger.TypeTakeBack && t.ReversesEntryID == id {
-			n += t.Amount
-		}
-	}
-	return n
-}
-
-func (m *memRepo) EarnToTakeBack(_ context.Context, earnKey, takeBackKey string) (ledger.Earned, bool, error) {
-	if err := m.fail("EarnToTakeBack"); err != nil {
-		return ledger.Earned{}, false, err
-	}
-	for i, e := range m.entries {
-		if e.RuleKey != earnKey {
-			continue
-		}
-		id := int64(i + 1)
-		taken := m.takenBack(id) != 0 || slices.ContainsFunc(m.writeOffs, func(w ledger.WriteOff) bool {
-			return w.UserID == e.UserID && w.Source == takeBackKey
-		})
-		return ledger.Earned{ID: id, Amount: e.Amount, ActionDay: e.ActionDay, FundedBy: e.FundedBy, SpendableAfter: e.SpendableAfter, TakenBack: taken}, true, nil
-	}
-	return ledger.Earned{}, false, nil
 }
 
 func (m *memRepo) Campaign(_ context.Context, id string) (ledger.Campaign, bool, error) {

@@ -19,7 +19,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.sponsor.<id>` | **live** | one sponsor's campaign earns (`<id>` is the `sid` of `sponsor:<sid>`); its games, when they ship |
 | `game.wheel` | stored only | lucky wheel, when it ships |
-| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused), and every entry whose moves reach an end account moves that account's home slice (intent 0036; what the slices cannot give is a gap); off writes nothing. Turning it on again after an off period: the schema owner clears the shadow first (below, "Restarting the funder shadow"), or reconcile reports the users written while off (budget draws need nothing: earns while off simply drew nothing) |
+| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused), and every entry whose moves reach an end account moves that account's home slice (intent 0036; what the slices cannot give is a gap); off writes nothing. Turning it on again after an off period: the schema owner clears the shadow first (below, "Restarting the funder shadow"); until `funder_accounts` is empty the switch refuses to turn on with 409 `SHADOW_ACCOUNTS_STALE` (migration 00022). Budget draws need nothing: earns while off simply drew nothing |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.
 
@@ -164,3 +164,6 @@ SELECT * FROM kill_switch_changes ORDER BY changed_at DESC LIMIT 50;
 ```
 
 Add each use to `docs/lessons.md` ("Kill switch used").
+
+`ledger.funder_shadow`: turning it on in UAT, the stop rules and the clear before a restart are in
+`ops/funder-shadow.md`.
