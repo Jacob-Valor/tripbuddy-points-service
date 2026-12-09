@@ -79,8 +79,14 @@ var (
 func vendor() string { return fmt.Sprintf("v_%d_%d", time.Now().UnixNano()%1_000_000_000, seq.Add(1)) }
 
 func service() *payable.Service {
-	return payable.NewService(pgrepo.New(admin), func() time.Time { return at })
+	return payable.NewService(pgrepo.New(admin), noSwitches{}, func() time.Time { return at })
 }
+
+// noSwitches: every kill switch on (payout.all is covered by the service's unit test; switching it
+// off here would race the other tests of this package sharing the database).
+type noSwitches struct{}
+
+func (noSwitches) Off(context.Context, ...string) ([]string, error) { return nil, nil }
 
 func code(err error) string {
 	if e, ok := apperr.As(err); ok {
@@ -140,7 +146,7 @@ func owedLines(t *testing.T, v string) (n int, sum int64) {
 
 func postAll(t *testing.T) {
 	t.Helper()
-	if _, err := payable.NewService(pgrepo.New(app), func() time.Time { return at }).PostOwed(context.Background(), 1000); err != nil {
+	if _, err := payable.NewService(pgrepo.New(app), noSwitches{}, func() time.Time { return at }).PostOwed(context.Background(), 1000); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -159,7 +165,7 @@ func TestOwedLinesPostOncePerVoucher(t *testing.T) {
 	errs := make(chan error, 4)
 	for range 4 {
 		wg.Go(func() {
-			_, err := payable.NewService(pgrepo.New(app), func() time.Time { return at }).PostOwed(ctx, 1)
+			_, err := payable.NewService(pgrepo.New(app), noSwitches{}, func() time.Time { return at }).PostOwed(ctx, 1)
 			errs <- err
 		})
 	}
@@ -420,7 +426,7 @@ func TestExpiryAndLookupsOnPostgres(t *testing.T) {
 	v := vendor()
 	redeem(t, v, 20_000, inNov)
 	now := at
-	svc := payable.NewService(pgrepo.New(admin), func() time.Time { return now })
+	svc := payable.NewService(pgrepo.New(admin), noSwitches{}, func() time.Time { return now })
 	req := func() payable.Request {
 		t.Helper()
 		r, err := svc.RequestPayment(ctx, payable.NewRequest{Kind: payable.KindPayment, VendorID: v, Month: "2026-11", AmountLAK: 1_000,

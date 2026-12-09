@@ -171,8 +171,8 @@ not qualified, **never paid later**, no daily bracket slot):
 - `under_age`: the event's Lao day is before the user's 13th birthday (18th for a sponsor campaign
   action), from §6 `user.age_changed` (Spec §3.3).
 - `age_unknown`: no birth date is known (no `user.age_changed`, or one with null dates) and the
-  service runs with `EARN_AGE_UNKNOWN=refuse` (the default; Spec §3.3 "asked once before their
-  first earn").
+  service runs with `EARN_AGE_UNKNOWN=refuse` (Spec §3.3 "asked once before their first earn"; the
+  default is `allow` until the switch-over in `ops/age-check.md`).
 - `test_group`: the user is in the no-points test group of the running test (`ops/test-group.md`).
   A new user seen for the first time during a run is assigned here, once.
 
@@ -417,9 +417,9 @@ never the birth date. Schema: `contracts/events/user.age_changed.v1.schema.json`
 Effect: one row per user in `user_ages` under the version guard (`applied` / `stale_version`). Every
 earn compares the event's Lao day with the dates: before the 13th birthday → `under_age`; a sponsor
 campaign action before the 18th → `under_age`; no row or null dates → `age_unknown` while
-`EARN_AGE_UNKNOWN=refuse` (cmd/api default), else allowed. The voucher spend must call
-`ledger.Service.SpendRefusal` with the reward's `min_age`. **Before launch with `refuse`, the
-producer must send the event for every existing user**, or nobody earns.
+`EARN_AGE_UNKNOWN=refuse`, else allowed (cmd/api default `allow`). The voucher spend must call
+`ledger.Service.SpendRefusal` with the reward's `min_age`. **Before switching to `refuse`, the
+producer must send the event for every existing user** (`ops/age-check.md`), or nobody earns.
 
 ### `user.deletion_requested` / `user.deletion_cancelled` — live (points side; the producer is still to build)
 
@@ -433,7 +433,9 @@ Schemas: `contracts/events/user.deletion_requested.v1.schema.json`,
 - While the request stands, every earn answers `deletion_pending` and the voucher spend must refuse
   (`SpendRefusal`). After a newer `user.deletion_cancelled`, earning resumes.
 - After the grace, `cmd/deletion` removes the whole balance (`ops/deletion.md`); the pull feed shows
-  that entry as an expiry. A cancel that arrives after it changes the state but gives nothing back.
+  that entry as `points.expired` with `source_type` `deletion`: a consumer must tell it from a
+  real expiry by `source_type` (never word it "your points expired"). A cancel that arrives after
+  it changes the state but gives nothing back.
 
 ### `post.deleted` — live
 
@@ -620,7 +622,7 @@ review text or files.
 Checks, in order (one transaction under the wallet lock; Spec §1.3, §4.4):
 
 1. **`already_processed`**: a review row exists (an edit, or a `review.deleted` that came first).
-2. **`paused`**: `earn.rule.review` or `earn.category.create` was off.
+2. **`paused`**: `earn.rule.review` (seeded **off**, migration 00063) or `earn.category.create` was off.
 3. **`user_banned`**, then **`not_eligible`**, **`deletion_pending`**, **`under_age`** /
    **`age_unknown`**, **`test_group`**: as for posts (§4). A flagged review approved later is
    checked again the same way (on its written day) and refused, not paid, if one applies then.
@@ -780,7 +782,8 @@ the empty body (`scripts/feed.sh`). The query is part of the signed target: sign
   `id`, `type`, `user_id`, `amount` (signed), `rule_key`, `source_type`, `source_id`, `created_at`.
   `next_after` is the last item's id, or `after` when the page is empty.
 - `type`: `points.earned` (earn), `points.taken_back`, `points.spent`, `points.expired`,
-  `points.refunded`, `points.adjusted` (staff adjustment).
+  `points.refunded`, `points.adjusted` (staff adjustment). `points.expired` with `source_type`
+  `deletion` is an account-deletion forfeit (§6), not an inactivity expiry.
 - Entries appear **15 seconds** after they are written: ids are taken before commit, so a lower id
   can commit after a higher one; the delay (longer than the service's 10 s transaction timeout, with
   `created_at` taken after the wallet lock) keeps a reader's cursor from passing it. A page ends at
@@ -799,7 +802,8 @@ only says who is due. `GET /internal/v1/streak-reminders?after=<user_id>&limit=<
   count) and no `app.opened` decided today, as `{user_id, streak_days}`, in `user_id` order.
 - `after`: the previous page's `next_after`, empty to start; `limit` 1–500, default 100 (other values
   → 422 `VALIDATION_ERROR`). `next_after` is the last user the page looked at (it may not be in
-  `items`); a page whose `next_after` equals `after` is the end.
+  `items`); `more` is true when the page was full (ask again with `after = next_after`, also after
+  an empty page), false at the end.
 - The user's "streak reminders" push setting lives in the backend: it filters before sending.
 
 ## 9. Alerts (tripbuddy-backend → points-service)

@@ -46,10 +46,15 @@ this branch:
   (they called the old `refusal`, which this branch removed): reviews now get `deletion_pending`,
   `under_age`, `age_unknown` and `test_group` like posts. The approval checks the review's written
   Lao day.
-- `app.opened` calls `EarnRefusal` too (it checked only ban and eligibility, so an `age_unknown`
+- `app.opened` asks the same state (it checked only ban and eligibility, so an `age_unknown`
   user still got +5). A refused user's day is stored `refused` (no streak day, no points), also
-  while paused; the switch still answers first. So the test-group step can assign a new user on a
-  paused open (a post assigns only when not paused).
+  while paused; the switch still answers first. It calls `stateRefusal` (EarnRefusal after the
+  switch step) with `Paused`, so a paused open assigns nobody to the test group (an existing
+  member is still withheld), like a paused post (`TestStreakPausedAssignsNoTestGroup`).
+- `EARN_AGE_UNKNOWN` defaults to `allow` (config, compose, UAT and production manifests) until the
+  backend has sent `user.age_changed` for every user: the producer is not built, and `refuse`
+  would refuse every earn of every user without a row. Switch-over: `ops/age-check.md`
+  ([proposal] in spec.md).
 - Migration `00056_lifecycle_review_streak_outcomes.sql` widens `reviews_outcome_check`,
   `streak_days_outcome_check` and `streak_days_kind` for the four outcomes; without it such a
   review or open failed the CHECK (HTTP 500).

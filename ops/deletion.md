@@ -14,7 +14,9 @@ account) through `Service.PostEntry`: entry type `expiry`, `source_type` `deleti
 request's version, `rule_key` `deletion:{version}:expiry:{user}:{seq}` (`seq` = earlier forfeits of
 the same request + 1, Spec B.1). The forfeit does not move `last_activity_at`. With
 `ledger.funder_shadow` on, the same transaction empties the user's funder accounts into
-`end:expired`. The report and the month close count it with expiry (same type).
+`end:expired`. The report and the month close count it with expiry (same type). The pull feed
+shows it as `points.expired` with `source_type` `deletion` (`docs/events.md` §8): the backend
+words it by `source_type`, never as an inactivity expiry ([proposal] in intent 0053 spec.md).
 
 **Dry run by default.** Without `DELETION_APPLY=true` it writes nothing and logs what an applied run
 would do (`due_users`, `due_points`). Before reading candidates it runs the wallet-vs-ledger check;

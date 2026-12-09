@@ -64,7 +64,8 @@ Status: built. Accepted by: <name>, <date>.
 
 ## Proof
 - `go test ./internal/monitor/... ./internal/report/... ./internal/server/staff/ ./internal/platform/config/`
-  including `TestEvaluateVoucherRules`, `TestVendorSpikeSummary`, `TestVoucherWindows`,
+  including `TestEvaluateVoucherRules`, `TestVendorSpikeSummary`, `TestVendorDayHighSummary`,
+  `TestVoucherWindows`,
   `TestVoucherMetrics`, `TestBandsMatchRules`, `TestEveryRuleHasPlaybook`, `TestRulesListsEveryRule`,
   `TestQueriesUseViewsOnly`, `TestMonitorVoucherBands`, `TestFarmingRows`, `TestLatestMonday`,
   `TestFarmingWeek`, `TestFarmingReportOnPostgres`, `TestFarmingReportRoute`, `TestRoutesMatchContract`.
@@ -78,3 +79,9 @@ Status: built. Accepted by: <name>, <date>.
 - The views migration is `00057_voucher_monitor_views.sql`, not 00056: account lifecycle (merged
   before this branch) took 00056 for the review and streak outcome CHECKs, and goose applies
   versions in order only. Same SQL, renamed; references updated.
+
+## What the code does differently (review fix, 2026-12-10)
+- The `vendor_day_high` summary shows the daily average with two decimals (`average`, shared with
+  `vendor_spike`'s hourly average): it divided in integers, so a vendor with fewer than 30
+  redemptions in 30 days read "averaged 0 a day" (`TestVendorDayHighSummary`). The rule itself was
+  already exact (`n × days > factor × history`).

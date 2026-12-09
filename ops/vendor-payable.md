@@ -38,7 +38,8 @@ The settings are in `GET /api/v1/admin/me` (`vendor_statement_ready_day`, `vendo
 
 Refusals: `STATEMENT_NOT_READY` (before the 3rd), `MONTH_NOT_FINISHED`, `INSUFFICIENT_BALANCE`
 (more than may be paid now; at approval the request stays pending: someone paid meanwhile or a
-dispute was opened).
+dispute was opened), `PAYOUT_PAUSED` (the kill switch `payout.all` is off: no payment is recorded
+or approved, a pending one stays pending; refunds still go through; `ops/kill-switches.md`).
 
 **A transfer came back** (wrong account, rejected by the bank): record a request of kind
 *Payment came back* (`refund`) for the amount; once approved, a `refunded` (+) line makes it owed
@@ -49,8 +50,11 @@ a dispute with the details and ask the tech lead; never edit rows.
 
 ## Disputes
 
-- *Record a mistake* on the statement. With a voucher, its share is held: no payment can take it.
-  Without one, it is a note on the statement (holds 0). One open dispute per voucher (409
+- *Record a mistake* on the statement. With a voucher, the part of its share still unpaid is held:
+  no payment can take it. Payments are not tied to lines; they settle the oldest months first, so a
+  dispute on a line already paid holds 0 (or only what is left unpaid of its month) and never blocks
+  the vendor's other lines. The held amount is fixed when the dispute is recorded. Without a
+  voucher, it is a note on the statement (holds 0). One open dispute per voucher (409
   `DISPUTE_OPEN`).
 - *Close dispute* with the resolution. One person is enough: nothing moves. The held line may be
   paid again.

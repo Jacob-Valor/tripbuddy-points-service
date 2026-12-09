@@ -282,6 +282,23 @@ func TestEvaluateReviewDue(t *testing.T) {
 func flaggedAt(m *Metrics, at time.Time)     { m.ReviewFlaggedOldest, m.ReviewEscalated = at, 2 }
 func spotWrittenAt(m *Metrics, at time.Time) { m.ReviewSpotCheckOldest, m.ReviewSpotCheckLate = at, 3 }
 
+// The spot-check message names the lock the settings carry, not a hard-coded default.
+func TestReviewSpotCheckLateNamesTheLock(t *testing.T) {
+	s := Default
+	s.ReviewLock = 10 * 24 * time.Hour
+	m := Metrics{LastEventAt: monday10}
+	spotWrittenAt(&m, monday10.Add(-6*24*time.Hour))
+	for _, b := range s.Evaluate(monday10, m).Breaches {
+		if b.Rule == RuleReviewSpotCheckLate {
+			if !strings.Contains(b.Summary, "points unlock 10 days after writing") {
+				t.Errorf("summary = %q", b.Summary)
+			}
+			return
+		}
+	}
+	t.Fatal("no review_spotcheck_late breach")
+}
+
 // The store's cutoffs are the due times: queued or written strictly before them is past due.
 func TestReviewDueCutoffs(t *testing.T) {
 	if got, want := Default.ReviewEscalatedBefore(monday10), monday10.Add(-48*time.Hour); !got.Equal(want) {

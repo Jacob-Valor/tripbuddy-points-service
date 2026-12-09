@@ -14,7 +14,7 @@ TechStack draft 13 §6 and §8.2.
 | `points-payables` | CronJob hourly at :15 (Asia/Vientiane) | `ops/vendor-payable.md`; posts vendor owed lines, idempotent |
 | `points-retention` | CronJob 04:00 Asia/Vientiane daily | `points_app`; nulls inbound payloads older than `INBOUND_PAYLOAD_RETENTION` (2160h), deletes expired request nonces; `ops/retention.md` |
 | `points-expire` | CronJob 04:30 Asia/Vientiane daily, **UAT only** | `points_app`; dry run (`EXPIRY_APPLY=false`) until intent 0035 is accepted; `EXPIRY_INACTIVE_MONTHS` 12, `EXPIRY_MAX_USERS` 5000; `ops/expiry.md` |
-| `points-expire-vouchers` | CronJob hourly at :15 Asia/Vientiane, **UAT only** | `points_app`; closes expired vouchers and refunds them locked 24 h (`VOUCHER_EXPIRY_MAX` 5000); `ops/voucher-expiry.md` |
+| `points-expire-vouchers` | CronJob hourly at :15 Asia/Vientiane (uat and prod) | `points_app`; closes expired vouchers and refunds them locked 24 h (`VOUCHER_EXPIRY_MAX` 5000); `ops/voucher-expiry.md` |
 | `points-deletion` | CronJob 04:45 Asia/Vientiane daily, **UAT only** | `points_app`; dry run (`DELETION_APPLY=false`) until intent 0053 is accepted; `DELETION_GRACE_DAYS` 30, `DELETION_MAX_USERS` 5000; `ops/deletion.md` |
 | `points-report` | CronJob 02:00 Asia/Vientiane on the 1st | `points_report`; `ops/report.md` |
 | `points-close` | CronJob 02:30 Asia/Vientiane on the 1st, **uat only** until the lead adds it to prod after UAT runs a close | `points_report`; `ops/close.md` |

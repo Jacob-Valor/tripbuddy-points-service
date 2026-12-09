@@ -32,6 +32,8 @@ race.
 ## Risks
 - A cancel racing the job: the job re-reads the request under the wallet lock; a cancel that
   commits after the forfeit is too late (adjustment).
+- The pull feed shows the forfeit as `points.expired` (`source_type` `deletion`); a distinct
+  `points.forfeited` is a contract change deferred to the backend lead ([proposal] in spec.md).
 - Departed from the spec: none.
 
 ## Proof

@@ -69,6 +69,9 @@ type StreakState struct {
 	Days           int       // run length on LastDay
 	LastFreeFreeze time.Time // Lao date of the last day a free freeze saved; zero: never
 	BoughtFreezes  int       // held after LastDay
+	// FirstRefused is the earliest refused day (banned or not eligible) after LastDay; zero: none.
+	// That day already has its row, so no freeze can save it: the run breaks there.
+	FirstRefused time.Time
 }
 
 // SavedDay is a missed day a freeze saved: a streak day with no points.
@@ -96,8 +99,12 @@ func WeekStart(day time.Time) time.Time {
 
 // saveThrough walks the missed days after st.LastDay up to and including through: each takes the
 // free freeze of its ISO week when that week's is unused, else a bought one. The first day neither
-// saves breaks the run; then no freeze is used (nothing would be saved).
+// saves breaks the run; then no freeze is used (nothing would be saved). A refused day is a missed
+// day no freeze can save (it is decided already), so a refused day in the walk breaks the run.
 func (s StreakSettings) saveThrough(st StreakState, through time.Time) (saved []SavedDay, after StreakState, broken bool) {
+	if !st.FirstRefused.IsZero() && st.FirstRefused.After(st.LastDay) && !st.FirstRefused.After(through) {
+		return nil, StreakState{LastFreeFreeze: st.LastFreeFreeze, BoughtFreezes: st.BoughtFreezes}, true
+	}
 	after = st
 	for m := st.LastDay.AddDate(0, 0, 1); !m.After(through); m = m.AddDate(0, 0, 1) {
 		freeze := ""

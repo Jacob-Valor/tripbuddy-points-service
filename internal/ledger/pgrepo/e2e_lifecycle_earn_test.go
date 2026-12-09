@@ -21,7 +21,7 @@ import (
 // Reviews and app opens of a refused user through the real router as points_app: the refusal is
 // stored (migration 00056 widened the CHECKs) and answered, never a 500.
 
-// refuseUnknownRouter is router() with EARN_AGE_UNKNOWN=refuse, cmd/api's default.
+// refuseUnknownRouter is router() with EARN_AGE_UNKNOWN=refuse (the Spec §3.3 rule).
 func refuseUnknownRouter(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
 	s := earn.Default
@@ -42,6 +42,7 @@ func refuseUnknownRouter(p *pgxpool.Pool) http.Handler {
 // reviews row is stored refused with that outcome, nothing is paid.
 func TestHTTPReviewAgeUnknown(t *testing.T) {
 	requireDB(t)
+	ruleOn(t, earn.RuleReview)
 	h := refuseUnknownRouter(appPool(t))
 	u := user(t)
 	id := reviewID(u, false)
@@ -63,6 +64,7 @@ func TestHTTPReviewAgeUnknown(t *testing.T) {
 // decides the Lao day as refused: no points, no streak day.
 func TestHTTPStreakAgeUnknown(t *testing.T) {
 	requireDB(t)
+	ruleOn(t, earn.RuleStreak)
 	h := refuseUnknownRouter(appPool(t))
 	u := user(t)
 	at := time.Now().Add(-time.Minute)
