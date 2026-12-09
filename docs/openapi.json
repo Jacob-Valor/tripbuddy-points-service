@@ -1371,7 +1371,8 @@
             "type": "object"
           },
           "voucher": {
-            "$ref": "#/components/schemas/Voucher"
+            "$ref": "#/components/schemas/Voucher",
+            "description": "Only when scan.result is redeemed (also on its replay); every other result carries scan alone"
           }
         },
         "required": [
@@ -1579,15 +1580,20 @@
             },
             "type": "array"
           },
+          "more": {
+            "description": "The page was full: ask again with after = next_after. false: done (a page can be empty and still have more)",
+            "type": "boolean"
+          },
           "next_after": {
-            "description": "The last user_id this page looked at (items may skip it); the cursor for the next page. Equal to after when the page is empty: done",
+            "description": "The last user_id this page looked at (items may skip it); the cursor for the next page",
             "type": "string"
           }
         },
         "required": [
           "day",
           "items",
-          "next_after"
+          "next_after",
+          "more"
         ],
         "type": "object"
       },
@@ -4958,7 +4964,7 @@
     },
     "/api/v1/admin/reviews/{id}/approve": {
       "post": {
-        "description": "Needs `bp.adjust` (no step-up). A flagged review: paid its stored points, re-clamped to the room left under the [150]/day cap of the day it was written (outcome awarded; daily_cap_reached, user_banned or not_eligible pay nothing), locked until written_at + 7 days. A spot-check item: marked checked. One audit row `review.approved`.",
+        "description": "Needs `bp.adjust` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by the review's author (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A flagged review: paid its stored points, re-clamped to the room left under the [150]/day cap of the day it was written (outcome awarded; daily_cap_reached, user_banned or not_eligible pay nothing), locked until written_at + 7 days. A spot-check item: marked checked. One audit row `review.approved`.",
         "operationId": "approveReview",
         "parameters": [
           {
@@ -5028,7 +5034,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+            "description": "FORBIDDEN (permission), SELF_ADJUSTMENT (the review's author), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)"
           },
           "404": {
             "content": {
@@ -5099,7 +5105,7 @@
     },
     "/api/v1/admin/reviews/{id}/reject": {
       "post": {
-        "description": "Needs `bp.adjust` (no step-up). A flagged review: rejected, never paid. A spot-check item: rejected and its points taken back whatever the lock (never below 0; the rest written off), outcome taken_back. One audit row `review.rejected`.",
+        "description": "Needs `bp.adjust` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by the review's author (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A flagged review: rejected, never paid. A spot-check item: rejected and its points taken back whatever the lock (never below 0; the rest written off), outcome taken_back. One audit row `review.rejected`.",
         "operationId": "rejectReview",
         "parameters": [
           {
@@ -5171,7 +5177,7 @@
                 }
               }
             },
-            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+            "description": "FORBIDDEN (permission), SELF_ADJUSTMENT (the review's author), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)"
           },
           "404": {
             "content": {
@@ -5933,7 +5939,7 @@
         ]
       },
       "post": {
-        "description": "Spend spendable points on a reward (Spec §2.1). Refused for banned (USER_BANNED) and not-eligible (NOT_ELIGIBLE) users, the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
+        "description": "Spend spendable points on a reward (Spec §2.1). Refused while the redeem.issue kill switch is off (ISSUE_PAUSED; a replayed request_id still returns its voucher), for banned (USER_BANNED) and not-eligible (NOT_ELIGIBLE) users, the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
         "operationId": "issueVoucher",
         "requestBody": {
           "content": {
@@ -6026,7 +6032,7 @@
                 }
               }
             },
-            "description": "REWARD_UNAVAILABLE, OUT_OF_STOCK, VENDOR_LIMIT_REACHED, INSUFFICIENT_POINTS"
+            "description": "ISSUE_PAUSED, REWARD_UNAVAILABLE, OUT_OF_STOCK, VENDOR_LIMIT_REACHED, INSUFFICIENT_POINTS"
           },
           "422": {
             "content": {

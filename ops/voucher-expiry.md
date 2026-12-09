@@ -17,7 +17,8 @@ it only delays the refund. At most `VOUCHER_EXPIRY_MAX` [5000] vouchers per run;
 continues. A rerun writes nothing for a closed voucher.
 
 Logs one `voucher expiry` line: `expired`, `voucher_points` (the closed vouchers' cost; refunds may
-be smaller when a write-off took part), `skipped`.
+be smaller when a write-off took part), `skipped`, `failed`; and one `voucher expiry failed` error
+line per failed voucher (`voucher_id`, `error`).
 
 ## Command (deployed image)
 
@@ -30,12 +31,18 @@ From source: `DATABASE_URL=… go run ./cmd/expire-vouchers`. Compose:
 
 ## Schedule
 
-UAT CronJob `points-expire-vouchers`, hourly at :15 (Asia/Vientiane), `concurrencyPolicy: Forbid`.
-Production: not scheduled yet (the release adds it with the other CronJobs).
+CronJob `points-expire-vouchers` in UAT and production (`k8s/{uat,prod}/manifests.yaml`), hourly
+at :15 (Asia/Vientiane), `concurrencyPolicy: Forbid`, `VOUCHER_EXPIRY_MAX` 5000. Production has it
+because the production API mounts the issue routes: once reward snapshots arrive there, vouchers
+can be issued and must be refunded when they expire.
 
 ## When it fails
 
-Exit 1 with `voucher expiry: voucher <id>: …`. Every voucher before it is fully closed; the failed
-one is untouched (its transaction rolled back). Fix the cause (usually `SERVICE_BUSY` under load:
-rerun) and run it again. A voucher that fails every run: check `cmd/reconcile` for the user and
-read the error; do not close it by hand.
+A voucher whose transaction fails is rolled back and stays `issued`; the run logs it (`voucher
+expiry failed`, its `voucher_id` and error), counts it in `failed` and goes on with the next one,
+so one bad voucher never holds back the others. At the end the job exits 1 with `voucher expiry: N
+voucher(s) failed, first <id>: …` (the CronJob shows a failed Job). Read the error lines: under
+load it is usually `SERVICE_BUSY`, and the next hourly run retries it. A voucher that fails every
+run: check `cmd/reconcile` for the user and read the error; do not close it by hand. A failure to
+list the vouchers, or a stop (SIGTERM), ends the run at once with exit 1; every voucher before it
+is fully closed.

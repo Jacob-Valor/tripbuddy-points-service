@@ -7,7 +7,8 @@ compare them with everyone else.
 ## How a user is assigned
 
 - Only while a run is going. A user is assigned the first time an earn rule sees them during the
-  run (a post or a sponsor activity), inside the earn transaction after the wallet lock.
+  run (a post, a sponsor activity, a review or a streak open), inside the earn transaction after
+  the wallet lock. An earn refused by a kill switch (`paused`) assigns nobody.
 - New user = a wallet that never held points and never had activity. Users with points or past
   activity are not in the test and get no row.
 - Bucket = first 8 bytes of SHA-256(user_id) mod 10,000. In the test when bucket < split.

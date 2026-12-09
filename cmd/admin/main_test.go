@@ -221,8 +221,10 @@ func TestStaffWithdrawAndExpiryEndToEnd(t *testing.T) {
 	}
 }
 
-// The review queue as points_admin (intent 0050): approving a flagged review pays it (entry,
-// wallet, audit row in one transaction); rejecting one pays nothing; a decided review answers 409.
+// The review queue as points_admin (intent 0050): while earn.rule.review is seeded off (00063) an
+// approval answers EARN_PAUSED; once on, approving a flagged review pays it (entry, wallet, audit
+// row in one transaction); rejecting one pays nothing; a decided review answers 409; nobody decides
+// their own review (SELF_ADJUSTMENT).
 func TestStaffReviewQueueEndToEnd(t *testing.T) {
 	key := newStaffKey(t)
 	dsn := adminDB(t)
@@ -239,22 +241,36 @@ func TestStaffReviewQueueEndToEnd(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler)
 	defer ts.Close()
 
-	for _, id := range []string{"r-a", "r-b"} {
+	for id, author := range map[string]string{"r-a": "u-rev", "r-b": "u-rev", "r-c": "staff-o"} {
 		if _, err := owner.ExecContext(context.Background(), `INSERT INTO reviews (review_id, user_id, place_id, written_at, action_day,
 			stars, text_length, photo_count, video_count, visited, qualified, points, outcome, status, flags, queued_at, event_id)
-			VALUES ($1, 'u-rev', 'pl-'||$1, now() - interval '1 hour', (now() AT TIME ZONE 'Asia/Vientiane')::date,
-			5, 64, 4, 0, true, true, 40, 'held_for_review', 'flagged', '{photo_reused}', now(), 'ev-'||$1)`, id); err != nil {
+			VALUES ($1, $2, 'pl-'||$1, now() - interval '1 hour', (now() AT TIME ZONE 'Asia/Vientiane')::date,
+			5, 64, 4, 0, true, true, 40, 'held_for_review', 'flagged', '{photo_reused}', now(), 'ev-'||$1)`, id, author); err != nil {
 			t.Fatal(err)
 		}
 	}
 	reader := key.token(t, "staff-r", 0, "bp.read")
 	mod := key.token(t, "staff-m", 0, "bp.read", "bp.adjust")
 	status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/reviews?kind=flagged", reader, "")
-	if list, _ := env["data"].([]any); status != http.StatusOK || len(list) != 2 {
+	if list, _ := env["data"].([]any); status != http.StatusOK || len(list) != 3 {
 		t.Fatalf("queue: %d %v", status, env)
 	}
 	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/reviews/r-a/approve", reader, `{}`); status != http.StatusForbidden {
 		t.Fatalf("approve as reader: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/reviews/r-a/approve", mod, `{}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "EARN_PAUSED" {
+		t.Fatalf("approve while seeded off: %d %v", status, env)
+	}
+	if _, err := owner.ExecContext(context.Background(), `UPDATE kill_switches SET off = false WHERE key = 'earn.rule.review'`); err != nil {
+		t.Fatal(err)
+	}
+	self := key.token(t, "staff-o", 0, "bp.read", "bp.adjust")
+	for _, op := range []string{"approve", "reject"} {
+		if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/reviews/r-c/"+op, self, `{"reason":"my own trip photo"}`); status != http.StatusForbidden ||
+			env["error"].(map[string]any)["code"] != "SELF_ADJUSTMENT" {
+			t.Fatalf("%s own review: %d %v", op, status, env)
+		}
 	}
 	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/reviews/r-a/approve", mod, `{}`)
 	if data, _ := env["data"].(map[string]any); status != http.StatusOK || data["amount"] != float64(40) || data["outcome"] != "awarded" {

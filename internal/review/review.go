@@ -11,6 +11,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
 // DefaultApproveReason is the audit reason of an approval sent without one.
@@ -22,6 +23,19 @@ const (
 	ActionRejected = "review.rejected"
 	subjectType    = "review"
 )
+
+// CodeSelfDecision refuses a decision on the actor's own review: the same code as an adjustment of
+// one's own wallet (intent 0029), as either decision moves the actor's own points.
+const CodeSelfDecision = "SELF_ADJUSTMENT"
+
+var errSelfDecision = apperr.New(apperr.Forbidden, CodeSelfDecision, "nobody may decide their own review")
+
+// Actor is who decides: the staff token's subject and the staff member's own app account (claim
+// app_sub; empty when the pass names none).
+type Actor struct {
+	Subject string
+	AppUser string
+}
 
 // Ledger is what the queue reads from ledger.Service.
 type Ledger interface {
@@ -63,23 +77,32 @@ func (s *Service) Get(ctx context.Context, id string) (ledger.Review, error) {
 }
 
 // Approve pays a flagged review or marks a spot-check item checked.
-func (s *Service) Approve(ctx context.Context, id, actor, reason string) (ledger.ReviewDecided, error) {
+func (s *Service) Approve(ctx context.Context, id string, by Actor, reason string) (ledger.ReviewDecided, error) {
 	if strings.TrimSpace(reason) == "" {
 		reason = DefaultApproveReason
 	}
-	return s.decide(ctx, ledger.ReviewDecision{ReviewID: id, Approve: true, Actor: actor, Reason: reason})
+	return s.decide(ctx, ledger.ReviewDecision{ReviewID: id, Approve: true, Actor: by.Subject, Reason: reason}, by.AppUser)
 }
 
 // Reject refuses a flagged review or takes back a spot-checked one; a reason is required.
-func (s *Service) Reject(ctx context.Context, id, actor, reason string) (ledger.ReviewDecided, error) {
-	return s.decide(ctx, ledger.ReviewDecision{ReviewID: id, Actor: actor, Reason: reason})
+func (s *Service) Reject(ctx context.Context, id string, by Actor, reason string) (ledger.ReviewDecided, error) {
+	return s.decide(ctx, ledger.ReviewDecision{ReviewID: id, Actor: by.Subject, Reason: reason}, by.AppUser)
 }
 
-func (s *Service) decide(ctx context.Context, d ledger.ReviewDecision) (ledger.ReviewDecided, error) {
+func (s *Service) decide(ctx context.Context, d ledger.ReviewDecision, appUser string) (ledger.ReviewDecided, error) {
 	if e := audit.ValidReason(d.Reason); e != nil {
 		return ledger.ReviewDecided{}, e
 	}
 	d.Reason = strings.TrimSpace(d.Reason)
+	// Nobody decides their own review, by sub or by the pass's app account (intent 0029). A review's
+	// author never changes, so reading it before the transaction is enough.
+	r, err := s.led.ReviewByID(ctx, d.ReviewID)
+	if err != nil {
+		return ledger.ReviewDecided{}, err
+	}
+	if r.UserID == d.Actor || (appUser != "" && r.UserID == appUser) {
+		return ledger.ReviewDecided{}, errSelfDecision
+	}
 	// Read before the transaction, as the event path reads its switches.
 	paused, err := s.led.ReviewPaused(ctx)
 	if err != nil {
@@ -98,7 +121,7 @@ func (s *Service) decide(ctx context.Context, d ledger.ReviewDecision) (ledger.R
 		}
 		return tx.Audit(ctx, audit.Entry{
 			Actor: d.Actor, Action: action, SubjectType: subjectType, SubjectID: d.ReviewID, Reason: d.Reason,
-			Before: snapshot(out.Before, out.Queue), After: snapshot(out.After, out.Queue), At: s.now().UTC(),
+			Before: snapshot(out.Before, out.Queue), After: decidedBy(snapshot(out.After, out.Queue), appUser), At: s.now().UTC(),
 		})
 	})
 	return out, err
@@ -114,6 +137,14 @@ type auditView struct {
 	Paid      int    `json:"paid"`
 	TakenBack int    `json:"taken_back"`
 	EntryID   *int64 `json:"entry_id,omitempty"`
+}
+
+// decidedBy adds the actor's own app account, so the audit shows the decider was not the author.
+func decidedBy(v auditView, appUser string) any {
+	return struct {
+		auditView
+		ActorAppUser string `json:"actor_app_user,omitempty"`
+	}{v, appUser}
 }
 
 func snapshot(r ledger.Review, queue string) auditView {

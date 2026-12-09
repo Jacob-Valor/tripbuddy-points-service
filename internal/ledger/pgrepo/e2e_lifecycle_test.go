@@ -85,7 +85,7 @@ func TestHTTPAgeRefusesEarn(t *testing.T) {
 	}
 }
 
-// TestHTTPAgeUnknownRefused: with EARN_AGE_UNKNOWN=refuse (cmd/api's default) a user with no age row
+// TestHTTPAgeUnknownRefused: with EARN_AGE_UNKNOWN=refuse (the Spec §3.3 rule) a user with no age row
 // is refused age_unknown.
 func TestHTTPAgeUnknownRefused(t *testing.T) {
 	requireDB(t)

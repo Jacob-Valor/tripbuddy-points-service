@@ -48,13 +48,20 @@ func run(ctx context.Context, log *slog.Logger, args []string, now func() time.T
 	// No switches: expiry is not a redeem, and a refund must not wait on a kill switch.
 	svc := ledger.NewService(repo, nil, earn.Default, now)
 	r, err := ledger.NewVouchers(svc, repo, nil, ledger.DefaultVoucherSettings, nil, now).ExpireVouchers(ctx, cfg.MaxVouchers)
-	log.Info("voucher expiry",
-		slog.Int("expired", r.Expired), slog.Int64("voucher_points", r.VoucherPoints), slog.Int("skipped", r.Skipped))
+	// A failed voucher rolled back and stays open; the run went on with the rest (ops/voucher-expiry.md).
+	for _, f := range r.Failed {
+		log.Error("voucher expiry failed", slog.Int64("voucher_id", f.VoucherID), slog.Any("error", f.Err))
+	}
+	log.Info("voucher expiry", slog.Int("expired", r.Expired), slog.Int64("voucher_points", r.VoucherPoints),
+		slog.Int("skipped", r.Skipped), slog.Int("failed", len(r.Failed)))
 	if err != nil {
 		return fmt.Errorf("voucher expiry: %w", err)
 	}
-	if r.Expired+r.Skipped >= cfg.MaxVouchers {
+	if r.Expired+r.Skipped+len(r.Failed) >= cfg.MaxVouchers {
 		log.Warn("VOUCHER_EXPIRY_MAX reached: more vouchers may be due; the next run continues")
+	}
+	if len(r.Failed) > 0 {
+		return fmt.Errorf("voucher expiry: %d voucher(s) failed, first %d: %w", len(r.Failed), r.Failed[0].VoucherID, r.Failed[0].Err)
 	}
 	return nil
 }

@@ -96,9 +96,9 @@ spec:
         # ~1 connection used per pod at peak (measured); 4 keeps a
         # rollout (3 pods) far below the database's max_connections.
         - {name: DB_MAX_CONNS, value: "4"}
-        # Intent 0052 (Spec §3.3): refuse earning while a user's age is unknown. Every user's
-        # user.age_changed must be sent before launch, or nobody earns (ops/kill-switches.md).
-        - {name: EARN_AGE_UNKNOWN, value: "refuse"}
+        # Intent 0052: allow unknown ages until the backend has sent user.age_changed for every
+        # user; refuse (Spec §3.3) only after the switch-over in ops/age-check.md.
+        - {name: EARN_AGE_UNKNOWN, value: "allow"}
         ports:
           - containerPort: 8080
         readinessProbe:
@@ -434,6 +434,64 @@ spec:
                   key: DATABASE_URL
             - name: INBOUND_PAYLOAD_RETENTION
               value: "2160h"
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
+# Voucher expiry (ops/voucher-expiry.md, intent 0034): hourly at :15 Lao time; closes expired vouchers
+# and refunds them (locked 24 h). No dry run: it only gives points back.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-expire-vouchers
+  labels: {app: points-expire-vouchers, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "15 * * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-expire-vouchers, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-expire-vouchers
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/expire-vouchers"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            - name: VOUCHER_EXPIRY_MAX
+              value: "5000"
             resources:
               requests: {cpu: 100m, memory: 64Mi}
               limits: {cpu: "1", memory: 256Mi}

@@ -27,7 +27,7 @@ type Settings struct {
 	Streak StreakSettings
 	// RefuseUnknownAge refuses an earn of a user with no known birth date (age_unknown, Spec §3.3,
 	// intent 0052). Off in Default so a caller that sends no ages keeps paying; cmd/api sets it from
-	// EARN_AGE_UNKNOWN, whose default (refuse) is the Spec rule.
+	// EARN_AGE_UNKNOWN (default allow until the age backfill, then refuse: ops/age-check.md).
 	RefuseUnknownAge bool
 	// TestGroup is the no-points test group (RM §8.1, intent 0054).
 	TestGroup TestGroupSettings
