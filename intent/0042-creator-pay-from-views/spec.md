@@ -231,16 +231,18 @@ build time and renumbers on rebase. Run `make check` after every rebase.
     - Both tables are append-only. Intent 0043 checks the run row to know M is closed, and intent
       0044's job checks it before it runs.
 17. Locks (0041 req. 6).
-    - A count for month M first takes a shared transaction-level advisory lock on M. It then takes
-      the creator's `creators` row `FOR UPDATE` through `creator/pgrepo.LockCreator`. 0041's
-      `db/roles.sql` change grants `points_app` `UPDATE (updated_at)` for it. With no `creators`
+    - A count for month M runs in the event transaction. The `inbound_events` row comes first,
+      as for every event (`internal/ledger/service.go:149`). The count then takes a shared
+      transaction-level advisory lock on M. After that it takes the creator's `creators` row
+      `FOR UPDATE` through `creator/pgrepo.LockCreator`. 0041's `db/roles.sql` change grants
+      `points_app` `UPDATE (updated_at)` for it. With no `creators`
       row, `EligibleOn` already says "not eligible", so nothing owed is written and no row is
       inserted.
     - The close takes the exclusive advisory lock on M first, then every creator's `creators` row
       of M, in `user_id` order.
-    - The month lock always comes before any row lock. This is the one exception to the rule "the
-      `creators` row first" (0041 req. 6). Intents 0043, 0044, 0045 and 0046 never take the
-      month lock, so there is no cycle.
+    - The order matches 0041 req. 6. In the event transaction the `inbound_events` row comes
+      first. The month advisory lock comes before the `creators` row. Intents 0043, 0044, 0045
+      and 0046 never take the month lock, so there is no cycle.
     - A count in flight finishes before the close reads. A later count sees `month_closed`. So no
       correction is ever half in a close.
 
