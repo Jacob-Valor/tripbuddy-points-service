@@ -556,6 +556,61 @@ spec:
               capabilities:
                 drop: [ALL]
 ---
+# Month close (intent 0031, ops/close.md): previous Lao month into period_closes, after the report.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-close
+  labels: {app: points-close, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "30 2 1 * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 86400
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-close, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-close
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/close"]
+            env:
+            - name: REPORT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: REPORT_DATABASE_URL
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
 # One Job per release, as the schema owner. ttlSecondsAfterFinished removes it so the next release
 # can create it again (Jobs are immutable). Never `migrate down` in uat (TechStack §8.1).
 apiVersion: batch/v1
