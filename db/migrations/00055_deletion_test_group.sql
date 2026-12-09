@@ -1,4 +1,4 @@
--- Intents 0042 and 0043.
+-- Intents 0053 and 0054.
 -- account_deletions (Spec §3.2): the latest deletion state per user from user.deletion_requested /
 -- user.deletion_cancelled under the per-user version guard (T37). While pending the user earns
 -- nothing; cmd/deletion empties the balance once requested_at + [30] days has passed.

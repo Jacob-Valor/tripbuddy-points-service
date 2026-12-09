@@ -10,7 +10,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// The test group control (intent 0043, RM §8.1): staff start a run with its split and end it; the
+// The test group control (intent 0054, RM §8.1): staff start a run with its split and end it; the
 // earn rules assign and withhold (EarnRefusal). Each change is an append-only test_group_changes
 // row with who and why, so the table is its own audit.
 

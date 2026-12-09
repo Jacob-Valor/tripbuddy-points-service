@@ -489,7 +489,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0043): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started. */
+        /** @description Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0054): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started. */
         get: operations["getTestGroup"];
         /** @description Needs `bp.kill_switch` in the token's bp claim. `running: true` starts a run with its split (needs a fresh sign-in: auth_time within STEP_UP_MAX_AGE, as turning a kill switch on); `running: false` ends it and every member earns again at once (never needs step-up). Each change is an append-only test_group_changes row with the token's subject and the reason. */
         put: operations["putTestGroup"];

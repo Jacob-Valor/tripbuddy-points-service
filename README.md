@@ -8,7 +8,7 @@ serves the app's wallet screen. Product spec: current draft named in
 Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (intent 0001).
 `user.banned` / `user.unbanned` → a banned user's posts earn nothing (outcome `user_banned`, per-user
 version guard T37, intent 0017). `user.earning_changed` → staff accounts and active vendor or sponsor
-members earn nothing (outcome `not_eligible`, intent 0018). Account lifecycle (intents 0041-0043):
+members earn nothing (outcome `not_eligible`, intent 0018). Account lifecycle (intents 0052-0054):
 `user.age_changed` → under-13s earn nothing (`under_age`; 18+ for sponsor games; `age_unknown` while
 `EARN_AGE_UNKNOWN=refuse`); `user.deletion_requested` / `user.deletion_cancelled` → no earning during
 the [30-day] grace (`deletion_pending`), then `cmd/deletion` forfeits the balance
@@ -179,7 +179,7 @@ expires the whole balance of users with no activity for `EXPIRY_INACTIVE_MONTHS`
 `EXPIRY_APPLY=true`; refuses while reconcile finds a wallet mismatch. From source:
 `go run ./cmd/expire`. Runbook: [ops/expiry.md](ops/expiry.md).
 
-`cmd/deletion` (`/deletion` in the image; `DATABASE_URL` as `points_app`, no arguments; intent 0042):
+`cmd/deletion` (`/deletion` in the image; `DATABASE_URL` as `points_app`, no arguments; intent 0053):
 removes the whole balance of users whose `user.deletion_requested` is older than
 `DELETION_GRACE_DAYS` [30] and not cancelled (Spec §3.2), one `expiry` entry with `source_type`
 `deletion` per user, at most `DELETION_MAX_USERS` [5000] per run. Dry run unless
@@ -250,8 +250,8 @@ off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unl
 `already_processed` ([docs/events.md](docs/events.md) §6). A `review.created` is `awarded`, or
 `held_for_review` when the automatic check finds a duplicate text or a reused file (it waits in the
 staff review queue, `GET /api/v1/admin/reviews`), or refused (`own_venue`, `place_review_limit`,
-`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0039). An
-`app.opened` (daily streak, intent 0040) answers `awarded` (+5, +20 more on Day 7),
+`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0050). An
+`app.opened` (daily streak, intent 0051) answers `awarded` (+5, +20 more on Day 7),
 `daily_cap_reached`, `already_processed` (the Lao day is decided), `stale_day`, `not_counted`
 (under 3 s), `paused`, `user_banned`, `not_eligible`, `deletion_pending`, `under_age`,
 `age_unknown`, `test_group` or `phone_unverified`; a `review.created` is refused by the same

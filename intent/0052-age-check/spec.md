@@ -13,8 +13,8 @@ Status: draft. Skills applied: ledger-money-rules, write-intent (repo, as files)
    not qualified, no entry, never paid later, no daily slot.
 4. No row, or null dates: `age_unknown` when `EARN_AGE_UNKNOWN=refuse` ([refuse], Spec §3.3),
    allowed when `allow`.
-5. Order: after `paused`, `user_banned`, `not_eligible`, `deletion_pending` (intent 0042); before
-   `test_group` (intent 0043).
+5. Order: after `paused`, `user_banned`, `not_eligible`, `deletion_pending` (intent 0053); before
+   `test_group` (intent 0054).
 6. Reusable checks: `ledger.Service.AgeRefusal(ctx, tx, userID, minAge, day)` and
    `ledger.Service.SpendRefusal(ctx, tx, userID, minAge, day)` for the voucher spend (banned,
    not eligible, deletion pending, then age with `max(min_age, 13)`; no test group: test users
@@ -22,7 +22,7 @@ Status: draft. Skills applied: ledger-money-rules, write-intent (repo, as files)
 7. Contract: schema + vectors in `contracts/events/`, OpenAPI request schema and outcome enum.
 
 ## Design
-- Migration `00034_user_ages.sql`: `user_ages(user_id PK, turns_13_on date, turns_18_on date,
+- Migration `00054_user_ages.sql`: `user_ages(user_id PK, turns_13_on date, turns_18_on date,
   version > 0, event_id, updated_at)`; CHECK both-or-none, CHECK 18th after 13th. Replaces the
   `campaign_decisions` outcome CHECK to add `under_age`, `age_unknown`. Grants to `points_app`.
 - `earn.Settings.DecideAge(Age, minAge, day)` (pure rule); `earn.Settings.RefuseUnknownAge` (false

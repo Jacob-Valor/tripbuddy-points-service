@@ -17,7 +17,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
-// Account lifecycle through the real router as points_app (intents 0041-0043).
+// Account lifecycle through the real router as points_app (intents 0052-0054).
 
 func signedAgeEvent(eventID, userID, t13, t18 string, version int64, occurred time.Time) *http.Request {
 	q := func(s string) string {
@@ -228,7 +228,7 @@ func TestHTTPTestGroup(t *testing.T) {
 	}
 }
 
-// TestLifecycleTableChecks: the CHECKs and append-only triggers of 00034 and 00035.
+// TestLifecycleTableChecks: the CHECKs and append-only triggers of 00054 and 00055.
 func TestLifecycleTableChecks(t *testing.T) {
 	requireDB(t)
 	ctx := context.Background()

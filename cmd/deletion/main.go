@@ -1,6 +1,6 @@
 // Command deletion writes one entry removing the whole balance of each user whose account deletion
 // is still pending DELETION_GRACE_DAYS (default 30) days after it was requested (Spec §3.2, intent
-// 0042), one transaction per user, at most DELETION_MAX_USERS users per run. Dry run unless
+// 0053), one transaction per user, at most DELETION_MAX_USERS users per run. Dry run unless
 // DELETION_APPLY=true. Refuses to run while any wallet disagrees with the ledger. Runs as the
 // runtime role (DATABASE_URL); no arguments.
 package main

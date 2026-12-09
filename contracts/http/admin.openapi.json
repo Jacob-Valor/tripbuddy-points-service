@@ -4387,7 +4387,7 @@
     "/api/v1/admin/test-group": {
       "get": {
         "operationId": "getTestGroup",
-        "description": "Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0043): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started.",
+        "description": "Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0054): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started.",
         "responses": {
           "429": {
             "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",

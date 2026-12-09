@@ -1,6 +1,6 @@
 # Test group (holdout)
 
-The no-points test group (RewardMechanism §8.1, Spec Appendix A "Test group", intent 0043): during
+The no-points test group (RewardMechanism §8.1, Spec Appendix A "Test group", intent 0054): during
 a run, a share of **new** users earns no Buddy Points for [90] days, so the day-90 decision can
 compare them with everyone else.
 

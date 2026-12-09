@@ -96,7 +96,7 @@ spec:
         # ~1 connection used per pod at peak (measured); 4 keeps a
         # rollout (3 pods) far below the database's max_connections.
         - {name: DB_MAX_CONNS, value: "4"}
-        # Intent 0041: allow unknown ages until the backend sends user.age_changed for every user;
+        # Intent 0052: allow unknown ages until the backend sends user.age_changed for every user;
         # then remove (default refuse, Spec §3.3).
         - {name: EARN_AGE_UNKNOWN, value: "allow"}
         ports:
@@ -563,7 +563,7 @@ spec:
               capabilities:
                 drop: [ALL]
 ---
-# Account deletion forfeit (ops/deletion.md, intent 0042): 04:45 Lao time, after the 03:00 reconcile
+# Account deletion forfeit (ops/deletion.md, intent 0053): 04:45 Lao time, after the 03:00 reconcile
 # and the expiry. UAT only; dry run (DELETION_APPLY=false) until the intent is accepted.
 apiVersion: batch/v1
 kind: CronJob

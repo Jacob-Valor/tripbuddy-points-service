@@ -12,7 +12,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// Account lifecycle (intents 0041-0043): ages, deletions, the test group.
+// Account lifecycle (intents 0052-0054): ages, deletions, the test group.
 
 func lcEvent(eventID, typ, data string) (ledger.Event, []byte) {
 	raw := fmt.Sprintf(`{"event_id":%q,"type":%q,"occurred_at":%q,"data":%s}`, eventID, typ, occurred.Format(time.RFC3339), data)

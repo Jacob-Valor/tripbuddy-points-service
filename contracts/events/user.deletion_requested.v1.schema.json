@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "user.deletion_requested.v1",
   "title": "user.deletion_requested v1 (tripbuddy-backend → points-service)",
-  "description": "Sent when a user asks to delete the account (intent 0042, Spec §3.2). occurred_at is when the user asked: the [30-day] grace period counts from it. While the request stands the user earns nothing (outcome deletion_pending) and cannot spend; after the grace cmd/deletion removes the whole balance. Applied only when data.version is higher than the last version stored for the user (T37); an equal or older version is answered stale_version and changes nothing",
+  "description": "Sent when a user asks to delete the account (intent 0053, Spec §3.2). occurred_at is when the user asked: the [30-day] grace period counts from it. While the request stands the user earns nothing (outcome deletion_pending) and cannot spend; after the grace cmd/deletion removes the whole balance. Applied only when data.version is higher than the last version stored for the user (T37); an equal or older version is answered stale_version and changes nothing",
   "type": "object",
   "required": [
     "event_id",

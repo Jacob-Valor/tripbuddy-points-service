@@ -163,7 +163,7 @@ right after `user_banned` (a banned author gets `user_banned`) and is the same a
 0, no ledger entry, the post decided (not qualified) with outcome `not_eligible`, **never paid
 later** even after the user can earn again, no daily bracket slot used.
 
-Then, in this order, the account lifecycle (intents 0041-0043), each the same as `paused` (decided,
+Then, in this order, the account lifecycle (intents 0052-0054), each the same as `paused` (decided,
 not qualified, **never paid later**, no daily bracket slot):
 
 - `deletion_pending`: the user asked to delete the account (§6 `user.deletion_requested`) and has
@@ -391,7 +391,7 @@ Effect (intent 0041):
 ### `user.age_changed` — live (points side; the producer is still to build)
 
 Sent by tripbuddy-backend (identity once it owns profiles) when a user's birth date is set, changed
-or removed (intent 0041, Spec §3.3). It carries **only the Lao dates the user turns 13 and 18**,
+or removed (intent 0052, Spec §3.3). It carries **only the Lao dates the user turns 13 and 18**,
 never the birth date. Schema: `contracts/events/user.age_changed.v1.schema.json`.
 
 ```json
@@ -424,7 +424,7 @@ producer must send the event for every existing user**, or nobody earns.
 ### `user.deletion_requested` / `user.deletion_cancelled` — live (points side; the producer is still to build)
 
 Sent by tripbuddy-backend when a user asks to delete the account and when the user undoes it within
-the grace period (intent 0042, Spec §3.2). Same shape as `user.banned` (`user_id`, `version`).
+the grace period (intent 0053, Spec §3.2). Same shape as `user.banned` (`user_id`, `version`).
 Schemas: `contracts/events/user.deletion_requested.v1.schema.json`,
 `contracts/events/user.deletion_cancelled.v1.schema.json`.
 

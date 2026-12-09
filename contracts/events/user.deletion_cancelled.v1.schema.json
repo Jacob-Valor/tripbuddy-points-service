@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "user.deletion_cancelled.v1",
   "title": "user.deletion_cancelled v1 (tripbuddy-backend → points-service)",
-  "description": "Sent when a user undoes an account deletion within the grace period (intent 0042, Spec §3.2). The user earns and spends again; points already removed after the grace are not given back. Applied only when data.version is higher than the last version stored for the user (T37); an equal or older version is answered stale_version and changes nothing",
+  "description": "Sent when a user undoes an account deletion within the grace period (intent 0053, Spec §3.2). The user earns and spends again; points already removed after the grace are not given back. Applied only when data.version is higher than the last version stored for the user (T37); an equal or older version is answered stale_version and changes nothing",
   "type": "object",
   "required": [
     "event_id",

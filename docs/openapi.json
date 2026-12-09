@@ -5048,7 +5048,7 @@
     },
     "/api/v1/admin/test-group": {
       "get": {
-        "description": "Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0043): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started.",
+        "description": "Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0054): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started.",
         "operationId": "getTestGroup",
         "responses": {
           "200": {

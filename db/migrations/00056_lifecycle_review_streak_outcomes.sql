@@ -1,4 +1,4 @@
--- Intents 0041-0043 meet reviews (0039) and the streak (0040): a review or an app open refused by
+-- Intents 0052-0054 meet reviews (0050) and the streak (0051): a review or an app open refused by
 -- EarnRefusal stores deletion_pending, under_age, age_unknown or test_group. Without this a refused
 -- review or open of such a user failed the CHECK (HTTP 500). A refused streak day stays kind
 -- 'refused' (not a streak day, no points), as for a ban.

@@ -1,4 +1,4 @@
--- Intent 0041 (Spec §3.3): Buddy Point and the Lucky Wheel are [13]+, sponsor games [18]+. Points
+-- Intent 0052 (Spec §3.3): Buddy Point and the Lucky Wheel are [13]+, sponsor games [18]+. Points
 -- keeps no birth date: user.age_changed carries only the Lao dates the user turns 13 and 18 (both
 -- null when no birth date is on file). version only goes up per user (T37); an event applies only
 -- when its version is higher than the stored one. No row = age unknown.

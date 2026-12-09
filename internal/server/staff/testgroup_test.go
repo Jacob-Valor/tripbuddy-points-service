@@ -26,7 +26,7 @@ func (f *testGroupsFake) Change(_ context.Context, c ledger.TestGroupChange) (le
 	return ledger.TestGroupRun{ID: 1, Running: c.Running, Split: c.Split}, nil
 }
 
-// TestTestGroupRoutes (intent 0043): the sizes need bp.report; a change needs bp.kill_switch;
+// TestTestGroupRoutes (intent 0054): the sizes need bp.report; a change needs bp.kill_switch;
 // starting needs a fresh sign-in, ending never does; the actor is the token's subject.
 func TestTestGroupRoutes(t *testing.T) {
 	f := &fake{}

@@ -10,7 +10,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 )
 
-// Account deletion (Spec §3.2, intent 0042): [30] days after user.deletion_requested, unless a
+// Account deletion (Spec §3.2, intent 0053): [30] days after user.deletion_requested, unless a
 // newer user.deletion_cancelled came, a daily job writes one entry removing the whole balance. The
 // entry type is expiry (the points are lost the same way and the shadow sends them to
 // end:expired); source_type deletion tells the two apart.

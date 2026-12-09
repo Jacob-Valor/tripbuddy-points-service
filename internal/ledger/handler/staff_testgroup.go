@@ -11,7 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
-// TestGroups is what the staff test group routes need from ledger.TestGroups (intent 0043).
+// TestGroups is what the staff test group routes need from ledger.TestGroups (intent 0054).
 type TestGroups interface {
 	State(ctx context.Context) (ledger.TestGroupView, error)
 	Change(ctx context.Context, c ledger.TestGroupChange) (ledger.TestGroupRun, error)

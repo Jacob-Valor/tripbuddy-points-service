@@ -118,7 +118,7 @@ func LoadVoucherExpiry() (VoucherExpiry, error) {
 	return c, nil
 }
 
-// Deletion is the cmd/deletion configuration (intent 0042), run as the runtime role (points_app).
+// Deletion is the cmd/deletion configuration (intent 0053), run as the runtime role (points_app).
 // Dry run unless DELETION_APPLY=true.
 type Deletion struct {
 	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`

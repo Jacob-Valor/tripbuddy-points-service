@@ -8,8 +8,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
-// Reviews (intent 0039) and the streak (intent 0040) are refused by EarnRefusal like posts: ban,
-// eligibility, deletion pending, age and test group (intents 0041-0043).
+// Reviews (intent 0050) and the streak (intent 0051) are refused by EarnRefusal like posts: ban,
+// eligibility, deletion pending, age and test group (intents 0052-0054).
 
 // lifecycleState puts u1 in one refusing state (nil set: no age known).
 type lifecycleState struct {

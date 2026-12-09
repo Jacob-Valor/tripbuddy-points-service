@@ -76,11 +76,11 @@ GRANT SELECT ON v_review_queue TO points_app;
 -- Daily streak (00053, intent 0051): a counted open appends its day and saved days (append-only);
 -- the app's streak read and the backend's 8 PM reminder list read them.
 GRANT SELECT, INSERT ON streak_days TO points_app;
--- User ages (00034, intent 0041): user.age_changed upserts a row (version guard); every earn reads
--- it. Account deletions (00035, intent 0042): the deletion events upsert a row; earns and
+-- User ages (00054, intent 0052): user.age_changed upserts a row (version guard); every earn reads
+-- it. Account deletions (00055, intent 0053): the deletion events upsert a row; earns and
 -- cmd/deletion read it. No DELETE: a state is replaced by a newer version, never removed.
 GRANT SELECT, INSERT, UPDATE ON user_ages, account_deletions TO points_app;
--- Test group (00035, intent 0043): earns read the run and append a user's assignment once
+-- Test group (00055, intent 0054): earns read the run and append a user's assignment once
 -- (append-only); only the staff API starts or ends a run.
 GRANT SELECT ON test_group_changes TO points_app;
 GRANT SELECT, INSERT ON test_group_members TO points_app;
@@ -140,10 +140,10 @@ GRANT INSERT (user_id, updated_at), UPDATE (updated_at) ON creators TO points_ad
 GRANT SELECT, UPDATE ON reviews TO points_admin;
 GRANT SELECT ON user_status, earn_eligibility TO points_admin;
 GRANT INSERT ON fraud_write_offs, budget_draws TO points_admin;
--- Test group (00035, intent 0043): staff start and end a run (append-only) and read group sizes.
+-- Test group (00055, intent 0054): staff start and end a run (append-only) and read group sizes.
 GRANT SELECT, INSERT ON test_group_changes TO points_admin;
 GRANT SELECT ON test_group_members TO points_admin;
--- A flagged review's approval re-checks the author through EarnRefusal (intents 0039, 0041-0043):
+-- A flagged review's approval re-checks the author through EarnRefusal (intents 0050, 0052-0054):
 -- it reads ages and deletions and, like the event path, may assign a first-seen user to a run.
 GRANT SELECT ON user_ages, account_deletions TO points_admin;
 GRANT INSERT ON test_group_members TO points_admin;

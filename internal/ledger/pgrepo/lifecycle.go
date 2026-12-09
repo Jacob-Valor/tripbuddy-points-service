@@ -14,7 +14,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 )
 
-// Account lifecycle (intents 0041-0043): ages, deletions, the test group.
+// Account lifecycle (intents 0052-0054): ages, deletions, the test group.
 
 func (t txRepo) UserAge(ctx context.Context, userID string) (earn.Age, error) {
 	rows, err := t.q.UserAge(ctx, userID)

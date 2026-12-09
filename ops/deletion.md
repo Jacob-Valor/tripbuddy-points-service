@@ -1,6 +1,6 @@
 # Account deletion forfeit
 
-`/deletion` (`cmd/deletion`, intent 0042) applies Spec §3.2 "User deletes the account": a [30-day]
+`/deletion` (`cmd/deletion`, intent 0053) applies Spec §3.2 "User deletes the account": a [30-day]
 grace period to undo, then the points are lost. tripbuddy-backend sends `user.deletion_requested`
 when the user asks (its `occurred_at` starts the grace) and `user.deletion_cancelled` when the user
 undoes it (`docs/events.md` §6). While a request stands the user earns nothing (outcome
@@ -40,7 +40,7 @@ write), or `go run ./cmd/deletion`.
 
 | What | Value |
 |---|---|
-| When | daily 04:45 Lao time, after the 03:00 reconcile and the 04:30 expiry; CronJob `points-deletion` in `k8s/uat` only, dry run. Production waits for intent 0042's open items |
+| When | daily 04:45 Lao time, after the 03:00 reconcile and the 04:30 expiry; CronJob `points-deletion` in `k8s/uat` only, dry run. Production waits for intent 0053's open items |
 | Runs as | `points_app` (`DATABASE_URL`) |
 | `DELETION_APPLY` | `false` (default): dry run. `true`: write |
 | `DELETION_GRACE_DAYS` | [30] (Spec Appendix A), 1..365. The grace is counted in whole 24-hour days from the request instant |
@@ -52,7 +52,7 @@ write), or `go run ./cmd/deletion`.
 
 - **Open vouchers** are cancelled after the grace too (Spec §3.2); that belongs to the voucher
   spend (another 1a branch). It should use the same cutoff (`ledger.DeletionCutoff`) and run in this
-  job's per-user transaction or its own job; see intent 0042 `plan.md`.
+  job's per-user transaction or its own job; see intent 0053 `plan.md`.
 - **Creator earnings** of a deleted creator are paid if ≥ [20,000 LAK] (Spec §3.2): creator cash
   module, not built.
 - **Anonymising** the ledger rows (Spec §7, "Deleted accounts") is `user.deleted`, still planned.

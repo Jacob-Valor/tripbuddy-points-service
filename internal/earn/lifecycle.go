@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Account lifecycle outcomes (intents 0041-0043), set by the ledger after not_eligible, in this
+// Account lifecycle outcomes (intents 0052-0054), set by the ledger after not_eligible, in this
 // order: deletion_pending, then under_age / age_unknown, then test_group. Each refuses the action
 // the same way as paused: decided, never paid later.
 const (

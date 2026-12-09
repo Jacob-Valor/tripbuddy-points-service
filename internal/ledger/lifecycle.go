@@ -10,16 +10,16 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// Account lifecycle (intents 0041-0043): per-user age and deletion state from versioned user
+// Account lifecycle (intents 0052-0054): per-user age and deletion state from versioned user
 // events, the no-points test group, and the refusal every earn rule and the voucher spend read
 // inside their write transaction after the wallet lock.
 
 const (
-	// EventUserAgeChanged: the Lao dates a user turns 13 and 18 (intent 0041), null when no birth
+	// EventUserAgeChanged: the Lao dates a user turns 13 and 18 (intent 0052), null when no birth
 	// date is on file.
 	EventUserAgeChanged = "user.age_changed"
 	// EventUserDeletionRequested / EventUserDeletionCancelled: the user asked to delete the account,
-	// or undid it within the grace period (intent 0042, Spec §3.2).
+	// or undid it within the grace period (intent 0053, Spec §3.2).
 	EventUserDeletionRequested = "user.deletion_requested"
 	EventUserDeletionCancelled = "user.deletion_cancelled"
 )
@@ -185,7 +185,7 @@ type EarnCheck struct {
 // EarnRefusal is the outcome that stops an earn before its rule, or "" when nothing does. Every
 // earn rule (post, campaign; streak and review when they ship) calls it inside its write
 // transaction after LockWallet, so a state change committed before the lock is seen. Order: kill
-// switch, ban, not eligible, deletion pending, age, test group (intents 0017, 0018, 0041-0043).
+// switch, ban, not eligible, deletion pending, age, test group (intents 0017, 0018, 0052-0054).
 // The test group step may assign the user (one row, first sight during a run).
 func (s *Service) EarnRefusal(ctx context.Context, tx Tx, c EarnCheck) (string, error) {
 	if c.Paused {

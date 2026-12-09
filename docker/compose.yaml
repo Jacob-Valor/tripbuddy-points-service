@@ -76,7 +76,7 @@ services:
       # Phase 0b launch Lao date (intent 0041); the planned value, dev only.
       CREATOR_LAUNCH_DAY: ${CREATOR_LAUNCH_DAY:-2026-12-17}
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      # Dev sends no user.age_changed events: allow unknown ages (intent 0041; the default is refuse).
+      # Dev sends no user.age_changed events: allow unknown ages (intent 0052; the default is refuse).
       EARN_AGE_UNKNOWN: ${EARN_AGE_UNKNOWN:-allow}
     ports:
       - "${API_PORT:-8080}:8080"

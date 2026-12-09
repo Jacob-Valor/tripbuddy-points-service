@@ -2,7 +2,7 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/migrations/00034_user_ages.sql` (new), `db/roles.sql`, `db/queries/ledger.sql`
+- `db/migrations/00054_user_ages.sql` (new), `db/roles.sql`, `db/queries/ledger.sql`
   (`UpsertUserAge`, `UserAge`); `make sqlc`.
 - `internal/earn/lifecycle.go` (outcomes, `Age`, `DecideAge`, `AgePoints`, `AgeAdult`),
   `internal/earn/settings.go` (`RefuseUnknownAge`), `internal/earn/campaign.go` (outcomes).
@@ -37,10 +37,10 @@ refusal code (`user_banned`, `not_eligible`, `deletion_pending`, `under_age`, `a
 
 ## Proof
 `make check`; `EARN_COVER_MIN=98 LEDGER_COVER_MIN=95 scripts/cover-check.sh`. Named tests:
-`docs/must-test.md` "Account lifecycle (intents 0041-0043)".
+`docs/must-test.md` "Account lifecycle (intents 0052-0054)".
 
 ## What the code does differently (integration with reviews and the streak, 2026-12-09)
-Rebased onto review earning (intent 0039) and the daily streak (intent 0040), which landed below
+Rebased onto review earning (intent 0050) and the daily streak (intent 0051), which landed below
 this branch:
 - `review.created` and the staff approval of a flagged review (`payFlagged`) call `EarnRefusal`
   (they called the old `refusal`, which this branch removed): reviews now get `deletion_pending`,
@@ -50,7 +50,7 @@ this branch:
   user still got +5). A refused user's day is stored `refused` (no streak day, no points), also
   while paused; the switch still answers first. So the test-group step can assign a new user on a
   paused open (a post assigns only when not paused).
-- Migration `00036_lifecycle_review_streak_outcomes.sql` widens `reviews_outcome_check`,
+- Migration `00056_lifecycle_review_streak_outcomes.sql` widens `reviews_outcome_check`,
   `streak_days_outcome_check` and `streak_days_kind` for the four outcomes; without it such a
   review or open failed the CHECK (HTTP 500).
 - `db/roles.sql`: `points_admin` may read `user_ages`, `account_deletions` and insert
@@ -59,4 +59,4 @@ this branch:
 - `ledger/pgrepo`: one `optDate` (the streak's nullable-date reader); the age upsert uses `date()`.
 - Tests: `TestReviewLifecycleRefusals`, `TestDecideFlaggedReviewLifecycleRefusals`,
   `TestStreakLifecycleRefusals` (table), `TestHTTPReviewAgeUnknown`, `TestHTTPStreakAgeUnknown`
-  (Postgres, signed HTTP, `EARN_AGE_UNKNOWN=refuse`), vocabulary tests read 00036.
+  (Postgres, signed HTTP, `EARN_AGE_UNKNOWN=refuse`), vocabulary tests read 00056.

@@ -8,7 +8,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
-// The memRepo side of the account lifecycle (intents 0041-0043).
+// The memRepo side of the account lifecycle (intents 0052-0054).
 
 func (m *memRepo) UserAge(_ context.Context, userID string) (earn.Age, error) {
 	return m.ages[userID].Age, m.fail("UserAge")
