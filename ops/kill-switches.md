@@ -11,7 +11,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | Key | Effect today | Stops |
 |---|---|---|
 | `earn.rule.post` | **live** | post and reel points (`post.created`, any `kind` → outcome `paused`) |
-| `earn.rule.review` | **live**, seeded **off** (migration 00063, intent 0050) | review points (`review.created` → outcome `paused`); while off, staff cannot approve a flagged review (409 `EARN_PAUSED`, it stays queued); rejections and take-backs still work. Turn it on only after the product owner accepts intent 0050 (below, "Turning on review earning") |
+| `earn.rule.review` | **live**, seeded **off** (migration 00054, intent 0050) | review points (`review.created` → outcome `paused`); while off, staff cannot approve a flagged review (409 `EARN_PAUSED`, it stays queued); rejections and take-backs still work. Turn it on only after the product owner accepts intent 0050 (below, "Turning on review earning") |
 | `earn.category.create` | **live** | every earn rule in the `create` category (today: posts, reels, reviews) |
 | `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
@@ -119,7 +119,7 @@ Then turn it on with a reason naming both tickets, as any switch.
 
 ### Turning on review earning
 
-`earn.rule.review` is seeded off (migration 00063), so reviews earn nothing until a person turns
+`earn.rule.review` is seeded off (migration 00054), so reviews earn nothing until a person turns
 it on. Turn it on only after the product owner has accepted intent 0050's rules and the backend
 sends `review.created` with the hashes it describes; write that ticket in the reason. Moderators
 must be ready to work the review queue (dashboard Reviews; `review_queue_old` pages after 36 h).
