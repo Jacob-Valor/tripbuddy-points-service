@@ -7,6 +7,8 @@ owner accepts intent, spec and plan together with the code in this PR.
 - `db/migrations/00055_streak_days.sql` (new); `db/migrations/00056_streak_switch_off.sql` (new:
   seeds `earn.rule.streak` off, review fix; `earn.category.daily` not seeded); `db/roles.sql` (`points_app` SELECT, INSERT on
   `streak_days`).
+  Its Down (review round 2) deletes only its own `kill_switch_changes` row and the switch row only
+  when no other change of the key is left, as `00054_review_switch_off.sql` does.
 - `db/queries/ledger.sql`: `StreakState`, `InsertStreakDay`, `StreakReminderCandidates` (both reads
   also return `first_refused`, the earliest refused day after the latest streak day) → `make
   sqlc` (generated `ledgerdb` and every package's `models.go`).
