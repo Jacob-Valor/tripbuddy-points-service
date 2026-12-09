@@ -9,7 +9,7 @@ product owner accepts intent, spec and plan together with the code in this PR.
   staff decision) and `review_media` (user, file hash, review).
 - `db/migrations/00052_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
   queued_at)`, the monitor's only way to the queue.
-- `db/migrations/00040_review_queue_written_at.sql` (new): `v_review_queue` gains `written_at`
+- `db/migrations/00060_review_queue_written_at.sql` (new): `v_review_queue` gains `written_at`
   (`CREATE OR REPLACE VIEW`, grant kept) for `review_spotcheck_late`.
 - `db/roles.sql`: `points_app` SELECT, INSERT, UPDATE `reviews`; SELECT, INSERT `review_media`;
   SELECT `v_review_queue`. `points_admin` SELECT, UPDATE `reviews`; SELECT `user_status`,
@@ -89,9 +89,9 @@ product owner accepts intent, spec and plan together with the code in this PR.
   none meets Spec §4.4 "no duplicate found"; the path would be dead code (spec req. 11). Assumed, to
   confirm (product owner).
 - **5-day deadline.** New P2 `review_spotcheck_late` on `written_at` + 5 days; needs
-  `v_review_queue.written_at`, added in migration 00040 (the intent named only 00031 and 00032; first
-  00039, renumbered in the merge chain because account lifecycle took 00036 and the voucher views
-  and vendor payable moved to 00037-00039 below this branch).
+  `v_review_queue.written_at`, added in migration 00060 (the intent named only 00051 and 00052; it
+  follows account lifecycle 00054-00056, the voucher views 00057 and vendor payable 00058-00059
+  below this branch).
 - **Dashboard.** The Reviews table leads with the due time and an "Overdue" mark, the sheet shows
   the due time and its rule (`rev.dueAt`, `rev.overdue`, `rev.dueRule.*`, English and Lao). The
   route was already lazy (`index.tsx` + `index.lazy.tsx`); the new code stays in its chunk (first

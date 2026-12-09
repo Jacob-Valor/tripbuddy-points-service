@@ -438,7 +438,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. The review queue (intent 0039), earliest due first (due_at, then review_id): flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked. */
+        /** @description Needs `bp.read` in the token's bp claim. The review queue (intent 0050), earliest due first (due_at, then review_id): flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked. */
         get: operations["listReviews"];
         put?: never;
         post?: never;

@@ -492,9 +492,10 @@ type VPointsGivenMonthly struct {
 }
 
 type VReviewQueue struct {
-	ReviewID string
-	Kind     string
-	QueuedAt pgtype.Timestamptz
+	ReviewID  string
+	Kind      string
+	QueuedAt  pgtype.Timestamptz
+	WrittenAt pgtype.Timestamptz
 }
 
 type VSponsorStatementMonthly struct {

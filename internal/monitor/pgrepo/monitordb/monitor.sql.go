@@ -371,8 +371,8 @@ type MonitorEarnBetweenParams struct {
 }
 
 // The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
-// v_review_queue in 00032, written_at since 00040, v_voucher_issues and v_voucher_redemptions in
-// 00037), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+// v_review_queue in 00052, written_at since 00060, v_voucher_issues and v_voucher_redemptions in
+// 00057), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
 	row := q.db.QueryRow(ctx, monitorEarnBetween, arg.FromAt, arg.ToAt)
@@ -444,7 +444,7 @@ type MonitorReviewQueueRow struct {
 	SpotCheckLate            int32
 }
 
-// The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0039);
+// The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0050);
 // the oldest flagged item and how many were queued before escalate_before (review_escalated); the
 // oldest-written spot-check item and how many were written before spot_check_late_before
 // (review_spotcheck_late).

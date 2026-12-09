@@ -126,7 +126,7 @@ var Default = Settings{
 	AdminDayHighPoints: 3000,
 	AdminLookbackDays:  7,
 	ReviewQueueMaxAge:  36 * time.Hour,
-	// The review queue's due times (intent 0039), one definition with the staff list's overdue.
+	// The review queue's due times (intent 0050), one definition with the staff list's overdue.
 	ReviewEscalateAfter:      earn.DefaultReview.FlaggedDueAfter,
 	ReviewSpotCheckLateAfter: earn.DefaultReview.SpotCheckDueAfter,
 	ExternalStaleAfter:       30 * time.Minute,

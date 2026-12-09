@@ -1,4 +1,4 @@
--- The review queue view gains written_at (intent 0039; Spec §4.4): a spot-check item is due [5] days
+-- The review queue view gains written_at (intent 0050; Spec §4.4): a spot-check item is due [5] days
 -- after the review was written, so the monitor's review_spotcheck_late needs the writing time, not
 -- only when the item was queued. Columns are only added at the end, so the monitor's grant stays.
 
