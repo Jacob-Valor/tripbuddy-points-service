@@ -156,7 +156,7 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | `cmd/deletion`: dry run writes nothing; applied run forfeits only accounts past the grace (locked points included), funder shadow emptied, reconcile clean, re-run writes nothing; a cancel or newer request under the lock skips | `TestDeletion` (`cmd/deletion`), `TestDeletionForfeitsAfterGrace`, `TestDeletionRecheckUnderLock`, `TestDeletionCapAndRefusal` |
 | Test group: new users assigned once by bucket, test users `test_group`, existing users never assigned, sizes counted, run end releases at once, second start/end conflict | `TestHTTPTestGroup` (integration), `TestTestGroupAssignsNewUsersOnce`, `TestTestGroupEndAndNewRun`, `TestTestGroupSplitDropsWhenFull`, `TestTestGroupsChange` |
 | Staff `/test-group`: read needs `bp.report`, change `bp.kill_switch`, start needs step-up | `TestTestGroupRoutes` (`internal/server/staff`) |
-| Table CHECKs and append-only triggers of 00054/00055; Go vocab matches the CHECKs | `TestLifecycleTableChecks` (integration), `TestTestGroupVocabularyMatchesTheMigration`, campaign outcomes test (`db`) |
+| Table CHECKs and append-only triggers of 00057/00058; Go vocab matches the CHECKs | `TestLifecycleTableChecks` (integration), `TestTestGroupVocabularyMatchesTheMigration`, campaign outcomes test (`db`) |
 
 ## Kill switches (intent 0002)
 
