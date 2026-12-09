@@ -441,8 +441,9 @@ build time and renumbers on rebase. Run `make check` after every rebase.
     - `ledger/pgrepo`: `migration` (it exists) and `to_points`.
   - **The `creators` row lock** lives in `creator/pgrepo` (`EnsureCreator`, `LockCreator`).
     `creatorcash/pgrepo` calls `LockCreator`; an adapter may call another adapter. 0042 never
-    inserts a missing `creators` row. Only 0041's handler and 0045's approval do
-    (`EnsureCreator`).
+    inserts a missing `creators` row. Only three callers use `EnsureCreator`: 0041's handler,
+    0045's approval and 0046's return. An old creator-points holder usually has no row, and their
+    cash must not be forfeited.
   - `cmd/creatorclose` and `cmd/api` do the wiring only. `internal/platform/config` gets
     `LoadCreatorClose` and the shared rate settings.
 - **Ops.** `ops/creator-close.md` covers the schedule, the budget input, the exit codes and the
