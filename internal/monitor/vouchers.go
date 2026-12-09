@@ -52,7 +52,7 @@ var DefaultVoucher = VoucherSettings{
 }
 
 // VoucherMetrics are the voucher counts the rules read (views v_voucher_redemptions and
-// v_voucher_issues, migration 00036). The history maps hold only vendors of the matching current map.
+// v_voucher_issues, migration 00037). The history maps hold only vendors of the matching current map.
 type VoucherMetrics struct {
 	VendorSpikeCount   map[string]int64 // vendor → redemptions in the current spike window
 	VendorSpikeHistory map[string]int64 // vendor → redemptions in the spike history window

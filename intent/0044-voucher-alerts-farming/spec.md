@@ -40,7 +40,7 @@ Status: draft. Skills applied: write-intent, ledger-money-rules.
     links, and the D.8 thresholds the server used.
 
 ## Design
-- Migration `00036_voucher_monitor_views.sql`: views `v_voucher_issues` (`voucher_id`, `user_id`,
+- Migration `00037_voucher_monitor_views.sql`: views `v_voucher_issues` (`voucher_id`, `user_id`,
   `vendor_id`, `funded_by`, `issued_at`; every voucher) and `v_voucher_redemptions` (`voucher_id`,
   `user_id`, `vendor_id`, `received_at`; `status = 'redeemed'`); partial index
   `point_entries (phone_id) WHERE phone_id IS NOT NULL` for the linked-accounts lookup (the device
@@ -49,7 +49,7 @@ Status: draft. Skills applied: write-intent, ledger-money-rules.
 - `db/queries/monitor.sql`: `MonitorVendorRedemptions` (per vendor in a window),
   `MonitorVendorRedemptionsFor` (same, given vendors: the history), `MonitorVoucherUserDays` (Lao
   day via `AT TIME ZONE 'Asia/Vientiane'`, `HAVING count > max`). `TestQueriesUseViewsOnly` already
-  allows any `v_*` view: no test change, the header comment names 00036.
+  allows any `v_*` view: no test change, the header comment names 00037.
 - `internal/monitor/vouchers.go`: `VoucherSettings` (embedded in `Settings`), `DefaultVoucher`,
   `VoucherMetrics` (embedded in `Metrics`), windows, `evaluateVouchers` called from `Evaluate`;
   three `Rules` entries. Comparisons in integers (`count × hours > factor × history`).

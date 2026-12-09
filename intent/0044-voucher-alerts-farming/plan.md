@@ -2,10 +2,10 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/migrations/00036_voucher_monitor_views.sql` (views `v_voucher_issues`, `v_voucher_redemptions`;
+- `db/migrations/00037_voucher_monitor_views.sql` (views `v_voucher_issues`, `v_voucher_redemptions`;
   index `point_entries_phone_idx`), `db/roles.sql` (`SELECT` on both views for `points_app`).
 - `db/queries/monitor.sql` (`MonitorVendorRedemptions`, `MonitorVendorRedemptionsFor`,
-  `MonitorVoucherUserDays`; header names 00036), `db/queries/report.sql` (`FarmingPairs`,
+  `MonitorVoucherUserDays`; header names 00037), `db/queries/report.sql` (`FarmingPairs`,
   `FarmingLinkedAccounts`); `make sqlc` regenerates `monitordb`, `reportdb` and adds the two views'
   models to every sqlc package (shared schema).
 - `internal/monitor/vouchers.go` (new: `VoucherSettings`, `DefaultVoucher`, `VoucherMetrics`,
@@ -73,3 +73,8 @@ Status: built. Accepted by: <name>, <date>.
 - `web/`: `bun install --frozen-lockfile && bun run typecheck && bun run lint && bun test && bun run
   types-diff`, `bun run budget`. `e2e/farming.spec.ts` runs in CI against the compose stack (not run
   locally).
+
+## What the code does differently (chain integration, 2026-12-09)
+- The views migration is `00037_voucher_monitor_views.sql`, not 00036: account lifecycle (merged
+  before this branch) took 00036 for the review and streak outcome CHECKs, and goose applies
+  versions in order only. Same SQL, renamed; references updated.
