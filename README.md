@@ -211,7 +211,8 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | `PUT /internal/v1/kill-switches/{key}` | HMAC with `ADMIN_SECRET` | body `{off, reason (≥ 5 chars), actor_id}`; upserts the switch + audit row; returns the row |
 | `POST /internal/v1/alerts` | HMAC with `ADMIN_SECRET` | backend reports an alert (`dead_letter`) for `cmd/monitor` to deliver; body `{rule, state, subject?, summary}`, docs/events.md §9 |
 
-Responses use the tripbuddy-backend envelope; clients branch on `error.code`:
+Responses use the tripbuddy-backend envelope (its `timestamp` and `meta.timestamp` are UTC, RFC 3339
+with `Z`); clients branch on `error.code`:
 
 | Code | Status | When |
 |---|---|---|
