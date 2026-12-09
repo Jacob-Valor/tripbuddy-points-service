@@ -110,9 +110,9 @@ func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
 	}
 }
 
-// Review statuses, outcomes and flags (00051, intent 0050) are the Go ones.
+// Review statuses, outcomes and flags (00052, intent 0050) are the Go ones.
 func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00051_reviews.sql")
+	sql := migration(t, "00052_reviews.sql")
 	sameSet(t, "reviews.status", ledger.ReviewStatuses, sqlList(t, sql, "status"))
 	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, sql, "outcome"))
 	m := regexp.MustCompile(`flags <@ ARRAY\[([^\]]*)\]`).FindStringSubmatch(sql)
@@ -155,8 +155,8 @@ func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 }
 
 func TestKillSwitchKeyGrammarMatchesTheCheck(t *testing.T) {
-	// 00062 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
-	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00062_voucher_issue_switch.sql"))
+	// 00051 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
+	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00051_voucher_issue_switch.sql"))
 	if m == nil {
 		t.Fatal("no key ~ '...' in the migration")
 	}
