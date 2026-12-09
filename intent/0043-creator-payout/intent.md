@@ -87,8 +87,9 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
   write; integer LAK only; Lao dates for "the 20th" and "the 25th".
 - New tables and new CHECKs come in a new migration. Migration 00014 is never edited.
 - Two people for every batch, regardless of size (Spec:308, Spec:451).
-- Lock order shared by intents 0041-0046: the `creators` row (intent 0041) first; the builder
-  locks several in `user_id` order. One 0b launch day for all: 0041's `CREATOR_LAUNCH_DAY`.
+- Lock order shared by intents 0041-0046 (0041 req. 6): the `creators` row first, except 0042's
+  month advisory lock, which comes before it; the builder locks several in `user_id` order. One 0b launch day for all: 0041's
+  `CREATOR_LAUNCH_DAY`.
 - Build order: 0041 → 0042 → 0045 → 0043 → 0044 → 0046; each takes the next free migration number
   and renumbers on rebase.
 - Legal: creator cash e-money status, KYC and tax (RM:467, Dec:59). The 0b launch go / no-go item
