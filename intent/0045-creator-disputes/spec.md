@@ -65,7 +65,9 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
        otherwise the end of the 25th of the next month (the next regular batch).
      - `pay_by` is a target. 0043's rules still decide whether the creator gets a line (minimum,
        holds, `payout_ready`); the [100,000 LAK] minimum is waived only for a creator who already
-       has a `payout` row in a batch for M (0043 req. 3.6(c)).
+       has a `payout` row in a batch for M (0043 req. 3.6(c)). Under the owner's decision of
+       2026-12-09 on 0041 open question 3 (payout-only gate), a correction is owed from its
+       approval whatever the identity check says; 0043 holds the cash until `payout_ready`.
 4. `POST /api/v1/admin/creator-disputes/{id}/answered` (`bp.adjust` **[proposal]**) records the
    first answer: `answered_by` = caller, `answered_at` = now. Calling it again returns the dispute
    unchanged. 409 `DISPUTE_CLOSED` when the dispute is not `open`.
