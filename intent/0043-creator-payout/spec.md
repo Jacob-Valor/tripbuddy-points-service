@@ -179,9 +179,10 @@ the schema before its own migration.
     - **Confirmed record of a transfer already made**: the same route with `{"bank_reference",
       "confirm_reason"}` (reason ≥ 5 characters). It needs `bp.approve` as well as `bp.payout`,
       and step-up. It records a `failed` line whose transfer landed after all, a line `cancelled`
-      with cause `hold` or `bank_changed` that has an `export_id`, or an `open` line of a held or banned creator. **It is never refused for a
-      hold or a ban** **[proposal: the ledger must show money that left the bank; a hold only stops
-      new exports; the hold stays open]**. Audit `payout_line.paid_confirmed`.
+      with cause `hold` or `bank_changed` that has an `export_id`, or an `open` line of a held or
+      banned creator. **It is never refused for a hold or a ban** **[proposal: the ledger must show
+      money that left the bank; a hold only stops new exports; the hold stays open]**. Audit
+      `payout_line.paid_confirmed`.
     - Both records:
       - The line has an `export_id` from a `matched` export; else 409 `EXPORT_REQUIRED`
         **[proposal: money leaves only from a file the check has seen]**.
@@ -398,8 +399,8 @@ the schema before its own migration.
      by a hold and lines already paid.
   4. **Record transfer**: per line, a bank reference and **Paid**, or **Failed** with a reason;
      **Confirm transfer already made** (approver, step-up, reason) on a failed line, a line
-     cancelled by a hold or a bank change after export, or a held creator's line. Progress shows paid, failed, cancelled and
-     open counts.
+     cancelled by a hold or a bank change after export, or a held creator's line. Progress shows
+     paid, failed, cancelled and open counts.
   5. **Held list**: open holds by kind, ban end time, "review due" from `review_due_at`. **Place
      fraud hold** and **Release** (outcome `released`, or `cancelled` with the 0045 request). A
      second section, **Waiting for the identity check**, lists creators left out as
