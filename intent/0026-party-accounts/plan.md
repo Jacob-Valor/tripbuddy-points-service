@@ -103,3 +103,7 @@ Departures while building:
   0039, earlier in the merge order). `goto.test.ts` checks every page has its own letter.
 - `TestExpiryAndLookupsOnPostgres` starts with `testpg.DSN(t)` like the other tests of
   `internal/payable/pgrepo`, so `make test-short` skips it instead of panicking without Docker.
+- First-screen budget: on top of reviews, user status and voucher alerts the first screen reached
+  150.1 KB gzip, over 150. The wallet screens' 100 `wallet.*` texts moved from the main
+  dictionaries to `web/src/features/wallets/locales` (`useWalletI18n`, loaded with the wallet route
+  chunks, as user status does), bringing it to 147.5 KB and leaving room for the later branches.

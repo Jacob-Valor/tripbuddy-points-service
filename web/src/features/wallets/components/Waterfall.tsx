@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { useI18n } from "../../../lib/i18n";
 import { formatPoints, signedPoints as signed } from "../../../lib/money";
 import { BUCKET_TYPES, type Bucket } from "../activity";
+import { useWalletI18n as useI18n } from "../i18n";
 import type { Waterfall as Steps } from "../statement";
 
 const BUCKETS = Object.keys(BUCKET_TYPES) as Bucket[];

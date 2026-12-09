@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Lak, Points } from "../../../components/MoneyCell";
 import { cn } from "../../../lib/cn";
 import { DAY_MS, formatDay, formatTimeVientiane, laoDay } from "../../../lib/dates";
-import { useI18n } from "../../../lib/i18n";
 import { formatPoints, signedPoints as signed } from "../../../lib/money";
 import type { Settings } from "../../auth/me";
 import type { Bucket } from "../activity";
+import { useWalletI18n as useI18n } from "../i18n";
 import type { Waterfall as Steps, Unlocks } from "../statement";
 import { Waterfall } from "./Waterfall";
 

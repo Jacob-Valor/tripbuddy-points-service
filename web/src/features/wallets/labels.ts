@@ -1,6 +1,6 @@
 import { entryCategoryValues } from "../../lib/api/generated/admin";
-import type { Translate } from "../../lib/i18n";
 import type { EntryCategory, EntryType } from "./api";
+import type { WalletTranslate as Translate } from "./i18n";
 
 // Staff-facing words for ledger types and categories (the contract's enums), so no engine string
 // ("earn · play") reaches the page, in English or Lao. Both lists come from the generated types, so

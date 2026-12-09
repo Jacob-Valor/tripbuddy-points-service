@@ -4,11 +4,11 @@ import { Card, CardTitle } from "../../../components/ui/card";
 import { Pill } from "../../../components/ui/pill";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { formatVientiane } from "../../../lib/dates";
-import { useI18n } from "../../../lib/i18n";
 import { formatPoints } from "../../../lib/money";
 import { useAdjustments } from "../../adjustments/api";
 import { StatusBadge } from "../../adjustments/components/StatusBadge";
 import type { Settings } from "../../auth/me";
+import { useWalletI18n as useI18n } from "../i18n";
 import { sourceLabel } from "../labels";
 import type { Sources } from "../statement";
 
