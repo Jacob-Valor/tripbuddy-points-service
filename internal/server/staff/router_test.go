@@ -478,3 +478,21 @@ func TestKillSwitchBodyRejects(t *testing.T) {
 		}
 	}
 }
+
+// Router misses on the staff API stay in the envelope too: an unknown path is 404 NOT_FOUND and a
+// known path with the wrong method is 405 METHOD_NOT_ALLOWED.
+func TestRouterMissesAreEnveloped(t *testing.T) {
+	h := newRouter(&fake{})
+	for _, c := range []struct {
+		method, path string
+		status       int
+		code         string
+	}{
+		{http.MethodGet, "/nope", http.StatusNotFound, "NOT_FOUND"},
+		{http.MethodDelete, "/healthz", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED"},
+	} {
+		if status, env := call(t, h, c.method, c.path, "", ""); status != c.status || errCode(env) != c.code {
+			t.Errorf("%s %s = %d %s, want %d %s", c.method, c.path, status, errCode(env), c.status, c.code)
+		}
+	}
+}

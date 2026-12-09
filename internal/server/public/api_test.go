@@ -402,6 +402,13 @@ func TestNotFoundIsEnveloped(t *testing.T) {
 	assertError(t, res, body, http.StatusNotFound, "NOT_FOUND")
 }
 
+// A known path with the wrong method is a 405 in the same envelope, so clients still branch on
+// error.code rather than on chi's plain-text default.
+func TestMethodNotAllowedIsEnveloped(t *testing.T) {
+	res, body := serve(newServer(&fakeLedger{}), httptest.NewRequest(http.MethodDelete, "/healthz", nil))
+	assertError(t, res, body, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
+}
+
 // The same mapping holds on the event write path and on the app's wallet read.
 func TestLedgerErrorMapping(t *testing.T) {
 	busy := apperr.NewBusy(errors.New("lock timeout"))
