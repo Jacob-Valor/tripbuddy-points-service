@@ -13,6 +13,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	adjustpg "github.com/paperplanehq/tripbuddy-points-service/internal/adjust/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creator"
+	creatorpg "github.com/paperplanehq/tripbuddy-points-service/internal/creator/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	issuepg "github.com/paperplanehq/tripbuddy-points-service/internal/issue/pgrepo"
@@ -77,6 +79,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Alerts:       monitorpg.New(pool),
 		Reports:      reportpg.New(pool),
 		Statements:   report.NewStatements(reportpg.New(pool), nil),
+		Creators:     creator.NewStaff(creatorpg.New(pool), earn.Lao, nil),
 		Limits:       limits,
 		Ping:         pool.Ping,
 		Log:          log,

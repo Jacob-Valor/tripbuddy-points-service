@@ -16,12 +16,14 @@ import (
 	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/pgnonces"
+	creatorpg "github.com/paperplanehq/tripbuddy-points-service/internal/creator/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
@@ -44,10 +46,15 @@ const (
 // switches is the kill switch repo the ledger reads, as cmd/api wires it.
 func switches(p *pgxpool.Pool) *killswitchpg.Repo { return killswitchpg.New(p) }
 
+// e2eLaunchDay is CREATOR_LAUNCH_DAY in these tests: before every test's Founding window.
+var e2eLaunchDay = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+
+// router is cmd/api's router: creator events reach internal/creator through the ledger's port.
 func router(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
+	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, e2eLaunchDay, earn.Lao) }
 	return public.NewRouter(public.Deps{
-		Ledger:       ledger.NewService(pgrepo.New(p), ks, earn.Default, nil),
+		Ledger:       ledger.NewService(pgrepo.New(p).WithCreators(creators), ks, earn.Default, nil),
 		KillSwitches: killswitch.NewService(ks, nil),
 		Ping:         p.Ping,
 		Log:          slog.New(slog.DiscardHandler),

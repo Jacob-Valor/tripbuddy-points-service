@@ -21,6 +21,9 @@ const (
 	EventUserBanned         = "user.banned"
 	EventUserUnbanned       = "user.unbanned"
 	EventUserEarningChanged = "user.earning_changed"
+	// EventCreatorEligibilityChanged is identity's creator snapshot (intent 0041), stored by
+	// internal/creator through the CreatorEvents port.
+	EventCreatorEligibilityChanged = "creator.eligibility_changed"
 
 	// Outcomes of user.banned / user.unbanned / user.earning_changed: applied, or ignored because
 	// the stored version is equal or newer (T37).
@@ -108,12 +111,13 @@ type applyFn func(ctx context.Context, tx Tx) (EventResult, error)
 // eventTypes validates each handled type's data and returns how to apply it. Any other type is
 // UNKNOWN_EVENT_TYPE.
 var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (applyFn, error){
-	EventPostCreated:        (*Service).preparePost,
-	EventPostDeleted:        (*Service).preparePostDeleted,
-	EventUserBanned:         (*Service).prepareUserStatus,
-	EventUserUnbanned:       (*Service).prepareUserStatus,
-	EventUserEarningChanged: (*Service).prepareEarnEligibility,
-	EventCampaignActivity:   (*Service).prepareCampaign,
+	EventPostCreated:               (*Service).preparePost,
+	EventPostDeleted:               (*Service).preparePostDeleted,
+	EventUserBanned:                (*Service).prepareUserStatus,
+	EventUserUnbanned:              (*Service).prepareUserStatus,
+	EventUserEarningChanged:        (*Service).prepareEarnEligibility,
+	EventCampaignActivity:          (*Service).prepareCampaign,
+	EventCreatorEligibilityChanged: (*Service).prepareCreatorEligibility,
 }
 
 // HandleEvent applies one inbound event in a single transaction. raw is stored for audit.
@@ -259,6 +263,23 @@ func (s *Service) applyEarnEligibility(ctx context.Context, tx Tx, ev Event, e E
 		res.Outcome = OutcomeStaleVersion
 	}
 	return res, s.complete(ctx, tx, res)
+}
+
+// prepareCreatorEligibility hands the data to the creator port inside the event transaction, after
+// the inbound_events row: the port validates it (an invalid payload rolls the transaction back, 422)
+// and stores the snapshot under its version guard. No entry is written, so the pull feed shows nothing.
+func (s *Service) prepareCreatorEligibility(_ context.Context, ev Event) (applyFn, error) {
+	return func(ctx context.Context, tx Tx) (EventResult, error) {
+		res := EventResult{EventID: ev.EventID, Type: ev.Type, Outcome: OutcomeApplied}
+		applied, err := tx.Creators().ApplyEligibility(ctx, ev.EventID, ev.OccurredAt.UTC(), s.now().UTC(), ev.Data)
+		if err != nil {
+			return res, err
+		}
+		if !applied {
+			res.Outcome = OutcomeStaleVersion
+		}
+		return res, s.complete(ctx, tx, res)
+	}, nil
 }
 
 // payloadHash is the SHA-256 of the body's canonical JSON (keys sorted, no insignificant whitespace,

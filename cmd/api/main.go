@@ -8,10 +8,12 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/pgnonces"
+	creatorpg "github.com/paperplanehq/tripbuddy-points-service/internal/creator/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
@@ -53,7 +55,10 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 
 	repo := killswitchpg.New(pool)
 	switches := killswitch.NewService(repo, nil)
-	svc := ledger.NewService(ledgerpg.New(pool), repo, earn.Default, nil)
+	// creator.eligibility_changed reaches internal/creator through the ledger's port, inside the
+	// event transaction (intent 0041).
+	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, cfg.CreatorLaunchDay, earn.Lao) }
+	svc := ledger.NewService(ledgerpg.New(pool).WithCreators(creators), repo, earn.Default, nil)
 	// Reported alerts land in monitor_alerts (points_app may write it); cmd/monitor delivers them.
 	alerts := monitor.Ingest{Store: monitorpg.New(pool), Now: time.Now}
 	handler := public.NewRouter(public.Deps{

@@ -357,7 +357,7 @@
             "Signed": []
           }
         ],
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed and campaign.activity_completed in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, user.banned, user.unbanned and user.earning_changed campaign.activity_completed and creator.eligibility_changed in contracts/events/",
         "parameters": [
           {
             "name": "X-Event-Id",
@@ -409,6 +409,9 @@
                   },
                   {
                     "$ref": "../events/campaign.activity_completed.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../events/creator.eligibility_changed.v1.schema.json"
                   }
                 ]
               }

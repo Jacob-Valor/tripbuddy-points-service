@@ -1,0 +1,23 @@
+{
+  "expect": "accepted",
+  "event": {
+    "event_id": "5d2f7a10-3c4b-4e8f-9a61-2b7c9d0e4f18",
+    "type": "creator.eligibility_changed",
+    "occurred_at": "2026-12-31T17:20:00Z",
+    "data": {
+      "user_id": "u_42",
+      "version": 15,
+      "payout_ready": true,
+      "founding_from": null,
+      "founding_until": null,
+      "target": {
+        "month": "2026-12",
+        "met": true,
+        "followers": 240,
+        "followers_target": 100,
+        "views_30d": 3150,
+        "views_target": 1500
+      }
+    }
+  }
+}

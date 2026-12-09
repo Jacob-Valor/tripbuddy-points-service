@@ -21,6 +21,7 @@ func setValid(t *testing.T) {
 	t.Setenv("EVENTS_SECRET", eventsSecret)
 	t.Setenv("ADMIN_SECRET", adminSecret)
 	t.Setenv("JWT_ISSUER", "https://identity.tripbuddy.la")
+	t.Setenv("CREATOR_LAUNCH_DAY", "2026-12-17")
 	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL", "JWKS_STALE_IF_ERROR"} {
 		t.Setenv(k, "")
 	}
@@ -32,7 +33,8 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Port != 8080 || c.LogLevel != slog.LevelInfo || c.ShutdownTimeout != 10*time.Second || c.DBMaxConns != 10 {
+	if c.Port != 8080 || c.LogLevel != slog.LevelInfo || c.ShutdownTimeout != 10*time.Second || c.DBMaxConns != 10 ||
+		!c.CreatorLaunchDay.Equal(time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("defaults = %+v", c)
 	}
 }
@@ -71,6 +73,8 @@ func TestLoadRejects(t *testing.T) {
 		{"admin same as events", "ADMIN_SECRET", eventsSecret, "ADMIN_SECRET must differ"},
 		{"zero max conns", "DB_MAX_CONNS", "0", "DB_MAX_CONNS"},
 		{"bad log level", "LOG_LEVEL", "loud", "LogLevel"},
+		{"missing launch day", "CREATOR_LAUNCH_DAY", "", "CREATOR_LAUNCH_DAY is required"},
+		{"bad launch day", "CREATOR_LAUNCH_DAY", "2026-12-32", "must be a YYYY-MM-DD date"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

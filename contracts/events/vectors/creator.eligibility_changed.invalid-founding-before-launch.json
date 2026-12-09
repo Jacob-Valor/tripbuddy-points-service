@@ -1,0 +1,16 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "5d2f7a10-3c4b-4e8f-9a61-2b7c9d0e4f18",
+    "type": "creator.eligibility_changed",
+    "occurred_at": "2026-12-31T17:20:00Z",
+    "data": {
+      "user_id": "u_42",
+      "version": 3,
+      "payout_ready": false,
+      "founding_from": "2026-12-16",
+      "founding_until": "2027-12-15",
+      "target": null
+    }
+  }
+}

@@ -60,10 +60,10 @@ func isPgx(path string) bool {
 // owns them. A module's routes are its handler subpackage; internal/server only mounts them.
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
-		"internal/report", "internal/issue"}
+		"internal/report", "internal/issue", "internal/creator"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgrepo", "internal/platform/pgutil",
 		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgrepo", "internal/monitor/notify",
-		"internal/auth/pgnonces", "internal/issue/pgrepo"}
+		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo"}
 )
 
 func isAdapter(path string) bool {
@@ -144,6 +144,30 @@ var forbidden = []struct {
 	{"internal/adjust", "internal/monitor", "adjustments are their own area", ""},
 	{"internal/adjust", "internal/killswitch", "adjustments are their own area", ""},
 	{"internal/adjust", "internal/report", "adjustments are their own area", ""},
+	// Creator eligibility (intent 0041) imports no module; creator events reach it through the
+	// ledger's CreatorEvents port, wired in cmd/api. Later intents add their edges here (0042-0046).
+	{"internal/creator", "internal/earn", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/ledger", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/killswitch", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/monitor", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/adjust", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/audit", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/report", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/issue", "creator eligibility is pure and imports no module", ""},
+	{"internal/creator", "internal/server", "creator eligibility is pure and imports no module", ""},
+	{"internal/earn", "internal/creator", "earn rules are pure", ""},
+	{"internal/ledger", "internal/creator", "creator events reach the creator module through the ledger's port", ""},
+	{"internal/killswitch", "internal/creator", "kill switches are their own area", ""},
+	{"internal/monitor", "internal/creator", "the monitor is its own area", ""},
+	{"internal/adjust", "internal/creator", "adjustments reach creators from intent 0045", ""},
+	{"internal/audit", "internal/creator", "the audit log records, it knows no area", ""},
+	{"internal/report", "internal/creator", "the report is its own area", ""},
+	{"internal/issue", "internal/creator", "the issue log is its own area", ""},
+	{"internal/platform", "internal/creator", "platform code knows no module", ""},
+	{"internal/auth", "internal/creator", "token code knows no module", ""},
+	{"internal/clients", "internal/creator", "a client wraps one outside system", ""},
+	{"internal/dashboard", "internal/creator", "the dashboard server only serves files", ""},
+	{"internal/server/public", "internal/creator", "the public API reaches creators only through the ledger port", ""},
 	// A module never mounts its own routes: internal/server does.
 	{"internal/earn", "internal/server", "modules do not mount routes", ""},
 	{"internal/ledger", "internal/server", "modules do not mount routes", ""},

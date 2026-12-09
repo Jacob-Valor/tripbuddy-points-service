@@ -72,6 +72,21 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Bad `user_id` / `can_earn` / `reason` / `version` → 422; a failed write or read rolls back | `TestEarningEventRejects`, `TestEarningEventRepoFailureRollsBack` (`internal/ledger`) |
 | Schema and vectors match the payload and the real validation; the OpenAPI outcome enum lists every outcome | `TestEarningEventSchemaMatchesPayload`, `TestUserEventVectors`, `TestEventOutcomeEnumMatchesConstants` (`internal/ledger`) |
 
+## Creator eligibility (intent 0041)
+
+| Path / rule | Proven by |
+|---|---|
+| Signed `creator.eligibility_changed` as `points_app` → `applied`, amount 0, no entry or wallet; replay `duplicate: true`; reused `event_id` with another body → 422; stored version again → `stale_version` | `TestHTTPCreatorEligibility` (integration, `internal/ledger/pgrepo`) |
+| A late lower version is kept as history, answered `stale_version`, the state does not go back; `payout_ready_first_at` moves earlier, never later, never cleared | `TestHTTPCreatorEligibility` |
+| Each invalid payload (met disagrees, floor, one founding date, until before from, before `CREATOR_LAUNCH_DAY`, version 0, missing field, time window) → 422, no inbound event, no row, no history | `TestHTTPCreatorEligibilityRejects`, `TestValidateRejects` (`internal/creator`) |
+| Concurrent versions of one creator: every version in the history, the row ends on the highest | `TestConcurrentCreatorEventsKeepHighestVersion` |
+| `creator_eligibility` is append-only (UPDATE, DELETE, TRUNCATE refused by trigger) | `TestCreatorEligibilityAppendOnly` |
+| `points_admin` can add and lock a creators row but cannot make a creator payout-ready or write history; `points_app` inserts only `(user_id, updated_at)` | `TestCreatorRowGrants` |
+| `EligibleOn`: founding inside the window (both days), else a met target, else none; no snapshot → `not_creator`; `payout_ready` never gates; `Deadline` +6 months clamped | `TestEligibleOn`, `TestDeadline` (`internal/creator`) |
+| Schema vectors match the real validation | `TestEligibilityVectors` (`internal/creator`) |
+| Staff list: version ≥ 1 only, today from the snapshot in force, other fields from the highest version, `basis` filter is `EligibleOn`'s rule, `payout_ready` filter, bad values → 422; detail with history highest first, 404 for no creator | `TestStaffCreatorsList`, `TestStaffCreatorDetail`, `TestNoSnapshotInForce` (integration, `internal/creator/pgrepo`) |
+| `cmd/api` refuses to start without a valid `CREATOR_LAUNCH_DAY` | `TestLoadRejects` (`internal/platform/config`) |
+
 ## Post deleted take-back (intent 0032, Spec §3.1)
 
 | Path / rule | Proven by |

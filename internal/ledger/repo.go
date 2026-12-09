@@ -93,6 +93,17 @@ type Tx interface {
 	// EarnToTakeBack returns the entry booked under earnKey and whether it was already taken back
 	// (a take_back reversing it, or a write-off under takeBackKey); ok is false when none exists.
 	EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (e Earned, ok bool, err error)
+	// Creators is the creator module's event port bound to this transaction (intent 0041).
+	Creators() CreatorEvents
+}
+
+// CreatorEvents stores creator events in the event transaction; cmd/api wires internal/creator's
+// adapter (ledger/pgrepo calls the factory with its transaction), so the ledger imports no creator code.
+type CreatorEvents interface {
+	// ApplyEligibility validates the data of one creator.eligibility_changed (an invalid payload is
+	// an apperr.Invalid) and stores it; false means its version was already stored or is lower
+	// than the creator's current one (stale_version).
+	ApplyEligibility(ctx context.Context, eventID string, occurredAt, receivedAt time.Time, data []byte) (bool, error)
 }
 
 // Earned is an earn entry a take-back may reverse (post.deleted, intent 0032).
