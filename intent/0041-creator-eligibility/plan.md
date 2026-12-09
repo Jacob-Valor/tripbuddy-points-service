@@ -88,7 +88,8 @@ Status: built. Accepted by: <engineer>, <date>.
 
 ## Proof
 - Unit: `TestValidateAccepts`, `TestValidateRejects`, `TestEligibleOn`, `TestDeadline`,
-  `TestEligibilityVectors`, `TestStaffListFilterAndToday` (`internal/creator`); `TestLoadRejects`
+  `TestEligibilityVectors`, `TestStaffListFilterAndToday` (`internal/creator`); `TestCreatorEventGoesThroughPort`,
+  `TestCreatorEventPortFailureRollsBack`, `TestCreatorEventWindowCheckedBeforePort` (`internal/ledger`, fake port); `TestLoadRejects`
   (`internal/platform/config`); `TestRoutesMatchContract`, `TestEnumsMatchGo`,
   `TestListLimitMatchesContract` (`internal/server/staff`); `TestForbiddenEdges` (`internal`).
 - Integration (Postgres): `TestHTTPCreatorEligibility`, `TestHTTPCreatorEligibilityRejects`,
