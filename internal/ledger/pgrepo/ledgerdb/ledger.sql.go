@@ -1115,7 +1115,7 @@ const getVoucherByCode = `-- name: GetVoucherByCode :one
 SELECT id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at FROM vouchers WHERE code = $1
 `
 
-// Staff voucher reads (intent 0045): the dashboard's voucher lookup, rewards and staff lists.
+// Staff voucher reads (intent 0056): the dashboard's voucher lookup, rewards and staff lists.
 func (q *Queries) GetVoucherByCode(ctx context.Context, code string) (Voucher, error) {
 	row := q.db.QueryRow(ctx, getVoucherByCode, code)
 	var i Voucher

@@ -43,7 +43,7 @@ WHERE status IN ('pending', 'approved')
   AND (user_id = sqlc.arg(user_id) OR requested_by = sqlc.arg(requester))
   AND requested_at >= LEAST(sqlc.arg(user_since)::timestamptz, sqlc.arg(requester_since)::timestamptz);
 
--- Manual refusal refunds (intent 0045, migration 00045): same lifecycle as adjustments.
+-- Manual refusal refunds (intent 0056, migration 00061): same lifecycle as adjustments.
 
 -- name: InsertVoucherRefusal :one
 -- Nothing is inserted (no row) when the voucher already has a pending or approved request.

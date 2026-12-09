@@ -1639,7 +1639,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description A manual refusal refund request (intent 0045, Spec §4.3). user_id, vendor_id and cost_points are copied from the voucher when requested. */
+        /** @description A manual refusal refund request (intent 0056, Spec §4.3). user_id, vendor_id and cost_points are copied from the voucher when requested. */
         VoucherRefund: {
             /** Format: uuid */
             id: string;

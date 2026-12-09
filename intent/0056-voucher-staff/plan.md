@@ -2,7 +2,7 @@
 Status: draft. Accepted by: <tech lead>, <date>.
 
 ## Files that change
-- `db/migrations/00045_voucher_refusal_requests.sql`; `db/roles.sql` (points_admin grant).
+- `db/migrations/00061_voucher_refusal_requests.sql`; `db/roles.sql` (points_admin grant).
 - `db/queries/adjust.sql` (insert/lock/get/decide/expire/list refusals), `db/queries/ledger.sql`
   (voucher by code, scans of a voucher, reward snapshots page, vendor staff) + generated sqlc.
 - `internal/ledger/voucher_staff.go` (+ JSON tags on `RewardSnapshot`, `VendorStaff`),
@@ -53,5 +53,5 @@ Nothing.
   `/vendors/$vendorId`: vendor payables (intent 0026, earlier in the merge order) owns that path for
   the vendor's statement. Each page links to the other (`vch.statementLink`, `vendors.staffLink`);
   `VendorLink` in the voucher tables opens the staff page. e2e `vendor-staff.spec.ts` walks both links.
-- The "G then" letter for Vouchers is `h`: `v` opens Reviews (intent 0039) and `p` Vendor payables.
+- The "G then" letter for Vouchers is `h`: `v` opens Reviews (intent 0050) and `p` Vendor payables.
 - First-screen bundle on top of the earlier branches: 147.5 → 148.2 KB gzip of 150.

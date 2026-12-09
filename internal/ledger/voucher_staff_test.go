@@ -11,7 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
-// The staff side of vouchers (intent 0045) on the in-memory repo: the refusal refund that
+// The staff side of vouchers (intent 0056) on the in-memory repo: the refusal refund that
 // internal/adjust runs in its transaction, and the read-only VoucherDesk.
 
 // VoucherReads on memRepo.

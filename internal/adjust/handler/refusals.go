@@ -16,7 +16,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
-// Refusals is what the manual refusal refund routes need from adjust.Refusals (intent 0045).
+// Refusals is what the manual refusal refund routes need from adjust.Refusals (intent 0056).
 type Refusals interface {
 	Request(ctx context.Context, n adjust.NewRefusal) (adjust.Refusal, error)
 	Approve(ctx context.Context, id, approver string) (adjust.Refusal, error)

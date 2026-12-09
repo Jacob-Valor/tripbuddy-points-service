@@ -11,7 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
-// VoucherDesk is what the staff voucher reads need from ledger.VoucherDesk (intent 0045).
+// VoucherDesk is what the staff voucher reads need from ledger.VoucherDesk (intent 0056).
 type VoucherDesk interface {
 	ByID(ctx context.Context, id int64) (ledger.VoucherDetail, error)
 	ByCode(ctx context.Context, code string) (ledger.VoucherDetail, error)

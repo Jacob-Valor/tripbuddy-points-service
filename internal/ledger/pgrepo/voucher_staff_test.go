@@ -9,7 +9,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 )
 
-// TestVoucherDeskOnPostgres: the staff reads (intent 0045) find a voucher by id and by typed
+// TestVoucherDeskOnPostgres: the staff reads (intent 0056) find a voucher by id and by typed
 // code with its scans in order, and list a user's vouchers, a vendor's rewards and staff.
 func TestVoucherDeskOnPostgres(t *testing.T) {
 	requireDB(t)

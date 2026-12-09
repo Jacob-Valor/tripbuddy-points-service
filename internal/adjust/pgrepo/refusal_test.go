@@ -16,7 +16,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
 
-// Manual refusal refunds on Postgres (intent 0045), as points_admin: the voucher is issued by the
+// Manual refusal refunds on Postgres (intent 0056), as points_admin: the voucher is issued by the
 // app's path (schema owner pool), the refund is requested and approved through adjust.Refusals.
 
 // openVoucher gives a new user 600 spendable points and issues them one 500-point voucher.

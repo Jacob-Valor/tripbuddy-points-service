@@ -9,7 +9,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// Staff side of vouchers (intent 0045): the manual refusal refund that internal/adjust runs inside
+// Staff side of vouchers (intent 0056): the manual refusal refund that internal/adjust runs inside
 // its staff transaction (Spec §4.3, §6), and the dashboard's read-only lookups.
 
 // ReasonVoucherRefused is the refund's history reason when a vendor refused the voucher (Spec §2.2).

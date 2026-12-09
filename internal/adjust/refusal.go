@@ -10,7 +10,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// Manual refusal refunds (intent 0045, Spec §4.3, §6): a vendor refused an issued voucher; support
+// Manual refusal refunds (intent 0056, Spec §4.3, §6): a vendor refused an issued voucher; support
 // (bp.adjust) asks for the refund and a different admin (bp.approve) approves it. Approval marks the
 // voucher refused and writes its one refund entry in the same transaction as the request's decision
 // and audit row. The lifecycle is the adjustments' one: pending for RequestTTL, then expired by

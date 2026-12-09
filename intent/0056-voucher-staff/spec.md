@@ -45,7 +45,7 @@ it in review or names the change.
 - **Own table, not an `adjustment_requests` row** (tech lead + product owner): Spec §6/B.1 says each
   request is an `adjustment_requests` row, but that table has no `kind` (B.1 gap), its threshold
   sums would count refunds, its `entry_id` must be set when approved (a refund fully absorbed by a
-  write-off has none) and `v_admin_entries` / `unapproved_admin_change` read it. Migration 00045
+  write-off has none) and `v_admin_entries` / `unapproved_admin_change` read it. Migration 00061
   adds `voucher_refusal_requests` with the same lifecycle and CHECKs; it can fold into a `kind`
   column later.
 - **Permissions as adjustments** (product owner): request `bp.adjust`; approve and reject (also the
@@ -65,7 +65,7 @@ it in review or names the change.
   (`voucher_staff.go`: `Service.RefuseVoucher`, `RefusableVoucher`, `VoucherDesk`;
   `pgrepo/voucher_staff.go`: `WithVoucherTx`, read queries; `handler/staff_vouchers.go`). Routes
   mounted in `internal/server/staff`. No new import edge.
-- **Migration 00045** `voucher_refusal_requests`: CHECKs second person, withdrawn by requester,
+- **Migration 00061** `voucher_refusal_requests`: CHECKs second person, withdrawn by requester,
   expired by system, decided ⇔ decision fields, `refund_entry_id` only when approved; unique
   partial index on `voucher_id` where pending or approved. `db/roles.sql`: `points_admin` SELECT,
   INSERT, UPDATE (no DELETE).

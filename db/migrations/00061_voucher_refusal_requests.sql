@@ -1,4 +1,4 @@
--- Intent 0045. A vendor refused a voucher (Spec §4.3, 0a/1a): support asks for the refund here and
+-- Intent 0056. A vendor refused a voucher (Spec §4.3, 0a/1a): support asks for the refund here and
 -- a second admin approves it (Spec §6: every manual voucher refund, whatever its size). Approval
 -- sets the voucher to refused and writes its one refund entry (rule_key
 -- voucher:{id}:refund:{user}:1) in the same transaction. Same lifecycle as adjustment_requests
