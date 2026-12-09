@@ -96,7 +96,7 @@ func (s VoucherSettings) evaluateVouchers(now time.Time, m VoucherMetrics, add f
 	for _, v := range slices.Sorted(maps.Keys(m.VendorSpikeCount)) {
 		n, hist := m.VendorSpikeCount[v], m.VendorSpikeHistory[v]
 		if n >= s.VendorSpikeMin && n*hours > s.VendorSpikeFactor*hist {
-			avg := fmt.Sprintf("%d.%02d", hist*100/hours/100, hist*100/hours%100)
+			avg := average(hist, hours)
 			add(RuleVendorSpike, P1, v,
 				fmt.Sprintf("Vendor %s: %d redemptions in the last %s; its hourly average over the previous %d days was %s.",
 					v, n, s.VendorSpikeWindow, s.VendorSpikeHistoryDays, avg),
@@ -110,10 +110,11 @@ func (s VoucherSettings) evaluateVouchers(now time.Time, m VoucherMetrics, add f
 	for _, v := range slices.Sorted(maps.Keys(m.VendorToday)) {
 		n, hist := m.VendorToday[v], m.VendorDayHistory[v]
 		if n >= s.VendorDayMin && n*days > s.VendorDayFactor*hist {
+			avg := average(hist, days)
 			add(RuleVendorDayHigh, P2, v+":"+today,
-				fmt.Sprintf("Vendor %s: %d redemptions so far today (%s Lao); the previous %d days averaged %d a day.", v, n, today, days, hist/days),
-				fmt.Sprintf("One vendor had %d redemptions so far today (%s Lao); the previous %d days averaged %d a day (vendor id withheld; see monitor_alerts).",
-					n, today, days, hist/days))
+				fmt.Sprintf("Vendor %s: %d redemptions so far today (%s Lao); the previous %d days averaged %s a day.", v, n, today, days, avg),
+				fmt.Sprintf("One vendor had %d redemptions so far today (%s Lao); the previous %d days averaged %s a day (vendor id withheld; see monitor_alerts).",
+					n, today, days, avg))
 		}
 	}
 
@@ -129,4 +130,11 @@ func (s VoucherSettings) evaluateVouchers(now time.Time, m VoucherMetrics, add f
 				fmt.Sprintf("A user was issued %d vouchers on %s (Lao), above %d (user id withheld; see monitor_alerts).", d.Issued, day, s.VoucherUserDayMax))
 		}
 	}
+}
+
+// average is total / units with two decimals, cut not rounded (integers only: 14 over 168 hours is
+// 0.08, 20 over 30 days is 0.66), so a history below one a unit never reads as 0.
+func average(total, units int64) string {
+	c := total * 100 / units
+	return fmt.Sprintf("%d.%02d", c/100, c%100)
 }

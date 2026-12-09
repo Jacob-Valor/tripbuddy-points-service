@@ -20,7 +20,12 @@ func (m *memRepo) DeletionsDue(_ context.Context, before time.Time, afterUser st
 		w := m.wallets[d.UserID]
 		open, _ := m.OpenVouchersOfUser(context.Background(), d.UserID)
 		if d.Pending && d.RequestedAt.Before(before) && (w.Balance > 0 || len(open) > 0) && d.UserID > afterUser {
-			out = append(out, ledger.DeletionDue{UserID: d.UserID, RequestedAt: d.RequestedAt, Version: d.Version, Balance: w.Balance})
+			points := 0
+			for _, id := range open {
+				points += m.vs.vouchers[id].CostPoints
+			}
+			out = append(out, ledger.DeletionDue{UserID: d.UserID, RequestedAt: d.RequestedAt, Version: d.Version, Balance: w.Balance,
+				OpenVoucherPoints: points})
 		}
 	}
 	slices.SortFunc(out, func(a, b ledger.DeletionDue) int { return strings.Compare(a.UserID, b.UserID) })

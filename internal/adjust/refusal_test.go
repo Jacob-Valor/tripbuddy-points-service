@@ -209,21 +209,31 @@ func TestRefusalApproveOnceBySecondPerson(t *testing.T) {
 	if _, err := s.Request(ctx, adjust.NewRefusal{VoucherID: 7, Reason: "asked again", RequestedBy: "bob"}); code(err) != ledger.CodeRefundRequested {
 		t.Errorf("second request = %v", err)
 	}
-	if _, err := s.Approve(ctx, r.ID, "alice"); code(err) != "SAME_APPROVER" {
+	if _, err := s.Approve(ctx, r.ID, "alice", ""); code(err) != "SAME_APPROVER" {
 		t.Errorf("self approve = %v", err)
 	}
-	if _, err := s.Approve(ctx, r.ID, ""); code(err) != "VALIDATION_ERROR" {
+	if _, err := s.Approve(ctx, r.ID, "", ""); code(err) != "VALIDATION_ERROR" {
 		t.Errorf("no approver = %v", err)
 	}
+	// The voucher's owner (u1) never approves its refund, by subject or by app_sub.
+	if _, err := s.Approve(ctx, r.ID, "u1", ""); code(err) != "SELF_ADJUSTMENT" {
+		t.Errorf("owner approve = %v", err)
+	}
+	if _, err := s.Approve(ctx, r.ID, "dave", "u1"); code(err) != "SELF_ADJUSTMENT" {
+		t.Errorf("owner approve by app_sub = %v", err)
+	}
+	if d.refunds != 0 || d.vouchers[7].Status != ledger.VoucherIssued {
+		t.Fatal("a refused approval moved points")
+	}
 	now = at.Add(time.Hour)
-	got, err := s.Approve(ctx, r.ID, "bob")
+	got, err := s.Approve(ctx, r.ID, "bob", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Status != adjust.StatusApproved || got.DecidedBy != "bob" || got.RefundEntryID == nil || *got.RefundEntryID != 101 || !got.DecidedAt.Equal(now) {
 		t.Errorf("approved = %+v", got)
 	}
-	again, err := s.Approve(ctx, r.ID, "carol")
+	again, err := s.Approve(ctx, r.ID, "carol", "")
 	if err != nil || again.DecidedBy != "bob" || d.refunds != 1 {
 		t.Errorf("retry = %+v, %v, refunds %d", again, err, d.refunds)
 	}
@@ -243,7 +253,7 @@ func TestRefusalApproveOnceBySecondPerson(t *testing.T) {
 	if !slices.Equal(actions, []string{"voucher_refund.requested", "voucher_refund.approved"}) {
 		t.Errorf("audit = %v", actions)
 	}
-	if _, err := s.Approve(ctx, "nope", "bob"); code(err) != "NOT_FOUND" {
+	if _, err := s.Approve(ctx, "nope", "bob", ""); code(err) != "NOT_FOUND" {
 		t.Errorf("unknown = %v", err)
 	}
 }
@@ -260,7 +270,7 @@ func TestRefusalApproveVoucherClosedMeanwhile(t *testing.T) {
 	v := d.vouchers[7]
 	v.Status = ledger.VoucherExpired // the expiry job refunded it first
 	d.vouchers[7] = v
-	if _, err := s.Approve(ctx, r.ID, "bob"); code(err) != ledger.CodeVoucherClosed {
+	if _, err := s.Approve(ctx, r.ID, "bob", ""); code(err) != ledger.CodeVoucherClosed {
 		t.Errorf("approve = %v", err)
 	}
 	if got := d.reqs[r.ID]; got.Status != adjust.StatusPending || d.refunds != 0 || len(d.audits) != 1 {
@@ -299,7 +309,7 @@ func TestRefusalWithdrawRejectAndExpire(t *testing.T) {
 	}
 	c, _ := s.Request(ctx, adjust.NewRefusal{VoucherID: 9, Reason: "shop refused it", RequestedBy: "alice"})
 	now = at.Add(adjust.RequestTTL)
-	if _, err := s.Approve(ctx, b.ID, "bob"); code(err) != "ADJUSTMENT_EXPIRED" {
+	if _, err := s.Approve(ctx, b.ID, "bob", ""); code(err) != "ADJUSTMENT_EXPIRED" {
 		t.Errorf("approve at expiry = %v", err)
 	}
 	stored := d.reqs[b.ID]
@@ -364,12 +374,12 @@ func TestRefusalFailuresRollBack(t *testing.T) {
 			case "request":
 				_, err = s.Request(ctx, adjust.NewRefusal{VoucherID: 7, Reason: "shop refused it", RequestedBy: "alice"})
 			case "approve":
-				_, err = s.Approve(ctx, r.ID, "bob")
+				_, err = s.Approve(ctx, r.ID, "bob", "")
 			case "reject":
 				_, err = s.Reject(ctx, r.ID, "bob", "not refused")
 			case "expire":
 				now = at.Add(adjust.RequestTTL)
-				_, err = s.Approve(ctx, r.ID, "bob")
+				_, err = s.Approve(ctx, r.ID, "bob", "")
 			case "list":
 				_, err = s.List(ctx, adjust.RefusalFilter{})
 			case "get":

@@ -15,6 +15,7 @@ import (
 type refusalsFake struct {
 	req          *adjust.NewRefusal
 	approved, by string
+	appUser      string // the approver's app_sub as Approve received it
 	reason       string
 	listed       *adjust.RefusalFilter
 	err          error
@@ -28,8 +29,8 @@ func (f *refusalsFake) Request(_ context.Context, n adjust.NewRefusal) (adjust.R
 	return adjust.Refusal{ID: "rf-1", VoucherID: n.VoucherID, Status: adjust.StatusPending, RequestedBy: n.RequestedBy}, f.err
 }
 
-func (f *refusalsFake) Approve(_ context.Context, id, approver string) (adjust.Refusal, error) {
-	f.approved, f.by = id, approver
+func (f *refusalsFake) Approve(_ context.Context, id, approver, approverAppUser string) (adjust.Refusal, error) {
+	f.approved, f.by, f.appUser = id, approver, approverAppUser
 	return adjust.Refusal{ID: id, Status: adjust.StatusApproved}, f.err
 }
 
@@ -62,7 +63,8 @@ func (d *deskFake) ByID(_ context.Context, id int64) (ledger.VoucherDetail, erro
 	if id != 7 {
 		return ledger.VoucherDetail{}, apperr.New(apperr.NotFound, ledger.CodeVoucherNotFound, "no")
 	}
-	return ledger.VoucherDetail{Voucher: ledger.Voucher{ID: 7}, Scans: []ledger.StaffScan{}}, nil
+	return ledger.VoucherDetail{Voucher: ledger.Voucher{ID: 7, Code: "ABCDEFGHJK"},
+		Scans: []ledger.StaffScan{{ScanID: "s1", Code: "ABCDEFGHJK"}}}, nil
 }
 
 func (d *deskFake) ByCode(_ context.Context, code string) (ledger.VoucherDetail, error) {
@@ -74,7 +76,7 @@ func (d *deskFake) UserVouchers(_ context.Context, userID string, before int64, 
 	d.user, d.before = userID, before
 	out := []ledger.Voucher{}
 	for i := range min(d.rows, limit) {
-		out = append(out, ledger.Voucher{ID: int64(1000 - i)})
+		out = append(out, ledger.Voucher{ID: int64(1000 - i), Code: "ABCDEFGHJK"})
 	}
 	return out, nil
 }
@@ -116,11 +118,18 @@ func TestVoucherRefundRoutes(t *testing.T) {
 	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/voucher-refunds/rf-1/approve", "stale", `{}`); status != http.StatusForbidden || errCode(env) != "STEP_UP_REQUIRED" {
 		t.Errorf("stale approve: %d %v", status, env)
 	}
+	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/voucher-refunds/rf-1/reject", "stale", `{"reason":"vendor says it was used"}`); status != http.StatusForbidden || errCode(env) != "STEP_UP_REQUIRED" {
+		t.Errorf("stale reject: %d %v", status, env)
+	}
 	if status, _ := call(t, h, http.MethodPost, "/api/v1/admin/voucher-refunds/rf-1/approve", "approver", `{"x":1}`); status != http.StatusUnprocessableEntity {
 		t.Errorf("approve with a body: %d", status)
 	}
 	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/voucher-refunds/rf-1/approve", "approver", ``); status != http.StatusOK || f.refusals.approved != "rf-1" || f.refusals.by != "staff-b" || env["message"] != "Refund approved" {
 		t.Errorf("approve: %d %v %+v", status, env, f.refusals)
+	}
+	// The pass's app_sub reaches the own-voucher rule.
+	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/voucher-refunds/rf-1/approve", "own-app", ``); status != http.StatusOK || f.refusals.by != "staff-c" || f.refusals.appUser != "u-own" {
+		t.Errorf("approve with app_sub: %d %v %+v", status, env, f.refusals)
 	}
 	if status, env := call(t, h, http.MethodPost, "/api/v1/admin/voucher-refunds/rf-1/reject", "full", `{"reason":"asked by mistake"}`); status != http.StatusOK || env["message"] != "Refund withdrawn" {
 		t.Errorf("withdraw: %d %v", status, env)
@@ -151,6 +160,7 @@ func TestVoucherRefundRoutes(t *testing.T) {
 		code   string
 	}{
 		{apperr.New(apperr.Forbidden, "SAME_APPROVER", "x"), 403, "SAME_APPROVER"},
+		{apperr.New(apperr.Forbidden, "SELF_ADJUSTMENT", "x"), 403, "SELF_ADJUSTMENT"},
 		{apperr.New(apperr.Conflict, ledger.CodeVoucherClosed, "x"), 409, ledger.CodeVoucherClosed},
 		{apperr.New(apperr.Conflict, "ADJUSTMENT_EXPIRED", "x"), 409, "ADJUSTMENT_EXPIRED"},
 	}
@@ -217,6 +227,29 @@ func TestVoucherReadRoutes(t *testing.T) {
 	for _, p := range []string{"/api/v1/admin/vouchers?user_id=u1", "/api/v1/admin/vouchers/7", "/api/v1/admin/rewards", "/api/v1/admin/vendors/v1/staff"} {
 		if status, _ := call(t, h, http.MethodGet, p, "report", ""); status != http.StatusForbidden {
 			t.Errorf("no bp.read %s: %d", p, status)
+		}
+	}
+}
+
+// A live code works like cash: bp.read alone sees its last 4 characters, bp.adjust the whole code
+// (the voucher, its scans and a user's list).
+func TestVoucherCodesMaskedWithoutAdjust(t *testing.T) {
+	h := newRouter(&fake{desk: deskFake{rows: 1}})
+	for _, c := range []struct{ token, want string }{{"reader", "******GHJK"}, {"full", "ABCDEFGHJK"}} {
+		_, env := call(t, h, http.MethodGet, "/api/v1/admin/vouchers/7", c.token, "")
+		data, _ := env["data"].(map[string]any)
+		scans, _ := data["scans"].([]any)
+		if len(scans) != 1 || data["code"] != c.want || scans[0].(map[string]any)["code"] != c.want {
+			t.Errorf("%s by id: %v", c.token, data)
+		}
+		_, env = call(t, h, http.MethodGet, "/api/v1/admin/vouchers/by-code/ABCDEFGHJK", c.token, "")
+		if data, _ := env["data"].(map[string]any); data["code"] != c.want {
+			t.Errorf("%s by code: %v", c.token, data["code"])
+		}
+		_, env = call(t, h, http.MethodGet, "/api/v1/admin/vouchers?user_id=u1", c.token, "")
+		data, _ = env["data"].(map[string]any)
+		if vs, _ := data["vouchers"].([]any); len(vs) != 1 || vs[0].(map[string]any)["code"] != c.want {
+			t.Errorf("%s list: %v", c.token, vs)
 		}
 	}
 }

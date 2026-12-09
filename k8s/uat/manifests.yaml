@@ -96,8 +96,8 @@ spec:
         # ~1 connection used per pod at peak (measured); 4 keeps a
         # rollout (3 pods) far below the database's max_connections.
         - {name: DB_MAX_CONNS, value: "4"}
-        # Intent 0052: allow unknown ages until the backend sends user.age_changed for every user;
-        # then remove (default refuse, Spec §3.3).
+        # Intent 0052: allow unknown ages until the backend has sent user.age_changed for every
+        # user; refuse (Spec §3.3) only after the switch-over in ops/age-check.md (UAT first).
         - {name: EARN_AGE_UNKNOWN, value: "allow"}
         ports:
           - containerPort: 8080

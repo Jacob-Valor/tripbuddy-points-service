@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
@@ -26,6 +27,17 @@ type StaffVouchers struct {
 	Log  *slog.Logger
 }
 
+// fullCodes: only staff who may adjust points (bp.adjust) see whole voucher codes; everyone else
+// sees the last characters (ledger.MaskCode), since a live code works like cash at the shop.
+func fullCodes(r *http.Request) bool { return auth.Staff(r.Context()).Has(auth.PermAdjust) }
+
+func detailFor(r *http.Request, d ledger.VoucherDetail) ledger.VoucherDetail {
+	if fullCodes(r) {
+		return d
+	}
+	return d.Masked()
+}
+
 func (h StaffVouchers) Get(w http.ResponseWriter, r *http.Request) {
 	id, err := ledger.ParseVoucherID(chi.URLParam(r, "id"))
 	if err != nil {
@@ -37,7 +49,7 @@ func (h StaffVouchers) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, err)
 		return
 	}
-	httpx.WriteSuccess(w, r, http.StatusOK, d, "Voucher retrieved successfully")
+	httpx.WriteSuccess(w, r, http.StatusOK, detailFor(r, d), "Voucher retrieved successfully")
 }
 
 func (h StaffVouchers) GetByCode(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +58,7 @@ func (h StaffVouchers) GetByCode(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, err)
 		return
 	}
-	httpx.WriteSuccess(w, r, http.StatusOK, d, "Voucher retrieved successfully")
+	httpx.WriteSuccess(w, r, http.StatusOK, detailFor(r, d), "Voucher retrieved successfully")
 }
 
 // List is one user's vouchers newest first (user_id required), one page per call.
@@ -67,6 +79,11 @@ func (h StaffVouchers) List(w http.ResponseWriter, r *http.Request) {
 	}
 	if page.Vouchers == nil {
 		page.Vouchers = []ledger.Voucher{}
+	}
+	if !fullCodes(r) {
+		for i := range page.Vouchers {
+			page.Vouchers[i] = page.Vouchers[i].Masked()
+		}
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, page, "Vouchers retrieved successfully")
 }

@@ -606,8 +606,9 @@ LIMIT sqlc.arg(row_limit)::int;
 -- Daily streak (intent 0051): one append-only streak_days row per user and decided Lao day.
 
 -- name: StreakState :one
--- The user's latest streak day (counted or saved; NULLs when none), the last free freeze, and the
--- latest decided day of any kind with the user's highest version (0 when none).
+-- The user's latest streak day (counted or saved; NULLs when none), the last free freeze, the
+-- earliest refused day after the latest streak day (no freeze can save it), and the latest decided
+-- day of any kind with the user's highest version (0 when none).
 SELECT
     COALESCE((SELECT max(a.version) FROM streak_days a WHERE a.user_id = sqlc.arg(user_id)::text), 0)::int AS version,
     (SELECT max(a.lao_day) FROM streak_days a WHERE a.user_id = sqlc.arg(user_id)::text)::date AS last_decided_day,
@@ -617,7 +618,10 @@ SELECT
     COALESCE((SELECT d.streak_day FROM streak_days d WHERE d.user_id = sqlc.arg(user_id)::text AND d.kind IN ('counted', 'saved')
      ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS streak_day,
     COALESCE((SELECT d.bought_freezes FROM streak_days d WHERE d.user_id = sqlc.arg(user_id)::text AND d.kind IN ('counted', 'saved')
-     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS bought_freezes;
+     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS bought_freezes,
+    (SELECT min(r.lao_day) FROM streak_days r WHERE r.user_id = sqlc.arg(user_id)::text AND r.kind = 'refused'
+     AND r.lao_day > COALESCE((SELECT max(c.lao_day) FROM streak_days c WHERE c.user_id = sqlc.arg(user_id)::text
+     AND c.kind IN ('counted', 'saved')), '-infinity'::date))::date AS first_refused;
 
 -- name: InsertStreakDay :exec
 -- The caller holds the user's wallet lock; the primary key and the one-per-day key are the backstop.
@@ -631,7 +635,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
 -- and keeps the runs of 2+ days.
 SELECT s.user_id::text AS user_id, s.lao_day::date AS lao_day, s.streak_day::int AS streak_day,
     s.bought_freezes::int AS bought_freezes,
-    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = s.user_id AND f.freeze_used = 'free')::date AS last_free_freeze
+    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = s.user_id AND f.freeze_used = 'free')::date AS last_free_freeze,
+    (SELECT min(r.lao_day) FROM streak_days r WHERE r.user_id = s.user_id AND r.kind = 'refused'
+     AND r.lao_day > s.lao_day)::date AS first_refused
 FROM (
     SELECT DISTINCT ON (d.user_id) d.user_id, d.lao_day, d.streak_day, d.bought_freezes
     FROM streak_days d
@@ -671,13 +677,16 @@ SELECT pending, requested_at, version FROM account_deletions WHERE user_id = $1;
 
 -- name: DeletionsDue :many
 -- Pending deletions whose grace ended before the cutoff and whose wallet still holds points or who
--- still hold an open voucher (its refund is forfeited with the rest, intent 0034), by user_id after
--- the keyset; cmd/deletion re-checks each under the wallet lock.
-SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance
+-- still hold an open voucher (its refund is forfeited with the rest, intent 0034), with the points
+-- in those vouchers, by user_id after the keyset; cmd/deletion re-checks each under the wallet lock.
+SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance,
+  o.points::int AS open_voucher_points
 FROM account_deletions d
 JOIN wallets w ON w.user_id = d.user_id
+CROSS JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(v.cost_points), 0) AS points FROM vouchers v
+  WHERE v.user_id = d.user_id AND v.status = 'issued') o
 WHERE d.pending AND d.requested_at < sqlc.arg(before)::timestamptz
-  AND (w.balance > 0 OR EXISTS (SELECT 1 FROM vouchers v WHERE v.user_id = d.user_id AND v.status = 'issued'))
+  AND (w.balance > 0 OR o.n > 0)
   AND d.user_id > sqlc.arg(after_user)::text
 ORDER BY d.user_id
 LIMIT sqlc.arg(row_limit)::int;

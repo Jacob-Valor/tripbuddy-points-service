@@ -15,7 +15,7 @@ import { RefundDecisionButtons } from "../../../features/vouchers/components/Ref
 import { RequestRefundButton } from "../../../features/vouchers/components/RequestRefundButton";
 import { ScanTable } from "../../../features/vouchers/components/ScanTable";
 import { useVoucherI18n as useI18n } from "../../../features/vouchers/i18n";
-import { canRequestRefund, refundExpiresAt } from "../../../features/vouchers/status";
+import { canRequestRefund, isMaskedCode, refundExpiresAt } from "../../../features/vouchers/status";
 import { formatVientiane } from "../../../lib/dates";
 import { formatLAK } from "../../../lib/money";
 
@@ -50,7 +50,11 @@ function VoucherPage() {
                 <Fact k={t("vch.code")}>
                   <span className="inline-flex items-center gap-1">
                     <span className="mono">{v.code}</span>
-                    <CopyButton value={v.code} label={t("vch.code")} />
+                    {isMaskedCode(v.code) ? (
+                      <span className="text-sm text-muted">{t("vch.codeMasked")}</span>
+                    ) : (
+                      <CopyButton value={v.code} label={t("vch.code")} />
+                    )}
                   </span>
                 </Fact>
                 <Fact k={t("vch.owner")}>

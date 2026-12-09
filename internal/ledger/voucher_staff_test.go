@@ -245,3 +245,17 @@ func TestVoucherDesk(t *testing.T) {
 		t.Errorf("parse 42 = %d, %v", id, err)
 	}
 }
+
+// MaskCode keeps only the last 4 characters; Masked leaves the original detail's scans untouched.
+func TestMaskCode(t *testing.T) {
+	for in, want := range map[string]string{"ABCDEFGHJK": "******GHJK", "abc-12": "**c-12", "WXYZ": "WXYZ", "": ""} {
+		if got := ledger.MaskCode(in); got != want {
+			t.Errorf("MaskCode(%q) = %q, want %q", in, got, want)
+		}
+	}
+	d := ledger.VoucherDetail{Voucher: ledger.Voucher{Code: "ABCDEFGHJK"}, Scans: []ledger.StaffScan{{Code: "ABCDEFGHJK"}}}
+	m := d.Masked()
+	if m.Code != "******GHJK" || m.Scans[0].Code != "******GHJK" || d.Scans[0].Code != "ABCDEFGHJK" || d.Code != "ABCDEFGHJK" {
+		t.Errorf("masked = %+v, original = %+v", m, d)
+	}
+}

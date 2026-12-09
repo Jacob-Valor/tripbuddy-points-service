@@ -19,7 +19,7 @@ import (
 // Refusals is what the manual refusal refund routes need from adjust.Refusals (intent 0056).
 type Refusals interface {
 	Request(ctx context.Context, n adjust.NewRefusal) (adjust.Refusal, error)
-	Approve(ctx context.Context, id, approver string) (adjust.Refusal, error)
+	Approve(ctx context.Context, id, approver, approverAppUser string) (adjust.Refusal, error)
 	Reject(ctx context.Context, id, actor, reason string) (adjust.Refusal, error)
 	Get(ctx context.Context, id string) (adjust.Refusal, error)
 	List(ctx context.Context, f adjust.RefusalFilter) ([]adjust.Refusal, error)
@@ -96,7 +96,8 @@ func (h RefusalRoutes) Approve(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, httpx.ErrBadBody)
 		return
 	}
-	rq, err := h.Refusals.Approve(r.Context(), chi.URLParam(r, "id"), auth.Staff(r.Context()).Subject)
+	staff := auth.Staff(r.Context())
+	rq, err := h.Refusals.Approve(r.Context(), chi.URLParam(r, "id"), staff.Subject, staff.AppUser)
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return

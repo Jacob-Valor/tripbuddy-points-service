@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
@@ -89,6 +90,35 @@ type StaffScan struct {
 type VoucherDetail struct {
 	Voucher
 	Scans []StaffScan `json:"scans"`
+}
+
+// codeTail is how many trailing characters of a masked code stay readable.
+const codeTail = 4
+
+// MaskCode hides all but the last codeTail characters of a voucher or scanned code: a live code
+// works like cash at the shop, so staff who cannot adjust points see only enough to match it.
+func MaskCode(code string) string {
+	r := []rune(code)
+	if len(r) <= codeTail {
+		return code
+	}
+	return strings.Repeat("*", len(r)-codeTail) + string(r[len(r)-codeTail:])
+}
+
+// Masked is v with its code masked (MaskCode).
+func (v Voucher) Masked() Voucher {
+	v.Code = MaskCode(v.Code)
+	return v
+}
+
+// Masked is d with the voucher's and every scan's code masked; d's scans are not changed.
+func (d VoucherDetail) Masked() VoucherDetail {
+	scans := make([]StaffScan, len(d.Scans))
+	for i, s := range d.Scans {
+		s.Code = MaskCode(s.Code)
+		scans[i] = s
+	}
+	return VoucherDetail{Voucher: d.Voucher.Masked(), Scans: scans}
 }
 
 // VoucherDesk answers the staff read routes; it writes nothing.

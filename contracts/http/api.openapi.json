@@ -572,7 +572,8 @@
             }
           },
           "voucher": {
-            "$ref": "#/components/schemas/Voucher"
+            "$ref": "#/components/schemas/Voucher",
+            "description": "Only when scan.result is redeemed (also on its replay); every other result carries scan alone"
           },
           "duplicate": {
             "type": "boolean"
@@ -713,7 +714,8 @@
         "required": [
           "day",
           "items",
-          "next_after"
+          "next_after",
+          "more"
         ],
         "properties": {
           "day": {
@@ -741,7 +743,11 @@
           },
           "next_after": {
             "type": "string",
-            "description": "The last user_id this page looked at (items may skip it); the cursor for the next page. Equal to after when the page is empty: done"
+            "description": "The last user_id this page looked at (items may skip it); the cursor for the next page"
+          },
+          "more": {
+            "type": "boolean",
+            "description": "The page was full: ask again with after = next_after. false: done (a page can be empty and still have more)"
           }
         }
       }
@@ -1461,7 +1467,7 @@
       },
       "post": {
         "operationId": "issueVoucher",
-        "description": "Spend spendable points on a reward (Spec §2.1). Refused for banned (USER_BANNED), not-eligible (NOT_ELIGIBLE), deletion-pending (DELETION_PENDING) and too-young users (UNDER_AGE, AGE_UNKNOWN against the reward's min_age on the Lao day), the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
+        "description": "Spend spendable points on a reward (Spec §2.1). Refused while the redeem.issue kill switch is off (ISSUE_PAUSED; a replayed request_id still returns its voucher), for banned (USER_BANNED), not-eligible (NOT_ELIGIBLE), deletion-pending (DELETION_PENDING) and too-young users (UNDER_AGE, AGE_UNKNOWN against the reward's min_age on the Lao day), the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
         "security": [
           {
             "UserToken": []
@@ -1551,7 +1557,7 @@
             }
           },
           "409": {
-            "description": "REWARD_UNAVAILABLE, OUT_OF_STOCK, VENDOR_LIMIT_REACHED, INSUFFICIENT_POINTS",
+            "description": "ISSUE_PAUSED, REWARD_UNAVAILABLE, OUT_OF_STOCK, VENDOR_LIMIT_REACHED, INSUFFICIENT_POINTS",
             "content": {
               "application/json": {
                 "schema": {

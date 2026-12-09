@@ -50,6 +50,10 @@ const (
 // Kill switches that stop redeems (Spec §6; stored keys since intent 0002, live from here).
 const RedeemAllSwitch = "redeem.all"
 
+// RedeemIssueSwitch stops voucher issue, the spend path (migration 00062, seeded on). It sits with
+// the redeem keys because issue is the first half of a redemption: points out, voucher in.
+const RedeemIssueSwitch = "redeem.issue"
+
 func RedeemVendorSwitch(vendorID string) string { return "redeem.vendor." + vendorID }
 
 // VoucherSettings are the Spec Appendix A "Spend" values.
@@ -151,6 +155,7 @@ func NormalizeCode(s string) string {
 
 // Issue refusals (Spec §2.1, §4.1), answered as errors; the order below is the order they are checked.
 const (
+	CodeIssuePaused         = "ISSUE_PAUSED" // redeem.issue is off; a replayed request_id still gets its voucher
 	CodeRewardNotFound      = "REWARD_NOT_FOUND"
 	CodeRewardUnavailable   = "REWARD_UNAVAILABLE"
 	CodeUserBanned          = "USER_BANNED"
