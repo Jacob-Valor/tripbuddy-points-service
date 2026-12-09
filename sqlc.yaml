@@ -57,3 +57,11 @@ sql:
         package: noncedb
         out: internal/auth/pgnonces/noncedb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/issue.sql
+    gen:
+      go:
+        package: issuedb
+        out: internal/issue/pgrepo/issuedb
+        sql_package: pgx/v5

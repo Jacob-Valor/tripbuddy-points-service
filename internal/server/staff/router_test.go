@@ -73,6 +73,7 @@ type fake struct {
 	// Read-path failures and empty answers (nil slices) of the services behind the staff routes.
 	listErr, walletErr, entriesErr, alertsErr, reportErr error
 	empty                                                bool
+	issues                                               issuesFake
 }
 
 func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
@@ -148,7 +149,7 @@ func newStaffRouter(f *fake, sa staff.StaffAuth) http.Handler {
 // measured against it too.
 func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handler {
 	return staff.NewRouter(staff.Deps{
-		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f,
+		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f, Issues: &f.issues,
 		Policy:  staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
 		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
 		Statements: report.NewStatements(statementMoves{}, clock),

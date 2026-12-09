@@ -12,6 +12,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/contract"
@@ -40,6 +41,8 @@ func TestEnumsMatchGo(t *testing.T) {
 		"EntryType":        ledger.EntryTypes,
 		"EntryCategory":    append(slices.Clone(earn.Categories), ledger.CategoryAdmin),
 		"AlertSeverity":    {string(monitor.P1), string(monitor.P2)},
+		"IssueKind":        issue.Kinds,
+		"IssueStatus":      issue.Statuses,
 	}
 	for name, vals := range want {
 		if got := doc.Components.Schemas[name].Enum; !slices.Equal(got, vals) {
