@@ -126,7 +126,7 @@ Each has a proposed default, used by `spec.md` until someone decides otherwise.
    Alternative: each return as a two-person creator-cash adjustment. That needs an adjustment path
    for `creator_earnings` that does not exist yet.
 6. **Product owner: which users are skipped.** Proposed: a banned user is skipped while banned
-   (cash held, Spec §3.2 `BuddyPoint_Spec_draft_16.md:191-198`). They are returned on a re-run
+   (cash held, Spec §3.2 `BuddyPoint_Spec_draft_16.md:194-198`). They are returned on a re-run
    after the ban ends, or never if the cash is cancelled. A deleted user (`user_status.deleted_at`
    set, intent 0043) is skipped: points on a deleted account are lost after the grace period
    (`:195`), so the cash stays for 0043's deletion rule. A user who may not earn
@@ -147,11 +147,12 @@ Each has a proposed default, used by `spec.md` until someone decides otherwise.
     the deadline, like expiry reminders (`BuddyPoint_Spec_draft_16.md:505`). Backend lane; the dry
     run gives the list.
 
-Decided (owner, 2026-12-09; 0041 open question 3): `payout_ready` is a **payout-only gate** (Spec
-§5.1 `:247`). Earning ignores it, so a creator may earn view cash (`post_day`) before they are
-payout-ready, and 0043's `not_payout_ready` holds that cash. For this intent: at the deadline the
-return takes only min(migrated LAK, the creator's cash balance); the earned view cash stays cash
-and waits for 0043.
+Decided (owner, 2026-12-09; Business #22, `BuddyPoint_RewardMechanism_draft_16.md:458`,
+tripbuddy-point `ae8e7fc`; 0041 open question 3): `payout_ready` is a **payout-only gate**, and
+Spec §5.1 `:247` now says so. Earning ignores it, so a creator may earn view cash (`post_day`)
+before they are payout-ready, and 0043's `not_payout_ready` holds that cash. For this intent: at
+the deadline the return takes only min(migrated LAK, the creator's cash balance); the earned view
+cash stays cash and waits for 0043.
 
 Acceptance: the product owner merges this PR (intent and spec together). The tech lead reviews it,
 because it is a money change. The code waits for the answers above and for a non-zero count of

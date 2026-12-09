@@ -49,7 +49,7 @@ migration number at build time, renumbers on rebase, and runs `make check` after
    - they have a `migration` row and no `to_points` row;
    - they did not qualify in time (req. 3);
    - they are not banned (`user_status.banned`, intent 0017; Spec §3.2: creator earnings are held
-     while banned, `BuddyPoint_Spec_draft_16.md:191-198`);
+     while banned, `BuddyPoint_Spec_draft_16.md:194-198`);
    - they are not deleted (`user_status.deleted_at` NULL, intent 0043 req. 13) **[proposal]**: the
      cash stays for 0043's deletion rule (Spec §3.2 `:195`). Until 0043 lands there is no
      `deleted_at` column, and this check is left out;
@@ -127,11 +127,12 @@ migration number at build time, renumbers on rebase, and runs `make check` after
 14. **Report.** The monthly report's creator cash owed (D.9c, the sum of `creator_earnings` rows)
     drops by `returned_lak`. The points show under earned `admin` for the Lao month of the run,
     like the import (`ops/wallet-migration.md`, "What finance gets").
-15. **Payout-only gate (owner decision 2026-12-09, 0041 open question 3).** Earning ignores
-    `payout_ready` (Spec §5.1 `:247`), so a creator not payout-ready by the deadline may hold
-    view cash (`post_day`, `month_close`) besides the migrated cash; 0043's `not_payout_ready`
-    holds it. Req. 6 returns only min(migrated LAK, balance); the view cash stays cash and waits
-    for 0043.
+15. **Payout-only gate** (Business #22, owner 2026-12-09,
+    `BuddyPoint_RewardMechanism_draft_16.md:458`, tripbuddy-point `ae8e7fc`; 0041 open question
+    3). Earning ignores `payout_ready` (Spec §5.1 `:247`), so a creator not payout-ready by the
+    deadline may hold view cash (`post_day`, `month_close`) besides the migrated cash; 0043's
+    `not_payout_ready` holds it. Req. 6 returns only min(migrated LAK, balance); the view cash
+    stays cash and waits for 0043.
 
 ## Design
 - **Migration of this intent** (next free number at build time; build order above). It never
@@ -250,4 +251,4 @@ migration number at build time, renumbers on rebase, and runs `make check` after
 9. Ledger module, its own queries (tech lead).
 10. Reminders [30] and [7] days before, app lane (product owner).
 
-Decided (owner, 2026-12-09): `payout_ready` gates payout only, not earning (req. 15).
+Decided (owner, 2026-12-09, Business #22): `payout_ready` gates payout only, not earning (req. 15).
