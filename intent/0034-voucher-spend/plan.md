@@ -1,0 +1,55 @@
+# Plan: Voucher spend (Phase 1a) (from spec.md 2026-12-09)
+Status: draft. Accepted by: <tech lead>, <date>.
+
+## Files that change
+- `db/migrations/00029_voucher_spend.sql`: `voucher_issue_requests`, `write_off_recoveries`,
+  `vouchers_user_vendor_idx`, append-only triggers. `db/roles.sql`: grants (`points_app`
+  SELECT/INSERT on both; `points_admin` on recoveries).
+- `db/queries/ledger.sql` (+ generated `ledgerdb`; every sqlc `models.go` gains the two tables):
+  snapshot upserts, reward/voucher locks, counts, voucher insert/close/redeem, scans, write-off
+  balance and recoveries, open and expired voucher lists.
+- `internal/ledger/voucher.go` (rules: settings, codes, refusal order, scan result order),
+  `voucher_service.go` (ports, `Vouchers`: Issue, Cancel, Redeem, UserVouchers, ExpireVouchers;
+  `Service.refundVoucher`), `voucher_events.go` (`reward.upserted`, `vendor.staff_changed`,
+  `vendor.closed` in the intake).
+- `internal/ledger/pgrepo/voucher.go`: the adapter.
+- `internal/ledger/handler/vouchers.go`; `internal/server/public/router.go` mounts it behind
+  `RequireUser`; `cmd/api/main.go` wires `ledger.NewVouchers`.
+- `cmd/expire-vouchers/main.go`; `internal/platform/config/migrate.go` (`LoadVoucherExpiry`);
+  `pgutil` profile `ExpireVouchers`.
+- Contracts: `contracts/http/api.openapi.json` (+ `docs/openapi.json`), three event schemas and
+  ten vectors in `contracts/events/`.
+- Deploy and docs: `Dockerfile`, `ci.yml` step name, `docker/compose.yaml`, `k8s/uat/manifests.yaml`
+  (CronJob `points-expire-vouchers`), `k8s/README.md`, `ops/voucher-expiry.md`,
+  `ops/kill-switches.md` (`redeem.*` live), `docs/events.md`, `ARCHITECTURE.md`.
+- Tests: `internal/ledger/voucher_test.go` (table tests), `voucher_service_test.go` +
+  `memvoucher_test.go` (service on the in-memory repo: every branch, injected storage failures roll
+  back; keeps the ledger coverage floor), `contract_test.go` (vectors),
+  `internal/server/public/vouchers_test.go` (handlers), `internal/ledger/pgrepo/e2e_voucher_test.go`
+  (Postgres, HTTP), `cmd/expire-vouchers/main_test.go` (Postgres as `points_app`).
+
+## Order of work
+1. Migration, grants, queries, `make sqlc`.
+2. Pure rules and their table tests.
+3. Service, events, adapter; handlers and router; OpenAPI and event contracts.
+4. Postgres tests through HTTP; expiry command and its test; deploy files and runbooks.
+5. `make check`, cover-check, plan-sync.
+
+## Risks
+- Lock order: every path locks the wallet before the voucher (cancel and expiry read the owner
+  first). A wrong order would deadlock under load, not lose money (one side gets `SERVICE_BUSY`).
+- Snapshot events have no producer yet: until tripbuddy-backend sends them there is nothing to
+  issue. The contract is the hand-off.
+- Money change: tech-lead review required.
+
+## Proof
+- `go test ./internal/ledger/... ./internal/server/public/ ./cmd/expire-vouchers/` (Postgres):
+  core loop through HTTP (issue, replay, refusal of a second voucher, redeem, duplicate scan, scan
+  id reused, staff check, lists), every refusal with the wallet unchanged, four concurrent issues
+  give one voucher, cancel window and lock, write-off pay-down, expiry once, `vendor.closed`
+  refund spendable at once, `redeem.vendor.<id>` off, stale snapshot versions, contract vectors,
+  funder reconcile clean with the shadow on.
+- `make check`.
+
+## What the code does differently from the spec
+Nothing. Ledger own-package coverage 95.7 % (develop 95.5 %).
