@@ -17,9 +17,10 @@ the schema before its own migration.
   2026-12-17 **[proposal]**). Its `db/roles.sql` change grants `UPDATE (updated_at) ON creators`
   to every role that locks the row, `points_admin` included, so this spec's `FOR UPDATE` works.
   Event `creator.eligibility_changed` is defined there.
-- **Lock order** (0041 req. 6): the `creators` row first, except 0042's month advisory lock, which
-  comes before it (this spec never takes that lock). This spec takes several `creators` rows only
-  in `user_id` order, then batch rows (`FOR UPDATE`, in `id` order), then lines.
+- **Lock order** (0041 req. 6): the `creators` row first, except 0042's month advisory lock and,
+  in an event transaction, its `inbound_events` row (and `user_status` for the ban port), which
+  come before it (this spec never takes the month lock). This spec takes several `creators` rows
+  only in `user_id` order, then batch rows (`FOR UPDATE`, in `id` order), then lines.
 - **0042** owns `post_day` and `month_close` rows, the close run record `creator_month_closes` (PK
   `period_month`), over-budget money kept outside `creator_earnings` (`creator_budget_holds`), and
   the one migration that redefines the `creator_earnings` kind CHECKs and adds the creator switch
@@ -336,8 +337,10 @@ the schema before its own migration.
     `CREATOR_HELD` read it in cmd/admin; `db/roles.sql:35` grants it to `points_app` only).
   - `points_app`: SELECT and INSERT on `creator_payout_holds`, and UPDATE on its `kind`,
     `ends_at`, `review_due_at`, `event_id` (a newer ban) and `released_by`, `released_at`,
-    `release_reason`, `outcome` (an unban) (the ban port); SELECT on the view (the monitor).
-    Nothing on lines, batches or `audit_log` for payouts.
+    `release_reason`, `outcome` (an unban) (the ban port); SELECT on `creator_payout_lines`
+    (intent 0046's return, running as `points_app`, skips a creator with an open line); SELECT
+    on the view (the monitor). No INSERT or UPDATE on lines, nothing on batches, and no
+    `audit_log` rows for payouts.
   - `points_report`: SELECT on the four tables.
   - The `creators` lock grant is 0041's (see the contract).
 - **Module `internal/payout`** (pure): Owed(M) and the decision table of req. 4, the batch and
@@ -387,7 +390,8 @@ the schema before its own migration.
 - **Audit** (`audit_log`, subjects `payout_batch`, `payout_line`, `payout_hold`):
   `payout_batch.requested`, `.approved`, `.rejected`, `.withdrawn`, `.expired`, `.exported`;
   `payout_line.paid`, `.paid_confirmed`, `.failed`, `.cancelled`; `payout_hold.placed`,
-  `.released`. Each in the same transaction as the change.
+  `.released` for staff holds only (a ban hold's record is the hold row with its `event_id`).
+  Each in the same transaction as the change.
 - **Dashboard screens** (`web/src/features/payouts`, route `_staff/payouts`):
   1. **Build batch**: pick a closed month and `monthly` or `extra`. It shows candidates (payable
      lines with flags; left-out creators by reason), the total, and the open-dispute count as a
