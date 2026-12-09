@@ -10,7 +10,7 @@ Status: built (feature/dashboard-identity-signin). Accepted by: <engineer>, <dat
   `identity-client.ts` (four staff routes), `errors.ts` (`details`, `isReauthCode`),
   `points-client.ts` (`staffAuth` retry), `src/lib/config.ts` (`backend_url`),
   `src/lib/i18n-scoped.ts` (lazy dictionaries; Funds moved onto it),
-  `src/features/auth/{session,staff-pass,reauth,signin-errors,i18n}.ts`, `SessionProvider.tsx`,
+  `src/features/auth/{session,session-store,staff-pass,reauth,signin-errors,i18n}.ts`, `SessionProvider.tsx`,
   `components/{SignInForm,EnrolStep,CodeField,FormAlert,StepUpDialog}.tsx`,
   `features/auth/locales/{en,lo}.json` + `locales.test.ts`, `src/components/AppShell.tsx` (mounts
   the prompt), `features/adjustments/components/{DecisionButtons,NewAdjustmentDialog}.tsx` (own
@@ -93,3 +93,10 @@ above's first version (identity password login):
   enrolment step whatever its code.
 - Citations: backend sign-in is draft 3 §6.4 (draft 3:375); the error table names which codes the
   design gives and marks the five proposals.
+
+## Changes after review (verdict on 9fea40b)
+- A renewal or step-up still in flight across a sign-out and someone else's sign-in in the same tab
+  could save the old person's pass over the new session (or sign the new person out when it
+  failed). `session-store.ts` now holds the session with a generation that sign-in and sign-out
+  bump; each renewal or step-up writes through a writer taken when it was called, which does
+  nothing once its generation has passed. Test: `session-store.test.ts`.
