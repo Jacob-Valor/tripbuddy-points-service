@@ -34,9 +34,10 @@ migration number at build time, renumbers on rebase, and runs `make check` after
    - **0041:** `payout_ready_first_at` is the earliest `occurred_at` of any snapshot with
      `payout_ready` true. It is never cleared or moved later; a late snapshot may move it earlier
      (0041 req. 6). The `creator.eligibility_changed` handler locks the `creators` row
-     `FOR UPDATE`. This run relies on 0041's `points_app` grants on `creators`: SELECT,
-     `INSERT (user_id, updated_at)` (for `EnsureCreator`) and `UPDATE (updated_at)` (for the
-     `FOR UPDATE` lock).
+     `FOR UPDATE`. This run relies on 0041's `db/roles.sql` grants to `points_app` on `creators`
+     (0041 spec, Grants): SELECT, `INSERT (user_id, updated_at)` (for `EnsureCreator`) and
+     `UPDATE (version, payout_ready, payout_ready_first_at, updated_at)`, whose `updated_at`
+     column lets it take the `FOR UPDATE` lock.
    - **0043:** the payout builder locks the `creators` row `FOR UPDATE` (in `user_id` order)
      before it reads the amount owed. From the deadline on, it leaves out the `migration` row
      amount of a creator who did not qualify in time (req. 3) and has no `to_points` row. That
@@ -54,11 +55,13 @@ migration number at build time, renumbers on rebase, and runs `make check` after
    - they are not banned (`user_status.banned`, intent 0017; Spec §3.2: creator earnings are held
      while banned, `BuddyPoint_Spec_draft_16.md:194-198`);
    - they are not deleted (`user_status.deleted_at` NULL, intent 0043 req. 14) **[proposal]**: the
-     cash stays for 0043's deletion rule (Spec §3.2 `:195`). Until 0043 lands there is no
-     `deleted_at` column, and this check is left out;
+     cash stays for 0043's deletion rule (Spec §3.2 `:195`). `points_app` reads the new column
+     through its existing table grant on `user_status` (`db/roles.sql:35`). Until 0043 lands there
+     is no `deleted_at` column, and this check is left out;
    - they have no open 0043 hold (`creator_payout_holds` row with `released_at` NULL, intent 0043
      req. 13): the cash is held, for example for fraud review, and points spendable at once would
-     defeat the hold. `points_app` has SELECT on that table (0043's grants);
+     defeat the hold. `points_app` has SELECT on that table (0043 spec, Grants, in
+     `db/roles.sql`);
    - they have no open payout line (0043's batch, pending or approved, transfer not recorded);
    - the amount of req. 6 is above 0.
 
@@ -154,10 +157,10 @@ migration number at build time, renumbers on rebase, and runs `make check` after
     which redefines the CHECKs once with every new 0b kind. The rules 0046 needs from it:
     `to_points` in the kind list; `amount_lak < 0`; not in the approval list (`approval_id` NULL);
     in the reason list (reason ≥ 5 characters); `created_by = 'system'`; key
-    `to_points:<user_id>`. 0042's CHECK `creator_earnings_to_points` holds the key and
-    `created_by = 'system'` (0042 spec.md:345-346, branch head `e2a9288`); this intent's guard
-    trigger below repeats the key check for the record. The `post_day`, `month_close` and `payout`
-    CHECKs already force the other columns NULL.
+    `to_points:<user_id>`. 0042 req. 22 (`creator_earnings_to_points`) holds the key and
+    `created_by = 'system'`; this intent's guard trigger below repeats the key check for the
+    record. The `post_day`, `month_close` and `payout` CHECKs already force the other columns
+    NULL.
   - `migrated_cash_returns`:
     - columns `user_id text PRIMARY KEY`, `migration_lak bigint > 0`,
       `returned_lak bigint > 0 CHECK (returned_lak <= migration_lak)`,
@@ -173,11 +176,13 @@ migration number at build time, renumbers on rebase, and runs `make check` after
     - `money_append_only` triggers (UPDATE, DELETE, TRUNCATE).
   - `v_earn_entries`: `WHERE type = 'earn' AND source_type NOT IN ('migration', 'migrated_cash')`.
   - Down: drops the table and restores the 00019 view.
-- **Grants** (`db/roles.sql`): `points_app` gets SELECT, INSERT on `migrated_cash_returns`. It
-  already has INSERT on `creator_earnings` (`:139`) and on the ledger. On `creators` it relies on
-  0041's migration: SELECT, `INSERT (user_id, updated_at)` and `UPDATE (updated_at)`. On
-  `creator_payout_holds` and `user_status.deleted_at` it relies on 0043's SELECT.
-  `points_report` gets SELECT on `migrated_cash_returns` (finance).
+- **Grants** (`db/roles.sql` changes; no migration holds a GRANT, and `db/roles.sql` is re-run
+  after every migrate): `points_app` gets SELECT, INSERT on `migrated_cash_returns`, and
+  `points_report` gets SELECT on it (finance). `points_app` already has INSERT on
+  `creator_earnings` (`db/roles.sql:139`), on the ledger, and SELECT, INSERT, UPDATE on
+  `user_status` (`db/roles.sql:35`, which covers 0043's new `deleted_at` column). It relies on
+  0041's `db/roles.sql` grants on `creators` (req. 4) and 0043's SELECT on
+  `creator_payout_holds`.
 - **Code** (tech lead decides, intent.md question 9; proposed): the ledger module, next to
   `Migrator` (`internal/ledger/migration.go`). It has a pure `PlanReturn(migrationLAK, balanceLAK)
   (returnedLAK, points)` with table tests, and `Returner.Run(ctx, opts{LaunchDay, Apply})`. It
