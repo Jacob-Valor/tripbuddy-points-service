@@ -17,8 +17,9 @@ Status: draft. Accepted by: <tech lead>, <date>.
    (tripbuddy-auth#1, listed in #69's dependencies).
 
 ## Risks
-Until identity sends `app_sub`, only the `sub` case works, and staff `sub`s are staff-realm ids that
-never equal a wallet's `user_id`: in practice the rule waits for identity. A staff member's other
+Works as soon as staff passes come from the ID26 exchange (pass `sub` = backend user id). Until
+identity ships the ID26 staff routes nobody can sign in to a deployed dashboard at all (#69), so
+there is no window where the rule is off for a signed-in staff member. A staff member's other
 linked app accounts (same phone or install ID) are not caught (intent: out of scope). The owner can
 still reject a pending correction of their own wallet; it moves nothing and can be filed again.
 
@@ -33,9 +34,7 @@ WHERE r.status = 'approved' AND r.decided_by = r.requested_by AND r.user_id = r.
 ORDER BY r.requested_at;
 ROLLBACK;
 ```
-Staff passes so far carry no `app_sub`, so a past adjustment to a staff member's own app wallet
-under a separate staff id cannot be found from points data alone; the tech lead matches staff
-accounts to app accounts by hand if the product owner asks.
+With ID26 passes `requested_by` is the backend user id, so the query finds those self-adjustments; rows made with dev or test passes (other ids) need a manual look.
 
 ## Proof
 `make check`; `go test -run 'TestOwnWalletNeedsASecondPerson|TestSessionClaimsParsed' ./internal/adjust ./internal/auth`

@@ -1,10 +1,13 @@
 # Spec: own-wallet adjustments need a second person (from intent.md)
 
 ## Answer to open question 1 (2026-12-09)
-No: a staff `sub` is not the person's app user id. Identity creates staff accounts in their own
-realm with their own id (tripbuddy-auth#1 `internal/auth/admin_staff.go`, `insert into
-identity.accounts (realm, ...) values ('staff', ...)`). So the rule needs identity to name the
-person's app account in the staff pass: claim `app_sub`. The rule below covers both ids.
+Yes, under decision ID26, which the owner confirmed on 2026-12-09: identity issues the staff pass by
+exchanging the backend token (`POST /api/v1/auth/staff/session` after `/auth/me`), so the session's
+account and the pass `sub` are the backend user id, the same id as the person's app wallet
+(identity design draft 3 lines 229, 375). The `sub` rule below is the one that covers staff.
+tripbuddy-auth#1 as coded today departs from ID26 (separate staff-realm accounts with their own
+password, `internal/auth/admin_staff.go`); its owner has been told. The optional claim `app_sub`
+stays as a second key: it costs nothing and covers a pass whose `sub` is not the app account.
 
 ## Requirements
 1. The staff pass may carry `app_sub` (string): the staff member's own app account id, the same id
