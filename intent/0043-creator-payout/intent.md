@@ -2,14 +2,14 @@
 Author: points service (Paper Plane), from the owner's decisions of 2026-12-09 (step 0b "Creators:
 cash, not points"). Origin: idea. Record: none. Status: draft.
 
-Sources (spec repo `tripbuddy-point`, `origin/main` 30587ae, `draft_16/`): Spec =
+Sources (spec repo `tripbuddy-point`, `origin/main` ae8e7fc, `draft_16/`): Spec =
 `BuddyPoint_Spec_draft_16.md`, RM = `BuddyPoint_RewardMechanism_draft_16.md`, HIW =
 `BuddyPoint_HowItWorks_draft_16.md`, Seq = `BuddyPoint_Sequences_draft_16.md`, Dec =
 `Decisions.md`, TechStack = `BuddyPoint_TechStack_draft_16.md`, SLA =
 `BuddyPoint_SLA_SOP_draft_16.md`. Code paths are this repo at `develop` e4d9f0f.
 
 ## Problem
-Creators earn cash in LAK, never points (Dec:150, C1 decided 2026-11-27). The cash is owed in
+Creators earn cash in LAK, never points (Dec:151, C1 decided 2026-11-27). The cash is owed in
 `creator_earnings` (`db/migrations/00014_spend_and_creator_cash.sql:209-265`), but nothing pays it.
 Today there is no batch, no approval, no export, no way to record a bank transfer, and no screen.
 
