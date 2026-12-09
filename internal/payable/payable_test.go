@@ -30,6 +30,7 @@ type mem struct {
 	disputes map[string]payable.Dispute
 	audits   []audit.Entry
 	seq      int
+	filters  []payable.Filter // what List and Disputes were asked, after the service cleaned it
 }
 
 func newMem() *mem {
@@ -44,6 +45,7 @@ func (m *mem) clone() *mem {
 	c.entries = append([]payable.Entry(nil), m.entries...)
 	c.audits = append([]audit.Entry(nil), m.audits...)
 	c.seq = m.seq
+	c.filters = append([]payable.Filter(nil), m.filters...)
 	return c
 }
 
@@ -115,6 +117,7 @@ func (m *mem) Get(_ context.Context, id string) (payable.Request, bool, error) {
 	return r, ok, nil
 }
 func (m *mem) List(_ context.Context, f payable.Filter) ([]payable.Request, error) {
+	m.filters = append(m.filters, f)
 	var out []payable.Request
 	for _, r := range m.reqs {
 		if (f.Status == "" || r.Status == f.Status) && len(out) < f.Limit {
@@ -123,7 +126,10 @@ func (m *mem) List(_ context.Context, f payable.Filter) ([]payable.Request, erro
 	}
 	return out, nil
 }
-func (m *mem) Disputes(context.Context, payable.Filter) ([]payable.Dispute, error) { return nil, nil }
+func (m *mem) Disputes(_ context.Context, f payable.Filter) ([]payable.Dispute, error) {
+	m.filters = append(m.filters, f)
+	return nil, nil
+}
 
 func (m *mem) StatementData(_ context.Context, vendor string, month time.Time) (payable.StatementData, error) {
 	var d payable.StatementData
@@ -579,5 +585,325 @@ func TestReconcileCheck(t *testing.T) {
 		if c.OK() {
 			t.Errorf("%s: OK", name)
 		}
+	}
+}
+
+func message(err error) string {
+	var e *apperr.Error
+	if errors.As(err, &e) {
+		return e.Message
+	}
+	return ""
+}
+
+// TestRefusalsWriteNothing: a decision without an actor, a dispute without a requester, and a
+// request, vendor or dispute nobody knows are refused before anything is written.
+func TestRefusalsWriteNothing(t *testing.T) {
+	now := dec4
+	m, svc := seeded(&now)
+	ctx := context.Background()
+	r, err := svc.RequestPayment(ctx, pay("v1", 1_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	two := int64(2)
+	d, err := svc.OpenDispute(ctx, payable.NewDispute{VendorID: "v1", Month: "2026-11", VoucherID: &two, Reason: "bill was lower", OpenedBy: "staff-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispute := func(f func(*payable.NewDispute)) func() error {
+		return func() error {
+			n := payable.NewDispute{VendorID: "v1", Month: "2026-11", Reason: "a voucher is missing", OpenedBy: "staff-a"}
+			f(&n)
+			_, err := svc.OpenDispute(ctx, n)
+			return err
+		}
+	}
+	cases := []struct {
+		name, code, message string
+		do                  func() error
+	}{
+		{"approve without approver", "VALIDATION_ERROR", "approver is required", func() error { _, err := svc.Approve(ctx, r.ID, ""); return err }},
+		{"reject without actor", "VALIDATION_ERROR", "approver is required", func() error { _, err := svc.Reject(ctx, r.ID, "", "wrong bank"); return err }},
+		{"reject short reason", audit.CodeReasonRequired, "", func() error { _, err := svc.Reject(ctx, r.ID, "staff-b", "no"); return err }},
+		{"close without actor", "VALIDATION_ERROR", "approver is required", func() error { _, err := svc.CloseDispute(ctx, d.ID, "", "bill checked"); return err }},
+		{"close short resolution", audit.CodeReasonRequired, "", func() error { _, err := svc.CloseDispute(ctx, d.ID, "staff-a", "ok"); return err }},
+		{"dispute without requester", "VALIDATION_ERROR", "requester is required", dispute(func(n *payable.NewDispute) { n.OpenedBy = "" })},
+		{"dispute short reason", audit.CodeReasonRequired, "", dispute(func(n *payable.NewDispute) { n.Reason = "no" })},
+		{"dispute bad vendor", "VALIDATION_ERROR", "", dispute(func(n *payable.NewDispute) { n.VendorID = "v/1" })},
+		{"dispute bad month", "VALIDATION_ERROR", "month must be YYYY-MM", dispute(func(n *payable.NewDispute) { n.Month = "11-2026" })},
+		{"dispute unknown vendor", "NOT_FOUND", "vendor has no payable account: none of its vouchers was redeemed", dispute(func(n *payable.NewDispute) { n.VendorID = "ghost" })},
+		{"request invalid", "VALIDATION_ERROR", "", func() error { n := pay("v1", 1); n.Kind = "credit"; _, err := svc.RequestPayment(ctx, n); return err }},
+		{"approve unknown request", "NOT_FOUND", "vendor payment request not found", func() error { _, err := svc.Approve(ctx, "r999", "staff-b"); return err }},
+		{"reject unknown request", "NOT_FOUND", "vendor payment request not found", func() error { _, err := svc.Reject(ctx, "r999", "staff-b", "wrong bank"); return err }},
+		{"close unknown dispute", "NOT_FOUND", "vendor dispute not found", func() error { _, err := svc.CloseDispute(ctx, "d999", "staff-a", "bill checked"); return err }},
+	}
+	before := m.clone()
+	for _, c := range cases {
+		err := c.do()
+		if code(err) != c.code || (c.message != "" && message(err) != c.message) {
+			t.Errorf("%s: %v, want %s %q", c.name, err, c.code, c.message)
+		}
+	}
+	if len(m.audits) != len(before.audits) || len(m.entries) != len(before.entries) || len(m.reqs) != len(before.reqs) || len(m.disputes) != len(before.disputes) ||
+		m.reqs[r.ID].Status != payable.StatusPending || m.disputes[d.ID].Status != payable.DisputeOpen {
+		t.Errorf("a refusal wrote something: audits %d→%d, entries %d→%d, %+v %+v", len(before.audits), len(m.audits), len(before.entries), len(m.entries), m.reqs[r.ID], m.disputes[d.ID])
+	}
+}
+
+// TestExpiredRequestCannotBeDecided: from 72 h after it was made a pending request is neither
+// approved nor rejected; the first try stores it as expired by system (with its audit row) and every
+// later try is refused the same way. One second earlier it can still be decided.
+func TestExpiredRequestCannotBeDecided(t *testing.T) {
+	approve := func(svc *payable.Service, id string) error {
+		_, err := svc.Approve(context.Background(), id, "staff-b")
+		return err
+	}
+	reject := func(svc *payable.Service, id string) error {
+		_, err := svc.Reject(context.Background(), id, "staff-b", "wrong bank")
+		return err
+	}
+	withdraw := func(svc *payable.Service, id string) error {
+		_, err := svc.Reject(context.Background(), id, "staff-a", "typo in amount")
+		return err
+	}
+	decisions := map[string]func(*payable.Service, string) error{"approve": approve, "reject": reject, "withdraw": withdraw}
+	for name, decide := range decisions {
+		for _, c := range []struct {
+			after time.Duration
+			code  string
+		}{
+			{payable.RequestTTL - time.Second, ""},
+			{payable.RequestTTL, "VENDOR_PAYMENT_EXPIRED"},
+			{payable.RequestTTL + 24*time.Hour, "VENDOR_PAYMENT_EXPIRED"},
+		} {
+			now := dec4
+			m, svc := seeded(&now)
+			r, err := svc.RequestPayment(context.Background(), pay("v1", 1_000))
+			if err != nil {
+				t.Fatal(err)
+			}
+			now = dec4.Add(c.after)
+			if err := decide(svc, r.ID); code(err) != c.code {
+				t.Errorf("%s after %s: %v, want %q", name, c.after, err, c.code)
+				continue
+			}
+			if c.code == "" {
+				continue
+			}
+			got := m.reqs[r.ID]
+			if got.Status != payable.StatusExpired || got.DecidedBy != payable.SystemActor || got.DecidedAt == nil ||
+				!got.DecidedAt.Equal(r.CreatedAt.Add(payable.RequestTTL)) || got.DecisionReason != payable.ExpiredReason {
+				t.Errorf("%s after %s: stored as %+v", name, c.after, got)
+			}
+			last := m.audits[len(m.audits)-1]
+			if last.Action != "vendor_payment.expired" || last.Actor != payable.SystemActor || last.SubjectID != r.ID {
+				t.Errorf("%s after %s: audit %+v", name, c.after, last)
+			}
+			// Stored as expired now: every decision is refused with the same code, nothing written.
+			audits := len(m.audits)
+			for again, d := range decisions {
+				if err := d(svc, r.ID); code(err) != "VENDOR_PAYMENT_EXPIRED" {
+					t.Errorf("%s then %s: %v", name, again, err)
+				}
+			}
+			if len(m.audits) != audits {
+				t.Errorf("%s: refusals of an expired request wrote audits", name)
+			}
+			for _, e := range m.entries {
+				if e.Kind != payable.EntryOwed {
+					t.Errorf("%s: a line was written for an expired request: %+v", name, e)
+				}
+			}
+		}
+	}
+}
+
+// TestGetAndVendorsExpireStale: reads show a request past its 72 h as expired, never as pending.
+func TestGetAndVendorsExpireStale(t *testing.T) {
+	now := dec4
+	m, svc := seeded(&now)
+	ctx := context.Background()
+	if _, err := svc.Get(ctx, "r999"); code(err) != "NOT_FOUND" {
+		t.Errorf("unknown: %v", err)
+	}
+	a, _ := svc.RequestPayment(ctx, pay("v1", 100))
+	got, err := svc.Get(ctx, a.ID)
+	if err != nil || got.Status != payable.StatusPending || got.AmountLAK != 100 {
+		t.Fatalf("get: %+v %v", got, err)
+	}
+	now = dec4.Add(payable.RequestTTL)
+	if got, err = svc.Get(ctx, a.ID); err != nil || got.Status != payable.StatusExpired || got.DecidedBy != payable.SystemActor {
+		t.Errorf("get after 72 h: %+v %v", got, err)
+	}
+	b, _ := svc.RequestPayment(ctx, pay("v1", 100))
+	now = now.Add(payable.RequestTTL)
+	if _, err := svc.Vendors(ctx); err != nil || m.reqs[b.ID].Status != payable.StatusExpired {
+		t.Errorf("vendors expires stale: %v %+v", err, m.reqs[b.ID])
+	}
+	expired := 0
+	for _, e := range m.audits {
+		if e.Action == "vendor_payment.expired" {
+			expired++
+		}
+	}
+	if expired != 2 {
+		t.Errorf("expired audits = %d, want 2", expired)
+	}
+}
+
+// TestListFilters: the limit falls back to 50 and is capped at 200; status, vendor and month are
+// checked for requests and disputes alike.
+func TestListFilters(t *testing.T) {
+	now := dec4
+	m, svc := seeded(&now)
+	ctx := context.Background()
+	list := func(f payable.Filter) error { _, err := svc.List(ctx, f); return err }
+	disputes := func(f payable.Filter) error { _, err := svc.Disputes(ctx, f); return err }
+	for name, read := range map[string]func(payable.Filter) error{"requests": list, "disputes": disputes} {
+		for _, c := range []struct {
+			in        payable.Filter
+			code      string
+			wantLimit int
+		}{
+			{payable.Filter{}, "", payable.DefaultListLimit},
+			{payable.Filter{Limit: -3}, "", payable.DefaultListLimit},
+			{payable.Filter{Limit: 7}, "", 7},
+			{payable.Filter{Limit: payable.MaxListLimit}, "", payable.MaxListLimit},
+			{payable.Filter{Limit: payable.MaxListLimit + 1}, "", payable.MaxListLimit},
+			{payable.Filter{Limit: 1 << 30}, "", payable.MaxListLimit},
+			{payable.Filter{VendorID: "v1", Month: "2026-11"}, "", payable.DefaultListLimit},
+			{payable.Filter{Month: "2026-13"}, "VALIDATION_ERROR", 0},
+			{payable.Filter{Month: "2026-1"}, "VALIDATION_ERROR", 0},
+			{payable.Filter{Month: "november"}, "VALIDATION_ERROR", 0},
+			{payable.Filter{VendorID: "v 1"}, "VALIDATION_ERROR", 0},
+			{payable.Filter{VendorID: strings.Repeat("v", 65)}, "VALIDATION_ERROR", 0},
+			{payable.Filter{Status: "bogus"}, "VALIDATION_ERROR", 0},
+		} {
+			m.filters = nil
+			err := read(c.in)
+			if code(err) != c.code {
+				t.Errorf("%s %+v: %v, want %q", name, c.in, err, c.code)
+				continue
+			}
+			if c.code != "" {
+				if len(m.filters) != 0 {
+					t.Errorf("%s %+v: refused filter reached the repo", name, c.in)
+				}
+				continue
+			}
+			if len(m.filters) != 1 || m.filters[0].Limit != c.wantLimit {
+				t.Errorf("%s %+v: repo got %+v, want limit %d", name, c.in, m.filters, c.wantLimit)
+			}
+		}
+	}
+	// Each list knows only its own statuses.
+	if err := disputes(payable.Filter{Status: payable.StatusPending}); code(err) != "VALIDATION_ERROR" {
+		t.Errorf("disputes by a request status: %v", err)
+	}
+	if err := disputes(payable.Filter{Status: payable.DisputeOpen}); err != nil {
+		t.Errorf("disputes by open: %v", err)
+	}
+	if err := list(payable.Filter{Status: payable.DisputeOpen}); code(err) != "VALIDATION_ERROR" {
+		t.Errorf("requests by a dispute status: %v", err)
+	}
+}
+
+// TestPostOwedStopsWhenCancelled: the catch-up job stops between batches once its context is done
+// and says how many lines it posted.
+func TestPostOwedStopsWhenCancelled(t *testing.T) {
+	now := dec4
+	m, svc := seeded(&now)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	n, err := svc.PostOwed(ctx, 2)
+	if !errors.Is(err, context.Canceled) || n != 2 || len(m.entries) != 2 {
+		t.Errorf("cancelled: posted %d (%d lines), %v", n, len(m.entries), err)
+	}
+}
+
+// TestStatementRefusalsAndReadiness: a statement needs a valid vendor and month, expires stale
+// requests first, and is served (not ready) from 15 minutes after the month until the 3rd.
+func TestStatementRefusalsAndReadiness(t *testing.T) {
+	now := dec4
+	m, svc := seeded(&now)
+	ctx := context.Background()
+	for _, c := range []struct{ vendor, month, code string }{
+		{"v 1", "2026-11", "VALIDATION_ERROR"},
+		{"", "2026-11", "VALIDATION_ERROR"},
+		{"v1", "", "VALIDATION_ERROR"},
+		{"v1", "2026-11-01", "VALIDATION_ERROR"},
+		{"v1", "2026-12", "MONTH_NOT_FINISHED"},
+		{"ghost", "2026-11", "NOT_FOUND"},
+	} {
+		if _, err := svc.Statement(ctx, c.vendor, c.month); code(err) != c.code {
+			t.Errorf("%q %q: %v, want %s", c.vendor, c.month, err, c.code)
+		}
+	}
+	r, _ := svc.RequestPayment(ctx, pay("v1", 100))
+	now = dec4.Add(payable.RequestTTL)
+	if _, err := svc.Statement(ctx, "v1", "2026-11"); err != nil || m.reqs[r.ID].Status != payable.StatusExpired {
+		t.Errorf("statement expires stale: %v %+v", err, m.reqs[r.ID])
+	}
+	for _, c := range []struct {
+		at          time.Time
+		code        string
+		ready       bool
+		description string
+	}{
+		{time.Date(2026, 11, 30, 17, 14, 59, 0, time.UTC), "MONTH_NOT_FINISHED", false, "inside the 15 minute grace"},
+		{time.Date(2026, 11, 30, 17, 15, 0, 0, time.UTC), "", false, "served, not ready"},
+		{time.Date(2026, 12, 2, 16, 59, 59, 0, time.UTC), "", false, "2nd, Lao time"},
+		{time.Date(2026, 12, 2, 17, 0, 0, 0, time.UTC), "", true, "3rd, Lao midnight"},
+	} {
+		now = c.at
+		st, err := svc.Statement(ctx, "v1", "2026-11")
+		if code(err) != c.code || (err == nil && st.Ready != c.ready) {
+			t.Errorf("%s: ready %v, %v", c.description, st.Ready, err)
+		}
+	}
+}
+
+// TestStatementCSV: the CSV Finance sends carries every voucher line (with the dispute holding it),
+// every dispute and every payment of the month; text with commas is quoted, LAK stays integer.
+func TestStatementCSV(t *testing.T) {
+	received := time.Date(2026, 11, 20, 5, 0, 0, 0, time.UTC)
+	decided := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	d := payable.StatementData{
+		Owed: 15_000, OwedLines: 2, Paid: 0, Closing: 15_000, UnpostedVouchers: 1, UnpostedLAK: 2_500,
+		Lines: []payable.Line{
+			{VoucherID: 1, RewardID: "rw-coffee", ReceivedAt: received, ShareLAK: 10_000},
+			{VoucherID: 2, RewardID: "rw-noodle", ReceivedAt: received, ShareLAK: 5_000, OpenDispute: "d1"},
+		},
+		Disputes: []payable.Dispute{{ID: "d1", Status: payable.DisputeOpen, HeldLAK: 5_000}},
+		Payments: []payable.Request{{ID: "r1", Kind: payable.KindPayment, Status: payable.StatusApproved, BankReference: "BCEL, 42", AmountLAK: 10_000, DecidedAt: &decided}},
+		Payable:  payable.Payable{OwedThrough: 15_000, Held: 5_000},
+	}
+	st := payable.BuildStatement("v1", nov, d, dec4)
+	if st.HeldLAK != 5_000 || st.PayableNowLAK != 10_000 || st.DifferenceLAK != 0 || !st.Ready {
+		t.Errorf("statement: %+v", st)
+	}
+	got := string(st.CSV())
+	for _, want := range []string{
+		"summary,owed,2 vouchers,15000\n",
+		"summary,held_in_dispute,,5000\n",
+		"summary,payable_now,,10000\n",
+		"check,unposted_vouchers,1,2500\n",
+		"voucher,1,2026-11-20T05:00:00Z reward rw-coffee,10000\n",
+		"voucher,2,2026-11-20T05:00:00Z reward rw-noodle disputed d1,5000\n",
+		"dispute,d1,open,5000\n",
+		"payment,r1,\"payment approved BCEL, 42\",10000\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("csv lacks %q:\n%s", want, got)
+		}
+	}
+	// A statement with nothing in it still answers empty lists, never null.
+	empty := payable.BuildStatement("v1", nov, payable.StatementData{}, dec4)
+	if empty.Lines == nil || empty.Disputes == nil || empty.Payments == nil {
+		t.Errorf("empty statement has nil lists: %+v", empty)
+	}
+	if rows := strings.Count(string(empty.CSV()), "\n"); rows != 15 {
+		t.Errorf("empty statement CSV has %d rows, want header + 14", rows)
 	}
 }

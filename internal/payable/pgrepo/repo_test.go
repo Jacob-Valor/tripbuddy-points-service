@@ -409,3 +409,85 @@ func TestReconcileAndReportOnPostgres(t *testing.T) {
 		t.Errorf("report vendor lines: %+v", rep)
 	}
 }
+
+// TestExpiryAndLookupsOnPostgres: the expiry the reads apply in SQL (pending until created_at + 72 h,
+// then expired by system at exactly that instant) and the one decisions apply, on Postgres; and the
+// adapter answers not found for an unknown id, UUID or not, for requests and disputes alike. Runs
+// last: the read expiry sweeps every pending request in the database.
+func TestExpiryAndLookupsOnPostgres(t *testing.T) {
+	ctx := context.Background()
+	v := vendor()
+	redeem(t, v, 20_000, inNov)
+	now := at
+	svc := payable.NewService(pgrepo.New(admin), func() time.Time { return now })
+	req := func() payable.Request {
+		t.Helper()
+		r, err := svc.RequestPayment(ctx, payable.NewRequest{Kind: payable.KindPayment, VendorID: v, Month: "2026-11", AmountLAK: 1_000,
+			BankReference: "BCEL-9", Reason: "November statement", RequestedBy: "staff-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	audits := func(id string) (n int) {
+		t.Helper()
+		if err := owner.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE subject_type = 'vendor_payment' AND subject_id = $1 AND action = 'vendor_payment.expired' AND actor = 'system'`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// Read expiry (ExpireVendorPayments): one second short of 72 h it is pending, at 72 h expired.
+	a := req()
+	now = a.CreatedAt.Add(payable.RequestTTL - time.Second)
+	if got, err := svc.Get(ctx, a.ID); err != nil || got.Status != payable.StatusPending {
+		t.Fatalf("get before 72 h: %+v %v", got, err)
+	}
+	now = a.CreatedAt.Add(payable.RequestTTL)
+	got, err := svc.Get(ctx, a.ID)
+	if err != nil || got.Status != payable.StatusExpired || got.DecidedBy != payable.SystemActor || got.DecidedAt == nil ||
+		!got.DecidedAt.Equal(a.CreatedAt.Add(payable.RequestTTL)) || got.DecisionReason != payable.ExpiredReason || audits(a.ID) != 1 {
+		t.Fatalf("get at 72 h: %+v %v (audits %d)", got, err, audits(a.ID))
+	}
+	for name, decide := range map[string]func() error{
+		"approve": func() error { _, err := svc.Approve(ctx, a.ID, "staff-b"); return err },
+		"reject":  func() error { _, err := svc.Reject(ctx, a.ID, "staff-b", "wrong bank"); return err },
+	} {
+		if err := decide(); code(err) != "VENDOR_PAYMENT_EXPIRED" {
+			t.Errorf("%s an expired request: %v", name, err)
+		}
+	}
+
+	// Decision expiry (decide): nobody read it first; the approval stores it as expired and refuses.
+	now = at.Add(7 * 24 * time.Hour)
+	b := req()
+	now = b.CreatedAt.Add(payable.RequestTTL)
+	if _, err := svc.Approve(ctx, b.ID, "staff-b"); code(err) != "VENDOR_PAYMENT_EXPIRED" {
+		t.Fatalf("approve at 72 h: %v", err)
+	}
+	if got, err := svc.Get(ctx, b.ID); err != nil || got.Status != payable.StatusExpired || !got.DecidedAt.Equal(b.CreatedAt.Add(payable.RequestTTL)) || audits(b.ID) != 1 {
+		t.Errorf("stored after the refused approval: %+v %v (audits %d)", got, err, audits(b.ID))
+	}
+	var lines int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM vendor_payable_entries WHERE request_id IN ($1::uuid, $2::uuid)`, a.ID, b.ID).Scan(&lines); err != nil || lines != 0 {
+		t.Errorf("an expired request has %d lines (%v)", lines, err)
+	}
+
+	for _, id := range []string{"00000000-0000-0000-0000-000000000000", "not-a-uuid"} {
+		if _, err := svc.Get(ctx, id); code(err) != "NOT_FOUND" {
+			t.Errorf("get %s: %v", id, err)
+		}
+		if _, err := svc.Approve(ctx, id, "staff-b"); code(err) != "NOT_FOUND" {
+			t.Errorf("approve %s: %v", id, err)
+		}
+		if _, err := svc.Reject(ctx, id, "staff-b", "wrong bank"); code(err) != "NOT_FOUND" {
+			t.Errorf("reject %s: %v", id, err)
+		}
+		if _, err := svc.CloseDispute(ctx, id, "staff-a", "bill checked"); code(err) != "NOT_FOUND" {
+			t.Errorf("close dispute %s: %v", id, err)
+		}
+	}
+	if _, err := svc.OpenDispute(ctx, payable.NewDispute{VendorID: vendor(), Month: "2026-11", Reason: "never redeemed here", OpenedBy: "staff-a"}); code(err) != "NOT_FOUND" {
+		t.Errorf("dispute for a vendor with no voucher: %v", err)
+	}
+}
