@@ -117,12 +117,13 @@ below is a small dashboard PR on top of 0041; Part 2 follows 0043 and is built o
     - line `pending`: the release is refused with 409 `GUARANTEE_PENDING` until the line is
       approved or excluded;
     - line `approved` with top-up T: the release pays H − min(H, T), where H is the hold. When that
-      is 0, no `hold_release` row is written and the hold decision is stored without an entry;
+      is 0, no `hold_release` row is written, and the approved 0045 request (with its `hold_id`) is
+      the decision record, with entry NULL;
     - any other outcome, or no line: the whole hold, as 0042 says.
 
-    So for M the creator gets the more of 150,000 LAK and their view cash, never both. Intents 0042
-    (hold decision without an entry) and 0045 (an approved release that writes no row) carry the
-    matching rule; until they do, this requirement is an open cross-intent item.
+    So for M the creator gets the more of 150,000 LAK and their view cash, never both. Intent 0042
+    (req. 18, the hold-release writer) carries this rule, and intent 0045 allows an approved
+    release with entry NULL.
 
 ### Does `payout_ready` gate earning? (intent 0041 open question 3, owner decision)
 - (A) Earning gate, 0041's default: `EligibleOn` needs `payout_ready`, so a Founding Creator who is
@@ -254,9 +255,9 @@ keys. This intent does not redefine them. The rules it needs there:
   is approved, the creator holds more than 150,000 LAK for that month. The top-up is not recomputed;
   the dispute correction nets it off by hand, and 0045's dispute detail shows the month's top-up row
   (agreed with 0045). Owner: Finance.
-- **Hold release netting needs 0042 and 0045.** Req. 13 asks for a hold decision with no money row
-  and an approved release that writes none. Until both intents carry it, a release after a top-up
-  pays both. Owner: tech lead.
+- **Hold release netting spans three intents.** Req. 13 lives in 0042's hold-release writer and
+  needs 0045 to accept an approved release with entry NULL. If either drops it, a release after a
+  top-up pays both. Owner: tech lead.
 - **The `payout_ready` gate.** Outcome (A) costs a late-verified Founding Creator their first
   month's guarantee; (B) keeps it and holds the payment. Owner: product owner (0041 open question 3).
 - **The window moves.** Identity can revoke an invite or change dates. The window is read per month
