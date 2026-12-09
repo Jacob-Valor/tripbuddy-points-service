@@ -10,7 +10,8 @@ Live today: `post.created` → post points; `GET /api/v1/buddy-points/wallet` (i
 version guard T37, intent 0017). `user.earning_changed` → staff accounts and active vendor or sponsor
 members earn nothing (outcome `not_eligible`, intent 0018). Account lifecycle (intents 0052-0054):
 `user.age_changed` → under-13s earn nothing (`under_age`; 18+ for sponsor games; `age_unknown` while
-`EARN_AGE_UNKNOWN=refuse`); `user.deletion_requested` / `user.deletion_cancelled` → no earning during
+`EARN_AGE_UNKNOWN=refuse`, default `allow` until the switch-over in
+[ops/age-check.md](ops/age-check.md)); `user.deletion_requested` / `user.deletion_cancelled` → no earning during
 the [30-day] grace (`deletion_pending`), then `cmd/deletion` forfeits the balance
 ([ops/deletion.md](ops/deletion.md)); the no-points test group (`test_group`,
 [ops/test-group.md](ops/test-group.md)). Kill switches for earning (admin API,
@@ -217,7 +218,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
 | `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created` (post or reel), `post.deleted`, `review.created`, `review.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed`, `campaign.activity_completed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
-| `GET /internal/v1/streak-reminders` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | 8 PM streak push list for today's Lao date `{day, items: [{user_id, streak_days}], next_after}`, docs/events.md §8b |
+| `GET /internal/v1/streak-reminders` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | 8 PM streak push list for today's Lao date `{day, items: [{user_id, streak_days}], next_after, more}`, docs/events.md §8b |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /api/v1/buddy-points/streak` | Bearer JWT | `{today, streak_days, cycle_day, counted_today, free_freeze_available, bought_freezes, next_open_is_day7, reminder_due}` (intent 0051) |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |

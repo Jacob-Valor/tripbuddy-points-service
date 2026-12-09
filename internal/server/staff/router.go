@@ -133,11 +133,11 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermRead)).Get("/creators", creators.List)
 		r.With(g.Need(auth.PermRead)).Get("/creators/{user_id}", creators.Get)
 		// Review queue (intent 0050): moderators decide with bp.adjust (the docs name no moderator
-		// permission); no step-up, as a queue is worked item by item.
+		// permission) and a fresh sign-in, as every other staff approve and reject (spec.md).
 		r.With(g.Need(auth.PermRead)).Get("/reviews", reviews.List)
 		r.With(g.Need(auth.PermRead)).Get("/reviews/{id}", reviews.Get)
-		r.With(g.Need(auth.PermAdjust)).Post("/reviews/{id}/approve", reviews.Approve)
-		r.With(g.Need(auth.PermAdjust)).Post("/reviews/{id}/reject", reviews.Reject)
+		r.With(g.Need(auth.PermAdjust), g.StepUp).Post("/reviews/{id}/approve", reviews.Approve)
+		r.With(g.Need(auth.PermAdjust), g.StepUp).Post("/reviews/{id}/reject", reviews.Reject)
 		r.With(g.Need(auth.PermReport)).Get("/test-group", testGroup.Get)
 		r.With(g.Need(auth.PermKillSwitch)).Put("/test-group", testGroup.Put)
 		r.With(g.Need(auth.PermRead)).Get("/vendors", payables.Vendors)

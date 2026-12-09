@@ -80,6 +80,7 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder, env envelope) T {
 // list names the user the day they have not opened.
 func TestHTTPStreakWeekFreezeAndReminder(t *testing.T) {
 	requireDB(t)
+	ruleOn(t, earn.RuleStreak)
 	u, once := user(t), user(t)
 	base := time.Date(2031, 3, 3, 3, 0, 0, 0, time.UTC) // Monday 10:00 Lao
 	clock := &streakClock{now: base}
@@ -146,7 +147,7 @@ func TestHTTPStreakWeekFreezeAndReminder(t *testing.T) {
 		for _, it := range page.Items {
 			found[it.UserID] = it.StreakDays
 		}
-		if page.NextAfter == after {
+		if !page.More {
 			break
 		}
 		after = page.NextAfter
@@ -163,7 +164,56 @@ func TestHTTPStreakWeekFreezeAndReminder(t *testing.T) {
 	}
 }
 
-// TestHTTPStreakRefusesAndRejects: a short session decides nothing, a bad payload is 422 and the
+// TestHTTPStreakRefusedDayBreaksRun: Monday counted, Tuesday not eligible (a refused row), Wednesday
+// eligible again. The refused Tuesday has its row, so no freeze can save it: Wednesday is Day 1
+// with no freeze used, not a unique violation on (user, lao_day).
+func TestHTTPStreakRefusedDayBreaksRun(t *testing.T) {
+	requireDB(t)
+	ruleOn(t, earn.RuleStreak)
+	u := user(t)
+	base := time.Date(2031, 5, 5, 3, 0, 0, 0, time.UTC) // Monday 10:00 Lao
+	clock := &streakClock{now: base}
+	h := clock.router()
+	open := func(day int) ledger.EventResult {
+		clock.now = base.AddDate(0, 0, day)
+		id := fmt.Sprintf("%s:d%d", u, day)
+		w, env := do(t, h, signedBody(id, openBody(u, id, 5, clock.now.Add(-time.Minute))))
+		return decode[ledger.EventResult](t, w, env)
+	}
+	earning := func(day int, can bool, version int64) {
+		clock.now = base.AddDate(0, 0, day)
+		w, env := do(t, h, signedEarningEvent(fmt.Sprintf("%s:e%d", u, version), u, can, "vendor_member", version, clock.now.Add(-2*time.Minute)))
+		if res := decode[ledger.EventResult](t, w, env); res.Outcome != ledger.OutcomeApplied {
+			t.Fatalf("earning_changed v%d = %+v", version, res)
+		}
+	}
+	if res := open(0); res.Outcome != earn.OutcomeAwarded || res.StreakDay != 1 {
+		t.Fatalf("Mon = %+v", res)
+	}
+	earning(1, false, 1)
+	if res := open(1); res.Outcome != earn.OutcomeNotEligible {
+		t.Fatalf("Tue = %+v", res)
+	}
+	earning(2, true, 2)
+	if res := open(2); res.Outcome != earn.OutcomeAwarded || res.StreakDay != 1 || res.FreezesUsed != 0 || res.Amount != 5 {
+		t.Fatalf("Wed = %+v", res)
+	}
+	var kinds []string
+	rows, err := pool.Query(context.Background(), `SELECT kind FROM streak_days WHERE user_id = $1 ORDER BY lao_day`, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var k string
+		_ = rows.Scan(&k)
+		kinds = append(kinds, k)
+	}
+	if strings.Join(kinds, ",") != "counted,refused,counted" {
+		t.Errorf("streak_days kinds = %v", kinds)
+	}
+}
+
+// TestHTTPStreakRefusesAndRejects: a short session decides nothing, the seeded switch pauses, a bad payload is 422 and the
 // reminder list checks its limit and signature.
 func TestHTTPStreakRefusesAndRejects(t *testing.T) {
 	requireDB(t)
@@ -173,6 +223,11 @@ func TestHTTPStreakRefusesAndRejects(t *testing.T) {
 	w, env := do(t, h, signedBody(u+":short", openBody(u, u+":short", 2, clock.now)))
 	if res := decode[ledger.EventResult](t, w, env); res.Outcome != earn.OutcomeNotCounted {
 		t.Errorf("short session = %+v", res)
+	}
+	// 00064 seeds earn.rule.streak off: a counted open decides the day and pays nothing.
+	w, env = do(t, h, signedBody(u+":seeded-off", openBody(u, u+":seeded-off", 5, clock.now)))
+	if res := decode[ledger.EventResult](t, w, env); res.Outcome != earn.OutcomePaused || res.Amount != 0 {
+		t.Errorf("open with the seeded switch = %+v", res)
 	}
 	body := strings.Replace(openBody(u, u+":bad", 5, clock.now), `"phone_verified":true`, `"phone_verified":"yes"`, 1)
 	if w, env := do(t, h, signedBody(u+":bad", body)); w.Code != http.StatusUnprocessableEntity || env.Error.Code != "VALIDATION_ERROR" {
