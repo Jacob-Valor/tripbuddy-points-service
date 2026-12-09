@@ -42,6 +42,7 @@ type Claims struct {
 	SessionID   string    // claim "sid" (ID7); staff tokens must carry it
 	AMR         []string  // claim "amr": how the person signed in (pwd, otp, totp; ID13)
 	AuthTime    time.Time // claim "auth_time": when the person last proved who they are; zero when absent (ID13)
+	AppUser     string    // claim "app_sub": the staff member's own app account (wallet user_id); empty when none
 }
 
 func (c Claims) Has(p string) bool { return slices.Contains(c.Permissions, p) }
@@ -58,6 +59,7 @@ type tokenClaims struct {
 	SessionID   string           `json:"sid"`
 	AMR         []string         `json:"amr"`
 	AuthTime    *jwt.NumericDate `json:"auth_time"`
+	AppUser     string           `json:"app_sub"`
 }
 
 func (t tokenClaims) toClaims() (Claims, error) {
@@ -68,7 +70,7 @@ func (t tokenClaims) toClaims() (Claims, error) {
 		return Claims{}, ErrInvalid
 	}
 	c := Claims{Subject: t.Subject, Audience: t.Audience, Permissions: t.Permissions, ExpiresAt: t.ExpiresAt.UTC(),
-		SessionID: t.SessionID, AMR: t.AMR}
+		SessionID: t.SessionID, AMR: t.AMR, AppUser: t.AppUser}
 	if t.AuthTime != nil {
 		c.AuthTime = t.AuthTime.UTC()
 	}

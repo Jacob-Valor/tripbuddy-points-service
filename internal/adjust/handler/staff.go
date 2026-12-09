@@ -21,7 +21,7 @@ import (
 // Adjustments is what the routes need from adjust.Service.
 type Adjustments interface {
 	Request(ctx context.Context, n adjust.NewRequest) (adjust.Request, error)
-	Approve(ctx context.Context, id, approver string) (adjust.Request, error)
+	Approve(ctx context.Context, id, approver, approverAppUser string) (adjust.Request, error)
 	Reject(ctx context.Context, id, approver, reason string) (adjust.Request, error)
 	Get(ctx context.Context, id string) (adjust.Request, error)
 	List(ctx context.Context, f adjust.Filter) ([]adjust.Request, error)
@@ -74,8 +74,9 @@ func (h Staff) Create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Decode(w, r, h.Log, &b) {
 		return
 	}
+	staff := auth.Staff(r.Context())
 	a, err := h.Adjustments.Request(r.Context(), adjust.NewRequest{UserID: b.UserID, Amount: b.Amount, Reason: b.Reason,
-		RequestedBy: auth.Staff(r.Context()).Subject})
+		RequestedBy: staff.Subject, RequesterAppUser: staff.AppUser})
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return
@@ -90,7 +91,8 @@ func (h Staff) Approve(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, httpx.ErrBadBody)
 		return
 	}
-	a, err := h.Adjustments.Approve(r.Context(), chi.URLParam(r, "id"), auth.Staff(r.Context()).Subject)
+	staff := auth.Staff(r.Context())
+	a, err := h.Adjustments.Approve(r.Context(), chi.URLParam(r, "id"), staff.Subject, staff.AppUser)
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return

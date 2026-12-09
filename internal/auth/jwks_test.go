@@ -148,7 +148,7 @@ func TestPermissionsClaimParsed(t *testing.T) {
 	}
 }
 
-// sid, amr and auth_time (ID7, ID13) are read; a claim this service does not know is ignored.
+// sid, amr, auth_time (ID7, ID13) and app_sub are read; a claim this service does not know is ignored.
 func TestSessionClaimsParsedUnknownIgnored(t *testing.T) {
 	k := newKey(t, "2026-11-1")
 	clock := t0
@@ -157,6 +157,7 @@ func TestSessionClaimsParsedUnknownIgnored(t *testing.T) {
 	claims["sid"] = "sess-1"
 	claims["amr"] = []string{"pwd", "totp"}
 	claims["auth_time"] = t0.Add(-2 * time.Minute).Unix()
+	claims["app_sub"] = "user-42"
 	claims["class"] = "vendor"
 	claims["perms"] = []string{"pay.refund"}
 	c, err := ks.Verify(context.Background(), signEdDSA(t, k, claims))
@@ -164,7 +165,7 @@ func TestSessionClaimsParsedUnknownIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.SessionID != "sess-1" || !slices.Equal(c.AMR, []string{"pwd", "totp"}) || !c.HasAMR("totp") ||
-		!c.AuthTime.Equal(t0.Add(-2*time.Minute)) {
+		!c.AuthTime.Equal(t0.Add(-2*time.Minute)) || c.AppUser != "user-42" {
 		t.Errorf("claims = %+v", c)
 	}
 
@@ -172,7 +173,7 @@ func TestSessionClaimsParsedUnknownIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plain.SessionID != "" || plain.AMR != nil || !plain.AuthTime.IsZero() {
+	if plain.SessionID != "" || plain.AMR != nil || !plain.AuthTime.IsZero() || plain.AppUser != "" {
 		t.Errorf("absent claims = %+v", plain)
 	}
 }

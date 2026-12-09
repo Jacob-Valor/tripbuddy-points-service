@@ -85,7 +85,7 @@ func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, 
 	f.newReq = &n
 	return adjust.Request{ID: "adj-1", UserID: n.UserID, Amount: n.Amount, Status: adjust.StatusPending, RequestedAt: now}, f.adjustErr
 }
-func (f *fake) Approve(_ context.Context, id, approver string) (adjust.Request, error) {
+func (f *fake) Approve(_ context.Context, id, approver, _ string) (adjust.Request, error) {
 	f.approved, f.approver = id, approver
 	return adjust.Request{ID: id, Status: adjust.StatusApproved}, f.adjustErr
 }

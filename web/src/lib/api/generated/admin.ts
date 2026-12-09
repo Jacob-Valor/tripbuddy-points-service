@@ -47,7 +47,7 @@ export interface paths {
         /** @description Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending. */
         get: operations["listAdjustments"];
         put?: never;
-        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. At most `settings.max_amount` in either direction. */
+        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own app wallet (staff pass claim app_sub) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. */
         post: operations["createAdjustment"];
         delete?: never;
         options?: never;
@@ -81,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. */
+        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER), nor by the owner of the wallet it moves (staff pass claim app_sub; SELF_ADJUSTMENT). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. */
         post: operations["approveAdjustment"];
         delete?: never;
         options?: never;
@@ -968,7 +968,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN, SAME_APPROVER, MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
+            /** @description FORBIDDEN, SAME_APPROVER, SELF_ADJUSTMENT, MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
             403: {
                 headers: {
                     [name: string]: unknown;

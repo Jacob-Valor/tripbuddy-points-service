@@ -40,7 +40,8 @@ const (
 // Settings: one admin is enough up to and including ApprovalThreshold points. A request needs a
 // second person when it, or the sum it makes per user over a rolling 24 h or per requester per Lao
 // day, goes above the threshold (Spec §6; amounts counted in both directions, only pending and
-// approved requests counted). The value comes from ADJUST_APPROVAL_THRESHOLD (internal/platform/config), the one default.
+// approved requests counted), or when it is for the requester's own app wallet (any size). The
+// value comes from ADJUST_APPROVAL_THRESHOLD (internal/platform/config), the one default.
 type Settings struct {
 	ApprovalThreshold int
 }
@@ -76,6 +77,9 @@ type NewRequest struct {
 	Amount      int
 	Reason      string
 	RequestedBy string
+	// RequesterAppUser is the requester's own app account (staff pass claim app_sub); a request for
+	// that wallet always waits for a second person. Empty when the pass names none.
+	RequesterAppUser string
 }
 
 type Filter struct {
@@ -148,7 +152,8 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 			return err
 		}
 		size, limit := abs(n.Amount), s.settings.ApprovalThreshold
-		needs := size > limit || userSum+size > limit || mine+size > limit
+		needs := size > limit || userSum+size > limit || mine+size > limit ||
+			(n.RequesterAppUser != "" && n.RequesterAppUser == n.UserID)
 		r, err := tx.Insert(ctx, Request{
 			UserID: n.UserID, Amount: n.Amount, Reason: strings.TrimSpace(n.Reason), RequestedBy: n.RequestedBy,
 			RequestedAt: now, NeedsApproval: needs, Status: StatusPending,
@@ -169,15 +174,20 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 	return out, err
 }
 
-// Approve applies a pending request. Approving an approved request returns it unchanged.
-func (s *Service) Approve(ctx context.Context, id, approver string) (Request, error) {
+// Approve applies a pending request. Approving an approved request returns it unchanged. The
+// approver is never its requester, nor the owner of the wallet it credits or debits
+// (approverAppUser: the approver's own app account, claim app_sub; empty when none).
+func (s *Service) Approve(ctx context.Context, id, approver, approverAppUser string) (Request, error) {
 	if approver == "" {
 		return Request{}, errApproverRequired
 	}
 	now := s.now().UTC()
 	return s.decide(ctx, id, now, true, func(tx Tx, r Request) (Request, error) {
-		if r.NeedsApproval && approver == r.RequestedBy {
+		switch {
+		case r.NeedsApproval && approver == r.RequestedBy:
 			return Request{}, errSameApprover
+		case approverAppUser != "" && approverAppUser == r.UserID:
+			return Request{}, errSelfAdjustment
 		}
 		return approve(ctx, tx, r, approver, now)
 	})
@@ -256,6 +266,7 @@ var (
 	errDecided          = apperr.New(apperr.Conflict, "ALREADY_DECIDED", "this adjustment was already decided")
 	errExpired          = apperr.New(apperr.Conflict, "ADJUSTMENT_EXPIRED", "this adjustment request expired: nobody decided it within 72 h")
 	errSameApprover     = apperr.New(apperr.Forbidden, "SAME_APPROVER", "a second person must approve this adjustment")
+	errSelfAdjustment   = apperr.New(apperr.Forbidden, "SELF_ADJUSTMENT", "nobody may approve an adjustment of their own wallet")
 	errApproverRequired = apperr.Validation("approver is required")
 )
 
