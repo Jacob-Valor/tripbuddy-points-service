@@ -512,7 +512,8 @@
                 "type": [
                   "integer",
                   "null"
-                ]
+                ],
+                "description": "The voucher redeemed; null unless result is redeemed (another result never names the voucher)"
               },
               "bill_amount_lak": {
                 "type": [

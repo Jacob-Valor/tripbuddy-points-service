@@ -63,7 +63,8 @@ Review of #82 (Rv82) changed the spec with the code, each marked in `spec.md`:
 - `redeem.issue` (migration 00051, seeded on) stops issue; 409 `ISSUE_PAUSED`; read before the
   transaction, checked after the stored-request replay. **[proposal]** for the product owner: name,
   seeded on, 409 and the replay rule.
-- A scan answer carries the voucher only when `redeemed` (and on its replay).
+- A scan answer carries the voucher, and `scan.voucher_id`, only when `redeemed` (and on its replay);
+  any other result answers `voucher_id: null` (review round 2; the stored row keeps the match).
 - `ExpireVouchers` records a failing voucher in `ExpireRun.Failed` and goes on; a stop (context
   cancelled) or a failed list still ends the run. `cmd/expire-vouchers` logs each failure and exits
   1 at the end. Production runs the hourly CronJob too.
