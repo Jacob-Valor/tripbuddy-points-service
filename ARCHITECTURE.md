@@ -54,7 +54,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | `issue` | Issue log (option C step 3, intent 0030): points issued into budgets and sponsor accounts, sponsor refunds, reserve top-ups and reclasses, each with a second approver; staff routes | `issue_log`, `account_balances`; seeds the budget rows of `point_accounts` | `ledger` (account keys), `audit` |
 | `audit` | Audit entry and its checks | `audit_log` | none |
 | `monitor` | Alert rules, lifecycle, messages (`notify`); alerts other services report (`Ingest`); staff alerts route, signed internal alerts route | `monitor_alerts`, `monitor_state` | `earn` |
-| `report` | Spec D.9 monthly report; staff list and CSV routes | `report_runs`; views `v_points_given_monthly`, `v_end_totals_monthly`, `v_sponsor_statement_monthly`, `v_wallet_picture` (ledger picture for Finance and the dashboard, intent 0027) | `earn` |
+| `report` | Spec D.9 monthly report; staff list and CSV routes; sponsor statements from the funder-account moves (intent 0033) and their staff route | `report_runs`; views `v_points_given_monthly`, `v_end_totals_monthly`, `v_sponsor_statement_monthly`, `v_wallet_picture` (ledger picture for Finance and the dashboard, intent 0027) | `earn` |
 | `auth` (shared) | Single-use nonces for signed calls | `request_nonces` | none |
 | not built yet | Phase 1a spend and creator cash (schema only, migration 00014) | `vouchers`, `voucher_scans`, `vendor_staff`, `reward_snapshots`, `creator_earnings` (the ledger appends only the opening `migration` rows, in the wallet migration's transaction) | owner named when the code lands |
 
@@ -89,7 +89,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 
 | Query | Modules | Why it is not a call to the owner |
 |---|---|---|
-| `db/queries/report.sql` reads `point_entries`, `wallets`, `fraud_write_offs` (read-only) | report → ledger | One consistent month-end snapshot in one statement; the report must not change the ledger |
+| `db/queries/report.sql` reads `point_entries`, `wallets`, `fraud_write_offs`, `entry_moves` (read-only) | report → ledger | One consistent month-end snapshot in one statement; the report must not change the ledger |
 | `db/queries/monitor.sql` reads the `v_*` views (read-only) | monitor → ledger (and adjust through `v_admin_entries`) | Views are the published read model (migrations 00006, 00018); a test fails if the monitor names a table |
 | `adjust/pgrepo` writes the ledger entry inside the staff transaction via `ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment` | adjust → ledger | One staff action is one transaction: request, audit row and ledger entry commit together; the ledger's own code writes its tables |
 | `db/queries/ledger.sql` appends the opening `creator_earnings` row (`kind = 'migration'`) and reads those rows back for the Spec B.0 checks | ledger → creator cash (no owner yet) | Spec B.0 step 4 needs entry, wallet, creator row and record in one transaction; moves to the creator-cash module's port when that module lands |

@@ -76,6 +76,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		KillSwitches: switches,
 		Alerts:       monitorpg.New(pool),
 		Reports:      reportpg.New(pool),
+		Statements:   report.NewStatements(reportpg.New(pool), nil),
 		Limits:       limits,
 		Ping:         pool.Ping,
 		Log:          log,
