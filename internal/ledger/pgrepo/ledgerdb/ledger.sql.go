@@ -281,6 +281,25 @@ func (q *Queries) CountUserExpiries(ctx context.Context, userID string) (int32, 
 	return column_1, err
 }
 
+const creditEndSlice = `-- name: CreditEndSlice :exec
+
+UPDATE account_slices SET balance = balance + $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint
+`
+
+type CreditEndSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// End-account slices (intent 0036): the shadow moves the end account an entry's moves reach.
+// Lock order: wallet → funder accounts → budget slice → this one end slice.
+func (q *Queries) CreditEndSlice(ctx context.Context, arg CreditEndSliceParams) error {
+	_, err := q.db.Exec(ctx, creditEndSlice, arg.Amount, arg.AccountID, arg.Slice)
+	return err
+}
+
 const creditFunderAccount = `-- name: CreditFunderAccount :exec
 INSERT INTO funder_accounts (user_id, funder, lao_day, balance, spendable_after)
 VALUES ($1, $2, $3, $4::int, $5::timestamptz)
@@ -308,6 +327,23 @@ func (q *Queries) CreditFunderAccount(ctx context.Context, arg CreditFunderAccou
 		arg.Amount,
 		arg.SpendableAfter,
 	)
+	return err
+}
+
+const debitEndSlice = `-- name: DebitEndSlice :exec
+UPDATE account_slices SET balance = balance - $1::bigint, updated_at = now()
+WHERE account_id = $2::text AND slice = $3::smallint
+`
+
+type DebitEndSliceParams struct {
+	Amount    int64
+	AccountID string
+	Slice     int16
+}
+
+// The caller holds the slice locks and takes at most what the slice holds (ledger.TakeEnd).
+func (q *Queries) DebitEndSlice(ctx context.Context, arg DebitEndSliceParams) error {
+	_, err := q.db.Exec(ctx, debitEndSlice, arg.Amount, arg.AccountID, arg.Slice)
 	return err
 }
 
@@ -396,6 +432,67 @@ func (q *Queries) EarnToTakeBack(ctx context.Context, arg EarnToTakeBackParams) 
 		&i.TakenBack,
 	)
 	return i, err
+}
+
+const endAccountMismatches = `-- name: EndAccountMismatches :many
+SELECT account_id, slices, moves_net, gaps FROM v_end_account_mismatch ORDER BY account_id
+`
+
+func (q *Queries) EndAccountMismatches(ctx context.Context) ([]VEndAccountMismatch, error) {
+	rows, err := q.db.Query(ctx, endAccountMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VEndAccountMismatch
+	for rows.Next() {
+		var i VEndAccountMismatch
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.Slices,
+			&i.MovesNet,
+			&i.Gaps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endSliceGaps = `-- name: EndSliceGaps :many
+SELECT entry_id, account_id, missing FROM end_slice_gaps
+WHERE created_at >= $1::timestamptz
+ORDER BY entry_id
+`
+
+type EndSliceGapsRow struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+}
+
+func (q *Queries) EndSliceGaps(ctx context.Context, since pgtype.Timestamptz) ([]EndSliceGapsRow, error) {
+	rows, err := q.db.Query(ctx, endSliceGaps, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EndSliceGapsRow
+	for rows.Next() {
+		var i EndSliceGapsRow
+		if err := rows.Scan(&i.EntryID, &i.AccountID, &i.Missing); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ensureWallet = `-- name: EnsureWallet :exec
@@ -664,6 +761,21 @@ func (q *Queries) InsertBudgetDraw(ctx context.Context, arg InsertBudgetDrawPara
 		arg.Slice,
 		arg.Amount,
 	)
+	return err
+}
+
+const insertEndSliceGap = `-- name: InsertEndSliceGap :exec
+INSERT INTO end_slice_gaps (entry_id, account_id, missing) VALUES ($1, $2, $3)
+`
+
+type InsertEndSliceGapParams struct {
+	EntryID   int64
+	AccountID string
+	Missing   int32
+}
+
+func (q *Queries) InsertEndSliceGap(ctx context.Context, arg InsertEndSliceGapParams) error {
+	_, err := q.db.Exec(ctx, insertEndSliceGap, arg.EntryID, arg.AccountID, arg.Missing)
 	return err
 }
 
@@ -936,6 +1048,37 @@ func (q *Queries) InsertWriteOff(ctx context.Context, arg InsertWriteOffParams) 
 		arg.Reason,
 	)
 	return err
+}
+
+const lockEndSlices = `-- name: LockEndSlices :many
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE
+`
+
+type LockEndSlicesRow struct {
+	Slice   int16
+	Balance int64
+}
+
+// Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+// two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
+func (q *Queries) LockEndSlices(ctx context.Context, accountID string) ([]LockEndSlicesRow, error) {
+	rows, err := q.db.Query(ctx, lockEndSlices, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockEndSlicesRow
+	for rows.Next() {
+		var i LockEndSlicesRow
+		if err := rows.Scan(&i.Slice, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockFunderAccounts = `-- name: LockFunderAccounts :many

@@ -107,9 +107,28 @@ minus the points earns drew (`budget_draws` with a slice). A difference logs `ac
 slices changed outside an approval or a draw. Nothing users hold depends on them yet; the first
 action is turning `ledger.funder_shadow` off (earns stop drawing), then finding the write.
 
-Every check (wallets, accounts, and funder accounts while the switch is on) runs on each run even
-when an earlier one fails; the exit-1 error lists every failing check.
+Every check (wallets, accounts, end accounts, and funder accounts and their moves while the switch
+is on) runs on each run even when an earlier one fails; the exit-1 error lists every failing check.
 
 `budget gap` lines (last 24 h) are earns no slice of their budget could pay (hard stop in C; A paid
 them). They are not a mismatch: nothing was drawn. Finance tops the budget up with an approved
 `reserve_topup` or `issue` request (staff API `/issues`).
+
+### End accounts (intent 0036)
+
+Every run (switch on or off) also checks, through the view `v_end_account_mismatch`, that each end
+account (`end:redeemed`, `end:expired`, `end:taken_back`, `end:converted`) holds in its 16
+`account_slices` what its entry moves put in minus what they took out, plus its `end_slice_gaps`.
+A difference logs `end account mismatch` (account, slices, moves_net, gaps) and exits 1 `end
+accounts disagree with their moves`. What to check:
+
+1. Was the restart SQL (`ops/kill-switches.md`) run only in part? Clearing the moves without the
+   end slices and gaps (or the reverse) gives exactly this finding; run the whole restart again
+   with the switch off.
+2. Otherwise a slice or a move was written outside the shadow's transaction: turn
+   `ledger.funder_shadow` off (nothing moves), then find the write. Users' points are not affected:
+   the wallet and ledger stay the truth.
+
+`end slice gap` lines (last 24 h) are moves out of an end account its slices could not give: a
+refund of a spend made before the shadow was on (or before 00027). Not a mismatch; Finance reads
+them as points that finished before the shadow existed.

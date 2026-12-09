@@ -338,3 +338,31 @@ SELECT account_id, expected, held FROM v_account_mismatch ORDER BY account_id;
 SELECT entry_id, account_id, amount FROM budget_draws
 WHERE slice IS NULL AND created_at >= sqlc.arg(since)::timestamptz
 ORDER BY entry_id;
+
+-- End-account slices (intent 0036): the shadow moves the end account an entry's moves reach.
+
+-- name: CreditEndSlice :exec
+-- Lock order: wallet → funder accounts → budget slice → this one end slice.
+UPDATE account_slices SET balance = balance + sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint;
+
+-- name: LockEndSlices :many
+-- Every move out of an end account locks all 16 slices in slice order, never one slice first, so
+-- two such moves cannot deadlock (a conditional UPDATE that fails its re-check still locks its row).
+SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR UPDATE;
+
+-- name: DebitEndSlice :exec
+-- The caller holds the slice locks and takes at most what the slice holds (ledger.TakeEnd).
+UPDATE account_slices SET balance = balance - sqlc.arg(amount)::bigint, updated_at = now()
+WHERE account_id = sqlc.arg(account_id)::text AND slice = sqlc.arg(slice)::smallint;
+
+-- name: InsertEndSliceGap :exec
+INSERT INTO end_slice_gaps (entry_id, account_id, missing) VALUES ($1, $2, $3);
+
+-- name: EndAccountMismatches :many
+SELECT account_id, slices, moves_net, gaps FROM v_end_account_mismatch ORDER BY account_id;
+
+-- name: EndSliceGaps :many
+SELECT entry_id, account_id, missing FROM end_slice_gaps
+WHERE created_at >= sqlc.arg(since)::timestamptz
+ORDER BY entry_id;

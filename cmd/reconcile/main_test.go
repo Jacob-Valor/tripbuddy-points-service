@@ -133,13 +133,19 @@ func TestReconcile(t *testing.T) {
 	}
 	exec(`UPDATE account_slices SET balance = 10 WHERE account_id = 'budget:content' AND slice = 4`)
 
+	// End accounts (intent 0036): slices = moves in − out + gaps, whatever the switch says.
+	exec(`UPDATE account_slices SET balance = 7 WHERE account_id = 'end:expired' AND slice = 2`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errEndMismatch) || errors.Is(err, errAccountMismatch) {
+		t.Fatalf("switch on, end:expired holds 7 no move put there: err = %v, want errEndMismatch only", err)
+	}
+
 	// One run reports every failing check: a corrupted wallet no longer hides the others.
 	exec(`UPDATE account_slices SET balance = 9 WHERE account_id = 'budget:content' AND slice = 5`)
 	exec(`UPDATE wallets SET balance = 15 WHERE user_id = 'u1'`)
 	err = run(ctx, quiet, nil)
-	for _, want := range []error{errMismatch, errAccountMismatch, errFunderMismatch} {
+	for _, want := range []error{errMismatch, errAccountMismatch, errFunderMismatch, errEndMismatch} {
 		if !errors.Is(err, want) {
-			t.Errorf("all three failing: err = %v, want it to include %v", err, want)
+			t.Errorf("all four failing: err = %v, want it to include %v", err, want)
 		}
 	}
 
@@ -148,20 +154,33 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
 		t.Fatalf("switch off, budget short: err = %v, want errAccountMismatch", err)
 	}
+	if err := run(ctx, quiet, nil); !errors.Is(err, errEndMismatch) {
+		t.Fatalf("switch off, end:expired holds 7: err = %v, want errEndMismatch", err)
+	}
 
 	exec(`UPDATE account_slices SET balance = 10 WHERE account_id = 'budget:content' AND slice = 5`)
-	// The restart runbook (ops/kill-switches.md) clears both shadow tables as the schema owner while
-	// the switch is off, leaves the append-only trigger on, then turns the switch on (00022 allows it).
+	// A gap and the slice it explains: consistent for end:taken_back, so only end:expired fails.
+	exec(`INSERT INTO end_slice_gaps (entry_id, account_id, missing) SELECT id, 'end:taken_back', 4 FROM point_entries WHERE rule_key = 'r1'`)
+	exec(`UPDATE account_slices SET balance = 4 WHERE account_id = 'end:taken_back' AND slice = 0`)
+
+	// The restart runbook (ops/kill-switches.md) clears the shadow as the schema owner while the
+	// switch is off: funder accounts, entry moves, end slice gaps and every end slice, in one
+	// transaction; it leaves the append-only triggers on, then turns the switch on (00022 allows it).
 	exec(`BEGIN;
 	      ALTER TABLE entry_moves DISABLE TRIGGER entry_moves_no_truncate;
-	      TRUNCATE funder_accounts, entry_moves;
+	      ALTER TABLE end_slice_gaps DISABLE TRIGGER end_slice_gaps_no_truncate;
+	      TRUNCATE funder_accounts, entry_moves, end_slice_gaps;
+	      ALTER TABLE end_slice_gaps ENABLE TRIGGER end_slice_gaps_no_truncate;
 	      ALTER TABLE entry_moves ENABLE TRIGGER entry_moves_no_truncate;
+	      UPDATE account_slices SET balance = 0, updated_at = now() WHERE account_id LIKE 'end:%';
 	      COMMIT;`)
 	exec(`UPDATE kill_switches SET off = false WHERE key = 'ledger.funder_shadow'`)
 	if err := run(ctx, quiet, nil); err != nil {
 		t.Fatalf("after the restart runbook: %v", err)
 	}
-	if _, err := conn.ExecContext(ctx, `TRUNCATE entry_moves`); err == nil {
-		t.Fatal("TRUNCATE entry_moves allowed after the runbook: trigger left disabled")
+	for _, table := range []string{"entry_moves", "end_slice_gaps"} {
+		if _, err := conn.ExecContext(ctx, `TRUNCATE `+table); err == nil {
+			t.Fatalf("TRUNCATE %s allowed after the runbook: trigger left disabled", table)
+		}
 	}
 }

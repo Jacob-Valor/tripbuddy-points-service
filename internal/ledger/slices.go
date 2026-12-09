@@ -94,3 +94,26 @@ func TakeSlices(balances [Slices]int, amount int) ([Slices]int, error) {
 	}
 	return take, nil
 }
+
+// TakeEnd is how a move out of an end account (a refunded spend, a lifted take-back) leaves its
+// slices (intent 0036): all of it from the user's home slice when that slice holds it, else the
+// fullest slices first (TakeSlices), clamped at what all slices hold. missing is the part no slice
+// holds (points that reached the end before the shadow): recorded as a gap, never a slice below 0.
+func TakeEnd(balances [Slices]int, home, need int) (take [Slices]int, missing int) {
+	if need <= 0 {
+		return take, 0
+	}
+	if balances[home] >= need {
+		take[home] = need
+		return take, 0
+	}
+	held := 0
+	for _, b := range balances {
+		held += max(b, 0)
+	}
+	got := min(need, held)
+	if got > 0 {
+		take, _ = TakeSlices(balances, got) // got ≤ held: never ErrSlicesShort
+	}
+	return take, need - got
+}

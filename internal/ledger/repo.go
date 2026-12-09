@@ -36,6 +36,12 @@ type Reader interface {
 	BudgetGaps(ctx context.Context, since time.Time) ([]BudgetDraw, error)
 	// ShadowOn reads ShadowSwitchKey in the snapshot; a key with no row is on.
 	ShadowOn(ctx context.Context) (bool, error)
+	// EndAccountMismatches lists end accounts whose slices differ from their entry moves plus
+	// their gaps (intent 0036).
+	EndAccountMismatches(ctx context.Context) ([]EndMismatch, error)
+	// EndSliceGaps lists moves out of end accounts recorded at or after since that the slices
+	// could not give.
+	EndSliceGaps(ctx context.Context, since time.Time) ([]EndSliceGap, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no

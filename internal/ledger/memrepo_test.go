@@ -28,8 +28,11 @@ type memRepo struct {
 	writeOffs  []ledger.WriteOff
 	budgets    map[string][ledger.Slices]int // budget account → slice balances
 	draws      []ledger.BudgetDraw
-	accounts   []ledger.AccountMismatch // what AccountMismatches answers
-	raceSlices int                      // DrawSlice finds this many picked slices emptied by another earn first
+	accounts   []ledger.AccountMismatch      // what AccountMismatches answers
+	ends       map[string][ledger.Slices]int // end account → slice balances
+	endGaps    []ledger.EndSliceGap
+	endLocks   int // LockEndSlices calls: one per move out of an end account
+	raceSlices int // DrawSlice finds this many picked slices emptied by another earn first
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -46,6 +49,7 @@ func newMemRepo() *memRepo {
 		wallets:   map[string]ledger.Wallet{},
 		funders:   map[string][]ledger.FunderBalance{},
 		budgets:   map[string][ledger.Slices]int{},
+		ends:      map[string][ledger.Slices]int{},
 	}
 }
 
@@ -83,6 +87,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		eligible: maps.Clone(m.eligible), entries: slices.Clone(m.entries), wallets: maps.Clone(m.wallets),
 		funders: map[string][]ledger.FunderBalance{}, gaps: slices.Clone(m.gaps), writeOffs: slices.Clone(m.writeOffs),
 		moves: slices.Clone(m.moves), budgets: maps.Clone(m.budgets), draws: slices.Clone(m.draws),
+		ends: maps.Clone(m.ends), endGaps: slices.Clone(m.endGaps),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
@@ -91,6 +96,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		m.events, m.decisions, m.statuses, m.eligible, m.entries, m.wallets = saved.events, saved.decisions, saved.statuses, saved.eligible, saved.entries, saved.wallets
 		m.funders, m.gaps, m.writeOffs, m.moves = saved.funders, saved.gaps, saved.writeOffs, saved.moves
 		m.budgets, m.draws = saved.budgets, saved.draws
+		m.ends, m.endGaps = saved.ends, saved.endGaps
 		return err
 	}
 	return nil
@@ -505,4 +511,80 @@ func (m *memRepo) BudgetGaps(context.Context, time.Time) ([]ledger.BudgetDraw, e
 		}
 	}
 	return out, m.fail("BudgetGaps")
+}
+
+func (m *memRepo) CreditEndSlice(_ context.Context, account string, slice, amount int) error {
+	if err := m.fail("CreditEndSlice"); err != nil {
+		return err
+	}
+	b := m.ends[account]
+	b[slice] += amount
+	m.ends[account] = b
+	return nil
+}
+
+func (m *memRepo) LockEndSlices(_ context.Context, account string) ([ledger.Slices]int, error) {
+	m.endLocks++
+	return m.ends[account], m.fail("LockEndSlices")
+}
+
+// errSliceBelowZero is the CHECK (balance >= 0) of account_slices.
+var errSliceBelowZero = errors.New("account_slices_balance_check")
+
+func (m *memRepo) DebitEndSlice(_ context.Context, account string, slice, amount int) error {
+	if err := m.fail("DebitEndSlice"); err != nil {
+		return err
+	}
+	b := m.ends[account]
+	if b[slice] < amount {
+		return errSliceBelowZero
+	}
+	b[slice] -= amount
+	m.ends[account] = b
+	return nil
+}
+
+func (m *memRepo) InsertEndSliceGap(_ context.Context, g ledger.EndSliceGap) error {
+	if err := m.fail("InsertEndSliceGap"); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(m.endGaps, func(x ledger.EndSliceGap) bool { return x.EntryID == g.EntryID }) {
+		return errors.New("end_slice_gaps_pkey") // one gap per entry
+	}
+	m.endGaps = append(m.endGaps, g)
+	return nil
+}
+
+// EndAccountMismatches is the view's rule: per end account, slices = moves in − moves out + gaps.
+func (m *memRepo) EndAccountMismatches(context.Context) ([]ledger.EndMismatch, error) {
+	var out []ledger.EndMismatch
+	for _, name := range ledger.EndAccounts {
+		account := "end:" + name
+		var mm ledger.EndMismatch
+		mm.Account = account
+		for _, b := range m.ends[account] {
+			mm.Slices += int64(b)
+		}
+		for _, mv := range m.moves {
+			if mv.To.String() == account {
+				mm.MovesNet += int64(mv.Amount)
+			}
+			if mv.From.String() == account {
+				mm.MovesNet -= int64(mv.Amount)
+			}
+		}
+		for _, g := range m.endGaps {
+			if g.Account == account {
+				mm.Gaps += int64(g.Missing)
+			}
+		}
+		if mm.Slices != mm.MovesNet+mm.Gaps {
+			out = append(out, mm)
+		}
+	}
+	return out, m.fail("EndAccountMismatches")
+}
+
+func (m *memRepo) EndSliceGaps(context.Context, time.Time) ([]ledger.EndSliceGap, error) {
+	return slices.Clone(m.endGaps), m.fail("EndSliceGaps")
 }
