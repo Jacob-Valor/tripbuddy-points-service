@@ -217,7 +217,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
 | `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created` (post or reel), `post.deleted`, `review.created`, `review.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed`, `campaign.activity_completed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
-| `GET /internal/v1/streak-reminders` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | 8 PM streak push list for today's Lao date `{day, items: [{user_id, streak_days}], next_after}`, docs/events.md §8b |
+| `GET /internal/v1/streak-reminders` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | 8 PM streak push list for today's Lao date `{day, items: [{user_id, streak_days}], next_after, more}`, docs/events.md §8b |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /api/v1/buddy-points/streak` | Bearer JWT | `{today, streak_days, cycle_day, counted_today, free_freeze_available, bought_freezes, next_open_is_day7, reminder_due}` (intent 0051) |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |

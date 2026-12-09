@@ -43,5 +43,6 @@
   "rev.done.takenBackWrittenOff": "Rejected: {n} points taken back, {off} written off",
   "rev.done.rejected": "Rejected: nothing paid",
   "rev.hint.earnPaused": "Review earning is switched off (Kill switches). The review stays in the queue.",
-  "rev.hint.notInQueue": "Someone already decided it or the member deleted it; the queue has been refreshed."
+  "rev.hint.notInQueue": "Someone already decided it or the member deleted it; the queue has been refreshed.",
+  "rev.ownReview": "This is your own review: another staff member decides it."
 }

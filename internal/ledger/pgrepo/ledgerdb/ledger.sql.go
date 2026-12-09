@@ -2556,7 +2556,9 @@ func (q *Queries) ShadowSwitchOn(ctx context.Context, key string) (bool, error) 
 const streakReminderCandidates = `-- name: StreakReminderCandidates :many
 SELECT s.user_id::text AS user_id, s.lao_day::date AS lao_day, s.streak_day::int AS streak_day,
     s.bought_freezes::int AS bought_freezes,
-    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = s.user_id AND f.freeze_used = 'free')::date AS last_free_freeze
+    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = s.user_id AND f.freeze_used = 'free')::date AS last_free_freeze,
+    (SELECT min(r.lao_day) FROM streak_days r WHERE r.user_id = s.user_id AND r.kind = 'refused'
+     AND r.lao_day > s.lao_day)::date AS first_refused
 FROM (
     SELECT DISTINCT ON (d.user_id) d.user_id, d.lao_day, d.streak_day, d.bought_freezes
     FROM streak_days d
@@ -2582,6 +2584,7 @@ type StreakReminderCandidatesRow struct {
 	StreakDay      int32
 	BoughtFreezes  int32
 	LastFreeFreeze pgtype.Date
+	FirstRefused   pgtype.Date
 }
 
 // 8 PM push (Spec §1.1): users whose latest streak day falls in [since, day) and who have no row on
@@ -2607,6 +2610,7 @@ func (q *Queries) StreakReminderCandidates(ctx context.Context, arg StreakRemind
 			&i.StreakDay,
 			&i.BoughtFreezes,
 			&i.LastFreeFreeze,
+			&i.FirstRefused,
 		); err != nil {
 			return nil, err
 		}
@@ -2629,7 +2633,10 @@ SELECT
     COALESCE((SELECT d.streak_day FROM streak_days d WHERE d.user_id = $1::text AND d.kind IN ('counted', 'saved')
      ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS streak_day,
     COALESCE((SELECT d.bought_freezes FROM streak_days d WHERE d.user_id = $1::text AND d.kind IN ('counted', 'saved')
-     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS bought_freezes
+     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS bought_freezes,
+    (SELECT min(r.lao_day) FROM streak_days r WHERE r.user_id = $1::text AND r.kind = 'refused'
+     AND r.lao_day > COALESCE((SELECT max(c.lao_day) FROM streak_days c WHERE c.user_id = $1::text
+     AND c.kind IN ('counted', 'saved')), '-infinity'::date))::date AS first_refused
 `
 
 type StreakStateRow struct {
@@ -2639,11 +2646,13 @@ type StreakStateRow struct {
 	LastDay        pgtype.Date
 	StreakDay      int32
 	BoughtFreezes  int32
+	FirstRefused   pgtype.Date
 }
 
 // Daily streak (intent 0051): one append-only streak_days row per user and decided Lao day.
-// The user's latest streak day (counted or saved; NULLs when none), the last free freeze, and the
-// latest decided day of any kind with the user's highest version (0 when none).
+// The user's latest streak day (counted or saved; NULLs when none), the last free freeze, the
+// earliest refused day after the latest streak day (no freeze can save it), and the latest decided
+// day of any kind with the user's highest version (0 when none).
 func (q *Queries) StreakState(ctx context.Context, userID string) (StreakStateRow, error) {
 	row := q.db.QueryRow(ctx, streakState, userID)
 	var i StreakStateRow
@@ -2654,6 +2663,7 @@ func (q *Queries) StreakState(ctx context.Context, userID string) (StreakStateRo
 		&i.LastDay,
 		&i.StreakDay,
 		&i.BoughtFreezes,
+		&i.FirstRefused,
 	)
 	return i, err
 }

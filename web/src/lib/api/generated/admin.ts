@@ -457,7 +457,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.adjust` (no step-up). A flagged review: paid its stored points, re-clamped to the room left under the [150]/day cap of the day it was written (outcome awarded; daily_cap_reached, user_banned or not_eligible pay nothing), locked until written_at + 7 days. A spot-check item: marked checked. One audit row `review.approved`. */
+        /** @description Needs `bp.adjust` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by the review's author (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A flagged review: paid its stored points, re-clamped to the room left under the [150]/day cap of the day it was written (outcome awarded; daily_cap_reached, user_banned or not_eligible pay nothing), locked until written_at + 7 days. A spot-check item: marked checked. One audit row `review.approved`. */
         post: operations["approveReview"];
         delete?: never;
         options?: never;
@@ -474,7 +474,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.adjust` (no step-up). A flagged review: rejected, never paid. A spot-check item: rejected and its points taken back whatever the lock (never below 0; the rest written off), outcome taken_back. One audit row `review.rejected`. */
+        /** @description Needs `bp.adjust` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by the review's author (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A flagged review: rejected, never paid. A spot-check item: rejected and its points taken back whatever the lock (never below 0; the rest written off), outcome taken_back. One audit row `review.rejected`. */
         post: operations["rejectReview"];
         delete?: never;
         options?: never;
@@ -2891,7 +2891,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            /** @description FORBIDDEN (permission), SELF_ADJUSTMENT (the review's author), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2986,7 +2986,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            /** @description FORBIDDEN (permission), SELF_ADJUSTMENT (the review's author), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
             403: {
                 headers: {
                     [name: string]: unknown;

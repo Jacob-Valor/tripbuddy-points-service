@@ -622,7 +622,7 @@ review text or files.
 Checks, in order (one transaction under the wallet lock; Spec §1.3, §4.4):
 
 1. **`already_processed`**: a review row exists (an edit, or a `review.deleted` that came first).
-2. **`paused`**: `earn.rule.review` or `earn.category.create` was off.
+2. **`paused`**: `earn.rule.review` (seeded **off**, migration 00063) or `earn.category.create` was off.
 3. **`user_banned`**, then **`not_eligible`**, **`deletion_pending`**, **`under_age`** /
    **`age_unknown`**, **`test_group`**: as for posts (§4). A flagged review approved later is
    checked again the same way (on its written day) and refused, not paid, if one applies then.
@@ -802,7 +802,8 @@ only says who is due. `GET /internal/v1/streak-reminders?after=<user_id>&limit=<
   count) and no `app.opened` decided today, as `{user_id, streak_days}`, in `user_id` order.
 - `after`: the previous page's `next_after`, empty to start; `limit` 1–500, default 100 (other values
   → 422 `VALIDATION_ERROR`). `next_after` is the last user the page looked at (it may not be in
-  `items`); a page whose `next_after` equals `after` is the end.
+  `items`); `more` is true when the page was full (ask again with `after = next_after`, also after
+  an empty page), false at the end.
 - The user's "streak reminders" push setting lives in the backend: it filters before sending.
 
 ## 9. Alerts (tripbuddy-backend → points-service)

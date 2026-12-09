@@ -51,7 +51,7 @@ Money rules (AGENTS.md, skill `ledger-money-rules`): append-only, never below 0 
 `fraud_write_offs`, unique `rule_key` (`review:{review_id}:earn:{user_id}:1`, take-back `…:take_back:…:1`),
 one transaction, integers, Lao day. Refusal order as for posts: kill switch → `user_banned` →
 `not_eligible`. Kill switches `earn.rule.review` and `earn.category.create`. Migrations 00051 and
-00052 only (parallel 1a branches hold the other numbers). The monitor reads only views. Money
+00052 only, plus 00063 (seeds `earn.rule.review` off; review fix). The monitor reads only views. Money
 change: tech-lead review.
 
 ## Out of scope
@@ -69,4 +69,6 @@ fills `vendor_staff`, this one only reads it); the backend side of the events.
   characters), so short texts ("Nice!") do not flood the queue. Confirm.
 - Product owner + moderators: a staff approval of a flagged review is refused while
   `earn.rule.review` or `earn.category.create` is off (409 `EARN_PAUSED`); the item stays queued.
-- Tech lead: review decisions need `bp.adjust`, no step-up (the docs name no moderator permission).
+- Tech lead: review decisions need `bp.adjust` with step-up, as adjustments and issues
+  ([proposal] from the PR review; the docs name no moderator permission). Nobody decides their
+  own review (`SELF_ADJUSTMENT`, intent 0029).

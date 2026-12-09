@@ -55,7 +55,7 @@ var (
 	Retention = Profile{ApplicationName: "points-retention", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// Expire is the daily points expiry (cmd/expire): one connection, one transaction per user.
 	Expire = Profile{ApplicationName: "points-expire", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
-	// ExpireVouchers is the daily voucher expiry (cmd/expire-vouchers, intent 0034): one connection,
+	// ExpireVouchers is the hourly voucher expiry (cmd/expire-vouchers, intent 0034): one connection,
 	// one transaction per voucher.
 	ExpireVouchers = Profile{ApplicationName: "points-expire-vouchers", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// Deletion is the daily account deletion forfeit (cmd/deletion): one connection, one transaction per user.
