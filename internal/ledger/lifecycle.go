@@ -191,6 +191,13 @@ func (s *Service) EarnRefusal(ctx context.Context, tx Tx, c EarnCheck) (string, 
 	if c.Paused {
 		return earn.OutcomePaused, nil
 	}
+	return s.stateRefusal(ctx, tx, c)
+}
+
+// stateRefusal is EarnRefusal after the kill switch step, for a rule that stores the user's state
+// even while paused (the streak). A paused check assigns nobody to the test group: only a paid
+// earn's first sight may; an existing member is still withheld.
+func (s *Service) stateRefusal(ctx context.Context, tx Tx, c EarnCheck) (string, error) {
 	if out, err := s.userRefusal(ctx, tx, c.UserID, c.MinAge, c.Day); err != nil || out != "" {
 		return out, err
 	}
@@ -247,7 +254,8 @@ func (s *Service) AgeRefusal(ctx context.Context, tx LifecycleTx, userID string,
 // inTestGroup reports whether the user earns nothing because of the running test (RM §8.1). A
 // user seen for the first time during a run is assigned once: a new user (wallet never used) by
 // bucket against the split of the moment; a user with points or past activity is not in the test
-// and gets no row. A member of an ended run, or past the [90] days, earns again.
+// and gets no row, and so does any user while the rule is paused. A member of an ended run, or past
+// the [90] days, earns again.
 func (s *Service) inTestGroup(ctx context.Context, tx Tx, c EarnCheck) (bool, error) {
 	run, ok, err := tx.TestGroupRun(ctx)
 	if err != nil || !ok || !run.Running {
@@ -258,7 +266,7 @@ func (s *Service) inTestGroup(ctx context.Context, tx Tx, c EarnCheck) (bool, er
 		return false, err
 	}
 	if !ok {
-		if c.Wallet.Balance != 0 || c.Wallet.LastActivityAt != nil {
+		if c.Paused || c.Wallet.Balance != 0 || c.Wallet.LastActivityAt != nil {
 			return false, nil
 		}
 		inTest, inControl, err := tx.TestGroupCounts(ctx, run.ID)

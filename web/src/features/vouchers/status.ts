@@ -1,4 +1,5 @@
 import type { Tone } from "../../components/ui/pill";
+import type { Session } from "../auth/session";
 import type { RefundStatus, Voucher, VoucherRefund, VoucherStatus } from "./api";
 
 export const VOUCHER_TONES: Record<VoucherStatus, Tone> = {
@@ -36,4 +37,20 @@ export function refundExpiresAt(r: Pick<VoucherRefund, "requested_at">, hours: n
 // the server checks both again (VOUCHER_CLOSED, REFUND_ALREADY_REQUESTED).
 export function canRequestRefund(v: Pick<Voucher, "status">, requests: Pick<VoucherRefund, "status">[]): boolean {
   return v.status === "issued" && !requests.some((r) => r.status === "pending" || r.status === "approved");
+}
+
+// Approve is never offered to the request's requester (SAME_APPROVER, also a database CHECK) nor to
+// the voucher's owner, by sub or the pass's app_sub (SELF_ADJUSTMENT: the refund credits their
+// wallet); the server refuses both anyway.
+export function offersRefundApprove(r: Pick<VoucherRefund, "requested_by" | "user_id">, s: Session | null): boolean {
+  return !!s && r.requested_by !== s.subject && !ownVoucher(r, s);
+}
+
+export function ownVoucher(r: Pick<VoucherRefund, "user_id">, s: Session | null): boolean {
+  return !!s && (r.user_id === s.subject || (s.appUser !== "" && r.user_id === s.appUser));
+}
+
+// Without bp.adjust the server masks voucher codes (all but the last 4 characters are "*").
+export function isMaskedCode(code: string): boolean {
+  return code.startsWith("*");
 }

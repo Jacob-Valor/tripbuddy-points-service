@@ -4,9 +4,11 @@ owner accepts intent, spec and plan together with the code in this PR.
 
 ## Files that change
 - `intent/0051-daily-streak/{intent,spec,plan}.md`.
-- `db/migrations/00053_streak_days.sql` (new); `db/roles.sql` (`points_app` SELECT, INSERT on
+- `db/migrations/00053_streak_days.sql` (new); `db/migrations/00064_streak_switch_off.sql` (new:
+  seeds `earn.rule.streak` off, review fix; `earn.category.daily` not seeded); `db/roles.sql` (`points_app` SELECT, INSERT on
   `streak_days`).
-- `db/queries/ledger.sql`: `StreakState`, `InsertStreakDay`, `StreakReminderCandidates` → `make
+- `db/queries/ledger.sql`: `StreakState`, `InsertStreakDay`, `StreakReminderCandidates` (both reads
+  also return `first_refused`, the earliest refused day after the latest streak day) → `make
   sqlc` (generated `ledgerdb` and every package's `models.go`).
 - `internal/earn/streak.go` (new), `internal/earn/settings.go` (`Settings.Streak`, defaults 5 / 20
   / 7 / 3 s / 2).
@@ -32,6 +34,15 @@ owner accepts intent, spec and plan together with the code in this PR.
 4. Routes, HTTP integration tests on Postgres.
 5. Contracts, `make openapi`, docs.
 
+## Departures (review fixes)
+- A refused day after the last streak day breaks the run (`earn.StreakState.FirstRefused`,
+  `saveThrough`): before, the walk tried to save it and hit the (user, lao_day) key, failing the
+  event (Mon counted, Tue not eligible, Wed eligible). **[proposal]** in spec.md.
+- `ReminderPage.more` (full page): `next_after` passes filtered candidates, so an empty page is not
+  the end.
+- `earn.rule.streak` seeded off (00064); the e2e tests turn it on with `ruleOn` (renamed from
+  `sponsorRuleOn` in `internal/ledger/pgrepo/campaign_test.go`).
+
 ## Risks
 - Riskiest: the streak state is read under the wallet lock (`EnsureWallet` + `FOR UPDATE`, as
   posts) and written as rows in the same transaction, so two opens of one user are serialised; the
@@ -52,9 +63,10 @@ owner accepts intent, spec and plan together with the code in this PR.
 - Named tests: `TestStreakAdvance`, `TestStreakStatus`, `TestStreakPoints`, `TestCountedOpen`,
   `TestStreakKeysAndWeeks` (`internal/earn`); `TestStreakFirstOpenPaysFiveOncePerLaoDay`,
   `TestStreakWeekWithDay7`, `TestStreakFreezes`, `TestStreakRefusals`,
-  `TestStreakNotCountedAndStaleDay`, `TestStreakDailyCap`, `TestStreakDuplicateEventReplays`,
+  `TestStreakNotCountedAndStaleDay`, `TestStreakRefusals` (Mon counted, Tue not eligible, Wed), `TestStreakDailyCap`, `TestStreakDuplicateEventReplays`,
   `TestStreakFailureRollsBack`, `TestStreakRejects`, `TestStreakView`, `TestStreakReminders`,
   `TestAppOpenedVectors`, `TestAppOpenedSchemaMatchesPayload` (`internal/ledger`);
   `TestHTTPStreakWeekFreezeAndReminder`, `TestHTTPStreakRefusesAndRejects`,
+  `TestHTTPStreakRefusedDayBreaksRun`,
   `TestStreakDaysAreAppendOnly` (`internal/ledger/pgrepo`); `TestStreakVocabularyMatchesTheMigration`
   (`db`); `TestRoutesMatchContract` (`internal/server/public`).

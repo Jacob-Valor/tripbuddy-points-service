@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -37,8 +38,8 @@ func lifecycleStates() []lifecycleState {
 	}
 }
 
-// refuseUnknown is earn.Default with unknown ages refused (EARN_AGE_UNKNOWN=refuse, the cmd/api
-// default); every state but "age unknown" gives u1 a known adult age so only its own step refuses.
+// refuseUnknown is earn.Default with unknown ages refused (EARN_AGE_UNKNOWN=refuse, the Spec §3.3
+// rule); every state but "age unknown" gives u1 a known adult age so only its own step refuses.
 func refuseUnknown(r *memRepo, st lifecycleState) earn.Settings {
 	s := earn.Default
 	s.RefuseUnknownAge = true
@@ -128,6 +129,27 @@ func TestStreakLifecycleRefusals(t *testing.T) {
 					t.Errorf("second open = %+v", again)
 				}
 			})
+		}
+	}
+}
+
+// A paused open assigns nobody to a running test group: every new user's day counts as paused,
+// with no test_group_members row, so the user's first paid earn assigns them later.
+func TestStreakPausedAssignsNoTestGroup(t *testing.T) {
+	r := newStreakRig(offSwitches{earn.RuleSwitchKey(earn.RuleStreak): true})
+	r.repo.startRun(true, earn.SplitSmall)
+	for i := range 40 {
+		u := fmt.Sprintf("u%d", i)
+		if res := r.open(t, u); res.Outcome != earn.OutcomePaused || res.Amount != 0 {
+			t.Fatalf("%s = %+v", u, res)
+		}
+	}
+	if len(r.repo.members) != 0 {
+		t.Errorf("paused opens assigned %d users", len(r.repo.members))
+	}
+	for _, row := range r.repo.streaks {
+		if row.Kind != earn.StreakCounted || row.Outcome != earn.OutcomePaused {
+			t.Errorf("row = %+v", row)
 		}
 	}
 }

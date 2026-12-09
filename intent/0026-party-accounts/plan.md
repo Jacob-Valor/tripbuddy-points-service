@@ -53,6 +53,20 @@ Departures while building:
   answered 404).
 - "The vendor exists" means it has an account or a redeemed voucher.
 - The CSV handler sets `X-Content-Type-Options: nosniff` (gosec G705 on the vendor id in the body).
+- Review of PR #88: the kill switch `payout.all` now stops payments (spec requirement 5,
+  [proposal]): `payable.Switches` port (`Off`, as the ledger's), wired to `killswitch/pgrepo` in
+  `cmd/admin` and `cmd/payables`; `RequestPayment` and `Approve` read it before the transaction and
+  answer 409 `PAYOUT_PAUSED` for a payment (`TestPayoutSwitchStopsPayments`). Not seeded, so no row
+  = on and behaviour is unchanged until someone turns it off; `points_admin` already reads
+  `kill_switches`. Contract, dashboard text (`vendors.payoutPaused`), `ops/kill-switches.md` and
+  `ops/vendor-payable.md` updated.
+- Review of PR #88: `OpenDispute` caps `held_lak` at what may still be paid up to the line's month
+  (`Payable.Available()`, never below 0), so a dispute on a line already paid holds 0 and never
+  blocks other lines (spec requirement 7, [proposal]; `TestLateDisputeHoldsOnlyWhatIsUnpaid`). No
+  schema change: `held_lak >= 0` already allowed it.
+- `db/roles.sql`: the vendor grants moved next to their comments (they had split the end-slice and
+  entry-move comment blocks); no grant changed.
+- Dashboard: `useWalletI18n` is a thin wrapper over `useScopedI18n`, like `useFundsI18n`.
 
 ## Risks
 - **Owed lines lag the redeem** until intent 0034 calls the hook: the job runs hourly and every
@@ -61,7 +75,9 @@ Departures while building:
 - **`point_accounts` grants:** `points_app` (the API's role) can now INSERT into `point_accounts`, so
   a bug there could add a budget or sponsor row too. Such a row holds nothing: balances live in
   `account_slices`, where `points_app` has no INSERT, and the queries only ever insert `vendor:` ids
-  with unit `lak`. Option not taken: a SECURITY DEFINER function for the one INSERT.
+  with unit `lak`. Option not taken: a SECURITY DEFINER function for the one INSERT. Raised again
+  in the PR #88 review (P3) and kept as an accepted risk; the grant's comment in `db/roles.sql`
+  says so.
 - **Riskiest step:** the approval transaction (lock, post, re-check, decide, line, audit).
 - Options not taken: `FOR UPDATE` on the vendor's `point_accounts` row (needs UPDATE grant);
   a balance cache table (sums are small per vendor and indexed); a separate vendor table (T9).
@@ -70,6 +86,7 @@ Departures while building:
 - `make check` (vet, lint, sqlc-diff, tidy-check, all tests with Postgres 19 in testcontainers).
 - Named tests: `TestPaymentNeedsASecondPersonAndNeverExceedsWhatIsOwed`, `TestApprovalRechecksWhatIsOwed`,
   `TestRefundGivesBackOnlyWhatWasPaid`, `TestRejectWithdrawAndExpire`, `TestDisputeHoldsItsLine`,
+  `TestPayoutSwitchStopsPayments`, `TestLateDisputeHoldsOnlyWhatIsUnpaid`,
   `TestPostOwedIsIdempotent`, `TestStatementAddsUp`, `TestPrepare`, `TestCalendar`;
   Postgres: `TestOwedLinesPostOncePerVoucher` (concurrent jobs, hook retry, Lao month boundary),
   `TestLinesAreAppendOnly`, `TestPaymentNeedsASecondPersonOnPostgres` (CHECK, concurrent approvals),
@@ -106,5 +123,5 @@ Departures while building:
   `internal/payable/pgrepo`, so `make test-short` skips it instead of panicking without Docker.
 - First-screen budget: on top of reviews, user status and voucher alerts the first screen reached
   150.1 KB gzip, over 150. The wallet screens' 100 `wallet.*` texts moved from the main
-  dictionaries to `web/src/features/wallets/locales` (`useWalletI18n`, loaded with the wallet route
-  chunks, as user status does), bringing it to 147.5 KB and leaving room for the later branches.
+  dictionaries to `web/src/features/wallets/locales` (`useWalletI18n` over `useScopedI18n`, loaded
+  with the wallet route chunks, as user status does), bringing it to 147.5 KB and leaving room for the later branches.

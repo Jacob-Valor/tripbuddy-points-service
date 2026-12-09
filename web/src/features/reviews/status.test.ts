@@ -9,6 +9,7 @@ import {
   dueRule,
   filterReviews,
   isDecidable,
+  ownReview,
   QUEUE_TONES,
   refusalHint,
   rejectEffect,
@@ -84,6 +85,14 @@ describe("decisions", () => {
     expect(isDecidable({ queue: "flagged" })).toBe(true);
     expect(isDecidable({ queue: "spot_check" })).toBe(true);
     expect(isDecidable({})).toBe(false);
+  });
+
+  test("never offered on the staff member's own review, by sub or by app_sub (SELF_ADJUSTMENT)", () => {
+    const r = { user_id: "u_42" };
+    expect(ownReview(r, { subject: "u_42", appUser: "" })).toBe(true);
+    expect(ownReview(r, { subject: "staff-a", appUser: "u_42" })).toBe(true);
+    expect(ownReview(r, { subject: "staff-a", appUser: "" })).toBe(false);
+    expect(ownReview(r, null)).toBe(false);
   });
 
   test("staff are told before confirming what each queue's decision does", () => {

@@ -137,6 +137,7 @@
   "vendors.approved": "ອະນຸມັດ ແລະ ບັນທຶກໃສ່ບັນຊີຮ້ານຄ້າແລ້ວ",
   "vendors.rejected": "ປິດແລ້ວ: ບໍ່ມີຫຍັງຖືກບັນທຶກ",
   "vendors.insufficient": "ຮ້ານຄ້າຖືກຕິດໜີ້ໜ້ອຍກວ່ານີ້ແລ້ວ (ຈ່າຍແລ້ວ ຫຼື ກັກໄວ້ຍ້ອນຂໍ້ໂຕ້ແຍ້ງ); ຄຳຂໍຍັງລໍຖ້າຢູ່.",
+  "vendors.payoutPaused": "ການຈ່າຍເງິນໃຫ້ຮ້ານຄ້າຖືກປິດໄວ້ (kill switch payout.all); ຄຳຂໍຈ່າຍທີ່ລໍຖ້າຢູ່ຍັງລໍຖ້າຕໍ່. ເງິນທີ່ສົ່ງຄືນຍັງບັນທຶກໄດ້.",
   "vendors.status.pending": "ລໍຖ້າ",
   "vendors.status.approved": "ອະນຸມັດແລ້ວ",
   "vendors.status.rejected": "ຖືກປະຕິເສດ",

@@ -80,6 +80,9 @@ type ReminderPage struct {
 	Day       string           `json:"day"`
 	Items     []StreakReminder `json:"items"`
 	NextAfter string           `json:"next_after"`
+	// More: the page was full, so users after NextAfter may follow; false is the end. NextAfter
+	// passes users the page looked at and left out (run under 2), so an empty page can have more.
+	More bool `json:"more"`
 }
 
 // streakPauseKeys are the switches that pause streak earning: the rule and the daily category.
@@ -137,8 +140,9 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 		return res, s.complete(ctx, tx, res)
 	}
 
-	// The user's state is asked without the switch: it decides what is stored even while paused.
-	refused, err := s.EarnRefusal(ctx, tx, EarnCheck{UserID: o.UserID, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
+	// The user's state decides what is stored even while paused; a paused open assigns nobody to
+	// the test group (stateRefusal).
+	refused, err := s.stateRefusal(ctx, tx, EarnCheck{UserID: o.UserID, Paused: paused, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
 	if err != nil {
 		return res, err
 	}
@@ -312,5 +316,6 @@ func (s *Service) StreakReminders(ctx context.Context, after string, limit int) 
 		}
 		page.NextAfter = c.UserID
 	}
+	page.More = len(cands) == limit
 	return page, nil
 }

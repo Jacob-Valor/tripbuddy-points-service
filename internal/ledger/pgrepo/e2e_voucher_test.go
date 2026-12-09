@@ -479,6 +479,38 @@ func TestHTTPRedeemSwitchOff(t *testing.T) {
 	}
 }
 
+// TestHTTPVoucherIssueSwitchOff: redeem.issue (seeded on by 00062) off answers 409 ISSUE_PAUSED with
+// no points moved; a replayed request_id still returns its voucher; on again, issuing works.
+func TestHTTPVoucherIssueSwitchOff(t *testing.T) {
+	requireDB(t)
+	h := router(pool)
+	u, staff := user(t), user(t)
+	s := newShop(t, h, staff, nil)
+	giveSpendable(t, u, 1000)
+	first := newUUID(t)
+	if code, _, _ := issue(t, h, u, first, s.reward); code != http.StatusCreated {
+		t.Fatalf("issue = %d", code)
+	}
+	var seededOff bool
+	if err := pool.QueryRow(context.Background(), `SELECT off FROM kill_switch_changes WHERE key = $1 AND actor_id = 'migration'`,
+		ledger.RedeemIssueSwitch).Scan(&seededOff); err != nil || seededOff {
+		t.Errorf("00062 seed: off = %t, %v; want seeded on", seededOff, err)
+	}
+	putSwitch(t, h, ledger.RedeemIssueSwitch, true)
+	switchOnAfter(t, ledger.RedeemIssueSwitch)
+	if code, _, errCode := issue(t, h, u, newUUID(t), s.reward); code != http.StatusConflict || errCode != ledger.CodeIssuePaused {
+		t.Errorf("issue while off = %d %s, want 409 %s", code, errCode, ledger.CodeIssuePaused)
+	}
+	if code, _, _ := issue(t, h, u, first, s.reward); code != http.StatusOK {
+		t.Errorf("replay while off = %d, want 200", code)
+	}
+	wantWallet(t, u, 500, 0)
+	putSwitch(t, h, ledger.RedeemIssueSwitch, false)
+	if code, _, errCode := issue(t, h, u, newUUID(t), s.reward); code != http.StatusCreated {
+		t.Errorf("issue after switch on = %d %s", code, errCode)
+	}
+}
+
 // TestHTTPVoucherSnapshotVersions: an older snapshot never overwrites a newer one (T37); a staff
 // member taken off the list can no longer redeem.
 func TestHTTPVoucherSnapshotVersions(t *testing.T) {

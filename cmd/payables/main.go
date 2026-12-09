@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 
+	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payable/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
@@ -43,7 +44,7 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return err
 	}
 	defer pool.Close()
-	n, err := payable.NewService(pgrepo.New(pool), nil).PostOwed(ctx, cfg.Batch)
+	n, err := payable.NewService(pgrepo.New(pool), killswitchpg.New(pool), nil).PostOwed(ctx, cfg.Batch)
 	log.Info("payables", slog.Int("owed_lines_posted", n))
 	if err != nil {
 		return fmt.Errorf("payables: %w", err)

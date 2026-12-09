@@ -140,6 +140,33 @@ func TestVoucherIssueReplayAndReuse(t *testing.T) {
 	}
 }
 
+// TestVoucherIssuePaused: redeem.issue off refuses a new issue with no points moved; a replayed
+// request_id still gets its voucher; on again, issuing works.
+func TestVoucherIssuePaused(t *testing.T) {
+	f := newVoucherFixture(t)
+	f.give(t, "u", 1000)
+	v := f.issue(t, "u", 1)
+	f.sw[ledger.RedeemIssueSwitch] = true
+	res, err := f.vs.Issue(context.Background(), ledger.IssueRequest{UserID: "u", RequestID: reqID(1), RewardID: reward, DeviceID: "d1"})
+	if err != nil || !res.Duplicate || res.Voucher.ID != v.ID {
+		t.Errorf("replay while off = %+v, %v", res, err)
+	}
+	_, err = f.vs.Issue(context.Background(), ledger.IssueRequest{UserID: "u", RequestID: reqID(2), RewardID: reward})
+	if e, ok := apperr.As(err); !ok || e.Code != ledger.CodeIssuePaused || e.Kind != apperr.Conflict {
+		t.Fatalf("issue while off = %v, want 409 %s", err, ledger.CodeIssuePaused)
+	}
+	if w := f.m.wallets["u"]; w.Balance != 500 || len(f.m.vs.vouchers) != 1 {
+		t.Errorf("paused issue moved points: balance %d, vouchers %d", w.Balance, len(f.m.vs.vouchers))
+	}
+	f.sw[failing] = true
+	if _, err := f.vs.Issue(context.Background(), ledger.IssueRequest{UserID: "u", RequestID: reqID(2), RewardID: reward}); !errors.Is(err, errFail) {
+		t.Errorf("switch read failure = %v", err)
+	}
+	delete(f.sw, failing)
+	delete(f.sw, ledger.RedeemIssueSwitch)
+	f.issue(t, "u", 2)
+}
+
 func TestVoucherIssueRefusals(t *testing.T) {
 	past := occurred.Add(-time.Hour)
 	cases := []struct {
@@ -281,8 +308,11 @@ func TestVoucherRedeem(t *testing.T) {
 	if res, _ := f.vs.Redeem(ctx, ledger.RedeemRequest{ScanID: reqID(2), VendorID: vendor, StaffUserID: "u", Code: v.Code, BillAmountLAK: 20000}); res.Scan.Result != ledger.ScanNotStaff {
 		t.Errorf("not staff = %+v", res)
 	}
-	if res, _ := f.redeem(v.Code, 3, 100); res.Scan.Result != ledger.ScanBillTooLow || res.Voucher == nil {
+	if res, _ := f.redeem(v.Code, 3, 100); res.Scan.Result != ledger.ScanBillTooLow || res.Voucher != nil {
 		t.Errorf("too low = %+v", res)
+	}
+	if res, err := f.redeem(v.Code, 3, 100); err != nil || !res.Duplicate || res.Voucher != nil {
+		t.Errorf("too low replay = %+v, %v", res, err)
 	}
 	at := occurred.Add(time.Minute)
 	res, err := f.vs.Redeem(ctx, ledger.RedeemRequest{ScanID: reqID(4), VendorID: vendor, StaffUserID: staff,
@@ -365,6 +395,38 @@ func TestExpireVouchers(t *testing.T) {
 	}
 	if run, err := f.vs.ExpireVouchers(context.Background(), 100); err != nil || run.Skipped != 1 {
 		t.Errorf("skip run = %+v, %v", run, err)
+	}
+}
+
+// TestExpireVouchersSkipsAFailure: a voucher whose expiry fails is reported and stays open; the
+// run goes on and expires the later one.
+func TestExpireVouchersSkipsAFailure(t *testing.T) {
+	f := newVoucherFixture(t)
+	f.give(t, "u", 1000)
+	a, b := f.issue(t, "u", 1), f.issue(t, "u", 2)
+	f.now = a.ExpiresAt.Add(time.Minute)
+	locks := 0
+	f.m.onLock = func() { // only the first voucher's transaction fails
+		locks++
+		f.m.failOn = ""
+		if locks == 1 {
+			f.m.failOn = "LockVoucher"
+		}
+	}
+	run, err := f.vs.ExpireVouchers(context.Background(), 100)
+	if err != nil || run.Expired != 1 || len(run.Failed) != 1 || run.Failed[0].VoucherID != a.ID || !errors.Is(run.Failed[0].Err, errFail) {
+		t.Fatalf("run = %+v, %v; want a failed, b expired", run, err)
+	}
+	for id, want := range map[int64]string{a.ID: ledger.VoucherIssued, b.ID: ledger.VoucherExpired} {
+		if got := f.m.vs.vouchers[id].Status; got != want {
+			t.Errorf("voucher %d = %s, want %s", id, got, want)
+		}
+	}
+	f.m.onLock = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if run, err := f.vs.ExpireVouchers(ctx, 100); !errors.Is(err, context.Canceled) || len(run.Failed) != 0 {
+		t.Errorf("stopped run = %+v, %v", run, err)
 	}
 }
 
@@ -468,13 +530,17 @@ func TestVoucherRepoFailures(t *testing.T) {
 		_, err := f.redeem(open.Code, 60, 20000)
 		return err
 	}
+	var used ledger.Voucher
 	replayFlow := func(_ *testing.T, f *voucherFixture) error {
-		_, err := f.redeem(open.Code, 61, 100) // scan 61 is stored by setup below
+		_, err := f.redeem(used.Code, 62, 20000) // scan 62 is stored redeemed by setup below
 		return err
 	}
 	expireFlow := func(_ *testing.T, f *voucherFixture) error {
 		f.now = open.ExpiresAt.Add(time.Minute)
-		_, err := f.vs.ExpireVouchers(context.Background(), 10)
+		run, err := f.vs.ExpireVouchers(context.Background(), 10)
+		for _, x := range run.Failed {
+			err = errors.Join(err, x.Err)
+		}
 		return err
 	}
 	listFlow := func(_ *testing.T, f *voucherFixture) error {
@@ -515,6 +581,12 @@ func TestVoucherRepoFailures(t *testing.T) {
 			open = f.issue(t, "u", 1)
 			if _, err := f.redeem(open.Code, 61, 100); err != nil { // a stored bill_too_low scan
 				t.Fatal(err)
+			}
+			if name == "replay/LockVoucher" { // only a redeemed scan's replay reads its voucher
+				used = f.issue(t, "u", 2)
+				if res, err := f.redeem(used.Code, 62, 20000); err != nil || res.Scan.Result != ledger.ScanRedeemed {
+					t.Fatalf("redeem = %+v, %v", res, err)
+				}
 			}
 			f.m.writeOffs = append(f.m.writeOffs, ledger.WriteOff{UserID: "u", Source: "x", Amount: 10})
 			entries, vouchers := len(f.m.entries), len(f.m.vs.vouchers)
