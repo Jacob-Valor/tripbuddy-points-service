@@ -9,11 +9,22 @@ type Dict = Record<Key, string>;
 
 // English loads on demand: Lao is the default, and the first screen stays inside its budget
 // (AdminDashboard §4.5). Until English arrives the Lao text shows.
-let english: Promise<Dict> | undefined;
-const loadEnglish = (): Promise<Dict> => {
-  english ??= import("../locales/en.json").then((m) => m.default);
-  return english;
-};
+// A failed load (network, or an old tab after a redeploy renamed the chunk) is forgotten, so the
+// next switch to English tries again instead of reusing the rejected promise.
+export function onceRetrying<T>(load: () => Promise<T>): () => Promise<T> {
+  let p: Promise<T> | undefined;
+  return () => {
+    p ??= load().catch((e: unknown) => {
+      p = undefined;
+      throw e;
+    });
+    return p;
+  };
+}
+const loadEnglish = onceRetrying<Dict>(() => import("../locales/en.json").then((m) => m.default));
+
+// Lao until English has arrived.
+export const pickDict = (lang: Lang, en: Dict | undefined): Dict => (lang === "en" && en ? en : lo);
 
 export type Translate = (k: Key, vars?: Record<string, string | number>) => string;
 type I18n = { lang: Lang; setLang: (l: Lang) => void; t: Translate };
@@ -23,14 +34,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem("lang") === "en" ? "en" : "lo"));
   const [en, setEn] = useState<Dict | undefined>();
   useEffect(() => {
-    if (lang === "en" && !en) void loadEnglish().then(setEn);
+    if (lang === "en" && !en) loadEnglish().then(setEn, () => {}); // Lao stays; switching again retries
   }, [lang, en]);
   const setLang = (l: Lang) => {
     localStorage.setItem("lang", l);
     document.documentElement.lang = l;
     setLangState(l);
   };
-  const dict: Dict = lang === "en" && en ? en : lo;
+  const dict = pickDict(lang, en);
   const t = (k: Key, vars?: Record<string, string | number>) =>
     (dict[k] ?? lo[k]).replace(/\{(\w+)\}/g, (_, v: string) => String(vars?.[v] ?? `{${v}}`));
   return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
