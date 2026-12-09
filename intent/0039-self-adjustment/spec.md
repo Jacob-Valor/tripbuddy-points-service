@@ -9,6 +9,8 @@
    caller's `app_sub` equals the request's `user_id`, before anything moves; the request stays
    pending. `SAME_APPROVER` is checked first and is unchanged.
 4. Reject and withdraw are unchanged (rejecting a correction of one's own wallet moves nothing).
+5. The `adjustment.requested` and `adjustment.approved` audit rows add `actor_app_user` (the actor's
+   `app_sub`, omitted when absent) to `after`; the other keys are unchanged.
 
 ## Contract
 Admin OpenAPI: create and approve descriptions name the rule; approve 403 lists `SELF_ADJUSTMENT`.

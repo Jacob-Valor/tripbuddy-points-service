@@ -2,6 +2,7 @@ package adjust_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -317,6 +318,10 @@ func TestOwnWalletNeedsASecondPerson(t *testing.T) {
 	got, err := newSvc(w).Approve(context.Background(), r.ID, "staff-b", "u-other")
 	if err != nil || got.Status != adjust.StatusApproved || w.balance["u-self"] != 5 {
 		t.Errorf("second person: %+v %v balance %d", got, err, w.balance["u-self"])
+	}
+	row, err := json.Marshal(w.audits[len(w.audits)-1].After)
+	if err != nil || !strings.Contains(string(row), `"actor_app_user":"u-other"`) || !strings.Contains(string(row), `"user_id":"u-self"`) {
+		t.Errorf("approval audit row = %s %v", row, err)
 	}
 
 	other, err := newSvc(w).Request(context.Background(), adjust.NewRequest{UserID: "u1", Amount: 5, Reason: "fix a streak",

@@ -161,14 +161,14 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 		if err != nil {
 			return err
 		}
-		if err := tx.Audit(ctx, entry(r, n.RequestedBy, "adjustment.requested", r.Reason, nil, now)); err != nil {
+		if err := tx.Audit(ctx, actedBy(entry(r, n.RequestedBy, "adjustment.requested", r.Reason, nil, now), r, n.RequesterAppUser)); err != nil {
 			return err
 		}
 		if needs {
 			out = r
 			return nil
 		}
-		out, err = approve(ctx, tx, r, n.RequestedBy, now)
+		out, err = approve(ctx, tx, r, n.RequestedBy, n.RequesterAppUser, now)
 		return err
 	})
 	return out, err
@@ -189,7 +189,7 @@ func (s *Service) Approve(ctx context.Context, id, approver, approverAppUser str
 		case approverAppUser != "" && approverAppUser == r.UserID:
 			return Request{}, errSelfAdjustment
 		}
-		return approve(ctx, tx, r, approver, now)
+		return approve(ctx, tx, r, approver, approverAppUser, now)
 	})
 }
 
@@ -326,7 +326,7 @@ func auditExpiry(ctx context.Context, tx Tx, r Request, now time.Time) error {
 	return tx.Audit(ctx, entry(r, SystemActor, "adjustment.expired", ExpiredReason, &before, now))
 }
 
-func approve(ctx context.Context, tx Tx, r Request, approver string, now time.Time) (Request, error) {
+func approve(ctx context.Context, tx Tx, r Request, approver, approverAppUser string, now time.Time) (Request, error) {
 	a := ledger.Adjustment{ID: r.ID, UserID: r.UserID, Amount: r.Amount, Reason: r.Reason}
 	if r.NeedsApproval {
 		a.ApprovalID = r.ID
@@ -341,7 +341,7 @@ func approve(ctx context.Context, tx Tx, r Request, approver string, now time.Ti
 	if err != nil {
 		return Request{}, err
 	}
-	return r, tx.Audit(ctx, entry(r, approver, "adjustment.approved", r.Reason, &before, now))
+	return r, tx.Audit(ctx, actedBy(entry(r, approver, "adjustment.approved", r.Reason, &before, now), r, approverAppUser))
 }
 
 // entry is the audit row for a change of r; before is nil when r is new.
@@ -350,6 +350,16 @@ func entry(r Request, actor, action, reason string, before *Request, at time.Tim
 	if before != nil {
 		e.Before = *before
 	}
+	return e
+}
+
+// actedBy adds the actor's own app account (claim app_sub) to a request or approval row, so the
+// audit shows the person who moved a wallet was not its owner (intent 0039).
+func actedBy(e audit.Entry, r Request, appUser string) audit.Entry {
+	e.After = struct {
+		Request
+		ActorAppUser string `json:"actor_app_user,omitempty"`
+	}{r, appUser}
 	return e
 }
 

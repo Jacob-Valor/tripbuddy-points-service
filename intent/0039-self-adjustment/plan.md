@@ -5,6 +5,8 @@ Status: draft. Accepted by: <tech lead>, <date>.
 - `internal/auth/jwks.go`: `Claims.AppUser` from claim `app_sub`.
 - `internal/adjust/adjust.go`: `NewRequest.RequesterAppUser` forces `needs_approval`;
   `Approve(ctx, id, approver, approverAppUser)` refuses `SELF_ADJUSTMENT`.
+  Request and approval audit rows carry `actor_app_user` (review note: proof for the audit).
+- Dashboard: hiding Approve from the wallet owner is in the identity sign-in PR (session code).
 - `internal/adjust/handler/staff.go`: pass `auth.Staff(ctx).AppUser`.
 - `contracts/http/admin.openapi.json`, `docs/openapi.json`; `ops/dashboard.md`, `docs/must-test.md`.
 - Tests: `TestOwnWalletNeedsASecondPerson`, `TestSessionClaimsParsedUnknownIgnored` (app_sub).
