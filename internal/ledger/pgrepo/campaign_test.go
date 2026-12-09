@@ -2,6 +2,7 @@ package pgrepo_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -188,6 +189,74 @@ func TestCampaignSponsorNeverBelowZeroOnPostgres(t *testing.T) {
 		t.Errorf("%d slices below 0", n)
 	}
 	noAccountMismatch(t, account)
+}
+
+// homeUser is a user id unique to the test whose home slice is home.
+func homeUser(t *testing.T, home int) string {
+	t.Helper()
+	for {
+		if u := user(t); ledger.HomeSlice(u) == home {
+			return u
+		}
+	}
+}
+
+// TestCampaignFallbackDrawNeverDeadlocks: slices 3 and 9 hold 10 each, the rest 0, 10 per action.
+// Another transaction takes both slices while A (home 3) and B (home 9) wait on their home slice's
+// draw; its commit makes both re-checks fail, so both fall back to locking every slice in order. A
+// failed draw must hold no slice, or A and B wait on each other (40P01).
+func TestCampaignFallbackDrawNeverDeadlocks(t *testing.T) {
+	requireDB(t)
+	sponsorRuleOn(t)
+	svc := appService(t)
+	ctx := context.Background()
+	id, account := newCampaign(t, 20, t0)
+	if _, err := pool.Exec(ctx, `UPDATE account_slices SET balance = CASE WHEN slice IN (3, 9) THEN 10 ELSE 0 END WHERE account_id = $1`, account); err != nil {
+		t.Fatal(err)
+	}
+	taker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taker.Rollback(ctx) }()
+	var takerPID int
+	if err := taker.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&takerPID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := taker.Exec(ctx, `UPDATE account_slices SET balance = 0 WHERE account_id = $1 AND slice IN (3, 9)`, account); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		res ledger.EventResult
+		err error
+	}
+	results := make(chan result, 2)
+	for _, u := range []string{homeUser(t, 3), homeUser(t, 9)} {
+		go func() {
+			ev, raw := campaignEvent(id, u, u+":e", "chk", t0)
+			res, err := svc.HandleEvent(ctx, ev, raw)
+			results <- result{res, err}
+		}()
+	}
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for waiting := 0; waiting < 2; time.Sleep(10 * time.Millisecond) {
+		if err := pool.QueryRow(wait, `SELECT count(*)::int FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, takerPID).Scan(&waiting); err != nil {
+			t.Fatalf("waiting for both draws to block on the taker: %v", err)
+		}
+	}
+	if err := taker.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if r := <-results; r.err != nil || r.res.Outcome != earn.OutcomeSponsorEmpty {
+			t.Errorf("earn = %+v, %v (%v); want sponsor_empty", r.res, r.err, errors.Unwrap(r.err))
+		}
+	}
+	if held := sponsorHeld(t, account); held != 0 {
+		t.Errorf("sponsor holds %d, want 0", held)
+	}
 }
 
 // TestCampaignEndRacesEarnOnPostgres: ending a campaign (campaign row FOR NO KEY UPDATE, then every
