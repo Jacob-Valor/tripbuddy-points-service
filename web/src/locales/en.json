@@ -182,5 +182,7 @@
   "nav.group.funds": "Funds",
   "nav.reviews": "Reviews",
   "nav.userStatus": "User status",
-  "nav.vendors": "Vendor payables"
+  "nav.vendors": "Vendor payables",
+  "nav.vouchers": "Vouchers",
+  "nav.rewards": "Rewards"
 }

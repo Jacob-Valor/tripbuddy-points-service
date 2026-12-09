@@ -5,6 +5,7 @@ import {
   Bell,
   FileSpreadsheet,
   FileText,
+  Gift,
   Landmark,
   LayoutGrid,
   type LucideIcon,
@@ -15,6 +16,7 @@ import {
   ShieldAlert,
   ShieldUser,
   Store,
+  Ticket,
   Wallet,
 } from "lucide-react";
 import { useId } from "react";
@@ -40,6 +42,8 @@ const icons: Record<NavIcon, LucideIcon> = {
   users: ShieldUser,
   farming: ShieldAlert,
   vendors: Store,
+  vouchers: Ticket,
+  rewards: Gift,
 };
 
 export function NavLink({

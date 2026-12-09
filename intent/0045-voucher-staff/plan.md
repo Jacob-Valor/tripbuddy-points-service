@@ -12,7 +12,8 @@ Status: draft. Accepted by: <tech lead>, <date>.
 - `contracts/http/admin.openapi.json`, `docs/openapi.json`; `ARCHITECTURE.md` (adjust and ledger rows, joins).
 - `web/`: `src/features/vouchers/` (api, lookup, status, rewards, errors, i18n + locales, components),
   routes `_staff/vouchers/` (index + lazy, `$voucherId.lazy`), `_staff/rewards/` (index + lazy),
-  `_staff/vendors/$vendorId.lazy`, nav items Vouchers (G V) and Rewards (G E), main locales (nav
+  `_staff/vendors/$vendorId_.staff.lazy` (`/vendors/$vendorId/staff`), nav items Vouchers (G H) and
+  Rewards (G E), main locales (nav
   labels), generated `src/lib/api/generated/admin.ts`, `src/routeTree.gen.ts`.
 - Tests: `internal/adjust/refusal_test.go` (rules, in memory), `internal/adjust/pgrepo/refusal_test.go`
   (Postgres as points_admin), `internal/ledger/voucher_staff_test.go`,
@@ -45,3 +46,12 @@ Status: draft. Accepted by: <tech lead>, <date>.
 
 ## What the code does differently from the spec
 Nothing.
+
+## What the code does differently (chain integration, 2026-12-09)
+- The vendor page (staff list and rewards) is `/vendors/$vendorId/staff`
+  (`_staff/vendors/$vendorId_.staff.lazy.tsx`, outside the statement route's search check), not
+  `/vendors/$vendorId`: vendor payables (intent 0026, earlier in the merge order) owns that path for
+  the vendor's statement. Each page links to the other (`vch.statementLink`, `vendors.staffLink`);
+  `VendorLink` in the voucher tables opens the staff page. e2e `vendor-staff.spec.ts` walks both links.
+- The "G then" letter for Vouchers is `h`: `v` opens Reviews (intent 0039) and `p` Vendor payables.
+- First-screen bundle on top of the earlier branches: 147.5 → 148.2 KB gzip of 150.

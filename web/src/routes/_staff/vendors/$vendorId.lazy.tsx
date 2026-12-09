@@ -39,6 +39,9 @@ function VendorStatementPage() {
         {t("vendors.back")}
       </Link>
       <PageHeader title={<code>{vendorId}</code>} subtitle={`${t("vendors.month")} ${month}`} />
+      <Link to="/vendors/$vendorId/staff" params={{ vendorId }} className="text-sm text-ink-2 hover:text-ink hover:underline">
+        {t("vendors.staffLink")}
+      </Link>
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
