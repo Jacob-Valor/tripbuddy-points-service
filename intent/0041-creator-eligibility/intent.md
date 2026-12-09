@@ -60,8 +60,9 @@ today:
   (Business #22, `BuddyPoint_RewardMechanism_draft_16.md:458`); it gates payout (0043).
 - **Points keeps the record.** Every snapshot is kept for good (finance and disputes need to see
   why a post did or did not earn). One row per creator holds the latest state and the first time
-  the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0042, 0043, 0044,
-  0045 and 0046 lock this row before anything else (0042's month advisory lock comes first).
+  the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0042, 0043 (the
+  payout builder and its ban port), 0044, 0045 and 0046 lock this row before anything else
+  (0042's month advisory lock comes first; 0043's ban port takes it after `user_status`).
 - **One launch day for all of 0b.** A points setting `CREATOR_LAUNCH_DAY` (a Lao date, no default)
   is the "Phase 0b launch" of Business §6.1 (`:222`) and §6.3 (`:245`): the later of the day 0b is
   switched on in production and the day identity's `creator_payout` KYC and Creator Terms consent
@@ -92,8 +93,8 @@ today:
   target result; the same `CREATOR_LAUNCH_DAY` value for `founding_from`.
 - tripbuddy-backend (**new work**): the quarterly targets and the month-close check per creator,
   sent to identity (data shape in spec.md).
-- This service: event handler, a new migration (two tables), a pure rule, two staff routes, the
-  contract, the dashboard screens.
+- This service: event handler, a new migration (two tables), grants in `db/roles.sql`, a pure
+  rule, two staff routes, the contract, the dashboard screens.
 - Other 0b intents: 0042 calls the rule; 0043 reads `payout_ready`; 0044 reads the Founding
   window; 0046 reads `payout_ready_first_at`.
 

@@ -103,9 +103,11 @@ creator cash requests; ledger (0046) the one-off return.
    - **Lock order: the `creators` row first, except 0042's month advisory lock, which comes
      before it.** Everyone who writes or reads owed creator cash locks this row (`FOR UPDATE`)
      before anything else. The lockers: 0042 (its cash writes, including the hold release), 0043
-     (the payout builder, in `user_id` order), 0044 (`cmd/guarantee` and the top-up approval, in
-     `user_id` order), 0045 (the approval of a creator cash request) and 0046 (the return). The
-     post earn path never locks it, so no cycle with the wallet.
+     (the payout builder, in `user_id` order, and its `user.banned`/`user.unbanned` port in
+     `cmd/api`, which takes the lock after `inbound_events` and `user_status`, only when the row
+     exists), 0044 (`cmd/guarantee` and the top-up approval, in `user_id` order), 0045 (the
+     approval of a creator cash request) and 0046 (the return). No path takes `creators` and then
+     `user_status`, and the post earn path never locks `creators`, so there is no cycle.
    - **Who inserts a missing row:** three writers, through `EnsureCreator`: this intent's event
      handler, 0045's approval, and 0046's return (an old creator-points holder usually has no row,
      and their cash must not be forfeited). `EnsureCreator` inserts only `(user_id, updated_at)`
@@ -226,8 +228,10 @@ creator cash requests; ledger (0046) the one-off return.
       req. 2, `cmd/admin` and the jobs of 0042–0046); a binary that needs it refuses to start when
       it is unset or not a valid date **[proposal]**.
     - `internal/creator` also derives the 6-month deadline of Business `:245` / Spec A `:421`:
-      `CREATOR_LAUNCH_DAY` + 6 calendar months, at 00:00 Lao time, clamped to the last day of the
-      month when that day does not exist **[proposal: 0046's rule]**. 0043, 0044 and 0046 use this
+      `creator.Deadline(launchDay, loc *time.Location) time.Time` = `CREATOR_LAUNCH_DAY` + 6
+      calendar months, at 00:00 in `loc`, clamped to the last day of the month when that day does
+      not exist **[proposal: 0046's rule]**. The caller passes the Lao zone (`earn.Lao`,
+      `internal/earn/earn.go:9`), so `creator` imports nothing. 0043, 0044 and 0046 use this
       setting and this deadline; no other definition of the launch day exists.
     - Identity computes `founding_from` with the same value; points refuses an event whose
       `founding_from` is earlier (req. 2).
@@ -271,16 +275,23 @@ creator cash requests; ledger (0046) the one-off return.
   ```
   Append-only triggers on `creator_eligibility` with `money_append_only()` (00014:268-274). The
   floor CHECKs repeat [100] and [1,500]; a change of floor is a new migration (decision #4, open).
-- **Grants** (`db/roles.sql`): `points_app` SELECT, INSERT on `creator_eligibility`; SELECT,
-  INSERT and UPDATE (`version`, `payout_ready`, `payout_ready_first_at`, `updated_at`) on
-  `creators` (the full INSERT covers `EnsureCreator` for the handler and 0046). `points_admin`
-  SELECT on both (staff routes). `SELECT … FOR UPDATE` needs an UPDATE grant, so this migration
-  grants `UPDATE (updated_at) ON creators` to every role that locks the
-  row: `points_app` (0041, 0042, 0044, 0046; covered above) and `points_admin` (0043, 0044's
-  approval, 0045). It also grants `points_admin` `INSERT (user_id, updated_at) ON creators`
-  **[proposal: lets 0045's approval insert a missing row before locking it; the column grant keeps
-  `version` 0 and `payout_ready` false, so only the event handler can make a creator
-  payout-ready]**. 0043, 0044, 0045 and 0046 cite these grants and add none on `creators`.
+- **Grants** are `db/roles.sql` changes, not migration statements: `db/roles.sql` revokes
+  everything from `points_app` and `points_admin` (`:15`, `:76`) and is re-run after every migrate
+  (`:1`). The changes:
+  - `points_app`: SELECT, INSERT on `creator_eligibility`; on `creators` SELECT,
+    `INSERT (user_id, updated_at)` (only `EnsureCreator` inserts: this intent's handler and 0046's
+    return) and `UPDATE (version, payout_ready, payout_ready_first_at, updated_at)` (the handler's
+    `ApplyCreator`; the `updated_at` column also lets every `points_app` locker take
+    `SELECT … FOR UPDATE`: 0041, 0042, 0043's ban port, 0044's `cmd/guarantee`, 0046).
+  - `points_admin`: SELECT on both (staff routes); `UPDATE (updated_at) ON creators` so its
+    lockers can take `FOR UPDATE` (0043's builder and record, 0044's approval, 0045);
+    `INSERT (user_id, updated_at) ON creators` **[proposal: lets 0045's approval insert a missing
+    row before locking it]**.
+  - What the database enforces: no `points_admin` caller can make a creator payout-ready (its
+    INSERT leaves `version` 0 and `payout_ready` false, and it has no UPDATE on those columns).
+    Within `points_app` it is a code rule: only `ApplyCreator` writes `payout_ready`, because
+    0042's jobs, `cmd/guarantee` and 0046's return run as the same role.
+  - 0043, 0044, 0045 and 0046 cite these grants and add none on `creators`.
 - **Queries** (`db/queries/creator.sql`, sqlc package `creatordb`): `EnsureCreator` (inserts only
   `(user_id, updated_at)`, `ON CONFLICT DO NOTHING`), `LockCreator` (`FOR UPDATE`),
   `InsertSnapshot` (`ON CONFLICT (user_id, version) DO NOTHING`, `:execrows`), `ApplyCreator`
@@ -288,9 +299,11 @@ creator cash requests; ledger (0046) the one-off return.
   `payout_ready_first_at = LEAST(…)` when the snapshot is ready), `SnapshotInForce(user_id, day)`,
   `LatestSnapshot`, `ListCreators`, `CreatorHistory`.
 - **Code** (module first, ARCHITECTURE.md): new module `internal/creator`: `Snapshot`,
-  `Validate` (req. 2), `EligibleOn` (req. 7), the launch-day deadline (req. 19), table tests for
-  them; `pgrepo` (`creatordb`); `handler` for req. 11–12. It writes no money and imports no other
-  module.
+  `Validate` (req. 2), `EligibleOn` (req. 7), `Deadline` (req. 19), table tests for them;
+  `pgrepo` (`creatordb`); `handler` for req. 11–12. It writes no money and imports no other
+  module: the Lao zone is passed in. The ledger port computes `effective_on` (the Lao day of
+  `occurred_at`) and passes `CREATOR_LAUNCH_DAY` to `Validate`; callers pass the Lao day to
+  `EligibleOn`; the staff handler gets the zone from `cmd/admin` for "today".
 - **Module edges** (service packages; `internal/arch_test.go` `TestForbiddenEdges`):
 
   | Module | May import (new edges in bold) |
@@ -303,8 +316,8 @@ creator cash requests; ledger (0046) the one-off return.
 
   - **Creator events reach their module through ports, not imports.** The ledger's event handler
     (`internal/ledger` `eventTypes`, `service.go:110`) gets `creator.eligibility_changed` and
-    `creator.views_qualified` through narrow port interfaces wired in `cmd/api`, like `Switches`
-    today, inside the inbound-event transaction. There is no `ledger → creatorcash` edge.
+    `creator.views_qualified` through a narrow port called inside the event transaction, wired
+    in `cmd/api`. There is no `ledger → creatorcash` edge.
   - **The writer rule.** Each adapter inserts only the `creator_earnings` kinds its module owns,
     with its own sqlc queries: `creatorcash/pgrepo` writes `post_day`, `month_close`,
     `guarantee_topup`, `hold_release`, `adjustment` and `fraud_deduction` (0045's approval runs
