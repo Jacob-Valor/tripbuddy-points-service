@@ -80,8 +80,8 @@ the schema before its own migration.
       ae8e7fc). Creators earn before the check passes (0042), and this rule keeps their owed cash
       out of every batch until `payout_ready` is true. The cash is carried, never lost: the first
       batch after the check passes pays all of it (with req. 2 for migrated cash). A creator with
-      no `creators` row is skipped: not locked, and no row is inserted (only 0041's handler and
-      0045's approval call `EnsureCreator`, 0b resolution N1).
+      no `creators` row is skipped: not locked, and no row is inserted (only 0041's handler, 0045's
+      approval and 0046's return call `EnsureCreator`, 0b resolution N1).
    2. `open_line`: the creator is on an open line of another batch (req. 7). This runs before
       Owed(M) is read; the unique open-line index backs it.
    3. `held`: the creator has an open hold, or `user_status.banned` is true (req. 13).
