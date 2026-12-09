@@ -89,8 +89,13 @@ Every value the spec doesn't give is marked **[proposal]** with its reason.
    an eligible creator on this Lao day?" A post earns when its creator was eligible on the Lao
    day of `posted_at`. From there it earns to its day 60, even if the creator later stops
    meeting the target (Business:227: "content already earning continues to its day 60").
-   **Needed from 0041:** eligibility stored with the Lao day each state starts, not only the
-   latest state.
+   Intent 0041 gives this: the append-only table `creator_eligibility` (PK `user_id` + `version`,
+   `effective_on` = the Lao day of the event's `occurred_at`). The pure module `internal/creator`
+   offers `creator.EligibleOn(snapshot, day)`, and its adapter picks the snapshot in force on that
+   day: the highest version with `effective_on` ≤ day. With no row, the user is not eligible.
+   Eligible means a basis (`founding` or `target`) and `payout_ready`. `creatorcash` calls it
+   with the Lao day of `posted_at`. The edge `creatorcash` → `creator` goes into
+   `TestForbiddenEdges`.
 8. The 60-day window runs from the Lao day of `posted_at` (day 1) to day 60, inclusive
    **[proposal: Business:231 says "only the first 60 days after posting count" without naming day
    1]**. Points owns this check. The backend may send later days, and they get `outside_window`.
@@ -331,8 +336,9 @@ Every value the spec doesn't give is marked **[proposal]** with its reason.
 - **Dead-letter beyond [7 days].** A backend outage longer than the `occurred_at` window
   dead-letters counts. A re-queued body stays too old, so the backend must emit a new event (new
   `event_id`, fresh `occurred_at`, same revision and count). Owner: backend lead.
-- **Eligibility history.** Req. 7 needs eligibility per Lao day from intent 0041, not just the
-  latest state. Owner: tech lead.
+- **Payout readiness gates earning.** Under 0041, a creator who isn't `payout_ready` on the
+  posting day is not eligible, so that post never earns, even after the creator's KYC passes.
+  Owner: product owner (intent 0041).
 - **One transaction per close.** At hundreds of creators this is small [inference: Business:225
   sizes the app at 10,000 monthly users]. Owner: tech lead.
 - **Bans.** Days decided `user_banned` never pay (req. 5). Spec §3.2 holds earnings already owed
