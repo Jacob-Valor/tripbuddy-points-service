@@ -2,7 +2,7 @@
 Status: draft. Accepted by: <tech lead>, <date>.
 
 ## Files that change
-- `db/migrations/00061_voucher_refusal_requests.sql`; `db/roles.sql` (points_admin grant).
+- `db/migrations/00064_voucher_refusal_requests.sql`; `db/roles.sql` (points_admin grant).
 - `db/queries/adjust.sql` (insert/lock/get/decide/expire/list refusals), `db/queries/ledger.sql`
   (voucher by code, scans of a voucher, reward snapshots page, vendor staff) + generated sqlc.
 - `internal/ledger/voucher_staff.go` (+ JSON tags on `RewardSnapshot`, `VendorStaff`),

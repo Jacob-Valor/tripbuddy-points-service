@@ -218,7 +218,7 @@ func applyRoles(t *testing.T) {
 // API's; campaigns are read by campaign earns (00028, intent 0037).
 // period_closes (00026) belongs to points_report (cmd/close, intent 0031). point_accounts is
 // granted since 00061 (cmd/payables adds vendor accounts); vendor disputes and
-// voucher_refusal_requests (00061, intent 0056) are the staff API's.
+// voucher_refusal_requests (00064, intent 0056) are the staff API's.
 var noAccessTables = map[string]bool{"goose_db_version": true, "adjustment_requests": true, "audit_log": true, "report_runs": true,
 	"v_points_given_monthly": true, "v_end_totals_monthly": true, "v_sponsor_statement_monthly": true, "v_wallet_picture": true,
 	"issue_log": true, "account_balances": true, "campaign_refunds": true, "period_closes": true, "vendor_disputes": true,

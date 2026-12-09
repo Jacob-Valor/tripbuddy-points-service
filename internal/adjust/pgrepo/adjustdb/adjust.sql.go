@@ -338,7 +338,7 @@ type InsertVoucherRefusalParams struct {
 	RequestedAt pgtype.Timestamptz
 }
 
-// Manual refusal refunds (intent 0056, migration 00061): same lifecycle as adjustments.
+// Manual refusal refunds (intent 0056, migration 00064): same lifecycle as adjustments.
 // Nothing is inserted (no row) when the voucher already has a pending or approved request.
 func (q *Queries) InsertVoucherRefusal(ctx context.Context, arg InsertVoucherRefusalParams) (VoucherRefusalRequest, error) {
 	row := q.db.QueryRow(ctx, insertVoucherRefusal,
