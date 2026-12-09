@@ -15,7 +15,7 @@ func hashes(n int) []string {
 	return out
 }
 
-// TestDecideReview is the table of Spec §1.3 / Business §3 Create · Review (intent 0039).
+// TestDecideReview is the table of Spec §1.3 / Business §3 Create · Review (intent 0050).
 func TestDecideReview(t *testing.T) {
 	full := earn.ReviewCreated{ReviewID: "r1", UserID: "u1", PlaceID: "pl1", PhoneVerified: true, Stars: 5,
 		TextLength: 30, PhotoSHA256: hashes(4), Visited: true}

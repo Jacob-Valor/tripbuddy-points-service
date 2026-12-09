@@ -7,17 +7,17 @@ import (
 	"time"
 )
 
-// RuleReview is the earn rule of review.created (intent 0039); its kill switch is
+// RuleReview is the earn rule of review.created (intent 0050); its kill switch is
 // RuleSwitchKey(RuleReview).
 const RuleReview = "review"
 
-// Post kinds of post.created (intent 0039): a reel is a post with the same rules.
+// Post kinds of post.created (intent 0050): a reel is a post with the same rules.
 const (
 	KindPost = "post"
 	KindReel = "reel"
 )
 
-// Review outcomes (intent 0039), next to the shared ones (awarded, already_processed, paused,
+// Review outcomes (intent 0050), next to the shared ones (awarded, already_processed, paused,
 // user_banned, not_eligible, phone_unverified, daily_cap_reached).
 const (
 	// OutcomeOwnVenue: the reviewer is active staff of the reviewed place's vendor (Spec §4.1).

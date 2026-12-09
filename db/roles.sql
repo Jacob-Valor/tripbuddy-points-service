@@ -67,9 +67,9 @@ GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
--- Reviews (00031, intent 0039): review.created / review.deleted record and move the review row and
+-- Reviews (00051, intent 0050): review.created / review.deleted record and move the review row and
 -- its media hashes in the event transaction; own-venue reads vendor_staff (granted below). The
--- monitor reads the queue only through v_review_queue (00032).
+-- monitor reads the queue only through v_review_queue (00052).
 GRANT SELECT, INSERT, UPDATE ON reviews TO points_app;
 GRANT SELECT, INSERT ON review_media TO points_app;
 GRANT SELECT ON v_review_queue TO points_app;
@@ -123,7 +123,7 @@ GRANT SELECT ON campaign_decisions TO points_admin;
 -- add a missing row; neither can make a creator payout-ready (version and payout_ready untouched).
 GRANT SELECT ON creators, creator_eligibility TO points_admin;
 GRANT INSERT (user_id, updated_at), UPDATE (updated_at) ON creators TO points_admin;
--- Review queue (intent 0039): staff decisions move the review row and post its earn (with the shadow
+-- Review queue (intent 0050): staff decisions move the review row and post its earn (with the shadow
 -- on, a budget draw) or its take-back (clamped; the rest a write-off), re-checking ban and
 -- eligibility at approval. No DELETE anywhere.
 GRANT SELECT, UPDATE ON reviews TO points_admin;

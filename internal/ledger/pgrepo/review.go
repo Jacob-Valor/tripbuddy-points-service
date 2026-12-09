@@ -13,7 +13,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo/ledgerdb"
 )
 
-// Reviews (migration 00031, intent 0039).
+// Reviews (migration 00051, intent 0050).
 
 func (t txRepo) Review(ctx context.Context, reviewID string) (ledger.Review, bool, error) {
 	return oneReview(t.q.GetReview(ctx, reviewID))

@@ -39,7 +39,7 @@ func TestVoucherEventInvalidVectors(t *testing.T) {
 	runVectors(t, "../../contracts/events/vectors/vendor.closed.invalid-*.json", 1)
 }
 
-// review.created and review.deleted (intent 0039): the vectors' expected answers.
+// review.created and review.deleted (intent 0050): the vectors' expected answers.
 func TestReviewVectors(t *testing.T) {
 	runVectors(t, "../../contracts/events/vectors/review.*.json", 7)
 }

@@ -1,5 +1,5 @@
 -- The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
--- v_review_queue in 00032),
+-- v_review_queue in 00052),
 -- plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
@@ -43,7 +43,7 @@ WHERE created_at >= sqlc.arg(since)::timestamptz
 ORDER BY entry_id;
 
 -- name: MonitorReviewQueue :one
--- The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0039).
+-- The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0050).
 SELECT min(queued_at)::timestamptz AS oldest_queued_at, count(*)::int AS pending
 FROM v_review_queue;
 

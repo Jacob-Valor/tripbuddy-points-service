@@ -1,4 +1,4 @@
-// Package review is the staff review queue (intent 0039; Spec §1.3, §4.4): flagged reviews and the
+// Package review is the staff review queue (intent 0050; Spec §1.3, §4.4): flagged reviews and the
 // [10%] spot-check of approved ones, approved or rejected by staff with an audit row. The ledger
 // owns the review rows and their points (ledger.Service.DecideReview); this module owns who may
 // decide, the reason and the audit row, all in the ledger's transaction.

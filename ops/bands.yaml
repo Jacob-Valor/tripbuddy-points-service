@@ -81,7 +81,7 @@ metrics:
     live_in: cmd/monitor
     rule: admin_adjust_day_high           # P2, one alert per admin and Lao day
     playbook: "ops/monitor.md admin_adjust_day_high"
-  - metric: review_queue_oldest_age      # flagged reviews and spot-checks waiting for staff (intent 0039)
+  - metric: review_queue_oldest_age      # flagged reviews and spot-checks waiting for staff (intent 0050)
     source: "v_review_queue (reviews waiting in the staff queue)"
     query: "SELECT kind, count(*), min(queued_at) FROM v_review_queue GROUP BY 1"
     threshold: "the oldest review queue item (flagged or spot-check) waited more than 36 h"

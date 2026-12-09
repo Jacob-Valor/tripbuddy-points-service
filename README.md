@@ -235,7 +235,7 @@ off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unl
 `already_processed` ([docs/events.md](docs/events.md) §6). A `review.created` is `awarded`, or
 `held_for_review` when the automatic check finds a duplicate text or a reused file (it waits in the
 staff review queue, `GET /api/v1/admin/reviews`), or refused (`own_venue`, `place_review_limit`,
-`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0039).
+`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0050).
 
 ## Monitor
 

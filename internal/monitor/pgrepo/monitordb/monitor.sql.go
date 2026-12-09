@@ -371,7 +371,7 @@ type MonitorEarnBetweenParams struct {
 }
 
 // The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
-// v_review_queue in 00032),
+// v_review_queue in 00052),
 // plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
@@ -431,7 +431,7 @@ type MonitorReviewQueueRow struct {
 	Pending        int32
 }
 
-// The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0039).
+// The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0050).
 func (q *Queries) MonitorReviewQueue(ctx context.Context) (MonitorReviewQueueRow, error) {
 	row := q.db.QueryRow(ctx, monitorReviewQueue)
 	var i MonitorReviewQueueRow

@@ -11,7 +11,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | Key | Effect today | Stops |
 |---|---|---|
 | `earn.rule.post` | **live** | post and reel points (`post.created`, any `kind` → outcome `paused`) |
-| `earn.rule.review` | **live** (intent 0039) | review points (`review.created` → outcome `paused`); while off, staff cannot approve a flagged review (409 `EARN_PAUSED`, it stays queued); rejections and take-backs still work |
+| `earn.rule.review` | **live** (intent 0050) | review points (`review.created` → outcome `paused`); while off, staff cannot approve a flagged review (409 `EARN_PAUSED`, it stays queued); rejections and take-backs still work |
 | `earn.category.create` | **live** | every earn rule in the `create` category (today: posts, reels, reviews) |
 | `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |

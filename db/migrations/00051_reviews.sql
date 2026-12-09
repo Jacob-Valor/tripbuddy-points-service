@@ -1,4 +1,4 @@
--- Review earning (intent 0039; Spec §1.3, §4.4, Appendix A): one row per review the earn rules have
+-- Review earning (intent 0050; Spec §1.3, §4.4, Appendix A): one row per review the earn rules have
 -- decided, written in the event transaction, then moved by staff decisions (queue) and deletion.
 -- Points live only in point_entries; this table keeps the decision, the automatic check and the
 -- queue state. The backend sends hashes of the text and files, never the content.

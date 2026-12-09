@@ -93,16 +93,16 @@ write-intent.
 ### Monitor
 9. P2 rule `review_queue_old`: the oldest queue item's `queued_at` is more than [36 h] ago (Spec
    §6, Appendix A "review queue 36 h"); one alert, resolves when the queue is younger. Read only
-   through the view `v_review_queue` (migration 00032). Playbook `ops/monitor.md
+   through the view `v_review_queue` (migration 00052). Playbook `ops/monitor.md
    review_queue_old`; band in `ops/bands.yaml`.
 
 ## Design
-- Migration 00031: `reviews` (PK `review_id`; user, place, vendor, `written_at`, `action_day`,
+- Migration 00051: `reviews` (PK `review_id`; user, place, vendor, `written_at`, `action_day`,
   stars, text length and hash, photo and video counts, visited, `qualified`, `points`, `outcome`,
   `status` CHECK in (refused, flagged, approved, rejected, deleted), `flags` text[],
   `spot_check`, `spot_checked_at`, `queued_at`, `entry_id` → `point_entries`, `paid`,
   `taken_back`, `written_off`, `decided_by/at`, `decision_reason`, `event_id`, timestamps) and
-  `review_media` (user, hash, review). Migration 00032: view `v_review_queue`.
+  `review_media` (user, hash, review). Migration 00052: view `v_review_queue`.
 - Grants (`db/roles.sql`): `points_app` SELECT, INSERT, UPDATE on `reviews`, SELECT, INSERT on
   `review_media`, SELECT on `v_review_queue`; `points_admin` SELECT, UPDATE on `reviews`, SELECT on
   `user_status`, `earn_eligibility`, INSERT on `fraud_write_offs` and `budget_draws` (a staff

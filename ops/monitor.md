@@ -10,7 +10,7 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 `monitor_state`. `cmd/api` (also `points_app`) writes `monitor_alerts` too, for alerts other
 systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
-It reads the ledger only through read-only views (migrations 00006, 00018 and 00032, `SELECT` granted in
+It reads the ledger only through read-only views (migrations 00006, 00018 and 00052, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
@@ -19,7 +19,7 @@ It reads the ledger only through read-only views (migrations 00006, 00018 and 00
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
-| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0039) | `review_queue_old` |
+| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0050) | `review_queue_old` |
 
 `db/queries/monitor.sql` may name only `v_*` views and `monitor_*` tables; a test in
 `internal/monitor/pgrepo` fails otherwise.

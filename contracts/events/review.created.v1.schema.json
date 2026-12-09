@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "review.created.v1",
   "title": "review.created v1 (tripbuddy-backend → points-service)",
-  "description": "Sent when a review is published (intent 0039; Spec §1.3, §4.4). points-service decides its points (stars [5], text ≥ [30] characters [+10], ≥ [4] photos or a video [+15], visited [+10]; [3] reviews with points per Lao day; once per place per [30] days; category create, [150]/day cap), runs the exact-duplicate check (same text hash by any account within [30] days, a file hash already used by the same account) and pays an unflagged review at once, locked until occurred_at + [7 days]; a flagged one waits in the staff review queue. A review is decided once: a later review.created for the same review_id (an edit) earns nothing. The backend sends hashes, never the text or files.",
+  "description": "Sent when a review is published (intent 0050; Spec §1.3, §4.4). points-service decides its points (stars [5], text ≥ [30] characters [+10], ≥ [4] photos or a video [+15], visited [+10]; [3] reviews with points per Lao day; once per place per [30] days; category create, [150]/day cap), runs the exact-duplicate check (same text hash by any account within [30] days, a file hash already used by the same account) and pays an unflagged review at once, locked until occurred_at + [7 days]; a flagged one waits in the staff review queue. A review is decided once: a later review.created for the same review_id (an edit) earns nothing. The backend sends hashes, never the text or files.",
   "type": "object",
   "required": [
     "event_id",

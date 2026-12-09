@@ -9,7 +9,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
-// The review part of memRepo (intent 0039), as db/queries/ledger.sql.
+// The review part of memRepo (intent 0050), as db/queries/ledger.sql.
 
 func (m *memRepo) Review(_ context.Context, id string) (ledger.Review, bool, error) {
 	r, ok := m.reviews[id]

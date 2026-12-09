@@ -7,7 +7,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// Error codes of the staff review queue (intent 0039).
+// Error codes of the staff review queue (intent 0050).
 const (
 	CodeReviewNotFound   = "REVIEW_NOT_FOUND"
 	CodeReviewNotInQueue = "REVIEW_NOT_IN_QUEUE"

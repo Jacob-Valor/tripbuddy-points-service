@@ -1,4 +1,4 @@
--- The review queue as the monitor reads it (intent 0039; Spec §6 P2 "oldest review item > [36 h]").
+-- The review queue as the monitor reads it (intent 0050; Spec §6 P2 "oldest review item > [36 h]").
 -- The monitor reads only views; this one names the pending items and when each entered the queue.
 
 -- +goose Up

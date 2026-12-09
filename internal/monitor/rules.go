@@ -79,7 +79,7 @@ type Settings struct {
 	AdminLookbackDays int
 
 	// review_queue_old: the oldest review queue item (flagged or spot-check, v_review_queue) has
-	// waited more than ReviewQueueMaxAge (Spec §6 P2, Appendix A "review queue 36 h"; intent 0039).
+	// waited more than ReviewQueueMaxAge (Spec §6 P2, Appendix A "review queue 36 h"; intent 0050).
 	ReviewQueueMaxAge time.Duration
 
 	// An open alert of an External rule not re-sent for ExternalStaleAfter resolves (3× the

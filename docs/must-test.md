@@ -100,7 +100,7 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | `post.deleted` before its `post.created` decides the post; the late `post.created` earns nothing | `TestHTTPPostDeletedBeforeCreated` (integration), `TestPostDeletedBeforeCreated` (`internal/ledger`) |
 | Bad `post_id` / `user_id` → 422; a failed write rolls back and the retry takes back once; schema and vectors match the payload and the real validation | `TestPostDeletedRejects`, `TestPostDeletedFailureRollsBack`, `TestUserEventSchemasMatchPayload`, `TestPostDeletedVectors` (`internal/ledger`) |
 
-## Reels and review earning (intent 0039, Spec §1.2, §1.3, §4.4, §6)
+## Reels and review earning (intent 0050, Spec §1.2, §1.3, §4.4, §6)
 
 | Path / rule | Proven by |
 |---|---|

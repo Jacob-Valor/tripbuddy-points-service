@@ -61,7 +61,7 @@
             "post",
             "reel"
           ],
-          "description": "post (also when absent) or reel: a reel earns under the same post rules and post_id namespace; only the entry's reason (History) differs (points intent 0039)"
+          "description": "post (also when absent) or reel: a reel earns under the same post rules and post_id namespace; only the entry's reason (History) differs (points intent 0050)"
         },
         "phone_id": {
           "type": "string",

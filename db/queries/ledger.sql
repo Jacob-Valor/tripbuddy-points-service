@@ -525,7 +525,7 @@ WHERE status = 'issued' AND expires_at <= sqlc.arg(now)::timestamptz AND id > sq
 ORDER BY id
 LIMIT sqlc.arg(row_limit)::int;
 
--- Reviews (migration 00031, intent 0039).
+-- Reviews (migration 00051, intent 0050).
 
 -- name: GetReview :one
 SELECT * FROM reviews WHERE review_id = $1;

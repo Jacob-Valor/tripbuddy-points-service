@@ -111,7 +111,7 @@ var forbidden = []struct {
 	{"internal/auth", "internal/issue", "token code knows no module", ""},
 	{"internal/clients", "internal/issue", "a client wraps one outside system", ""},
 	{"internal/dashboard", "internal/issue", "the dashboard server only serves files", ""},
-	// The review queue (intent 0039) sits above the ledger: review → ledger, audit, earn.
+	// The review queue (intent 0050) sits above the ledger: review → ledger, audit, earn.
 	{"internal/server/public", "internal/review", "the review queue is staff-only (cmd/admin)", ""},
 	{"internal/review", "internal/killswitch", "the review queue reads switches through the ledger", ""},
 	{"internal/review", "internal/monitor", "the review queue is its own area", ""},

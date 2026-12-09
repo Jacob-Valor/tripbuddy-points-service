@@ -21,7 +21,7 @@ type Settings struct {
 	MaxFutureSkew time.Duration
 	// MaxEventAge is the oldest occurred_at accepted; the relay retries for about a day.
 	MaxEventAge time.Duration
-	// Review holds the review rule's values (intent 0039).
+	// Review holds the review rule's values (intent 0050).
 	Review ReviewSettings
 }
 

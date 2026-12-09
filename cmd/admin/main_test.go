@@ -221,7 +221,7 @@ func TestStaffWithdrawAndExpiryEndToEnd(t *testing.T) {
 	}
 }
 
-// The review queue as points_admin (intent 0039): approving a flagged review pays it (entry,
+// The review queue as points_admin (intent 0050): approving a flagged review pays it (entry,
 // wallet, audit row in one transaction); rejecting one pays nothing; a decided review answers 409.
 func TestStaffReviewQueueEndToEnd(t *testing.T) {
 	key := newStaffKey(t)

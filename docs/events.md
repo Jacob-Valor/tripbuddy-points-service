@@ -210,7 +210,7 @@ Sent when a post is published (not on draft save or edit).
 | `new_media_count` | ≥ 0; photos/videos uploaded for this post (not reused) |
 | `caption_length` | ≥ 0; caption length in characters (Unicode code points) |
 | `phone_verified` | the author's phone is verified at `occurred_at` |
-| `kind` | optional (intent 0039): `post` (also when absent) or `reel`; anything else is 422. A reel is decided by exactly the post rules below, in the same `post_id` namespace and `rule_key`, and taken back by `post.deleted`; only the entry's `reason` differs (`Reel`, shown in History) |
+| `kind` | optional (intent 0050): `post` (also when absent) or `reel`; anything else is 422. A reel is decided by exactly the post rules below, in the same `post_id` namespace and `rule_key`, and taken back by `post.deleted`; only the entry's `reason` differs (`Reel`, shown in History) |
 | `phone_id` | optional, 1–128 bytes; the author's verified phone record id (Spec B.1 "who"); stored on the entry, no rule reads it yet |
 | `device_id` | optional, 1–128 bytes; the app install id from `expo-secure-store` (Spec §3.0); stored on the entry for the 1a anti-fraud checks |
 | `occurred_at` | RFC 3339 with offset; the Lao day (UTC+7) of this time sets the daily limits. Must be within [5 min] ahead of and [7 days] behind the service clock, otherwise 422 (stops a bad producer clock from opening a fresh daily cap on another day) |
@@ -506,7 +506,7 @@ is not this event. Schema: `contracts/events/vendor.closed.v1.schema.json`.
 ### `review.created` — live (points side; the tripbuddy-backend producer is still to build)
 
 Sent through the outbox when a review is published (not on edit). Schema:
-`contracts/events/review.created.v1.schema.json` (intent 0039). The backend sends hashes, never the
+`contracts/events/review.created.v1.schema.json` (intent 0050). The backend sends hashes, never the
 review text or files.
 
 ```json

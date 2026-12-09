@@ -42,7 +42,7 @@ type PostCreated struct {
 	CaptionLength int    `json:"caption_length"`
 	PhoneVerified bool   `json:"phone_verified"`
 	// Kind is KindPost (also when empty) or KindReel: a reel is a post with the same rules; only
-	// the entry's reason differs (intent 0039).
+	// the entry's reason differs (intent 0050).
 	Kind string `json:"kind,omitempty"`
 	// Optional until the app sends them (Spec B.1 gap, draft 13); stored on the entry, not rules.
 	PhoneID  string `json:"phone_id,omitempty"`

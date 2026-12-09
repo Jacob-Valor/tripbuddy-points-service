@@ -362,7 +362,7 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 
 	if dec.Amount > 0 {
 		reason := ReasonPost
-		if p.Kind == earn.KindReel { // same rules; only History tells it apart (intent 0039)
+		if p.Kind == earn.KindReel { // same rules; only History tells it apart (intent 0050)
 			reason = ReasonReel
 		}
 		spendable := dec.SpendableAfter

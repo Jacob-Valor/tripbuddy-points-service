@@ -3,11 +3,11 @@ Status: built (`feature/review-earn`). Accepted by: <product owner>, <tech lead>
 product owner accepts intent, spec and plan together with the code in this PR.
 
 ## Files that change
-- `intent/0039-review-reel-earn/{intent,spec,plan}.md`.
-- `db/migrations/00031_reviews.sql` (new): `reviews` (one row per decided review: rule inputs,
+- `intent/0050-review-reel-earn/{intent,spec,plan}.md`.
+- `db/migrations/00051_reviews.sql` (new): `reviews` (one row per decided review: rule inputs,
   outcome, status, flags, spot-check and queue state, entry, paid / taken back / written off,
   staff decision) and `review_media` (user, file hash, review).
-- `db/migrations/00032_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
+- `db/migrations/00052_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
   queued_at)`, the monitor's only way to the queue.
 - `db/roles.sql`: `points_app` SELECT, INSERT, UPDATE `reviews`; SELECT, INSERT `review_media`;
   SELECT `v_review_queue`. `points_admin` SELECT, UPDATE `reviews`; SELECT `user_status`,
@@ -96,6 +96,6 @@ product owner accepts intent, spec and plan together with the code in this PR.
 ## Proof
 - `make check` (vet, lint, sqlc-diff, openapi-diff, tidy-check, full tests with Docker).
 - `EARN_COVER_MIN=98 LEDGER_COVER_MIN=95 scripts/cover-check.sh`.
-- `make plan-sync BASE=develop` with a PR body naming `Intent: intent/0039-review-reel-earn`.
+- `make plan-sync BASE=develop` with a PR body naming `Intent: intent/0050-review-reel-earn`.
 - In `web/`: `bun install --frozen-lockfile && bun run typecheck && bun run lint && bun test && bun run types-diff`.
 - Named tests: `docs/must-test.md` "Reels and review earning".

@@ -121,7 +121,7 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermReport)).Get("/sponsors/{id}/statement", reports.SponsorStatement)
 		r.With(g.Need(auth.PermRead)).Get("/creators", creators.List)
 		r.With(g.Need(auth.PermRead)).Get("/creators/{user_id}", creators.Get)
-		// Review queue (intent 0039): moderators decide with bp.adjust (the docs name no moderator
+		// Review queue (intent 0050): moderators decide with bp.adjust (the docs name no moderator
 		// permission); no step-up, as a queue is worked item by item.
 		r.With(g.Need(auth.PermRead)).Get("/reviews", reviews.List)
 		r.With(g.Need(auth.PermRead)).Get("/reviews/{id}", reviews.Get)

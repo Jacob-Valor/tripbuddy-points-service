@@ -92,7 +92,7 @@ func entryByKey(repo *memRepo, key string) (ledger.NewEntry, bool) {
 }
 
 // TestReviewCreatedRule: the refusal order (switch → ban → eligibility), the review rules and the
-// automatic check, each through HandleEvent (Spec §1.3, §4.1, §4.4; intent 0039 spec req. 3–4).
+// automatic check, each through HandleEvent (Spec §1.3, §4.1, §4.4; intent 0050 spec req. 3–4).
 func TestReviewCreatedRule(t *testing.T) {
 	other := func(id string) earn.ReviewCreated { c := fullReview(id); c.UserID = "u2"; return c }
 	tests := []struct {
@@ -345,7 +345,7 @@ func TestReviewFailureRollsBack(t *testing.T) {
 
 // TestReviewDeletedRule: review.deleted takes back a locked paid review (clamped, the rest
 // written off), keeps unlocked points, takes a flagged review out of the queue, and records a
-// deletion that comes first (Spec §3.1; intent 0039 spec req. 6).
+// deletion that comes first (Spec §3.1; intent 0050 spec req. 6).
 func TestReviewDeletedRule(t *testing.T) {
 	paid := func(t *testing.T, _ *memRepo, svc *ledger.Service) { mustReview(t, svc, "c1", fullReview(spot)) }
 	tests := []struct {
@@ -461,7 +461,7 @@ func flagged(t *testing.T, repo *memRepo, id string) {
 
 // TestDecideReviewFlagged: approving a flagged review pays its points as at receipt (locked from
 // writing), re-checked for ban, eligibility and the day's room; rejecting it pays nothing; a
-// switched-off rule refuses the approval (intent 0039 spec req. 7).
+// switched-off rule refuses the approval (intent 0050 spec req. 7).
 func TestDecideReviewFlagged(t *testing.T) {
 	later := written.Add(30 * time.Hour)
 	tests := []struct {
