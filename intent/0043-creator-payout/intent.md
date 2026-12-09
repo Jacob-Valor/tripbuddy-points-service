@@ -40,18 +40,24 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
 (Seq:2297).
 
 ## Proposed outcome
-1. After the 20th, finance builds a **payout batch** for a closed month in the points dashboard.
-   Points lists every creator owed money and says, per creator, why they are in or left out: not
-   ready to be paid (intent 0041 `payout_ready`), held, below the minimum, or nothing owed.
+1. From the [21st] **[proposal]**, after disputes close on the 20th, finance builds the **monthly
+   payout batch** for a closed month in the points dashboard. Points lists every creator owed money
+   and says, per creator, why they are in or left out: not ready to be paid (intent 0041
+   `payout_ready`), held, below the minimum, or nothing owed. An **extra batch** **[proposal]** can
+   be built any day after the month is closed, for late corrections (intent 0045) and failed
+   transfers only.
 2. A **different** staff member approves the batch with a fresh sign-in code. The approved total is
    stored. A batch nobody decides in [72 h] expires. The requester can withdraw it.
-3. Finance downloads the **export file** of the approved lines. Points refuses the file, and pages
-   P1, if its total is not the stored approved total.
+3. Finance downloads the **export file** of the approved lines: one file per batch, the same on
+   every download. Points checks the file it writes against the stored approved total and refuses
+   it, paging P1, when they differ.
 4. Finance transfers each line by hand, then **records the transfer** with the bank reference. That
-   writes one negative `payout` row per creator. A failed transfer is recorded as failed. Its amount
-   stays owed and goes into a later batch.
-5. Creators on a ban or fraud **hold** are left out and shown on a held list. A cheating ban starts a
-   [90-day] review. A timed ban ends with the unban. Fraud found later is a negative
+   writes one negative `payout` row per creator. A failed transfer is recorded as failed; its amount
+   stays owed and goes into a later batch. A transfer marked failed that landed after all can still
+   be recorded paid.
+5. Creators on a ban or fraud **hold** are left out and shown on a held list. A hold placed after
+   the build takes the creator's line out of the file and blocks its record. A cheating ban starts
+   a [90-day] review. A timed ban ends with the unban. Fraud found later is a negative
    `fraud_deduction` through the creator cash request of intent 0045. A negative owed sum is taken
    from future earnings.
 6. `payout.all` off stops building, approving and exporting batches.
@@ -76,7 +82,10 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
   write; integer LAK only; Lao dates for "the 20th" and "the 25th".
 - New tables and new CHECKs come in a new migration. Migration 00014 is never edited.
 - Two people for every batch, regardless of size (Spec:308, Spec:451).
-- Lock order with intents 0041 and 0046: the `creators` row (intent 0041) first.
+- Lock order shared by intents 0041-0046: the `creators` row (intent 0041) first; the builder
+  locks several in `user_id` order. One 0b launch day for all: 0041's `CREATOR_LAUNCH_DAY`.
+- Build order: 0041 → 0042 → 0045 → 0043 → 0044 → 0046; each takes the next free migration number
+  and renumbers on rebase.
 - Legal: creator cash e-money status, KYC and tax (RM:467, Dec:59). The 0b launch go / no-go item
   needs one test transfer to reach a real BCEL One account (RM:416).
 - Money change: tech-lead review.
@@ -98,7 +107,9 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
 
 ## Open questions
 1. Finance + tech lead: permissions. Proposed: `bp.payout` for every payout route; approve and reject
-   also need `bp.approve`.
+   also need `bp.approve`. Accepted on purpose: intents 0044 and 0045 create owed cash with
+   `bp.approve` alone, and the payout batch is the second gate before any LAK leaves. Finance may
+   change this.
 2. Product owner + Finance: confirm #16 "payout batches always need a second approver" (Dec:65).
    Proposed: yes.
 3. Finance: export columns and file format. Proposed: the plain CSV in spec.md. BCEL One's bulk
@@ -126,6 +137,8 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
     approved total.
 11. Finance: can an approved batch be edited? Proposed: no. Withdraw or reject it and build a new
     one. A failed line goes to a later batch.
+12. Finance: the calendar. Proposed: the monthly batch from the [21st] of the next month; extra
+    batches any day after the month is closed (the spec says only "a monthly export", Spec:247).
 
 Acceptance: the product owner merges this PR (intent and spec together, written ahead of the code
 by the owner's request of 2026-12-09). Money change: tech-lead review.
