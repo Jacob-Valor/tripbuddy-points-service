@@ -46,7 +46,7 @@ const (
 // Kill switches that stop redeems (Spec §6; stored keys since intent 0002, live from here).
 const RedeemAllSwitch = "redeem.all"
 
-// RedeemIssueSwitch stops voucher issue, the spend path (migration 00062, seeded on). It sits with
+// RedeemIssueSwitch stops voucher issue, the spend path (migration 00051, seeded on). It sits with
 // the redeem keys because issue is the first half of a redemption: points out, voucher in.
 const RedeemIssueSwitch = "redeem.issue"
 

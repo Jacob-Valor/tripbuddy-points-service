@@ -5,7 +5,7 @@ Status: draft. Accepted by: <tech lead>, <date>.
 - `db/migrations/00050_voucher_spend.sql`: `voucher_issue_requests`, `write_off_recoveries`,
   `vouchers_user_vendor_idx`, append-only triggers. `db/roles.sql`: grants (`points_app`
   SELECT/INSERT on both; `points_admin` on recoveries).
-- `db/migrations/00062_voucher_issue_switch.sql` (review of #82): kill switch `redeem.issue` in
+- `db/migrations/00051_voucher_issue_switch.sql` (review of #82): kill switch `redeem.issue` in
   `kill_switches_key_check`, seeded on with its audit row; `internal/killswitch/killswitch.go`
   (`KeyPattern`), its grammar test and `db/vocabulary_test.go` follow.
 - `db/queries/ledger.sql` (+ generated `ledgerdb`; every sqlc `models.go` gains the two tables):
@@ -60,10 +60,11 @@ Status: draft. Accepted by: <tech lead>, <date>.
 Nothing. Ledger own-package coverage 95.7 % (develop 95.5 %).
 
 Review of #82 (Rv82) changed the spec with the code, each marked in `spec.md`:
-- `redeem.issue` (migration 00062, seeded on) stops issue; 409 `ISSUE_PAUSED`; read before the
+- `redeem.issue` (migration 00051, seeded on) stops issue; 409 `ISSUE_PAUSED`; read before the
   transaction, checked after the stored-request replay. **[proposal]** for the product owner: name,
   seeded on, 409 and the replay rule.
-- A scan answer carries the voucher only when `redeemed` (and on its replay).
+- A scan answer carries the voucher, and `scan.voucher_id`, only when `redeemed` (and on its replay);
+  any other result answers `voucher_id: null` (review round 2; the stored row keeps the match).
 - `ExpireVouchers` records a failing voucher in `ExpireRun.Failed` and goes on; a stop (context
   cancelled) or a failed list still ends the run. `cmd/expire-vouchers` logs each failure and exits
   1 at the end. Production runs the hourly CronJob too.

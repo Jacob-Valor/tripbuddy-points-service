@@ -758,3 +758,16 @@ func TestReviewEntryAlreadyBooked(t *testing.T) {
 		t.Errorf("wallet %+v", repo.wallets["u1"])
 	}
 }
+
+// A photo sent twice, or a video that is also a photo, is one hash in the review's media: the hashes
+// are stored sorted and once each.
+func TestReviewMediaDeduplicated(t *testing.T) {
+	repo := newMemRepo()
+	c := fullReview(noSpot)
+	c.PhotoSHA256 = []string{sha(3), sha(1), sha(3), sha(2)}
+	c.VideoSHA256 = []string{sha(1)}
+	mustReview(t, svcAt(repo, nil, written), "ev", c)
+	if got, want := repo.mediaIn[noSpot], []string{sha(1), sha(2), sha(3)}; !slices.Equal(got, want) {
+		t.Errorf("media = %v, want %v", got, want)
+	}
+}

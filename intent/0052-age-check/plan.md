@@ -2,7 +2,7 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/migrations/00054_user_ages.sql` (new), `db/roles.sql`, `db/queries/ledger.sql`
+- `db/migrations/00057_user_ages.sql` (new), `db/roles.sql`, `db/queries/ledger.sql`
   (`UpsertUserAge`, `UserAge`); `make sqlc`.
 - `internal/earn/lifecycle.go` (outcomes, `Age`, `DecideAge`, `AgePoints`, `AgeAdult`),
   `internal/earn/settings.go` (`RefuseUnknownAge`), `internal/earn/campaign.go` (outcomes).
@@ -55,7 +55,7 @@ this branch:
   backend has sent `user.age_changed` for every user: the producer is not built, and `refuse`
   would refuse every earn of every user without a row. Switch-over: `ops/age-check.md`
   ([proposal] in spec.md).
-- Migration `00056_lifecycle_review_streak_outcomes.sql` widens `reviews_outcome_check`,
+- Migration `00059_lifecycle_review_streak_outcomes.sql` widens `reviews_outcome_check`,
   `streak_days_outcome_check` and `streak_days_kind` for the four outcomes; without it such a
   review or open failed the CHECK (HTTP 500).
 - `db/roles.sql`: `points_admin` may read `user_ages`, `account_deletions` and insert
@@ -64,4 +64,4 @@ this branch:
 - `ledger/pgrepo`: one `optDate` (the streak's nullable-date reader); the age upsert uses `date()`.
 - Tests: `TestReviewLifecycleRefusals`, `TestDecideFlaggedReviewLifecycleRefusals`,
   `TestStreakLifecycleRefusals` (table), `TestHTTPReviewAgeUnknown`, `TestHTTPStreakAgeUnknown`
-  (Postgres, signed HTTP, `EARN_AGE_UNKNOWN=refuse`), vocabulary tests read 00056.
+  (Postgres, signed HTTP, `EARN_AGE_UNKNOWN=refuse`), vocabulary tests read 00059.

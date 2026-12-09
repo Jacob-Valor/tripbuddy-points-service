@@ -48,7 +48,7 @@ func sqlList(t *testing.T, sql, column string) []string {
 }
 
 // lifecycleOutcomes widened the review and streak outcome CHECKs for the account lifecycle refusals.
-const lifecycleOutcomes = "00056_lifecycle_review_streak_outcomes.sql"
+const lifecycleOutcomes = "00059_lifecycle_review_streak_outcomes.sql"
 
 // after is the migration text from the first marker on (the Up section comes first in the file).
 func after(t *testing.T, sql, marker string) string {
@@ -115,8 +115,8 @@ func TestCampaignStatusesMatchTheCheck(t *testing.T) {
 }
 
 func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
-	// 00055 (intents 0053-0054) last set the outcome CHECK; its Up section comes first in the file.
-	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, migration(t, "00055_deletion_test_group.sql"), "outcome"))
+	// 00058 (intents 0053-0054) last set the outcome CHECK; its Up section comes first in the file.
+	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, migration(t, "00058_deletion_test_group.sql"), "outcome"))
 	sql := migration(t, "00028_campaign_earns.sql")
 	// The seeded switch must fit the key grammar, or the migration fails on a clean database.
 	if !regexp.MustCompile(killswitch.KeyPattern).MatchString(earn.RuleSwitchKey(earn.RuleSponsorActivity)) ||
@@ -125,11 +125,11 @@ func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
 	}
 }
 
-// Review statuses, outcomes and flags (00051, intent 0050) are the Go ones.
+// Review statuses, outcomes and flags (00052, intent 0050) are the Go ones.
 func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00051_reviews.sql")
+	sql := migration(t, "00052_reviews.sql")
 	sameSet(t, "reviews.status", ledger.ReviewStatuses, sqlList(t, sql, "status"))
-	// 00056 (intents 0052-0054 meet 0050) last set the outcome CHECK.
+	// 00059 (intents 0052-0054 meet 0050) last set the outcome CHECK.
 	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, after(t, migration(t, lifecycleOutcomes), "ADD CONSTRAINT reviews_outcome_check"), "outcome"))
 	m := regexp.MustCompile(`flags <@ ARRAY\[([^\]]*)\]`).FindStringSubmatch(sql)
 	if m == nil {
@@ -145,12 +145,12 @@ func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 	}
 }
 
-// streak_days (00053, intent 0051): kinds, stored outcomes and freezes are the Go ones, and the
+// streak_days (00055, intent 0051): kinds, stored outcomes and freezes are the Go ones, and the
 // bought-freeze bound is the setting.
 func TestStreakVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00053_streak_days.sql")
+	sql := migration(t, "00055_streak_days.sql")
 	sameSet(t, "streak_days.kind", earn.StreakKinds, sqlList(t, sql, "kind"))
-	// 00056 (intents 0052-0054 meet 0051) last set the outcome and kind CHECKs: a refused day holds
+	// 00059 (intents 0052-0054 meet 0051) last set the outcome and kind CHECKs: a refused day holds
 	// every outcome but the counted and saved ones.
 	widened := migration(t, lifecycleOutcomes)
 	sameSet(t, "streak_days.outcome", earn.StreakOutcomes, sqlList(t, after(t, widened, "ADD CONSTRAINT streak_days_outcome_check"), "outcome"))
@@ -178,8 +178,8 @@ func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 }
 
 func TestKillSwitchKeyGrammarMatchesTheCheck(t *testing.T) {
-	// 00062 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
-	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00062_voucher_issue_switch.sql"))
+	// 00051 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
+	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00051_voucher_issue_switch.sql"))
 	if m == nil {
 		t.Fatal("no key ~ '...' in the migration")
 	}
@@ -256,9 +256,9 @@ func TestActivityRuleMatchesTheView(t *testing.T) {
 	}
 }
 
-// The test group control (00055, intent 0054): its splits and reason length are the Go ones.
+// The test group control (00058, intent 0054): its splits and reason length are the Go ones.
 func TestTestGroupVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00055_deletion_test_group.sql")
+	sql := migration(t, "00058_deletion_test_group.sql")
 	sameSet(t, "test_group_changes.split", earn.TestGroupSplits, sqlList(t, sql, "split"))
 	if m := regexp.MustCompile(`char_length\(btrim\(reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil ||
 		m[1] != strconv.Itoa(ledger.MinTestGroupReasonLen) || ledger.MinTestGroupReasonLen != audit.MinReasonLen {
