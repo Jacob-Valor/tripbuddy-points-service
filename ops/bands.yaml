@@ -119,7 +119,7 @@ metrics:
     rule: review_escalated                # P2
     playbook: "ops/monitor.md review_escalated"
   - metric: review_spot_check_past_due     # spot-checks past written_at + 5 days (Spec §4.4, intent 0050)
-    source: "v_review_queue (kind spot_check, written_at since 00060)"
+    source: "v_review_queue (kind spot_check, written_at since 00063)"
     query: "SELECT count(*), min(written_at) FROM v_review_queue WHERE kind = 'spot_check' AND written_at < now() - interval '5 days'"
     threshold: "a spot-check item undecided more than 5 days after the review was written"
     live_in: cmd/monitor

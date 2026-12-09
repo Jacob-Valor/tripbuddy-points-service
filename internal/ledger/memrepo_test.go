@@ -39,9 +39,10 @@ type memRepo struct {
 	creators   ledger.CreatorEvents               // the creator port; nil when a test sends no creator event
 	vs         memVouchers                        // voucher rows (memvoucher_test.go)
 	reviews    map[string]ledger.Review
-	media      map[string]string  // user|sha256 → first review id
-	staff      map[string]bool    // vendor|user → active vendor_staff
-	streaks    []ledger.StreakDay // streak_days rows, in insert order
+	media      map[string]string   // user|sha256 → first review id
+	mediaIn    map[string][]string // review id → the hashes InsertReview was given
+	staff      map[string]bool     // vendor|user → active vendor_staff
+	streaks    []ledger.StreakDay  // streak_days rows, in insert order
 	ages       map[string]ledger.UserAge
 	deletions  map[string]ledger.AccountDeletion
 	runs       []ledger.TestGroupRun // test_group_changes, by id
@@ -67,6 +68,7 @@ func newMemRepo() *memRepo {
 		ends:       map[string][ledger.Slices]int{},
 		reviews:    map[string]ledger.Review{},
 		media:      map[string]string{},
+		mediaIn:    map[string][]string{},
 		staff:      map[string]bool{},
 		ages:       map[string]ledger.UserAge{},
 		deletions:  map[string]ledger.AccountDeletion{},

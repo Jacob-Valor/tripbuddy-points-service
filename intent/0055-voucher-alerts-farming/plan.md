@@ -2,10 +2,10 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/migrations/00057_voucher_monitor_views.sql` (views `v_voucher_issues`, `v_voucher_redemptions`;
+- `db/migrations/00060_voucher_monitor_views.sql` (views `v_voucher_issues`, `v_voucher_redemptions`;
   index `point_entries_phone_idx`), `db/roles.sql` (`SELECT` on both views for `points_app`).
 - `db/queries/monitor.sql` (`MonitorVendorRedemptions`, `MonitorVendorRedemptionsFor`,
-  `MonitorVoucherUserDays`; header names 00057), `db/queries/report.sql` (`FarmingPairs`,
+  `MonitorVoucherUserDays`; header names 00060), `db/queries/report.sql` (`FarmingPairs`,
   `FarmingLinkedAccounts`); `make sqlc` regenerates `monitordb`, `reportdb` and adds the two views'
   models to every sqlc package (shared schema).
 - `internal/monitor/vouchers.go` (new: `VoucherSettings`, `DefaultVoucher`, `VoucherMetrics`,
@@ -76,9 +76,9 @@ Status: built. Accepted by: <name>, <date>.
   locally).
 
 ## What the code does differently (chain integration, 2026-12-09)
-- The views migration is `00057_voucher_monitor_views.sql`, not 00056: account lifecycle (merged
-  before this branch) took 00056 for the review and streak outcome CHECKs, and goose applies
-  versions in order only. Same SQL, renamed; references updated.
+- The views migration is `00060_voucher_monitor_views.sql` (renumbered 2026-12-10 into merge
+  order: account lifecycle, merged before this branch, ends at 00059, and goose applies versions in
+  order only). Same SQL, renamed; references updated.
 
 ## What the code does differently (review fix, 2026-12-10)
 - The `vendor_day_high` summary shows the daily average with two decimals (`average`, shared with

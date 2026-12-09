@@ -31,6 +31,7 @@ func (m *memRepo) InsertReview(_ context.Context, r ledger.Review) error {
 	if _, ok := m.reviews[r.ReviewID]; ok {
 		return errFail // primary key
 	}
+	m.mediaIn[r.ReviewID] = slices.Clone(r.Media)
 	for _, h := range r.Media {
 		if _, ok := m.media[r.UserID+"|"+h]; !ok {
 			m.media[r.UserID+"|"+h] = r.ReviewID
