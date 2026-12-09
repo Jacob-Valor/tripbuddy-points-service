@@ -30,6 +30,12 @@ func (m *memRepo) StreakState(_ context.Context, userID string) (ledger.StreakRe
 			rec.LastDay, rec.Days, rec.BoughtFreezes = d.LaoDay, d.Days, d.BoughtFreezes
 		}
 	}
+	for _, d := range m.streaks {
+		if d.UserID == userID && d.Kind == earn.StreakRefused && d.LaoDay.After(rec.LastDay) &&
+			(rec.FirstRefused.IsZero() || d.LaoDay.Before(rec.FirstRefused)) {
+			rec.FirstRefused = d.LaoDay
+		}
+	}
 	return rec, m.fail("StreakState")
 }
 

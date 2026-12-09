@@ -238,16 +238,27 @@ type Repo interface {
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 }
 
-type Service struct {
-	repo Repo
-	now  func() time.Time
+// PayoutSwitch is the kill switch that stops vendor payments (ops/kill-switches.md). Refunds (money
+// that came back) are not payouts and go on while it is off.
+const PayoutSwitch = "payout.all"
+
+// Switches is the kill switch port (internal/killswitch/pgrepo implements it): which of keys are
+// switched off. A key with no row is on.
+type Switches interface {
+	Off(ctx context.Context, keys ...string) ([]string, error)
 }
 
-func NewService(repo Repo, now func() time.Time) *Service {
+type Service struct {
+	repo     Repo
+	switches Switches
+	now      func() time.Time
+}
+
+func NewService(repo Repo, switches Switches, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{repo: repo, now: now}
+	return &Service{repo: repo, switches: switches, now: now}
 }
 
 // ErrDisputeOpen: the voucher already has an open dispute.
@@ -261,6 +272,7 @@ var (
 	errExpired          = apperr.New(apperr.Conflict, "VENDOR_PAYMENT_EXPIRED", "this vendor payment request expired: nobody decided it within 72 h")
 	errDisputeClosed    = apperr.New(apperr.Conflict, "DISPUTE_CLOSED", "this vendor dispute is already closed")
 	errSameApprover     = apperr.New(apperr.Forbidden, "SAME_APPROVER", "a second person must approve this vendor payment request")
+	errPayoutPaused     = apperr.New(apperr.Conflict, "PAYOUT_PAUSED", "vendor payments are switched off (kill switch payout.all); a pending request stays pending")
 	errAbovePayable     = apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "the vendor is owed less than this payment on the statements up to its month (disputed lines excluded); the request stays pending")
 	errAboveReturnable  = apperr.New(apperr.Invalid, "INSUFFICIENT_BALANCE", "a refund cannot give back more than was paid to this vendor and not yet refunded")
 	errMonthNotFinished = apperr.New(apperr.Invalid, "MONTH_NOT_FINISHED", "The month has not ended in Lao time (plus a 15 minute grace)")
@@ -359,12 +371,29 @@ func check(r Request, p Payable) error {
 	return nil
 }
 
+// payoutOff reads the payout.all switch before the transaction, as the ledger reads its switches: a
+// change applies to the calls that start after it commits.
+func (s *Service) payoutOff(ctx context.Context) (bool, error) {
+	off, err := s.switches.Off(ctx, PayoutSwitch)
+	return len(off) > 0, err
+}
+
 // RequestPayment records a pending payment or refund. Nothing is paid until a second person
-// approves it; the amount is checked now (early answer) and again at approval.
+// approves it; the amount is checked now (early answer) and again at approval. While payout.all is
+// off a payment is refused (PAYOUT_PAUSED); a refund is still recorded.
 func (s *Service) RequestPayment(ctx context.Context, n NewRequest) (Request, error) {
 	r, err := Prepare(n, s.now())
 	if err != nil {
 		return Request{}, err
+	}
+	if r.Kind == KindPayment {
+		paused, err := s.payoutOff(ctx)
+		if err != nil {
+			return Request{}, err
+		}
+		if paused {
+			return Request{}, errPayoutPaused
+		}
 	}
 	month, _ := ParseMonth(r.Month)
 	var out Request
@@ -399,15 +428,22 @@ func (s *Service) RequestPayment(ctx context.Context, n NewRequest) (Request, er
 // Approve writes the paid or refunded line of a pending request, in one transaction with its
 // decision and audit row; never by its requester. Owed lines of the vendor are posted first, so the
 // check sees every redeemed voucher. A retried approval returns the approved request and writes
-// nothing again.
+// nothing again. While payout.all is off a payment is refused (PAYOUT_PAUSED) and stays pending.
 func (s *Service) Approve(ctx context.Context, id, approver string) (Request, error) {
 	if approver == "" {
 		return Request{}, errApproverRequired
+	}
+	paused, err := s.payoutOff(ctx)
+	if err != nil {
+		return Request{}, err
 	}
 	now := s.now().UTC()
 	return s.decide(ctx, id, now, true, func(tx Tx, r Request) (Request, error) {
 		if approver == r.RequestedBy {
 			return Request{}, errSameApprover
+		}
+		if paused && r.Kind == KindPayment {
+			return Request{}, errPayoutPaused
 		}
 		if _, err := tx.PostOwed(ctx, r.VendorID, now); err != nil {
 			return Request{}, err
@@ -605,8 +641,10 @@ func contains(list []string, v string) bool {
 }
 
 // OpenDispute records a vendor's reported mistake on a finished month's statement. Naming a voucher
-// holds its owed line from payment until the dispute is closed; the voucher must be a line of that
-// vendor and month.
+// holds the part of its owed line still unpaid, from payment until the dispute is closed; the voucher
+// must be a line of that vendor and month. Payments are not tied to lines: they settle the oldest
+// months first, so the unpaid part is at most what may still be paid up to the line's month. A
+// line paid before its dispute holds 0 and never blocks the vendor's other lines.
 func (s *Service) OpenDispute(ctx context.Context, n NewDispute) (Dispute, error) {
 	if err := audit.ValidReason(n.Reason); err != nil {
 		return Dispute{}, err
@@ -647,7 +685,13 @@ func (s *Service) OpenDispute(ctx context.Context, n NewDispute) (Dispute, error
 			if !ok || line.VendorID != n.VendorID || !line.LaoMonth.Equal(month) {
 				return errNotALine
 			}
-			d.HeldLAK = line.AmountLAK
+			// What may still be paid up to the line's month, other open holds excluded: the part of
+			// that month's lines payments have not settled yet.
+			p, err := tx.Payable(ctx, n.VendorID, month)
+			if err != nil {
+				return err
+			}
+			d.HeldLAK = min(line.AmountLAK, max(0, p.Available()))
 		}
 		if out, err = tx.InsertDispute(ctx, d); err != nil {
 			return err

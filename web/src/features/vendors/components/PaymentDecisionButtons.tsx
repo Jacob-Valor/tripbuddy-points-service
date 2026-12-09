@@ -10,10 +10,11 @@ import { type FundsTranslate as Translate, useFundsI18n as useI18n } from "../..
 import { useApproveVendorPayment, useRejectVendorPayment } from "../api";
 import type { VendorPayment } from "../vendors";
 
-// A refused approval keeps the request pending: the one refusal about the money in the screen's
-// words, the server's (and the step-up / MFA texts) for the rest.
+// A refused approval keeps the request pending: the refusals about the money (too much, payouts
+// switched off) in the screen's words, the server's (and the step-up / MFA texts) for the rest.
 export function vendorErrorText(e: unknown, t: Translate): string {
   if (e instanceof ApiError && e.code === "INSUFFICIENT_BALANCE") return t("vendors.insufficient");
+  if (e instanceof ApiError && e.code === "PAYOUT_PAUSED") return t("vendors.payoutPaused");
   return errorText(e, t);
 }
 

@@ -31,6 +31,7 @@ func streakState(ctx context.Context, q *ledgerdb.Queries, userID string) (ledge
 		StreakState: earn.StreakState{
 			LastDay: optDate(row.LastDay), Days: int(row.StreakDay),
 			LastFreeFreeze: optDate(row.LastFreeFreeze), BoughtFreezes: int(row.BoughtFreezes),
+			FirstRefused: optDate(row.FirstRefused),
 		},
 		Version: int(row.Version), LastDecided: optDate(row.LastDecidedDay),
 	}, nil
@@ -85,6 +86,7 @@ func (r *Repo) StreakCandidates(ctx context.Context, day, since time.Time, after
 		out = append(out, ledger.StreakCandidate{UserID: row.UserID, State: earn.StreakState{
 			LastDay: optDate(row.LaoDay), Days: int(row.StreakDay),
 			LastFreeFreeze: optDate(row.LastFreeFreeze), BoughtFreezes: int(row.BoughtFreezes),
+			FirstRefused: optDate(row.FirstRefused),
 		}})
 	}
 	return out, nil

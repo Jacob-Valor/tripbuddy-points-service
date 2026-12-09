@@ -1,5 +1,5 @@
 // Package handler is the staff review queue's HTTP routes (cmd/admin, behind auth.StaffGuard); the
-// actor of every decision is the staff token's subject.
+// actor of every decision is the staff token's subject, with its app account (app_sub).
 package handler
 
 import (
@@ -16,14 +16,15 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/review"
 )
 
 // Reviews is what the routes need from review.Service.
 type Reviews interface {
 	List(ctx context.Context, f ledger.ReviewFilter) ([]ledger.Review, error)
 	Get(ctx context.Context, id string) (ledger.Review, error)
-	Approve(ctx context.Context, id, actor, reason string) (ledger.ReviewDecided, error)
-	Reject(ctx context.Context, id, actor, reason string) (ledger.ReviewDecided, error)
+	Approve(ctx context.Context, id string, by review.Actor, reason string) (ledger.ReviewDecided, error)
+	Reject(ctx context.Context, id string, by review.Actor, reason string) (ledger.ReviewDecided, error)
 }
 
 type Staff struct {
@@ -94,7 +95,7 @@ func (h Staff) Reject(w http.ResponseWriter, r *http.Request) {
 	h.decide(w, r, h.Reviews.Reject, "Review rejected")
 }
 
-func (h Staff) decide(w http.ResponseWriter, r *http.Request, fn func(context.Context, string, string, string) (ledger.ReviewDecided, error), msg string) {
+func (h Staff) decide(w http.ResponseWriter, r *http.Request, fn func(context.Context, string, review.Actor, string) (ledger.ReviewDecided, error), msg string) {
 	// An empty body is the same as {} (an approval needs no reason; a rejection then gets
 	// REASON_REQUIRED).
 	var b reasonBody
@@ -102,7 +103,8 @@ func (h Staff) decide(w http.ResponseWriter, r *http.Request, fn func(context.Co
 		httpx.Fail(w, r, h.Log, httpx.ErrBadBody)
 		return
 	}
-	d, err := fn(r.Context(), chi.URLParam(r, "id"), auth.Staff(r.Context()).Subject, b.Reason)
+	staff := auth.Staff(r.Context())
+	d, err := fn(r.Context(), chi.URLParam(r, "id"), review.Actor{Subject: staff.Subject, AppUser: staff.AppUser}, b.Reason)
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return
