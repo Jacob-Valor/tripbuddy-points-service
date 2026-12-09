@@ -319,8 +319,9 @@ creator cash requests; ledger (0046) the one-off return.
     (`internal/ledger` `eventTypes`, `service.go:110`) gets `creator.eligibility_changed` and
     `creator.views_qualified` through a narrow port called inside the event transaction, wired
     in `cmd/api`. 0043's ban port is reached the same way: `cmd/api` passes a factory
-    `func(pgx.Tx) ledger.BanHolds` that the ledger calls with its event transaction. There is no
-    `ledger → creatorcash` or `ledger → payout` edge.
+    `func(pgx.Tx) ledger.BanHolds` that `ledger/pgrepo`'s transaction repo calls with its event
+    transaction (package `internal/ledger` never sees a `pgx.Tx`, `TestDomainStaysPure`). There is
+    no `ledger → creatorcash` or `ledger → payout` edge.
   - **The writer rule.** Each adapter inserts only the `creator_earnings` kinds its module owns,
     with its own sqlc queries: `creatorcash/pgrepo` writes `post_day`, `month_close`,
     `guarantee_topup`, `hold_release`, `adjustment` and `fraud_deduction` (0045's approval runs

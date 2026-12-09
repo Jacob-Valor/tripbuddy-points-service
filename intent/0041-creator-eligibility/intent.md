@@ -61,8 +61,9 @@ today:
 - **Points keeps the record.** Every snapshot is kept for good (finance and disputes need to see
   why a post did or did not earn). One row per creator holds the latest state and the first time
   the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0042, 0043 (the
-  payout builder and its ban port), 0044, 0045 and 0046 lock this row before anything else
-  (0042's month advisory lock comes first; 0043's ban port takes it after `user_status`).
+  payout builder and its ban port), 0044, 0045 and 0046 lock this row before anything else,
+  except 0042's month advisory lock, which comes before it, and, in the event transaction, the
+  `inbound_events` row (and `user_status` for 0043's ban port).
 - **One launch day for all of 0b.** A points setting `CREATOR_LAUNCH_DAY` (a Lao date, no default)
   is the "Phase 0b launch" of Business §6.1 (`:222`) and §6.3 (`:245`): the later of the day 0b is
   switched on in production and the day identity's `creator_payout` KYC and Creator Terms consent
