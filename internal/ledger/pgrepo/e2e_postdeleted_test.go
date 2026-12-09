@@ -49,7 +49,8 @@ func TestHTTPPostDeletedTakesBack(t *testing.T) {
 	if created.Outcome != earn.OutcomeAwarded || created.EntryID == nil {
 		t.Fatalf("post.created = %+v", created)
 	}
-	res := eventResult(t, h, signedDelete(u, u+":d1", "p1", time.Now()))
+	deletedAt := time.Now() // a redelivery repeats the same body, so the same occurred_at
+	res := eventResult(t, h, signedDelete(u, u+":d1", "p1", deletedAt))
 	if res.Outcome != ledger.OutcomeTakenBack || res.Amount != -10 || res.WrittenOff != 0 || res.EntryID == nil ||
 		res.RuleKey != earn.PostTakeBackRuleKey("p1", u) || res.Duplicate {
 		t.Fatalf("post.deleted = %+v", res)
@@ -59,7 +60,7 @@ func TestHTTPPostDeletedTakesBack(t *testing.T) {
 		t.Fatalf("take_back rows %d: amount %d reverses %+v, want -10 reversing %d", n, amount, reverses, *created.EntryID)
 	}
 
-	if replay := eventResult(t, h, signedDelete(u, u+":d1", "p1", time.Now())); !replay.Duplicate || replay.Amount != -10 {
+	if replay := eventResult(t, h, signedDelete(u, u+":d1", "p1", deletedAt)); !replay.Duplicate || replay.Amount != -10 {
 		t.Errorf("redelivery = %+v", replay)
 	}
 	if again := eventResult(t, h, signedDelete(u, u+":d2", "p1", time.Now())); again.Outcome != earn.OutcomeAlreadyProcessed || again.Amount != 0 {
@@ -89,11 +90,12 @@ func TestHTTPPostDeletedClampsAndWritesOffOnce(t *testing.T) {
 	postEntry(t, service(time.Now()), ledger.NewEntry{UserID: u, Type: ledger.TypeAdmin, Category: ledger.CategoryAdmin, Amount: -7,
 		RuleKey: u + ":adj:1", FundedBy: ledger.FundedTripbuddy, Reason: "Correction", SourceType: ledger.SourceAdjustment, SourceID: "a1"})
 
-	res := eventResult(t, h, signedDelete(u, u+":d1", "p1", time.Now()))
+	deletedAt := time.Now() // a redelivery repeats the same body, so the same occurred_at
+	res := eventResult(t, h, signedDelete(u, u+":d1", "p1", deletedAt))
 	if res.Outcome != ledger.OutcomeTakenBack || res.Amount != -3 || res.WrittenOff != 7 || res.EntryID == nil {
 		t.Fatalf("post.deleted = %+v", res)
 	}
-	eventResult(t, h, signedDelete(u, u+":d1", "p1", time.Now()))
+	eventResult(t, h, signedDelete(u, u+":d1", "p1", deletedAt))
 	if again := eventResult(t, h, signedDelete(u, u+":d2", "p1", time.Now())); again.Outcome != earn.OutcomeAlreadyProcessed {
 		t.Errorf("second post.deleted = %+v", again)
 	}
