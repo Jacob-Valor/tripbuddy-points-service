@@ -60,11 +60,27 @@ func decideReview(t *testing.T, d ledger.ReviewDecision) (ledger.ReviewDecided, 
 	return out, err
 }
 
+// TestHTTPReviewSeededOff: migration 00063 seeds earn.rule.review off with its audit line, so a
+// review pays nothing until a person turns the rule on.
+func TestHTTPReviewSeededOff(t *testing.T) {
+	requireDB(t)
+	u := user(t)
+	res := eventResult(t, router(pool), signedReview(u+":c1", time.Now(), fullReviewData(u, reviewID(u, false), u+"-pl", "")))
+	if res.Outcome != earn.OutcomePaused || res.Amount != 0 || res.EntryID != nil {
+		t.Fatalf("review.created with the seeded switch = %+v", res)
+	}
+	if n := countRows(t, `SELECT count(*) FROM kill_switch_changes WHERE key = $1 AND off AND actor_id = 'migration'`,
+		earn.RuleSwitchKey(earn.RuleReview)); n != 1 {
+		t.Errorf("seed audit rows %d", n)
+	}
+}
+
 // TestHTTPReviewEarnsLockedAndTakesBack: signed review.created through the HTTP endpoint on
 // Postgres pays 40 locked for 7 days (category create, Lao day of writing); a second review of the
 // same place within 30 days earns nothing; review.deleted takes the 40 back once.
 func TestHTTPReviewEarnsLockedAndTakesBack(t *testing.T) {
 	requireDB(t)
+	ruleOn(t, earn.RuleReview)
 	u := user(t)
 	h := router(pool)
 	at := time.Now().Add(-time.Minute)
@@ -114,6 +130,7 @@ func TestHTTPReviewEarnsLockedAndTakesBack(t *testing.T) {
 // (post.created kind reel) earns as a post with its own reason.
 func TestHTTPReviewOwnVenueAndReel(t *testing.T) {
 	requireDB(t)
+	ruleOn(t, earn.RuleReview)
 	u := user(t)
 	h := router(pool)
 	if _, err := pool.Exec(context.Background(),
@@ -142,6 +159,7 @@ func TestHTTPReviewOwnVenueAndReel(t *testing.T) {
 // the points back, clamped, the rest written off.
 func TestReviewQueueOnPostgres(t *testing.T) {
 	requireDB(t)
+	ruleOn(t, earn.RuleReview)
 	u := user(t)
 	h := router(pool)
 	at := time.Now().Add(-time.Minute)
