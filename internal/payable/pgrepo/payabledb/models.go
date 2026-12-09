@@ -98,6 +98,14 @@ type CampaignRefund struct {
 	CampaignID pgtype.UUID
 }
 
+type Creator struct {
+	UserID             string
+	Version            int64
+	PayoutReady        bool
+	PayoutReadyFirstAt pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
 type CreatorEarning struct {
 	ID             int64
 	UserID         string
@@ -116,6 +124,24 @@ type CreatorEarning struct {
 	Reason         pgtype.Text
 	CreatedBy      string
 	CreatedAt      pgtype.Timestamptz
+}
+
+type CreatorEligibility struct {
+	UserID          string
+	Version         int64
+	EffectiveOn     pgtype.Date
+	OccurredAt      pgtype.Timestamptz
+	PayoutReady     bool
+	FoundingFrom    pgtype.Date
+	FoundingUntil   pgtype.Date
+	TargetMonth     pgtype.Date
+	TargetMet       pgtype.Bool
+	Followers       pgtype.Int4
+	FollowersTarget pgtype.Int4
+	Views30d        pgtype.Int8
+	ViewsTarget     pgtype.Int8
+	EventID         string
+	ReceivedAt      pgtype.Timestamptz
 }
 
 type EarnEligibility struct {

@@ -61,7 +61,7 @@ approver are the issue log (intent 0030), the sponsor statement is intent 0033, 
     close disputes; English and Lao.
 
 ## Design
-**Tables** (migrations 00038, 00039):
+**Tables** (migrations 00058, 00059):
 - `point_accounts`: CHECKs widened for `vendor:…` / kind `vendor`; new `point_accounts_vendor_lak`.
 - `vendor_payment_requests` (uuid, kind, account_id, month (day 1), amount_lak, bank_reference,
   reason, requested_by, created_at, status, decided_by/at, decision_reason). CHECKs: second

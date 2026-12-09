@@ -534,6 +534,49 @@ type VWalletPicture struct {
 	Points int64
 }
 
+type VendorDispute struct {
+	ID         pgtype.UUID
+	AccountID  string
+	Month      pgtype.Date
+	VoucherID  pgtype.Int8
+	HeldLak    int64
+	Reason     string
+	OpenedBy   string
+	OpenedAt   pgtype.Timestamptz
+	Status     string
+	ClosedBy   pgtype.Text
+	ClosedAt   pgtype.Timestamptz
+	Resolution pgtype.Text
+}
+
+type VendorPayableEntry struct {
+	ID             int64
+	AccountID      string
+	Kind           string
+	AmountLak      int64
+	LaoMonth       pgtype.Date
+	IdempotencyKey string
+	VoucherID      pgtype.Int8
+	RequestID      pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+}
+
+type VendorPaymentRequest struct {
+	ID             pgtype.UUID
+	Kind           string
+	AccountID      string
+	Month          pgtype.Date
+	AmountLak      int64
+	BankReference  string
+	Reason         string
+	RequestedBy    string
+	CreatedAt      pgtype.Timestamptz
+	Status         string
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
+}
+
 type VendorStaff struct {
 	VendorID  string
 	UserID    string

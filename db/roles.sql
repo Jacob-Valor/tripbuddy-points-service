@@ -67,7 +67,7 @@ GRANT SELECT ON campaigns TO points_app;
 GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- End-account slices (00027, intent 0036): the shadow moves end slices in place (UPDATE above, no
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
--- Vendor payable (00038, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
+-- Vendor payable (00058, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
 -- account on its first owed line and appends owed lines (append-only); cmd/reconcile reads them and
 -- the payment requests. No UPDATE or DELETE.
 GRANT SELECT, INSERT ON point_accounts, vendor_payable_entries TO points_app;
@@ -117,7 +117,7 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
 -- Adjustments append their entry moves (00023); sponsor statements (staff route, intent 0033) read
--- Vendor payable (00038-00039, intent 0026): staff request and decide payments (UPDATE only moves a
+-- Vendor payable (00058-00059, intent 0026): staff request and decide payments (UPDATE only moves a
 -- pending row to its decision, trigger), open and close disputes (UPDATE only closes, trigger),
 -- append paid and refunded lines and, before a decision, the vendor's missing owed lines
 -- (point_accounts INSERT above). No DELETE anywhere.
