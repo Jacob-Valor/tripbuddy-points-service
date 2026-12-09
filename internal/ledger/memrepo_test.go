@@ -37,6 +37,7 @@ type memRepo struct {
 	cdecisions map[string]ledger.CampaignDecision // user|activity
 	gated      []string                           // GateSponsor calls, in order
 	creators   ledger.CreatorEvents               // the creator port; nil when a test sends no creator event
+	cash       ledger.CreatorCashEvents           // the creator cash port; nil when a test sends no count
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -652,3 +653,5 @@ func (m *memRepo) TakeSponsorSlices(_ context.Context, account string, take [led
 }
 
 func (m *memRepo) Creators() ledger.CreatorEvents { return m.creators }
+
+func (m *memRepo) CreatorCash() ledger.CreatorCashEvents { return m.cash }

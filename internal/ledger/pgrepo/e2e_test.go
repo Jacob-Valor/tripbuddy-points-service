@@ -24,6 +24,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/pgnonces"
 	creatorpg "github.com/paperplanehq/tripbuddy-points-service/internal/creator/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
+	creatorcashpg "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
@@ -49,12 +51,25 @@ func switches(p *pgxpool.Pool) *killswitchpg.Repo { return killswitchpg.New(p) }
 // e2eLaunchDay is CREATOR_LAUNCH_DAY in these tests: before every test's Founding window.
 var e2eLaunchDay = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
-// router is cmd/api's router: creator events reach internal/creator through the ledger's port.
+// e2eRates are the default creator cash rates (Business:241-242).
+var e2eRates = func() creatorcash.Rates {
+	r, err := creatorcash.NewRates(creatorcash.RateSettings{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000})
+	if err != nil {
+		panic(err)
+	}
+	return r
+}()
+
+// router is cmd/api's router: creator events reach internal/creator and internal/creatorcash
+// through the ledger's ports.
 func router(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
 	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, e2eLaunchDay, earn.Lao) }
+	views := creatorcash.NewViews(e2eRates)
+	cash := func(t pgx.Tx) ledger.CreatorCashEvents { return creatorcashpg.EventsIn(t, views) }
 	return public.NewRouter(public.Deps{
-		Ledger:       ledger.NewService(pgrepo.New(p).WithCreators(creators), ks, earn.Default, nil),
+		CreatorCash:  creatorcash.NewMonths(creatorcashpg.New(p), e2eRates),
+		Ledger:       ledger.NewService(pgrepo.New(p).WithCreators(creators).WithCreatorCash(cash), ks, earn.Default, nil),
 		KillSwitches: killswitch.NewService(ks, nil),
 		Ping:         p.Ping,
 		Log:          slog.New(slog.DiscardHandler),
@@ -105,13 +120,19 @@ func signedBody(eventID, body string) *http.Request {
 
 func walletGet(t *testing.T, userID string) *http.Request {
 	t.Helper()
+	return userGet(t, userID, "/api/v1/buddy-points/wallet")
+}
+
+// userGet is an app call with userID's access token.
+func userGet(t *testing.T, userID, path string) *http.Request {
+	t.Helper()
 	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub": userID, "type": auth.TypeAccess, "exp": time.Now().Add(time.Hour).Unix(),
 	}).SignedString([]byte(e2eJWTSecret))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/buddy-points/wallet", nil)
+	r := httptest.NewRequest(http.MethodGet, path, nil)
 	r.Header.Set("Authorization", "Bearer "+tok)
 	return r
 }

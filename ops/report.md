@@ -31,8 +31,9 @@ the job made. A stored month is never rebuilt or changed (trigger on `report_run
   when face value grew more than [20%] on the month before and is above [10 M LAK].
 - `check`: `cache_difference` (wallet cache minus ledger, as of the run; must be 0).
 
-Creator cash owed is not in this service: it comes from `creator_earnings` in tripbuddy-backend and
-goes on its own line in finance's sign-off sheet, never added to points.
+Creator cash owed is not in this report: it is the sum of `creator_earnings` in this service's
+database (migration 00014; closed per month by `cmd/creatorclose`, `ops/creator-close.md`) and goes
+on its own line in finance's sign-off sheet, never added to points.
 
 ## Ledger picture views
 

@@ -97,6 +97,14 @@ type Creator struct {
 	UpdatedAt          pgtype.Timestamptz
 }
 
+type CreatorBudgetHold struct {
+	ID          int64
+	PeriodMonth pgtype.Date
+	UserID      string
+	AmountLak   int64
+	CreatedAt   pgtype.Timestamptz
+}
+
 type CreatorEarning struct {
 	ID             int64
 	UserID         string
@@ -133,6 +141,72 @@ type CreatorEligibility struct {
 	ViewsTarget     pgtype.Int8
 	EventID         string
 	ReceivedAt      pgtype.Timestamptz
+}
+
+type CreatorMonthClose struct {
+	PeriodMonth   pgtype.Date
+	BudgetLak     int64
+	CapLak        int64
+	ReelRateLak   pgtype.Numeric
+	ReelFloorLak  pgtype.Numeric
+	PhotoRateLak  pgtype.Numeric
+	PhotoFloorLak pgtype.Numeric
+	FloorRatioNum int64
+	FloorRatioDen int64
+	FullLak       int64
+	CappedLak     int64
+	CutLak        int64
+	HeldLak       int64
+	FinalLak      int64
+	FactorNum     int64
+	FactorDen     int64
+	StartedAt     pgtype.Timestamptz
+	FinishedAt    pgtype.Timestamptz
+}
+
+type CreatorMonthLine struct {
+	PeriodMonth       pgtype.Date
+	UserID            string
+	FullLak           int64
+	CappedLak         int64
+	CutLak            int64
+	HeldLak           int64
+	FinalLak          int64
+	EstimateLak       int64
+	MonthCloseEntryID int64
+	CreatedAt         pgtype.Timestamptz
+}
+
+type CreatorPost struct {
+	PostID             string
+	UserID             string
+	Metric             string
+	PostedAt           pgtype.Timestamptz
+	Eligible           bool
+	EligibilityBasis   string
+	EligibilityVersion pgtype.Int8
+	EventID            string
+	CreatedAt          pgtype.Timestamptz
+}
+
+type CreatorPostDay struct {
+	PostID    string
+	EarnDay   pgtype.Date
+	UserID    string
+	Outcome   string
+	RateLak   pgtype.Numeric
+	EntryID   pgtype.Int8
+	EventID   string
+	CreatedAt pgtype.Timestamptz
+}
+
+type CreatorViewCount struct {
+	PostID    string
+	EarnDay   pgtype.Date
+	Revision  int32
+	Quantity  int32
+	EventID   string
+	CreatedAt pgtype.Timestamptz
 }
 
 type EarnEligibility struct {
