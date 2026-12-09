@@ -5,8 +5,8 @@
 # every MONITOR_INTERVAL (5 min). Its rules:
 #   points_spike (P1), wallet_ledger_mismatch (P1), unapproved_admin_change (P1),
 #   points_day_high (P2), cap_streak (P2), events_stalled (P2), admin_adjust_day_high (P2),
-#   review_queue_old (P2);
-#   voucher rules (intent 0055): vendor_spike (P1), vendor_day_high (P2), voucher_user_day_high (P2),
+#   review_queue_old (P2), review_escalated (P2), review_spotcheck_late (P2);
+#   voucher rules (intent 0044): vendor_spike (P1), vendor_day_high (P2), voucher_user_day_high (P2),
 #   whose bands MONITOR_VENDOR_* / MONITOR_VOUCHER_USER_DAY_MAX may override (ops/monitor.md).
 # External rules (monitor.External): another system detects and reports them on cmd/api
 # `POST /internal/v1/alerts` (docs/events.md §9); cmd/monitor delivers them like its own:
@@ -111,6 +111,20 @@ metrics:
     live_in: cmd/monitor
     rule: voucher_user_day_high           # P2, one alert per user and Lao day
     playbook: "ops/monitor.md voucher_user_day_high"
+  - metric: review_flagged_past_due        # flagged reviews past their 48 h due time (Spec §4.4, intent 0039)
+    source: "v_review_queue (kind flagged)"
+    query: "SELECT count(*), min(queued_at) FROM v_review_queue WHERE kind = 'flagged' AND queued_at < now() - interval '48 hours'"
+    threshold: "a flagged review waited more than 48 h since it was queued"
+    live_in: cmd/monitor
+    rule: review_escalated                # P2
+    playbook: "ops/monitor.md review_escalated"
+  - metric: review_spot_check_past_due     # spot-checks past written_at + 5 days (Spec §4.4, intent 0039)
+    source: "v_review_queue (kind spot_check, written_at since 00039)"
+    query: "SELECT count(*), min(written_at) FROM v_review_queue WHERE kind = 'spot_check' AND written_at < now() - interval '5 days'"
+    threshold: "a spot-check item undecided more than 5 days after the review was written"
+    live_in: cmd/monitor
+    rule: review_spotcheck_late           # P2
+    playbook: "ops/monitor.md review_spotcheck_late"
   - metric: earn_outcomes_per_hour        # awarded vs each refusal reason
     source: post_decisions
     query: "SELECT date_trunc('hour', created_at), outcome, count(*) FROM post_decisions GROUP BY 1, 2"

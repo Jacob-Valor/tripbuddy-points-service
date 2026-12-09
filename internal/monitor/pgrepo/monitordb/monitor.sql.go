@@ -371,7 +371,8 @@ type MonitorEarnBetweenParams struct {
 }
 
 // The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
-// v_review_queue in 00052, v_voucher_issues and v_voucher_redemptions in 00057), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+// v_review_queue in 00032, written_at since 00039, v_voucher_issues and v_voucher_redemptions in
+// 00037), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
 	row := q.db.QueryRow(ctx, monitorEarnBetween, arg.FromAt, arg.ToAt)
@@ -421,20 +422,43 @@ func (q *Queries) MonitorMismatchedWallets(ctx context.Context) (int32, error) {
 }
 
 const monitorReviewQueue = `-- name: MonitorReviewQueue :one
-SELECT min(queued_at)::timestamptz AS oldest_queued_at, count(*)::int AS pending
+SELECT min(queued_at)::timestamptz AS oldest_queued_at, count(*)::int AS pending,
+       min(queued_at) FILTER (WHERE kind = 'flagged')::timestamptz AS oldest_flagged_at,
+       (count(*) FILTER (WHERE kind = 'flagged' AND queued_at < $1::timestamptz))::int AS escalated,
+       min(written_at) FILTER (WHERE kind = 'spot_check')::timestamptz AS oldest_spot_check_written_at,
+       (count(*) FILTER (WHERE kind = 'spot_check' AND written_at < $2::timestamptz))::int AS spot_check_late
 FROM v_review_queue
 `
 
-type MonitorReviewQueueRow struct {
-	OldestQueuedAt pgtype.Timestamptz
-	Pending        int32
+type MonitorReviewQueueParams struct {
+	EscalateBefore      pgtype.Timestamptz
+	SpotCheckLateBefore pgtype.Timestamptz
 }
 
-// The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0050).
-func (q *Queries) MonitorReviewQueue(ctx context.Context) (MonitorReviewQueueRow, error) {
-	row := q.db.QueryRow(ctx, monitorReviewQueue)
+type MonitorReviewQueueRow struct {
+	OldestQueuedAt           pgtype.Timestamptz
+	Pending                  int32
+	OldestFlaggedAt          pgtype.Timestamptz
+	Escalated                int32
+	OldestSpotCheckWrittenAt pgtype.Timestamptz
+	SpotCheckLate            int32
+}
+
+// The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0039);
+// the oldest flagged item and how many were queued before escalate_before (review_escalated); the
+// oldest-written spot-check item and how many were written before spot_check_late_before
+// (review_spotcheck_late).
+func (q *Queries) MonitorReviewQueue(ctx context.Context, arg MonitorReviewQueueParams) (MonitorReviewQueueRow, error) {
+	row := q.db.QueryRow(ctx, monitorReviewQueue, arg.EscalateBefore, arg.SpotCheckLateBefore)
 	var i MonitorReviewQueueRow
-	err := row.Scan(&i.OldestQueuedAt, &i.Pending)
+	err := row.Scan(
+		&i.OldestQueuedAt,
+		&i.Pending,
+		&i.OldestFlaggedAt,
+		&i.Escalated,
+		&i.OldestSpotCheckWrittenAt,
+		&i.SpotCheckLate,
+	)
 	return i, err
 }
 

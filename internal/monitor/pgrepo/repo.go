@@ -107,14 +107,22 @@ func (s *Store) metrics(ctx context.Context, set monitor.Settings, now time.Time
 			RequestedBy: r.RequestedBy, Problem: r.ApprovalProblem}
 	}
 
-	queue, err := s.q.MonitorReviewQueue(ctx)
+	queue, err := s.q.MonitorReviewQueue(ctx, monitordb.MonitorReviewQueueParams{
+		EscalateBefore: ts(set.ReviewEscalatedBefore(now)), SpotCheckLateBefore: ts(set.ReviewSpotCheckLateBefore(now)),
+	})
 	if err != nil {
 		return m, fmt.Errorf("review queue: %w", err)
 	}
 	if queue.OldestQueuedAt.Valid {
 		m.ReviewQueueOldest = queue.OldestQueuedAt.Time
 	}
-	m.ReviewQueuePending = int(queue.Pending)
+	if queue.OldestFlaggedAt.Valid {
+		m.ReviewFlaggedOldest = queue.OldestFlaggedAt.Time
+	}
+	if queue.OldestSpotCheckWrittenAt.Valid {
+		m.ReviewSpotCheckOldest = queue.OldestSpotCheckWrittenAt.Time
+	}
+	m.ReviewQueuePending, m.ReviewEscalated, m.ReviewSpotCheckLate = int(queue.Pending), int(queue.Escalated), int(queue.SpotCheckLate)
 	if m.VoucherMetrics, err = s.voucherMetrics(ctx, set.VoucherSettings, now); err != nil {
 		return m, err
 	}

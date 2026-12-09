@@ -238,3 +238,56 @@ func TestEvaluateReviewQueue(t *testing.T) {
 		})
 	}
 }
+
+// review_escalated (flagged past 48 h, Spec §4.4) and review_spotcheck_late (spot-check undecided past
+// 5 days after writing): P2, strictly more than the due time, the count from the store in the message.
+func TestEvaluateReviewDue(t *testing.T) {
+	quiet := Metrics{LastEventAt: monday10}
+	for _, tc := range []struct {
+		name  string
+		rule  string
+		set   func(m *Metrics, at time.Time)
+		at    time.Time
+		want  bool
+		count string
+	}{
+		{"no flagged", RuleReviewEscalated, func(*Metrics, time.Time) {}, time.Time{}, false, ""},
+		{"flagged 47 h", RuleReviewEscalated, flaggedAt, monday10.Add(-47 * time.Hour), false, ""},
+		{"flagged exactly 48 h", RuleReviewEscalated, flaggedAt, monday10.Add(-48 * time.Hour), false, ""},
+		{"flagged 48 h 1 min", RuleReviewEscalated, flaggedAt, monday10.Add(-48*time.Hour - time.Minute), true, "(escalated): 2;"},
+		{"no spot-check", RuleReviewSpotCheckLate, func(*Metrics, time.Time) {}, time.Time{}, false, ""},
+		{"written 4 days 23 h", RuleReviewSpotCheckLate, spotWrittenAt, monday10.Add(-119 * time.Hour), false, ""},
+		{"written exactly 5 days", RuleReviewSpotCheckLate, spotWrittenAt, monday10.Add(-120 * time.Hour), false, ""},
+		{"written 5 days 1 min", RuleReviewSpotCheckLate, spotWrittenAt, monday10.Add(-120*time.Hour - time.Minute), true, "after writing: 3;"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := quiet
+			tc.set(&m, tc.at)
+			var got *Breach
+			for _, b := range Default.Evaluate(monday10, m).Breaches {
+				if b.Rule == tc.rule {
+					got = &b
+				}
+			}
+			if (got != nil) != tc.want {
+				t.Fatalf("breach %+v, want %v", got, tc.want)
+			}
+			if got != nil && (got.Severity != P2 || got.Fingerprint != tc.rule || !strings.Contains(got.Summary, tc.count)) {
+				t.Errorf("breach = %+v", got)
+			}
+		})
+	}
+}
+
+func flaggedAt(m *Metrics, at time.Time)     { m.ReviewFlaggedOldest, m.ReviewEscalated = at, 2 }
+func spotWrittenAt(m *Metrics, at time.Time) { m.ReviewSpotCheckOldest, m.ReviewSpotCheckLate = at, 3 }
+
+// The store's cutoffs are the due times: queued or written strictly before them is past due.
+func TestReviewDueCutoffs(t *testing.T) {
+	if got, want := Default.ReviewEscalatedBefore(monday10), monday10.Add(-48*time.Hour); !got.Equal(want) {
+		t.Errorf("ReviewEscalatedBefore = %v, want %v", got, want)
+	}
+	if got, want := Default.ReviewSpotCheckLateBefore(monday10), monday10.AddDate(0, 0, -5); !got.Equal(want) {
+		t.Errorf("ReviewSpotCheckLateBefore = %v, want %v", got, want)
+	}
+}

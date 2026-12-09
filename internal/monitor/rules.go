@@ -34,6 +34,8 @@ const (
 	RuleVendorSpike           = "vendor_spike"
 	RuleVendorDayHigh         = "vendor_day_high"
 	RuleVoucherUserDayHigh    = "voucher_user_day_high"
+	RuleReviewEscalated       = "review_escalated"
+	RuleReviewSpotCheckLate   = "review_spotcheck_late"
 )
 
 // Settings holds the bracketed values of spec requirement 6 and the timing of 5, 8 and 9.
@@ -86,6 +88,13 @@ type Settings struct {
 	ReviewQueueMaxAge time.Duration
 	// Voucher rules (intent 0055, Spec §6): see vouchers.go.
 	VoucherSettings
+	// review_escalated: flagged reviews waited more than ReviewEscalateAfter since they were queued
+	// (Spec §4.4 "If items wait > 48 h … the rest are escalated"). The staff queue marks the same
+	// items overdue (earn.ReviewSettings.FlaggedDueAfter is the one value).
+	ReviewEscalateAfter time.Duration
+	// review_spotcheck_late: spot-check items still undecided more than ReviewSpotCheckLateAfter after
+	// the review was written (Spec §4.4 "within [5] days of writing"; points unlock at 7 days).
+	ReviewSpotCheckLateAfter time.Duration
 
 	// An open alert of an External rule not re-sent for ExternalStaleAfter resolves (3× the
 	// [10 min] re-send interval the reporting service keeps while the rule fires), so a sender that
@@ -117,8 +126,21 @@ var Default = Settings{
 	AdminDayHighPoints: 3000,
 	AdminLookbackDays:  7,
 	ReviewQueueMaxAge:  36 * time.Hour,
-	ExternalStaleAfter: 30 * time.Minute,
-	VoucherSettings:    DefaultVoucher,
+	// The review queue's due times (intent 0039), one definition with the staff list's overdue.
+	ReviewEscalateAfter:      earn.DefaultReview.FlaggedDueAfter,
+	ReviewSpotCheckLateAfter: earn.DefaultReview.SpotCheckDueAfter,
+	ExternalStaleAfter:       30 * time.Minute,
+	VoucherSettings:          DefaultVoucher,
+}
+
+// ReviewEscalatedBefore and ReviewSpotCheckLateBefore are the cutoffs the store counts with: an item
+// queued (flagged) or written (spot-check) before them is past its due time at now.
+func (s Settings) ReviewEscalatedBefore(now time.Time) time.Time {
+	return now.Add(-s.ReviewEscalateAfter)
+}
+
+func (s Settings) ReviewSpotCheckLateBefore(now time.Time) time.Time {
+	return now.Add(-s.ReviewSpotCheckLateAfter)
 }
 
 // Window is the half-open time range [From, To).
@@ -182,6 +204,14 @@ type Metrics struct {
 	ReviewQueuePending int
 	// Voucher rules' counts (vouchers.go).
 	VoucherMetrics
+	// ReviewFlaggedOldest is when the oldest flagged review was queued; zero when none.
+	// ReviewEscalated counts the flagged ones queued before ReviewEscalatedBefore.
+	ReviewFlaggedOldest time.Time
+	ReviewEscalated     int
+	// ReviewSpotCheckOldest is when the oldest undecided spot-check item's review was written; zero
+	// when none. ReviewSpotCheckLate counts those written before ReviewSpotCheckLateBefore.
+	ReviewSpotCheckOldest time.Time
+	ReviewSpotCheckLate   int
 }
 
 // AdminEntry is one admin-initiated ledger entry (v_admin_entries).
@@ -232,6 +262,8 @@ var Rules = []Rule{
 	{RuleVoucherUserDayHigh, "ops/monitor.md voucher_user_day_high"},
 	{RuleDeadLetter, "§4.6 dead_letter"},
 	{RuleReviewQueueOld, "ops/monitor.md review_queue_old"},
+	{RuleReviewEscalated, "ops/monitor.md review_escalated"},
+	{RuleReviewSpotCheckLate, "ops/monitor.md review_spotcheck_late"},
 }
 
 // Playbook is the playbook reference of rule; "" for a rule the monitor no longer has.
@@ -333,6 +365,15 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 			now.Sub(m.ReviewQueueOldest).Truncate(time.Minute), int(s.ReviewQueueMaxAge.Hours()), m.ReviewQueuePending), "")
 	}
 	s.evaluateVouchers(now, m.VoucherMetrics, add)
+	if !m.ReviewFlaggedOldest.IsZero() && now.Sub(m.ReviewFlaggedOldest) > s.ReviewEscalateAfter {
+		add(RuleReviewEscalated, P2, "", fmt.Sprintf("Flagged reviews past %d h without a decision (escalated): %d; the oldest was queued %s ago.",
+			int(s.ReviewEscalateAfter.Hours()), m.ReviewEscalated, now.Sub(m.ReviewFlaggedOldest).Truncate(time.Minute)), "")
+	}
+	if !m.ReviewSpotCheckOldest.IsZero() && now.Sub(m.ReviewSpotCheckOldest) > s.ReviewSpotCheckLateAfter {
+		add(RuleReviewSpotCheckLate, P2, "", fmt.Sprintf("Spot-check items undecided more than %d days after writing: %d; the oldest was written %s ago (points unlock %d days after writing).",
+			int(s.ReviewSpotCheckLateAfter.Hours()/24), m.ReviewSpotCheckLate, now.Sub(m.ReviewSpotCheckOldest).Truncate(time.Minute),
+			int(earn.DefaultReview.Lock.Hours()/24)), "")
+	}
 
 	if h := now.In(earn.Lao).Hour(); h < s.StallFromHour || h >= s.StallToHour {
 		r.Skipped[RuleEventsStalled] = true
