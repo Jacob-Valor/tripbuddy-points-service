@@ -150,6 +150,51 @@ func TestMigrationsDownAndUpAgain(t *testing.T) {
 	}
 }
 
+// A seeded-off switch a person later turned on must survive its migration's Down and Up again: the Up
+// must not fail on the existing row, and the person's audit line stays.
+func TestSwitchSeedMigrationsSurvivePersonsChange(t *testing.T) {
+	requireDB(t)
+	for _, tc := range []struct {
+		key     string
+		version int64
+	}{{"earn.rule.review", 54}, {"earn.rule.streak", 56}} {
+		t.Run(tc.key, func(t *testing.T) {
+			ctx := context.Background()
+			conn, err := sql.Open("pgx", testpg.ScratchDB(t, fmt.Sprintf("switch_seed_%d", tc.version)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			m, err := db.NewMigrator(conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.UpTo(ctx, tc.version); err != nil {
+				t.Fatalf("up to %d: %v", tc.version, err)
+			}
+			if _, err := conn.ExecContext(ctx, `UPDATE kill_switches SET off = false, reason = 'accepted',
+				changed_by = 'staff-1', changed_at = now() WHERE key = $1`, tc.key); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.ExecContext(ctx, `INSERT INTO kill_switch_changes (key, off, reason, actor_id)
+				VALUES ($1, false, 'accepted', 'staff-1')`, tc.key); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.DownTo(ctx, tc.version-1); err != nil {
+				t.Fatalf("down to %d: %v", tc.version-1, err)
+			}
+			if _, err := m.UpTo(ctx, tc.version); err != nil {
+				t.Fatalf("up to %d again: %v", tc.version, err)
+			}
+			var n int
+			if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM kill_switch_changes
+				WHERE key = $1 AND actor_id = 'staff-1'`, tc.key).Scan(&n); err != nil || n != 1 {
+				t.Errorf("person's audit rows = %d, %v; want 1", n, err)
+			}
+		})
+	}
+}
+
 func TestUnknownUserWalletIsZero(t *testing.T) {
 	requireDB(t)
 	if w := wallet(t, service(t0), user(t)); w != (ledger.WalletView{}) {

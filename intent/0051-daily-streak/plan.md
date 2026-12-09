@@ -7,8 +7,12 @@ owner accepts intent, spec and plan together with the code in this PR.
 - `db/migrations/00055_streak_days.sql` (new); `db/migrations/00056_streak_switch_off.sql` (new:
   seeds `earn.rule.streak` off, review fix; `earn.category.daily` not seeded); `db/roles.sql` (`points_app` SELECT, INSERT on
   `streak_days`).
-  Its Down (review round 2) deletes only its own `kill_switch_changes` row and the switch row only
-  when no other change of the key is left, as `00054_review_switch_off.sql` does.
+  Its Up and Down (review round 3, #84 "Down of 00056") have the same form as
+  `00054_review_switch_off.sql`: the Up inserts with `ON CONFLICT (key) DO UPDATE … WHERE off = false`
+  and audits only what it changed, so Down then Up after a person changed the key no longer fails on
+  `kill_switches_pkey`; the Down deletes its own (`actor_id = 'migration'`) audit rows and the switch
+  row only when the migration set it last and no change is left. Test:
+  `TestSwitchSeedMigrationsSurvivePersonsChange` (00054 and 00056).
 - `web/src/features/kill-switches/incident.ts` (review round 2): `earn.rule.streak` joins
   `OFF_BY_DEFAULT`, so its seeded-off state is not counted as a "switches off" incident.
 - `db/queries/ledger.sql`: `StreakState`, `InsertStreakDay`, `StreakReminderCandidates` (both reads
