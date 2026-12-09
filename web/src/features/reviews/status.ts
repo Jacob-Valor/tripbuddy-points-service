@@ -18,7 +18,7 @@ export const QUEUE_TONES: Record<ReviewQueue, Tone> = {
   spot_check: "neutral",
 };
 
-// The contract's maximum page (`limit`, maximum: 200; the server's default is 50), oldest first.
+// The contract's maximum page (`limit`, maximum: 200; the server's default is 50), earliest due first.
 // A full page may hide more ("200+").
 export const LIST_LIMIT = 200;
 
@@ -28,6 +28,12 @@ export function reviewsQuery(kind: ReviewQueue | undefined, limit: number = LIST
     queryKey: ["reviews", { kind: kind ?? null, limit }] as const,
     params: { ...(kind && { kind }), limit },
   };
+}
+
+// Why a queue item is due when it is (Spec §4.4; the server computes due_at and overdue): flagged
+// 48 h after it was queued, spot-check 5 days after writing. None out of the queue.
+export function dueRule(r: Pick<Review, "queue">): ReviewsKey | undefined {
+  return r.queue ? `rev.dueRule.${r.queue}` : undefined;
 }
 
 // Only a review that waits in a queue can be decided; anything else the server refuses

@@ -6,6 +6,7 @@ import lo from "./locales/lo.json";
 import {
   approveEffect,
   decisionMessage,
+  dueRule,
   filterReviews,
   isDecidable,
   QUEUE_TONES,
@@ -36,6 +37,7 @@ const rev = (review_id: string, user_id: string, place_id: string, more: Partial
   taken_back: 0,
   written_off: 0,
   queue: "flagged",
+  overdue: false,
   ...more,
 });
 const list = [rev("r_1", "u_alice", "p_cafe"), rev("r_2", "u_bob", "p_temple"), rev("r_3", "u_carol", "p_CAFE_2")];
@@ -147,5 +149,19 @@ describe("labels", () => {
     expect(STATUS_TONES.flagged).toBe("warn");
     expect(STATUS_TONES.rejected).toBe("bad");
     expect(STATUS_TONES.deleted).toBe("neutral");
+  });
+});
+
+describe("dueRule", () => {
+  test("names the rule of each queue (48 h after queuing, 5 days after writing), none out of the queue", () => {
+    expect(dueRule({ queue: "flagged" })).toBe("rev.dueRule.flagged");
+    expect(dueRule({ queue: "spot_check" })).toBe("rev.dueRule.spot_check");
+    expect(dueRule({ queue: undefined })).toBeUndefined();
+  });
+  test("every queue of the contract has a rule text in both languages", () => {
+    for (const q of reviewQueueValues) {
+      const key = dueRule({ queue: q });
+      expect(key && key in en && key in lo).toBe(true);
+    }
   });
 });

@@ -17,7 +17,8 @@ function reviewsOptions(kind?: ReviewQueue, limit?: number) {
   });
 }
 
-// The queue, oldest queued first; kept as fresh as the alerts (the 36 h alert watches the oldest item).
+// The queue, earliest due first; kept as fresh as the alerts (review_queue_old at 36 h, review_escalated
+// at the 48 h due time, review_spotcheck_late at 5 days), so "Overdue" is at most a minute stale.
 export function useReviews(kind?: ReviewQueue) {
   return useQuery({ ...reviewsOptions(kind), refetchInterval: 60_000 });
 }

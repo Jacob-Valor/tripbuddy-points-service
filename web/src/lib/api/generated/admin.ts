@@ -438,7 +438,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. The review queue (intent 0050), oldest queued first: flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked. */
+        /** @description Needs `bp.read` in the token's bp claim. The review queue (intent 0039), earliest due first (due_at, then review_id): flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked. */
         get: operations["listReviews"];
         put?: never;
         post?: never;
@@ -1085,6 +1085,13 @@ export interface components {
             decision_reason?: string;
             /** @description The queue it waits in; absent when none */
             queue?: components["schemas"]["ReviewQueue"];
+            /**
+             * Format: date-time
+             * @description When a queue item is due for a staff decision (Spec §4.4): flagged, queued_at + [48 h] (past it the item is escalated); spot-check, written_at + [5 days] (points unlock at written_at + 7 days). Absent when the review waits in no queue.
+             */
+            due_at?: string;
+            /** @description The response time is after due_at; false when there is no due_at */
+            overdue: boolean;
         };
         ReviewDecision: {
             review: components["schemas"]["Review"];
@@ -3261,7 +3268,7 @@ export interface operations {
             query?: {
                 /** @description One queue; both when absent */
                 kind?: components["schemas"]["ReviewQueue"];
-                /** @description Page size, oldest first. Missing: the default 50. Above the maximum: clamped to 200, not refused; below 1: VALIDATION_ERROR. */
+                /** @description Page size, earliest due first. Missing: the default 50. Above the maximum: clamped to 200, not refused; below 1: VALIDATION_ERROR. */
                 limit?: number;
             };
             header?: never;
