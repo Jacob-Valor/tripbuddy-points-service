@@ -30,6 +30,11 @@ the job made. A stored month is never rebuilt or changed (trigger on `report_run
 - `trend`: closing of this month and the two before. `growth_alert` (in the run and the list) is on
   when face value grew more than [20%] on the month before and is above [10 M LAK].
 - `check`: `cache_difference` (wallet cache minus ledger, as of the run; must be 0).
+- `vendor_payables` (intent 0026, LAK only, the points column 0; never added to points): opening,
+  owed, paid (negative), refunded, closing, `difference` (must be 0) and `held_in_dispute` (lines held
+  by open disputes, as of the run). `check,vendor_unposted`: LAK of vouchers redeemed in or before the
+  month with no owed line yet (must be 0; `ops/vendor-payable.md`). Months reported before this
+  change keep their stored CSV without these lines.
 
 Creator cash owed is not in this service: it comes from `creator_earnings` in tripbuddy-backend and
 goes on its own line in finance's sign-off sheet, never added to points.

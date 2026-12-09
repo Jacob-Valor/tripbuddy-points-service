@@ -11,6 +11,7 @@ TechStack draft 13 §6 and §8.2.
 | `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` (`BACKEND_URL` for the staff sign-in); forwards identity's four staff session paths (`/api/v1/auth/staff/…`, reached through the `points-staff` `/` rule) to `IDENTITY_URL` |
 | `points-monitor` | Deployment, 1, `Recreate`, `/monitor` | Telegram + Telbiz secrets |
 | `points-reconcile` | CronJob 03:00 Asia/Vientiane daily | `ops/reconcile.md`; also run after each deploy |
+| `points-payables` | CronJob hourly at :15 (Asia/Vientiane) | `ops/vendor-payable.md`; posts vendor owed lines, idempotent |
 | `points-retention` | CronJob 04:00 Asia/Vientiane daily | `points_app`; nulls inbound payloads older than `INBOUND_PAYLOAD_RETENTION` (2160h), deletes expired request nonces; `ops/retention.md` |
 | `points-expire` | CronJob 04:30 Asia/Vientiane daily, **UAT only** | `points_app`; dry run (`EXPIRY_APPLY=false`) until intent 0035 is accepted; `EXPIRY_INACTIVE_MONTHS` 12, `EXPIRY_MAX_USERS` 5000; `ops/expiry.md` |
 | `points-expire-vouchers` | CronJob hourly at :15 Asia/Vientiane, **UAT only** | `points_app`; closes expired vouchers and refunds them locked 24 h (`VOUCHER_EXPIRY_MAX` 5000); `ops/voucher-expiry.md` |
