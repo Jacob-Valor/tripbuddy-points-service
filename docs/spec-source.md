@@ -10,8 +10,9 @@ this repo (its own git repo, private remote `github.com/Jacob-Valor/tripbuddy-po
 `main`). Start with `tripbuddy-point/AGENTS.md`,
 then `draft_16/FACTS.md` (key values with sources) and `draft_16/Decisions.md` (all decisions, one
 list). Top-level section numbers are the same as in draft 12, so existing "§n" citations still hold.
-Draft 16 changes no points rule; it adds identity, staff-security and operations decisions (T28–T39,
-ID7–ID18) and moves the launch dates (T39). Points-side work it adds: read `amr` / `auth_time` and
+Draft 16 adds one points rule, T41 (only users and creators earn; staff accounts and active vendor
+or sponsor members never do), plus identity, staff-security and operations decisions (T28–T40,
+ID7–ID26), and moves the launch dates (T39). Points-side work it adds: read `amr` / `auth_time` and
 answer 403 `STEP_UP_REQUIRED` (T36), the `user.banned` consumer before 1a (T4), the `iss` check.
 
 | Short name | File | What it holds |
