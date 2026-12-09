@@ -129,6 +129,18 @@ func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 	}
 }
 
+// streak_days (00033, intent 0040): kinds, stored outcomes and freezes are the Go ones, and the
+// bought-freeze bound is the setting.
+func TestStreakVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00033_streak_days.sql")
+	sameSet(t, "streak_days.kind", earn.StreakKinds, sqlList(t, sql, "kind"))
+	sameSet(t, "streak_days.outcome", earn.StreakOutcomes, sqlList(t, sql, "outcome"))
+	sameSet(t, "streak_days.freeze_used", earn.Freezes, sqlList(t, sql, "freeze_used"))
+	if !strings.Contains(sql, fmt.Sprintf("bought_freezes BETWEEN 0 AND %d", earn.Default.Streak.MaxBoughtFreezes)) {
+		t.Errorf("bought_freezes CHECK is not 0..%d", earn.Default.Streak.MaxBoughtFreezes)
+	}
+}
+
 // The report's per-category FILTERs must cover the earn categories, or the movement stops adding up.
 func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 	b, err := os.ReadFile("queries/report.sql")

@@ -17,6 +17,11 @@ type Repo interface {
 	// Campaign reads a campaign outside any transaction (event validation); ok is false when none
 	// has that id.
 	Campaign(ctx context.Context, id string) (Campaign, bool, error)
+	// StreakState reads a user's streak outside any transaction (the app's streak read).
+	StreakState(ctx context.Context, userID string) (StreakRecord, error)
+	// StreakCandidates lists up to limit users after the cursor whose latest streak day is in
+	// [since, day) and who have no streak_days row on day or later (8 PM reminder).
+	StreakCandidates(ctx context.Context, day, since time.Time, after string, limit int) ([]StreakCandidate, error)
 }
 
 type Reader interface {
@@ -72,6 +77,7 @@ type Tx interface {
 	AdjustmentTx
 	CampaignTx
 	ReviewTx
+	StreakTx
 	// InsertInboundEvent returns false when event_id was already received.
 	InsertInboundEvent(ctx context.Context, e InboundEvent) (bool, error)
 	// StoredInboundEvent returns the result and payload hash of an already received event.

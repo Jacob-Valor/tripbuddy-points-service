@@ -5,7 +5,7 @@ a contract change: same PR pair rules as `docs/events.md`, and the tests below f
 
 | Path | Owner | Kept honest by |
 |---|---|---|
-| `http/api.openapi.json` | this service (`cmd/api`: wallet, events, feed, kill switches, reported alerts) | `TestRoutesMatchContract` (`internal/server/public`) |
+| `http/api.openapi.json` | this service (`cmd/api`: wallet, streak, events, feed, streak reminders, kill switches, reported alerts) | `TestRoutesMatchContract` (`internal/server/public`) |
 | `http/admin.openapi.json` | this service (`cmd/admin`: staff API) | `TestRoutesMatchContract` (`internal/server/staff`) |
 | `events/points.feed-item.v1.schema.json` | this service (pull feed item, `docs/events.md` §8) | `TestFeedItemMatchesSchema` (`internal/ledger`) |
 | `events/user.banned.v1.schema.json`, `events/user.unbanned.v1.schema.json` | this service, as the consumer (T4, T37); tripbuddy-backend's `events` module (T6) adopts them as its producer contract | `TestUserEventSchemasMatchPayload`, `TestUserEventVectors` (`internal/ledger`) run every `user.*` vector through the real validation |
@@ -15,7 +15,8 @@ a contract change: same PR pair rules as `docs/events.md`, and the tests below f
 | `events/campaign.activity_completed.v1.schema.json` | this service, as the consumer (intent 0037); tripbuddy-backend adopts it as its producer contract | `TestCampaignActivityVectors` (`internal/ledger`) runs every `campaign.activity_completed.*` vector through the real validation |
 | `events/creator.eligibility_changed.v1.schema.json` | this service, as the consumer (intent 0041); identity adopts it as its producer contract | `TestEligibilityVectors` (`internal/creator`) runs every `creator.eligibility_changed.*` vector through the real validation |
 | `events/vectors/` | this service: example payloads for consumers' tests (`feed.*`) and producer vectors for the user events, `post.deleted` and the review events (`user.*`, `post.deleted.*`, `review.*`, with `expect`) | consumers and the producer pin them |
-| `upstream/core/` | **tripbuddy-backend** (`post.created`, with the optional `kind` post/reel proposed by intent 0050): a pinned copy, `core.ref` says from where | `TestUpstreamPostCreatedVectors` (`internal/ledger`) runs every vector through the real validation |
+| `upstream/core/` | **tripbuddy-backend** (`post.created`, with the optional `kind` post/reel proposed by intent 0039): a pinned copy, `core.ref` says from where | `TestUpstreamPostCreatedVectors` (`internal/ledger`) runs every vector through the real validation |
+| `events/app.opened.v1.schema.json` | this service, as the consumer (intent 0040, daily streak); tripbuddy-backend adopts it as its producer contract | `TestAppOpenedSchemaMatchesPayload`, `TestAppOpenedVectors` (`internal/ledger`) run every `app.opened.*` vector through the real validation |
 
 `docs/openapi.json` (org check B01) is generated: `make openapi` (`scripts/openapi.sh`); CI runs
 `make openapi-diff`. Consumers (tripbuddy-backend, the dashboard in `web/`) pin a copy of this

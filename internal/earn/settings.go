@@ -23,6 +23,8 @@ type Settings struct {
 	MaxEventAge time.Duration
 	// Review holds the review rule's values (intent 0050).
 	Review ReviewSettings
+	// Streak is the daily streak (Spec §1.1, Appendix A "Earn · Daily"; intent 0040).
+	Streak StreakSettings
 }
 
 // Default is the product spec (docs/spec-source.md).
@@ -38,6 +40,9 @@ var Default = Settings{
 	MaxFutureSkew:      5 * time.Minute,
 	MaxEventAge:        7 * 24 * time.Hour,
 	Review:             DefaultReview,
+	Streak: StreakSettings{
+		DayPoints: 5, Day7Bonus: 20, CycleDays: 7, CountedOpen: 3 * time.Second, MaxBoughtFreezes: 2,
+	},
 }
 
 const (

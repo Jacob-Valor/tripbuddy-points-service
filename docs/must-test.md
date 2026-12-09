@@ -128,6 +128,19 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Configuration bugs (unknown campaign, other activity, no `points_per_action`) → 422, nothing stored; vectors run through the real validation | `TestCampaignEventRejects`, `TestCampaignActivityVectors` (`internal/ledger`) |
 | `points_per_action` 1..quota on create; `GET /campaigns/{id}` needs `bp.read` and sums the decisions | `TestCreateCampaignChecks` (`internal/issue`), `TestCampaignSummaryOnPostgres` (`internal/issue/pgrepo`), `TestCampaignRoutes` (`internal/server/staff`) |
 
+## Daily streak (intent 0040, Spec §1.1)
+
+| Path / rule | Proven by |
+|---|---|
+| Signed `app.opened` through HTTP on Postgres: +5 a Lao day, a second open the same day pays nothing, Day 7 +20 more (two entries, `streak:{day}:earn:{user}:{1,2}`), a missed day saved by the week's free freeze, streak read and wallet agree, the 8 PM list names a run of 2+ not opened today | `TestHTTPStreakWeekFreezeAndReminder` (integration) |
+| Rule table: next day, Day 7 / Day 14, saved day counts toward Day 7, a saved 7th day pays nothing, one free freeze per ISO week, bought ones after it, a broken run uses no freeze | `TestStreakAdvance`, `TestStreakStatus`, `TestStreakPoints`, `TestCountedOpen` (`internal/earn`) |
+| Once per user per Lao day (rule 3): same `event_id` replays, a new one gets `already_processed`, a late earlier day `stale_day` | `TestStreakFirstOpenPaysFiveOncePerLaoDay`, `TestStreakDuplicateEventReplays`, `TestStreakNotCountedAndStaleDay` (`internal/ledger`) |
+| Daily cap [150] counts the streak; Day 7 bonus takes what is left | `TestStreakDailyCap` (`internal/ledger`) |
+| Kill switch → `paused` (streak day, no points, never paid later); `user_banned` before `not_eligible`, decided without a streak day; unverified phone decides nothing | `TestStreakRefusals` (`internal/ledger`) |
+| A failure mid-transaction rolls back saved days, entries and wallet (rule 4) | `TestStreakFailureRollsBack` (`internal/ledger`) |
+| `streak_days` append-only, paid ⇔ entry; kinds, outcomes and freezes match the CHECK | `TestStreakDaysAreAppendOnly` (integration), `TestStreakVocabularyMatchesTheMigration` (`db`) |
+| Bad payloads → 422, nothing stored; vectors through the real validation; reminder list signed and limited | `TestStreakRejects`, `TestAppOpenedVectors`, `TestAppOpenedSchemaMatchesPayload` (`internal/ledger`), `TestHTTPStreakRefusesAndRejects` (integration) |
+
 ## Kill switches (intent 0002)
 
 | Path / rule | Proven by |

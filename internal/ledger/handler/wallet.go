@@ -18,6 +18,8 @@ type Ledger interface {
 	HandleEvent(ctx context.Context, ev ledger.Event, raw []byte) (ledger.EventResult, error)
 	Wallet(ctx context.Context, userID string) (ledger.WalletView, error)
 	Feed(ctx context.Context, after int64, limit int) ([]ledger.FeedItem, error)
+	Streak(ctx context.Context, userID string) (ledger.StreakView, error)
+	StreakReminders(ctx context.Context, after string, limit int) (ledger.ReminderPage, error)
 }
 
 // Public serves the routes cmd/api exposes: the event intake and feed (signed) and the wallet (user token).

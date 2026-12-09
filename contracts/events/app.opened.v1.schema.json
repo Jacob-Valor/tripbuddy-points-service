@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "app.opened.v1",
+  "title": "app.opened v1 (tripbuddy-backend → points-service)",
+  "description": "Sent through the outbox when the backend receives an app session of a signed-in user (intent 0040, Spec §1.1). The backend sends foreground sessions only: background refresh, push delivery and offline opens are not sessions. points-service counts an open of at least 3 s in the foreground ([3 s], Appendix A) and decides the user's Lao day of occurred_at once: the first counted open pays +5 (category daily, not locked, in the [150]/day cap; rule_key streak:{lao date}:earn:{user_id}:1) and on every 7th streak day +20 more (rule_key streak:{lao date}:earn:{user_id}:2). Missed days are saved by the week's free freeze first. Outcomes: awarded, daily_cap_reached, already_processed, stale_day, not_counted, paused, user_banned, not_eligible, phone_unverified",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "app.opened"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the backend received the session (the server's day, not the phone's); within 5 min ahead and 7 days behind the receiver. Its Lao day (Asia/Vientiane) is the streak day"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "foreground_seconds",
+        "phone_verified"
+      ],
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Same value as the JWT sub"
+        },
+        "foreground_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds the session was in the foreground when the backend sent it; under 3 answers not_counted and decides nothing"
+        },
+        "phone_verified": {
+          "type": "boolean",
+          "description": "The user's phone is verified (no streak before verification: phone_unverified decides nothing)"
+        },
+        "phone_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Optional, stored on the entries as for post.created"
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Optional app install id, stored on the entries"
+        }
+      }
+    }
+  }
+}

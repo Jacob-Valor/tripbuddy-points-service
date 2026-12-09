@@ -5,9 +5,10 @@
 
 ## What this is
 
-The Buddy Point ledger: tripbuddy-backend sends signed events and reads a signed feed, the app reads a
-user's wallet, staff use the points dashboard (`cmd/admin` + `cmd/dashboard`). It calls Telegram,
-Telbiz SMS, GitHub (monitor) and the identity JWKS.
+The Buddy Point ledger: tripbuddy-backend sends signed events and reads a signed feed and the 8 PM
+streak reminder list, the app reads a user's wallet and daily streak, staff use the points dashboard
+(`cmd/admin` + `cmd/dashboard`). It calls Telegram, Telbiz SMS, GitHub (monitor) and the identity
+JWKS.
 
 - Stack: Go (chi, pgx + sqlc, goose)
 - Shape: module-first
@@ -48,7 +49,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Module | What it does | Tables it owns | Uses (other modules' public entry) |
 |---|---|---|---|
 | `earn` | Earn rules and limits (pure) | none | none |
-| `ledger` | Posting, wallet, feed, reconcile, adjustments applied, retention, old wallet migration (`Migrator`), month close (`Closer`) and earn trail (`EarnTrail`, intent 0031); funder-accounts shadow, its budget draws (intent 0030) and end-account slices (intent 0036); vouchers (intent 0034: issue, redeem, cancel, refund, expiry, reward and staff snapshots); review earning, deletion take-back and the staff review decision (`DecideReview`, intent 0050); events, feed, wallet, voucher and history routes | `point_entries`, `wallets`, `post_decisions`, `reviews`, `review_media`, `inbound_events`, `user_status`, `earn_eligibility`, `fraud_write_offs`, `wallet_migrations`, `period_closes`, `budget_draws`, `end_slice_gaps`, `vouchers`, `voucher_scans`, `vendor_staff`, `reward_snapshots`, `voucher_issue_requests`, `write_off_recoveries`; views `v_earn_entries` (without migration entries), `v_inbound_events`, `v_wallet_ledger_mismatch`, `v_admin_entries` (admin entries with `adjust`'s request that applied them), `v_account_mismatch`, `v_end_account_mismatch`, `v_review_queue` (pending review queue items, intent 0050) | `earn` |
+| `ledger` | Posting, wallet, feed, reconcile, adjustments applied, retention, old wallet migration (`Migrator`), month close (`Closer`) and earn trail (`EarnTrail`, intent 0031); funder-accounts shadow, its budget draws (intent 0030) and end-account slices (intent 0036); vouchers (intent 0034: issue, redeem, cancel, refund, expiry, reward and staff snapshots); review earning, deletion take-back and the staff review decision (`DecideReview`, intent 0039); daily streak and its 8 PM reminder list (intent 0040); events, feed, wallet, voucher, history, streak, streak-reminders routes | `point_entries`, `wallets`, `post_decisions`, `reviews`, `review_media`, `inbound_events`, `user_status`, `earn_eligibility`, `fraud_write_offs`, `wallet_migrations`, `period_closes`, `budget_draws`, `end_slice_gaps`, `vouchers`, `voucher_scans`, `vendor_staff`, `reward_snapshots`, `voucher_issue_requests`, `write_off_recoveries`, `streak_days`; views `v_earn_entries` (without migration entries), `v_inbound_events`, `v_wallet_ledger_mismatch`, `v_admin_entries` (admin entries with `adjust`'s request that applied them), `v_account_mismatch`, `v_end_account_mismatch`, `v_review_queue` (pending review queue items, intent 0039) | `earn` |
 | `killswitch` | Switch keys, list and set; signed internal and staff routes | `kill_switches`, `kill_switch_changes` | `earn`, `audit` |
 | `adjust` | Staff adjustments with a second approver; staff routes | `adjustment_requests` | `ledger`, `audit`, `earn` |
 | `issue` | Issue log (option C step 3, intent 0030): points issued into budgets and sponsor accounts, sponsor refunds, reserve top-ups and reclasses, each with a second approver; sponsor campaigns (ending one asks for the refund of the unused points); staff routes | `issue_log`, `account_slices` (credits and staff debits; view `account_balances`), `campaigns`; seeds the budget rows of `point_accounts` | `ledger` (account keys, slice rules), `audit` |
@@ -78,7 +79,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Telbiz SMS | `internal/clients/telbiz` | 15 s | If every SMS fails, the next monitor run retries; one sent = escalated |
 | GitHub `repository_dispatch` | `internal/clients/github` | 10 s | Warning logged (`breach dispatch failed`); never delays the page |
 | Identity JWKS | `internal/auth/jwks.go` | 5 s | Last good keys kept for `JWKS_STALE_IF_ERROR` (24 h), then staff tokens refused |
-| tripbuddy-backend | none: it calls us (signed events, feed, admin switches, reported alerts) | n/a | Events wait in its outbox and are retried; an alert it stops re-sending resolves after [30 min] |
+| tripbuddy-backend | none: it calls us (signed events, feed, streak reminders, admin switches, reported alerts) | n/a | Events wait in its outbox and are retried; an alert it stops re-sending resolves after [30 min] |
 
 ## Public routes (no guard)
 

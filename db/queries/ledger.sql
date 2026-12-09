@@ -598,3 +598,43 @@ WHERE (status = 'flagged' AND sqlc.arg(kind)::text IN ('', 'flagged'))
    OR (status = 'approved' AND spot_check AND spot_checked_at IS NULL AND sqlc.arg(kind)::text IN ('', 'spot_check'))
 ORDER BY queued_at, review_id
 LIMIT sqlc.arg(row_limit)::int;
+
+-- Daily streak (intent 0040): one append-only streak_days row per user and decided Lao day.
+
+-- name: StreakState :one
+-- The user's latest streak day (counted or saved; NULLs when none), the last free freeze, and the
+-- latest decided day of any kind with the user's highest version (0 when none).
+SELECT
+    COALESCE((SELECT max(a.version) FROM streak_days a WHERE a.user_id = sqlc.arg(user_id)::text), 0)::int AS version,
+    (SELECT max(a.lao_day) FROM streak_days a WHERE a.user_id = sqlc.arg(user_id)::text)::date AS last_decided_day,
+    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = sqlc.arg(user_id)::text AND f.freeze_used = 'free')::date AS last_free_freeze,
+    (SELECT d.lao_day FROM streak_days d WHERE d.user_id = sqlc.arg(user_id)::text AND d.kind IN ('counted', 'saved')
+     ORDER BY d.lao_day DESC LIMIT 1)::date AS last_day,
+    COALESCE((SELECT d.streak_day FROM streak_days d WHERE d.user_id = sqlc.arg(user_id)::text AND d.kind IN ('counted', 'saved')
+     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS streak_day,
+    COALESCE((SELECT d.bought_freezes FROM streak_days d WHERE d.user_id = sqlc.arg(user_id)::text AND d.kind IN ('counted', 'saved')
+     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS bought_freezes;
+
+-- name: InsertStreakDay :exec
+-- The caller holds the user's wallet lock; the primary key and the one-per-day key are the backstop.
+INSERT INTO streak_days (user_id, version, lao_day, kind, outcome, streak_day, freeze_used, bought_freezes, day7, points,
+    entry_id, bonus_entry_id, event_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
+
+-- name: StreakReminderCandidates :many
+-- 8 PM push (Spec §1.1): users whose latest streak day falls in [since, day) and who have no row on
+-- day or later, in user order after the cursor. The service projects each run onto day (freezes)
+-- and keeps the runs of 2+ days.
+SELECT s.user_id::text AS user_id, s.lao_day::date AS lao_day, s.streak_day::int AS streak_day,
+    s.bought_freezes::int AS bought_freezes,
+    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = s.user_id AND f.freeze_used = 'free')::date AS last_free_freeze
+FROM (
+    SELECT DISTINCT ON (d.user_id) d.user_id, d.lao_day, d.streak_day, d.bought_freezes
+    FROM streak_days d
+    WHERE d.kind IN ('counted', 'saved') AND d.lao_day >= sqlc.arg(since)::date AND d.lao_day < sqlc.arg(day)::date
+      AND d.user_id > sqlc.arg(after)::text
+    ORDER BY d.user_id, d.lao_day DESC
+) s
+WHERE NOT EXISTS (SELECT 1 FROM streak_days t WHERE t.user_id = s.user_id AND t.lao_day >= sqlc.arg(day)::date)
+ORDER BY s.user_id
+LIMIT sqlc.arg(row_limit)::int;

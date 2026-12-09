@@ -39,8 +39,9 @@ type memRepo struct {
 	creators   ledger.CreatorEvents               // the creator port; nil when a test sends no creator event
 	vs         memVouchers                        // voucher rows (memvoucher_test.go)
 	reviews    map[string]ledger.Review
-	media      map[string]string // user|sha256 → first review id
-	staff      map[string]bool   // vendor|user → active vendor_staff
+	media      map[string]string  // user|sha256 → first review id
+	staff      map[string]bool    // vendor|user → active vendor_staff
+	streaks    []ledger.StreakDay // streak_days rows, in insert order
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -102,6 +103,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		moves: slices.Clone(m.moves), budgets: maps.Clone(m.budgets), draws: slices.Clone(m.draws),
 		cdecisions: maps.Clone(m.cdecisions), ends: maps.Clone(m.ends), endGaps: slices.Clone(m.endGaps),
 		reviews: maps.Clone(m.reviews), media: maps.Clone(m.media),
+		streaks: slices.Clone(m.streaks),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
@@ -114,6 +116,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		m.budgets, m.draws, m.cdecisions = saved.budgets, saved.draws, saved.cdecisions
 		m.ends, m.endGaps = saved.ends, saved.endGaps
 		m.reviews, m.media = saved.reviews, saved.media
+		m.streaks = saved.streaks
 		return err
 	}
 	return nil

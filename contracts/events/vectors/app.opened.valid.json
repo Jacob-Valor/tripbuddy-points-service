@@ -1,0 +1,15 @@
+{
+  "expect": "accepted",
+  "event": {
+    "event_id": "5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+    "type": "app.opened",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42",
+      "foreground_seconds": 12,
+      "phone_verified": true,
+      "phone_id": "ph_9",
+      "device_id": "inst_77"
+    }
+  }
+}

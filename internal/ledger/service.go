@@ -75,8 +75,13 @@ type EventResult struct {
 	EntryID   *int64 `json:"entry_id,omitempty"`
 	ActionDay string `json:"action_day,omitempty"`
 	// WrittenOff is the part of a take-back the balance no longer held, recorded in fraud_write_offs.
-	WrittenOff int  `json:"written_off,omitempty"`
-	Duplicate  bool `json:"duplicate"`
+	WrittenOff int `json:"written_off,omitempty"`
+	// app.opened (intent 0040): the run length on the day, the missed days a freeze saved first,
+	// and whether the day completed a 7-day cycle.
+	StreakDay   int  `json:"streak_day,omitempty"`
+	FreezesUsed int  `json:"freezes_used,omitempty"`
+	Day7        bool `json:"day7,omitempty"`
+	Duplicate   bool `json:"duplicate"`
 }
 
 // WalletView is GET /wallet.
@@ -120,6 +125,7 @@ var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (app
 	EventCreatorEligibilityChanged: (*Service).prepareCreatorEligibility,
 	EventReviewCreated:             (*Service).prepareReview,
 	EventReviewDeleted:             (*Service).prepareReviewDeleted,
+	EventAppOpened:                 (*Service).prepareAppOpened,
 }
 
 // HandleEvent applies one inbound event in a single transaction. raw is stored for audit.
