@@ -169,7 +169,8 @@ Postgres adapter.
 - `cmd/api` HTTP server, `cmd/admin` staff API, `cmd/report` monthly report job, `cmd/migrate`
   migrations (`up|down|status|roles`), `cmd/monitor` alert loop, `cmd/reconcile` wallet vs ledger
   check, `cmd/retention` inbound payload retention, `cmd/close` month close, `cmd/expire` points
-  expiry, `cmd/dashboard` points dashboard static server
+  expiry, `cmd/import-wallets` one-off old wallet migration (`ops/wallet-migration.md`),
+  `cmd/dashboard` points dashboard static server
   (`internal/dashboard`; the app is `web/`, embedded from `web/dist` by `web/embed.go`; only
   `cmd/dashboard` may import `web`). Wiring only:
   config, pools, adapters. Image targets: `docker build --target dashboard .` and `docker build .` (api).
@@ -196,12 +197,13 @@ Postgres adapter.
 - `internal/platform`: `config` (`api.go` `Load`, `admin.go` `LoadAdmin`, `report.go` `LoadReport`,
   `dashboard.go` `LoadDashboard`: `BACKEND_URL`, `ENVIRONMENT`, `PORT` 8082, all public, sent to the
   browser as `/config.json`; `close.go` `LoadClose`; `migrate.go` `LoadMigrate`, `LoadReconcile`,
-  `LoadRetention`, `LoadExpiry`;
+  `LoadRetention`, `LoadExpiry`, `LoadImportWallets`;
   `monitor.go` `LoadMonitor` and its validation), `apperr` (a Kind: Invalid 422, NotFound 404,
   Forbidden 403, Conflict 409, Busy 503), `httpx` (envelope, request log, panic recovery, `Fail`
   answers every business error for both APIs, `TooManyRequests`, `Healthz`, request helpers
   `FieldErr`, `QueryInt`, `Decode`), `ratelimit` (in-memory token bucket per key, idle keys
-  dropped), `pgutil` (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`; adapters turn a
+  dropped), `pgutil` (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`/`Retention`/`Expire`/
+  `ImportWallets`; adapters turn a
   retryable database error into Busy with `pgutil.Busy`; adapters and `cmd/*` only), `serve` (HTTP
   server timeouts, listen and graceful shutdown), `contract`, `testpg` (tests only).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
@@ -226,8 +228,9 @@ Postgres adapter.
   earn switched off is `paused` (post decided, never paid later). A switch applies to events
   received after its change commits; an event racing the change may still earn.
   `ledger.funder_shadow` (migration 00021) is seeded **off** and inverted: on writes funder accounts,
-  entry moves and budget draws and makes `cmd/reconcile` check them; off writes nothing
-  (`ops/kill-switches.md`).
+  entry moves, budget draws and end slices, and `cmd/reconcile` checks the funder accounts and moves
+  only while it is on (budget, sponsor and end accounts are checked either way); off writes none of
+  them (`ops/kill-switches.md`).
 - `db/migrations`: goose. A committed migration is never edited; add a new one.
 
 ### Money rules (never break)
