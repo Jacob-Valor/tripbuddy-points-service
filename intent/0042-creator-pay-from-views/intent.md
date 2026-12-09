@@ -15,17 +15,23 @@ it, and nothing on `develop` (e4d9f0f) pays it.
    per 1,000 Reel views (floor [3,000]), [1.25 LAK] per photo click (floor [0.75]), a monthly
    budget [X LAK] with a rate drop to the floor and a hold for finance, and at most [2,000,000
    LAK] per creator per month.
-2. The table exists and nothing writes to it. `creator_earnings`
-   (`db/migrations/00014_spend_and_creator_cash.sql:209-265`) has the `post_day` and `month_close`
-   kinds and their checks; `points_app` may insert (`db/roles.sql:139`). No event, job, endpoint
-   or screen uses it. The Sequences flow marks the input as "[planned, event not defined]"
+2. The table exists, and nothing writes `post_day` or `month_close` rows to it. `creator_earnings`
+   (`db/migrations/00014_spend_and_creator_cash.sql:209-265`) has those kinds and their checks,
+   and `points_app` may insert (`db/roles.sql:139`). Only the old-wallet import
+   (`cmd/import-wallets`, intent 0025) writes to it, and only `migration` rows
+   (`db/queries/ledger.sql:157`, `internal/ledger/migration.go:20-22`). No event, endpoint or
+   screen uses the table. The Sequences flow marks the input as "[planned, event not defined]"
    (`BuddyPoint_Sequences_draft_16.md:2177`).
-3. The backend doesn't produce qualified views. On tripbuddy-backend `origin/develop` (a9ff178d)
-   the Reel view call accepts only `for-you`, `profile`, `search`, `following`, `sound` and `other`
-   as sources, with no `discover` (`app/modules/reels/services/reels_service.py:789`). It counts a
-   view at most once per 5 minutes per viewer (`:62`, `_VIEW_DEDUP_TTL_SECONDS = 300`), not once
-   ever. It doesn't check that the viewer's phone is verified. Spec 0a asks for these fixes
-   (`BuddyPoint_Spec_draft_16.md:67`).
+3. The backend doesn't produce qualified views. On tripbuddy-backend `origin/develop` (a9ff178d):
+   - The Reel view call stores only `for-you`, `profile`, `search`, `following`, `sound` and
+     `other` as sources. Any other source is stored as `other`, so there is no `discover`
+     (`app/modules/reels/services/reels_service.py:789-792`, `app/modules/reels/api/feed.py:33`).
+   - It counts a view at most once per 5 minutes per viewer (`:62`,
+     `_VIEW_DEDUP_TTL_SECONDS = 300`), not "once per person per Reel ever" (Business:232).
+   - It doesn't check that the viewer's phone is verified.
+
+   Spec 0a asks for the `discover` source, a log row on every call and phone-verified viewers
+   only (`BuddyPoint_Spec_draft_16.md:67`).
 4. Some money rules have no home in the table. The budget cut can only be known after the month,
    and the held overage isn't money owed, while the table's sum is "the amount owed"
    (00014:209-211). No kind or table records a hold.
@@ -76,9 +82,15 @@ formula (its OPEN 4) as the first blockers of every creator cash feature.
   So the earning switch ships **off**, and a person turns it on after Legal answers.
 - Rates, floors and the cap are open (#5, `Decisions.md:54`). They are settings, never constants
   in code.
-- Depends on intent 0041 (`creator.eligibility_changed`, who may earn and since when). Intent
-  0043 (payout) reads what this writes. Intent 0044 (Founding guarantee) runs after this close.
-  Intent 0045 (disputes) owns the two-person change flow that releases a hold.
+- Build order (shared by the 0b intents): 0041 → 0042 → 0045 → 0043 → 0044 → 0046.
+  - This intent depends on intent 0041 (`creator.eligibility_changed`; who may earn, and since
+    when).
+  - It owns the one migration that adds every new `creator_earnings` kind and both creator switch
+    keys for all six intents.
+  - Intent 0043 (payout) reads what this writes.
+  - Intent 0044 (Founding guarantee) runs its own job after this close, inside this intent's
+    `internal/creatorcash` module.
+  - Intent 0045 (disputes) carries the two-person request that releases or cancels a hold.
 
 ## Out of scope
 - Who is eligible and the targets (intent 0041).
@@ -99,7 +111,9 @@ Each one has a proposed default (marked [proposal] in spec.md) and its owner.
    (`BuddyPoint_HowItWorks_draft_16.md:65`), applied once per month at close. With the spec
    values both metrics fall to the same 0.6 of their rate, so one factor serves both.
 3. Order of the cap and the budget (Finance). Default: the cap first, then the budget. The part
-   over the cap is not owed and never held. The guarantee (0044) comes after both.
+   over the cap is not owed and never held. The cost: at the floor, a capped creator gets
+   1,200,000 LAK (2,000,000 × 0.6). Under HowItWorks' order (cut, then cap) the same creator can
+   still get 2,000,000. The guarantee (0044) comes after both.
 4. How to split the held amount between creators (Finance). Default: in proportion to each
    creator's amount after the rate drop.
 5. Do views during a ban, or while the switch is off, ever pay (Product owner)? Default: no. The
@@ -120,6 +134,13 @@ Each one has a proposed default (marked [proposal] in spec.md) and its owner.
 12. A post deleted or made private later (Product owner). Default: days already counted stay. The
     backend stops sending counts after it.
 13. Kill-switch key (Tech lead). Default: `creator.earn`, a new key seeded off.
+14. Does `payout_ready` gate earning (Product owner; intent 0041 open question 3, still open)?
+    - (A) Earning gate, 0041's default: a post made before the creator's identity check passes
+      never earns.
+    - (B) Payout-only gate (Spec §5.1, `:247`): posts earn from the first day, and intent 0043
+      holds the money until the check passes.
+
+    0042's code is the same under both. Only 0041's definition of "eligible" changes.
 
 Acceptance: the product owner merges this PR (intent and spec, written ahead of the code). The
 rates and budget need Finance, and the money design needs the tech lead.
