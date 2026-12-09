@@ -1,6 +1,6 @@
 # Spec: Creator statement disputes and creator cash requests (from intent.md 2026-12-09)
 Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6), write-intent. Line numbers
-as in intent.md (`tripbuddy-point` `origin/main` 30587ae). Every value not in the spec is marked
+as in intent.md (`tripbuddy-point` `ae8e7fc`). Every value not in the spec is marked
 **[proposal]** with its reason.
 
 ## Build order
@@ -58,16 +58,23 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
      (SLA :266).
      - On-time dispute, A before the build day of M+1: the end of the 25th of M+1 (the monthly
        batch).
-     - On-time dispute, A on or after the build day of M+1: the later of the end of the 25th of
-       M+1 and 18:00 on the second working day after A (an extra batch, SLA :266 "within [2
-       working days]").
+     - On-time dispute, A on or after the build day of M+1, and the creator has a `paid` line in
+       a batch for M or their last line for M is `failed`: the later of the end of the 25th of M+1
+       and 18:00 on the second working day after A (an extra batch, SLA :266 "within [2 working
+       days]").
+     - On-time dispute, A on or after the build day of M+1, and the creator has no `paid` or
+       `failed` line for M (below the minimum, held, or no line at all, such as "you paid me
+       nothing"): the next monthly batch, as for a `late` dispute below. 0043 builds an extra
+       batch only for the creators of the case above.
      - `late` dispute: the end of the 25th of A's month if A is before that month's build day,
        otherwise the end of the 25th of the next month (the next regular batch).
      - `pay_by` is a target. 0043's rules still decide whether the creator gets a line (minimum,
-       holds, `payout_ready`); the [100,000 LAK] minimum is waived only for a creator who already
-       has a `payout` row in a batch for M (0043 req. 3.6(c)). Under the owner's decision of
-       2026-12-09 on 0041 open question 3 (payout-only gate), a correction is owed from its
-       approval whatever the identity check says; 0043 holds the cash until `payout_ready`.
+       holds, `payout_ready`). 0043 req. 3 (`extra`) admits to an extra batch for M only a creator
+       with a `paid` line in a batch for M (a late correction) or whose last line for M is
+       `failed`, and the [100,000 LAK] minimum does not apply to them. The identity check gates
+       payout, not earning (Business #22, decided by the owner 2026-12-09,
+       `BuddyPoint_RewardMechanism_draft_16.md:458`; Spec :247): a correction is owed from its
+       approval whatever the identity check says, and 0043 holds the cash until `payout_ready`.
 4. `POST /api/v1/admin/creator-disputes/{id}/answered` (`bp.adjust` **[proposal]**) records the
    first answer: `answered_by` = caller, `answered_at` = now. Calling it again returns the dispute
    unchanged. 409 `DISPUTE_CLOSED` when the dispute is not `open`.
@@ -125,21 +132,28 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     existing rule: 403 `SAME_APPROVER`, 403 `SELF_ADJUSTMENT` (intent 0029; it compares the
     approver with `user_id`, the creator), 409 `ALREADY_DECIDED`, 409 `ADJUSTMENT_EXPIRED` after
     [72 h] (intent 0022). `approve` branches on target: `wallet` posts the ledger entry as today
-    (`adjust.go:330-347`); `creator_cash` runs one transaction in this lock order (0b lock order,
-    `creators` row first):
-    1. read the request's `user_id`; `EnsureCreator` and `LockCreator` (`FOR UPDATE`) on 0041's
-       `creators` row;
+    (`adjust.go:330-347`); `creator_cash` runs one transaction in this lock order (0041 req. 6:
+    the `creators` row first):
+    1. read the request's `user_id`; `EnsureCreator` and `LockCreator` (`FOR UPDATE`) on the
+       `creators` row through `creator/pgrepo` (0041). `EnsureCreator` inserts only `(user_id,
+       updated_at)`. Only 0041's event handler, 0045's approval and 0046's return insert a
+       missing row; 0043's builder skips a creator with none;
     2. lock the request (`FOR UPDATE`) and run the existing checks (expired, decided, same
        person);
     3. lock the linked dispute, if any;
-    4. unless `cancel_hold`: insert the `creator_earnings` row through `creatorcash/pgrepo`'s
-       insert (0042): `kind` = `creator_kind`, `amount_lak` = `amount`, key as in req. 8,
+    4. unless `cancel_hold`: call the `creatorcash` service inside this transaction through
+       `creatorcash/pgrepo.WithTx` (the pattern of `ledger/pgrepo.WithTx` +
+       `ledger.Service.ApplyAdjustment`). `creatorcash/pgrepo` inserts the `creator_earnings` row
+       with its own query: `kind` = `creator_kind`, `amount_lak` = `amount`, key as in req. 8,
        `approval_id` = request id, `reason` = the request's reason, `created_by` = the approver.
        For `hold_release` the `creatorcash` writer applies 0044's netting (0044 req. 13, 0042
        req. 18, **[proposal]** of 0044): when month M of the hold has an approved Founding
        Creator guarantee line with top-up T, it writes H − min(H, T), and writes **no row** when
        that is 0. While M's guarantee line is pending it refuses: 409 `GUARANTEE_PENDING`, nothing
-       written, the request stays `pending`;
+       written, the request stays `pending`. The hold-release approval checks the guarantee line
+       under the `creators` lock taken in step 1, and `cmd/guarantee` (0044) takes the same lock
+       before it reads the releases, so either the release sees the line or the job sees the
+       release;
     5. store the request `approved`, with `creator_entry_id` (NULL for `cancel_hold` and for a
        `hold_release` netted to 0);
     6. store the linked dispute `corrected` (`resolved_by` = approver, `resolved_at` = now,
@@ -167,9 +181,10 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
 14. **No dispute holds a payment** **[proposal]**: open question 3's default; the spec does not say.
     The payout batch (0043) pays what the creator's `creator_earnings` rows add up to when it is
     built, so a correction approved before then is in it. A correction approved after the monthly
-    batch for M is paid in an extra batch for M, which 0043 allows on any day after M is closed
-    (the late-payment promise of `pay_by` depends on it). 0043's build screen shows the count of
-    `open` disputes for M, read-only, as a warning.
+    batch for M is paid in an extra batch for M when 0043 req. 3 (`extra`) admits the creator (a
+    `paid` line in a batch for M, or a last line for M that is `failed`), on any day after M is
+    closed; otherwise in the next monthly batch (req. 3 `pay_by`). 0043's build screen shows the
+    count of `open` disputes for M, read-only, as a warning.
 
 ### Dashboard
 15. **Creator disputes** page (`bp.read` to see; buttons by permission):
@@ -248,23 +263,45 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     `status`, `adjustment_request_id`, `resolved_by`, `resolved_at`, `resolution_reason`). It
     already has SELECT, INSERT on `creator_earnings` (`db/roles.sql:146`) and its grants on
     `adjustment_requests`; SELECT on `creator_budget_holds` (0042). The `creators` lock needs
-    INSERT (`EnsureCreator`) and UPDATE (`updated_at`) on `creators`, granted in 0041's migration
-    (0b resolution M3).
+    INSERT (`EnsureCreator`) and UPDATE (`updated_at`) on `creators`. Both are granted in 0041's
+    migration: the UPDATE by 0041's lock rule, the INSERT as 0041's **[proposal]** (0041 spec,
+    Grants).
   - `points_app`: SELECT on `v_creator_cash_unapproved` only (it never reads
     `adjustment_requests`, `db/roles.sql:28-29`).
 - **Queries**: `db/queries/adjust.sql`: `AdjustTotals` adds `AND target = 'wallet'`; the insert
   and decide queries take the new columns; the dispute queries go in the same file (sqlc package
   `adjustdb`); `make sqlc`.
-- **Code** (module first, AGENTS.md; 0b resolution M4):
+- **Code** (module first, AGENTS.md):
   - `internal/adjust` owns disputes and creator cash requests: pure rules (deadlines from
     `received_at` and M, the working-day clock, `late`, `pay_by`, state checks, the request
     checks of req. 9) with table tests; `handler/` for the dispute routes; `pgrepo/` for the
     table and the transaction.
-  - On approval of a `creator_cash` request, `adjust/pgrepo` locks the `creators` row through
-    0041's `LockCreator` and writes the money row through `internal/creatorcash/pgrepo` (0042), as
-    it uses `ledger/pgrepo.WithTx` for points today.
-  - `internal/arch_test.go`: add the edges `adjust → creatorcash` and `adjust → creator` (the
-    lock; 0041's module, which writes no money).
+  - Modules (service packages; `internal/arch_test.go` `TestForbiddenEdges`), the one table
+    shared by intents 0041-0046:
+
+    | Module | May import (new edges in bold) |
+    |---|---|
+    | `creator` (0041) | nothing |
+    | `creatorcash` (0042, 0044) | **creator**, **earn**, **audit** |
+    | `adjust` (0045) | ledger, audit, earn (existing), **creatorcash**, **creator** |
+    | `payout` (0043) | **creator**, **audit** |
+    | `ledger` (0046) | earn (existing), **creator** |
+
+    - Creator events reach their module through ports, not imports. The ledger's event handler
+      gets `creator.eligibility_changed` and `creator.views_qualified` through narrow port
+      interfaces wired in `cmd/api`, like `Switches` today. There is no `ledger → creatorcash`
+      edge.
+    - The writer rule. Each adapter inserts only the `creator_earnings` kinds its module owns,
+      with its own sqlc queries. `creatorcash/pgrepo`: `post_day`, `month_close`,
+      `guarantee_topup`, `hold_release`, `adjustment`, `fraud_deduction`. `payout/pgrepo`:
+      `payout`. `ledger/pgrepo`: `migration` (exists) and `to_points`. This is not a departure,
+      so no ARCHITECTURE.md entry is needed.
+    - The `creators` row lock lives in `creator/pgrepo` (`EnsureCreator`, `LockCreator`); other
+      adapters call it (adapter → adapter is allowed).
+  - On approval of a `creator_cash` request, `adjust/pgrepo` owns the transaction: it locks the
+    `creators` row through `creator/pgrepo` and runs the `creatorcash` service calls through
+    `creatorcash/pgrepo.WithTx` (req. 10), as it uses `ledger/pgrepo.WithTx` +
+    `ApplyAdjustment` for points today.
   - `internal/server/staff/router.go`: mount the dispute routes behind `Need` (no step-up on
     dispute routes; step-up stays on approve and reject).
   - `cmd/reconcile`: exits 1 when `v_creator_cash_unapproved` has a row **[proposal]** (exit 1 =
@@ -337,8 +374,8 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
 4. Permissions. Default: reuse `bp.adjust`, `bp.approve`, `bp.read`. Product owner.
 5. Dispute after the 20th. Default: recorded as late, paid in the next regular batch. Product
    owner.
-6. Correction after the monthly batch. Default: extra batch, `pay_by` as req. 3; the minimum is
-   waived only when the creator was already paid for M (0043). Finance.
+6. Correction after the monthly batch. Default: extra batch when 0043 req. 3 (`extra`) admits the
+   creator, otherwise the next monthly batch; `pay_by` as req. 3. Finance.
 7. Working day and holidays. Default: Monday to Friday, 08:00-18:00, no holidays. Finance, product
    owner.
 8. Size and sign of a correction. Default: either sign, ±[2,000,000] LAK. Finance.

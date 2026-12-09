@@ -1,19 +1,19 @@
 # Intent: Creators can dispute their monthly cash statement, and staff fix it with a second person
 Author: points service (Paper Plane), for step 0b "Creators: cash, not points" (owner decisions
-2026-12-09). Origin: idea (Spec §5.1, §6 Support; open item 10 of the 0b research). Record: none.
+2026-12-09). Origin: idea (Spec §5.1 :246, §6 Support :316; SLA :167). Record: none.
 Status: draft.
 
-Line numbers below are in `tripbuddy-point` at `origin/main` 30587ae (`docs/spec-source.md` names
+Line numbers below are in `tripbuddy-point` at `ae8e7fc` (`docs/spec-source.md` names
 the draft). Spec = `draft_16/BuddyPoint_Spec_draft_16.md`, SLA =
 `draft_16/BuddyPoint_SLA_SOP_draft_16.md`, Sequences = `draft_16/BuddyPoint_Sequences_draft_16.md`,
 Decisions = `draft_16/Decisions.md`.
 
 ## Problem
-From Phase 0b creators earn cash in LAK, never points (Decisions C1, decided 2026-11-27, Spec
-§5.1 :240). Each month has a statement: the month closes on its last day, the final amount is fixed
-on the 15th, the creator may dispute it **until the [20th]**, and payment is made **by the [25th]**
-(Spec :245-247, Appendix A :428). The spec promises the creator a service level and a way to fix a
-wrong amount, and this service has nothing for either:
+From Phase 0b creators earn cash in LAK, never points (Decisions C1, `Decisions.md:151`, decided
+2026-11-27; Spec §5.1 :240). Each month has a statement: the month closes on its last day, the
+final amount is fixed on the 15th, the creator may dispute it **until the [20th]**, and payment is
+made **by the [25th]** (Spec :245-247, Appendix A :428). The spec promises the creator a service
+level and a way to fix a wrong amount, and this service has nothing for either:
 
 1. **Service level.** First answer within [1 working day], resolved before the payment on the
    [25th] (SLA :167). If we miss the payment, the creator is paid within [2 working days] (SLA
@@ -36,7 +36,8 @@ wrong amount, and this service has nothing for either:
    after the 25th.
 
 Who is affected: every creator paid from Phase 0b (intent 0041's `CREATOR_LAUNCH_DAY`, planned
-2026-12-17), the staff who answer them, finance who pay, and the second approver.
+2026-12-17 **[proposal]** of 0041), the staff who answer them, finance who pay, and the second
+approver.
 
 ## Proposed outcome
 1. A creator with a question about a monthly statement contacts TripBuddy through the human contact
@@ -61,7 +62,8 @@ Who is affected: every creator paid from Phase 0b (intent 0041's `CREATOR_LAUNCH
    pays what the creator's rows add up to when finance builds it. A correction approved before the
    batch is built is in it. A correction for an on-time dispute approved after that month's batch
    was built is paid in an extra batch within [2 working days] of its approval (SLA :266)
-   **[proposal]**, which intent 0043 allows on any day after the month is closed.
+   **[proposal]** when intent 0043 admits the creator to an extra batch (a `paid` line for that
+   month, or a last line that is `failed`); any other creator is paid in the next monthly batch.
 6. A dispute that arrives after the 20th is still recorded, marked late, and decided the same way
    **[proposal]**. Its correction is paid in the next regular batch: the coming 25th if it is
    approved before that month's build day, otherwise the 25th after.
@@ -87,7 +89,8 @@ Who is affected: every creator paid from Phase 0b (intent 0041's `CREATOR_LAUNCH
   (00014:285-291); a correction is a new row; one transaction for the request decision, the row,
   the dispute and the audit; integer LAK; the deadlines use the Lao date (Asia/Vientiane).
 - Spec §6 :308: every manual change to `creator_earnings` needs a second, different approver,
-  whatever the size. Decisions #16 (threshold; "payout batches always") is still open.
+  whatever the size. Decisions #16 (`Decisions.md:65`; threshold, "payout batches always") is still
+  open.
 - A new table or column needs a new migration; 00014 and 00007 are never edited.
 - Money change: tech-lead review (AGENTS.md). Payment rules: finance.
 - Build order for the six 0b intents: 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each takes the next
@@ -127,9 +130,9 @@ Each has a proposed default; the code follows the default unless the owner decid
 5. **A dispute after the 20th.** Default: recorded, marked late, decided the same way, its
    correction paid in the next regular batch. Alternative: refused. Decides: product owner.
 6. **A correction approved after the monthly batch.** Default: on-time dispute, extra batch within
-   [2 working days] of approval; the [100,000 LAK] minimum is waived only when the creator already
-   has a payout in a batch for that month (intent 0043), otherwise the usual carry-over applies;
-   late dispute, next regular batch. Decides: finance.
+   [2 working days] of approval when intent 0043 req. 3 (`extra`) admits the creator (a `paid` line
+   for that month, or a last line that is `failed`; the [100,000 LAK] minimum does not apply to
+   them); any other creator, and a late dispute, the next monthly batch. Decides: finance.
 7. **Working day.** Default: Monday to Friday, 08:00-18:00 Lao time (SLA :153), no holiday calendar
    until finance gives one. Decides: finance, product owner.
 8. **Size and sign of a correction.** Default: either sign, at most ±[2,000,000 LAK] per request
