@@ -401,3 +401,126 @@ SELECT account_id, slices, moves_net, gaps FROM v_end_account_mismatch ORDER BY 
 SELECT entry_id, account_id, missing FROM end_slice_gaps
 WHERE created_at >= sqlc.arg(since)::timestamptz
 ORDER BY entry_id;
+
+-- Vouchers (intent 0034, Spec §2.1–§2.2, migrations 00014 and 00029).
+
+-- name: UpsertRewardSnapshot :execrows
+-- Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when stale.
+INSERT INTO reward_snapshots (reward_id, vendor_id, cost_points, face_value_lak, tripbuddy_share_lak,
+    funded_by, min_bill_lak, min_age, stock_limit, hidden_from, version, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(stock_limit), sqlc.narg(hidden_from), $9, $10)
+ON CONFLICT (reward_id) DO UPDATE
+SET vendor_id = EXCLUDED.vendor_id, cost_points = EXCLUDED.cost_points, face_value_lak = EXCLUDED.face_value_lak,
+    tripbuddy_share_lak = EXCLUDED.tripbuddy_share_lak, funded_by = EXCLUDED.funded_by,
+    min_bill_lak = EXCLUDED.min_bill_lak, min_age = EXCLUDED.min_age, stock_limit = EXCLUDED.stock_limit,
+    hidden_from = EXCLUDED.hidden_from, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at
+WHERE reward_snapshots.version < EXCLUDED.version;
+
+-- name: UpsertVendorStaff :execrows
+-- Version guard per (vendor, user), as UpsertRewardSnapshot.
+INSERT INTO vendor_staff (vendor_id, user_id, active, version, updated_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (vendor_id, user_id) DO UPDATE
+SET active = EXCLUDED.active, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at
+WHERE vendor_staff.version < EXCLUDED.version;
+
+-- name: LockRewardSnapshot :one
+-- Serialises issues of one reward, so the stock count cannot race.
+SELECT reward_id, vendor_id, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak,
+       min_age, stock_limit, hidden_from
+FROM reward_snapshots WHERE reward_id = $1
+FOR UPDATE;
+
+-- name: VendorStaffActive :one
+SELECT EXISTS (
+    SELECT 1 FROM vendor_staff WHERE vendor_id = $1 AND user_id = $2 AND active
+) AS active;
+
+-- name: CountLiveVouchersOfReward :one
+SELECT count(*)::int FROM vouchers WHERE reward_id = $1 AND status IN ('issued', 'redeemed');
+
+-- name: CountUserVendorVouchers :one
+-- Spec §4.1 per-vendor limit: open or redeemed vouchers issued at or after since.
+SELECT count(*)::int FROM vouchers
+WHERE user_id = $1 AND vendor_id = $2 AND status IN ('issued', 'redeemed') AND issued_at >= sqlc.arg(since)::timestamptz;
+
+-- name: NextVoucherID :one
+SELECT nextval('vouchers_id_seq')::bigint AS id;
+
+-- name: InsertVoucher :one
+INSERT INTO vouchers (id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak,
+    funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'issued')
+RETURNING *;
+
+-- name: VoucherIssueRequest :one
+SELECT r.request_sha256, v.*
+FROM voucher_issue_requests r
+JOIN vouchers v ON v.id = r.voucher_id
+WHERE r.user_id = $1 AND r.request_id = $2;
+
+-- name: InsertVoucherIssueRequest :exec
+INSERT INTO voucher_issue_requests (user_id, request_id, request_sha256, voucher_id, created_at)
+VALUES ($1, $2, $3, $4, $5);
+
+-- name: LockVoucher :one
+SELECT * FROM vouchers WHERE id = $1 FOR UPDATE;
+
+-- name: LockVoucherByCode :one
+SELECT * FROM vouchers WHERE code = $1 FOR UPDATE;
+
+-- name: GetVoucher :one
+SELECT * FROM vouchers WHERE id = $1;
+
+-- name: UserVouchers :many
+-- A user's vouchers newest first; before = 0 starts at the newest.
+SELECT * FROM vouchers
+WHERE user_id = $1 AND (sqlc.arg(before)::bigint = 0 OR id < sqlc.arg(before)::bigint)
+ORDER BY id DESC
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: CloseVoucher :one
+-- Cancel, expire or refuse an issued voucher (00014 trigger: only once, only closing columns).
+UPDATE vouchers
+SET status = $2, closed_at = $3, cancel_reason = sqlc.narg(cancel_reason), refund_entry_id = sqlc.narg(refund_entry_id)
+WHERE id = $1 AND status = 'issued'
+RETURNING *;
+
+-- name: RedeemVoucher :one
+UPDATE vouchers
+SET status = 'redeemed', closed_at = sqlc.arg(received_at), scan_id = $2, bill_amount_lak = $3,
+    scanned_at = sqlc.narg(scanned_at), received_at = sqlc.arg(received_at)
+WHERE id = $1 AND status = 'issued'
+RETURNING *;
+
+-- name: GetVoucherScan :one
+SELECT * FROM voucher_scans WHERE scan_id = $1;
+
+-- name: InsertVoucherScan :execrows
+-- A concurrent request with the same scan_id inserts nothing and reads the stored row instead.
+INSERT INTO voucher_scans (scan_id, request_sha256, code, voucher_id, vendor_id, staff_user_id, device_id,
+    bill_amount_lak, scanned_at, received_at, result)
+VALUES ($1, $2, $3, sqlc.narg(voucher_id), $4, $5, sqlc.narg(device_id), sqlc.narg(bill_amount_lak),
+    sqlc.narg(scanned_at), $6, $7)
+ON CONFLICT (scan_id) DO NOTHING;
+
+-- name: OpenWriteOff :one
+-- Spec §2.2 step 1: what the user's take-backs wrote off and voucher refunds have not yet recovered.
+SELECT (COALESCE((SELECT sum(amount) FROM fraud_write_offs f WHERE f.user_id = $1), 0)
+      - COALESCE((SELECT sum(amount) FROM write_off_recoveries r WHERE r.user_id = $1), 0))::int AS open;
+
+-- name: InsertWriteOffRecovery :exec
+INSERT INTO write_off_recoveries (user_id, source, amount, created_at) VALUES ($1, $2, $3, $4);
+
+-- name: WriteOffRecoveryBySource :one
+SELECT COALESCE(sum(amount), 0)::int AS amount FROM write_off_recoveries WHERE source = $1;
+
+-- name: OpenVouchersOfVendor :many
+SELECT id FROM vouchers WHERE vendor_id = $1 AND status = 'issued' ORDER BY id;
+
+-- name: ExpiredOpenVouchers :many
+-- Issued vouchers whose validity ended before now, oldest first, keyset by id.
+SELECT id FROM vouchers
+WHERE status = 'issued' AND expires_at <= sqlc.arg(now)::timestamptz AND id > sqlc.arg(after_id)::bigint
+ORDER BY id
+LIMIT sqlc.arg(row_limit)::int;

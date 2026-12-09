@@ -305,6 +305,57 @@ func (q *Queries) CloseUsersAfter(ctx context.Context, arg CloseUsersAfterParams
 	return items, nil
 }
 
+const closeVoucher = `-- name: CloseVoucher :one
+UPDATE vouchers
+SET status = $2, closed_at = $3, cancel_reason = $4, refund_entry_id = $5
+WHERE id = $1 AND status = 'issued'
+RETURNING id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at
+`
+
+type CloseVoucherParams struct {
+	ID            int64
+	Status        string
+	ClosedAt      pgtype.Timestamptz
+	CancelReason  pgtype.Text
+	RefundEntryID pgtype.Int8
+}
+
+// Cancel, expire or refuse an issued voucher (00014 trigger: only once, only closing columns).
+func (q *Queries) CloseVoucher(ctx context.Context, arg CloseVoucherParams) (Voucher, error) {
+	row := q.db.QueryRow(ctx, closeVoucher,
+		arg.ID,
+		arg.Status,
+		arg.ClosedAt,
+		arg.CancelReason,
+		arg.RefundEntryID,
+	)
+	var i Voucher
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
+}
+
 const completeInboundEvent = `-- name: CompleteInboundEvent :exec
 UPDATE inbound_events SET result = $2 WHERE event_id = $1
 `
@@ -317,6 +368,17 @@ type CompleteInboundEventParams struct {
 func (q *Queries) CompleteInboundEvent(ctx context.Context, arg CompleteInboundEventParams) error {
 	_, err := q.db.Exec(ctx, completeInboundEvent, arg.EventID, arg.Result)
 	return err
+}
+
+const countLiveVouchersOfReward = `-- name: CountLiveVouchersOfReward :one
+SELECT count(*)::int FROM vouchers WHERE reward_id = $1 AND status IN ('issued', 'redeemed')
+`
+
+func (q *Queries) CountLiveVouchersOfReward(ctx context.Context, rewardID string) (int32, error) {
+	row := q.db.QueryRow(ctx, countLiveVouchersOfReward, rewardID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const countQualifiedPostsOnDay = `-- name: CountQualifiedPostsOnDay :one
@@ -344,6 +406,25 @@ SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry'
 // The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
 func (q *Queries) CountUserExpiries(ctx context.Context, userID string) (int32, error) {
 	row := q.db.QueryRow(ctx, countUserExpiries, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countUserVendorVouchers = `-- name: CountUserVendorVouchers :one
+SELECT count(*)::int FROM vouchers
+WHERE user_id = $1 AND vendor_id = $2 AND status IN ('issued', 'redeemed') AND issued_at >= $3::timestamptz
+`
+
+type CountUserVendorVouchersParams struct {
+	UserID   string
+	VendorID string
+	Since    pgtype.Timestamptz
+}
+
+// Spec §4.1 per-vendor limit: open or redeemed vouchers issued at or after since.
+func (q *Queries) CountUserVendorVouchers(ctx context.Context, arg CountUserVendorVouchersParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserVendorVouchers, arg.UserID, arg.VendorID, arg.Since)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -644,6 +725,40 @@ func (q *Queries) EntryByRuleKey(ctx context.Context, ruleKey string) (EntryByRu
 	return i, err
 }
 
+const expiredOpenVouchers = `-- name: ExpiredOpenVouchers :many
+SELECT id FROM vouchers
+WHERE status = 'issued' AND expires_at <= $1::timestamptz AND id > $2::bigint
+ORDER BY id
+LIMIT $3::int
+`
+
+type ExpiredOpenVouchersParams struct {
+	Now      pgtype.Timestamptz
+	AfterID  int64
+	RowLimit int32
+}
+
+// Issued vouchers whose validity ended before now, oldest first, keyset by id.
+func (q *Queries) ExpiredOpenVouchers(ctx context.Context, arg ExpiredOpenVouchersParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, expiredOpenVouchers, arg.Now, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const expiryCandidates = `-- name: ExpiryCandidates :many
 SELECT user_id, balance, last_activity_at
 FROM wallets
@@ -796,6 +911,62 @@ func (q *Queries) GetInboundEvent(ctx context.Context, eventID string) (GetInbou
 	row := q.db.QueryRow(ctx, getInboundEvent, eventID)
 	var i GetInboundEventRow
 	err := row.Scan(&i.Result, &i.PayloadSha256)
+	return i, err
+}
+
+const getVoucher = `-- name: GetVoucher :one
+SELECT id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at FROM vouchers WHERE id = $1
+`
+
+func (q *Queries) GetVoucher(ctx context.Context, id int64) (Voucher, error) {
+	row := q.db.QueryRow(ctx, getVoucher, id)
+	var i Voucher
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
+}
+
+const getVoucherScan = `-- name: GetVoucherScan :one
+SELECT scan_id, request_sha256, code, voucher_id, vendor_id, staff_user_id, device_id, bill_amount_lak, scanned_at, received_at, result FROM voucher_scans WHERE scan_id = $1
+`
+
+func (q *Queries) GetVoucherScan(ctx context.Context, scanID pgtype.UUID) (VoucherScan, error) {
+	row := q.db.QueryRow(ctx, getVoucherScan, scanID)
+	var i VoucherScan
+	err := row.Scan(
+		&i.ScanID,
+		&i.RequestSha256,
+		&i.Code,
+		&i.VoucherID,
+		&i.VendorID,
+		&i.StaffUserID,
+		&i.DeviceID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+		&i.Result,
+	)
 	return i, err
 }
 
@@ -1103,6 +1274,139 @@ func (q *Queries) InsertPostDecision(ctx context.Context, arg InsertPostDecision
 	return err
 }
 
+const insertVoucher = `-- name: InsertVoucher :one
+INSERT INTO vouchers (id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak,
+    funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'issued')
+RETURNING id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at
+`
+
+type InsertVoucherParams struct {
+	ID                int64
+	UserID            string
+	RewardID          string
+	VendorID          string
+	Code              string
+	CostPoints        int32
+	FaceValueLak      int64
+	TripbuddyShareLak int64
+	FundedBy          string
+	MinBillLak        int64
+	SpendEntryID      pgtype.Int8
+	IssuedAt          pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+}
+
+func (q *Queries) InsertVoucher(ctx context.Context, arg InsertVoucherParams) (Voucher, error) {
+	row := q.db.QueryRow(ctx, insertVoucher,
+		arg.ID,
+		arg.UserID,
+		arg.RewardID,
+		arg.VendorID,
+		arg.Code,
+		arg.CostPoints,
+		arg.FaceValueLak,
+		arg.TripbuddyShareLak,
+		arg.FundedBy,
+		arg.MinBillLak,
+		arg.SpendEntryID,
+		arg.IssuedAt,
+		arg.ExpiresAt,
+	)
+	var i Voucher
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
+}
+
+const insertVoucherIssueRequest = `-- name: InsertVoucherIssueRequest :exec
+INSERT INTO voucher_issue_requests (user_id, request_id, request_sha256, voucher_id, created_at)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertVoucherIssueRequestParams struct {
+	UserID        string
+	RequestID     pgtype.UUID
+	RequestSha256 []byte
+	VoucherID     int64
+	CreatedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) InsertVoucherIssueRequest(ctx context.Context, arg InsertVoucherIssueRequestParams) error {
+	_, err := q.db.Exec(ctx, insertVoucherIssueRequest,
+		arg.UserID,
+		arg.RequestID,
+		arg.RequestSha256,
+		arg.VoucherID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertVoucherScan = `-- name: InsertVoucherScan :execrows
+INSERT INTO voucher_scans (scan_id, request_sha256, code, voucher_id, vendor_id, staff_user_id, device_id,
+    bill_amount_lak, scanned_at, received_at, result)
+VALUES ($1, $2, $3, $8, $4, $5, $9, $10,
+    $11, $6, $7)
+ON CONFLICT (scan_id) DO NOTHING
+`
+
+type InsertVoucherScanParams struct {
+	ScanID        pgtype.UUID
+	RequestSha256 []byte
+	Code          string
+	VendorID      string
+	StaffUserID   string
+	ReceivedAt    pgtype.Timestamptz
+	Result        string
+	VoucherID     pgtype.Int8
+	DeviceID      pgtype.Text
+	BillAmountLak pgtype.Int8
+	ScannedAt     pgtype.Timestamptz
+}
+
+// A concurrent request with the same scan_id inserts nothing and reads the stored row instead.
+func (q *Queries) InsertVoucherScan(ctx context.Context, arg InsertVoucherScanParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertVoucherScan,
+		arg.ScanID,
+		arg.RequestSha256,
+		arg.Code,
+		arg.VendorID,
+		arg.StaffUserID,
+		arg.ReceivedAt,
+		arg.Result,
+		arg.VoucherID,
+		arg.DeviceID,
+		arg.BillAmountLak,
+		arg.ScannedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertWalletMigration = `-- name: InsertWalletMigration :execrows
 INSERT INTO wallet_migrations (user_id, old_balance, creator_points, creator_lak, new_points, shortfall,
     creator_lak_carried, entry_id, creator_earning_id, migrated_at)
@@ -1159,6 +1463,27 @@ func (q *Queries) InsertWriteOff(ctx context.Context, arg InsertWriteOffParams) 
 		arg.Source,
 		arg.Amount,
 		arg.Reason,
+	)
+	return err
+}
+
+const insertWriteOffRecovery = `-- name: InsertWriteOffRecovery :exec
+INSERT INTO write_off_recoveries (user_id, source, amount, created_at) VALUES ($1, $2, $3, $4)
+`
+
+type InsertWriteOffRecoveryParams struct {
+	UserID    string
+	Source    string
+	Amount    int32
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertWriteOffRecovery(ctx context.Context, arg InsertWriteOffRecoveryParams) error {
+	_, err := q.db.Exec(ctx, insertWriteOffRecovery,
+		arg.UserID,
+		arg.Source,
+		arg.Amount,
+		arg.CreatedAt,
 	)
 	return err
 }
@@ -1247,6 +1572,45 @@ func (q *Queries) LockPeriodCloses(ctx context.Context) error {
 	return err
 }
 
+const lockRewardSnapshot = `-- name: LockRewardSnapshot :one
+SELECT reward_id, vendor_id, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak,
+       min_age, stock_limit, hidden_from
+FROM reward_snapshots WHERE reward_id = $1
+FOR UPDATE
+`
+
+type LockRewardSnapshotRow struct {
+	RewardID          string
+	VendorID          string
+	CostPoints        int32
+	FaceValueLak      int64
+	TripbuddyShareLak int64
+	FundedBy          string
+	MinBillLak        int64
+	MinAge            int16
+	StockLimit        pgtype.Int4
+	HiddenFrom        pgtype.Timestamptz
+}
+
+// Serialises issues of one reward, so the stock count cannot race.
+func (q *Queries) LockRewardSnapshot(ctx context.Context, rewardID string) (LockRewardSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, lockRewardSnapshot, rewardID)
+	var i LockRewardSnapshotRow
+	err := row.Scan(
+		&i.RewardID,
+		&i.VendorID,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.MinAge,
+		&i.StockLimit,
+		&i.HiddenFrom,
+	)
+	return i, err
+}
+
 const lockSponsorSlices = `-- name: LockSponsorSlices :many
 SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice FOR NO KEY UPDATE
 `
@@ -1276,6 +1640,72 @@ func (q *Queries) LockSponsorSlices(ctx context.Context, accountID string) ([]Lo
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockVoucher = `-- name: LockVoucher :one
+SELECT id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at FROM vouchers WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockVoucher(ctx context.Context, id int64) (Voucher, error) {
+	row := q.db.QueryRow(ctx, lockVoucher, id)
+	var i Voucher
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
+}
+
+const lockVoucherByCode = `-- name: LockVoucherByCode :one
+SELECT id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at FROM vouchers WHERE code = $1 FOR UPDATE
+`
+
+func (q *Queries) LockVoucherByCode(ctx context.Context, code string) (Voucher, error) {
+	row := q.db.QueryRow(ctx, lockVoucherByCode, code)
+	var i Voucher
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
 }
 
 const lockWallet = `-- name: LockWallet :one
@@ -1346,6 +1776,54 @@ func (q *Queries) MoveMismatches(ctx context.Context) ([]MoveMismatchesRow, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const nextVoucherID = `-- name: NextVoucherID :one
+SELECT nextval('vouchers_id_seq')::bigint AS id
+`
+
+func (q *Queries) NextVoucherID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, nextVoucherID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const openVouchersOfVendor = `-- name: OpenVouchersOfVendor :many
+SELECT id FROM vouchers WHERE vendor_id = $1 AND status = 'issued' ORDER BY id
+`
+
+func (q *Queries) OpenVouchersOfVendor(ctx context.Context, vendorID string) ([]int64, error) {
+	rows, err := q.db.Query(ctx, openVouchersOfVendor, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openWriteOff = `-- name: OpenWriteOff :one
+SELECT (COALESCE((SELECT sum(amount) FROM fraud_write_offs f WHERE f.user_id = $1), 0)
+      - COALESCE((SELECT sum(amount) FROM write_off_recoveries r WHERE r.user_id = $1), 0))::int AS open
+`
+
+// Spec §2.2 step 1: what the user's take-backs wrote off and voucher refunds have not yet recovered.
+func (q *Queries) OpenWriteOff(ctx context.Context, userID string) (int32, error) {
+	row := q.db.QueryRow(ctx, openWriteOff, userID)
+	var open int32
+	err := row.Scan(&open)
+	return open, err
 }
 
 const periodCloses = `-- name: PeriodCloses :many
@@ -1422,6 +1900,57 @@ func (q *Queries) PruneInboundPayloads(ctx context.Context, arg PruneInboundPayl
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const redeemVoucher = `-- name: RedeemVoucher :one
+UPDATE vouchers
+SET status = 'redeemed', closed_at = $4, scan_id = $2, bill_amount_lak = $3,
+    scanned_at = $5, received_at = $4
+WHERE id = $1 AND status = 'issued'
+RETURNING id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at
+`
+
+type RedeemVoucherParams struct {
+	ID            int64
+	ScanID        pgtype.UUID
+	BillAmountLak pgtype.Int8
+	ReceivedAt    pgtype.Timestamptz
+	ScannedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) RedeemVoucher(ctx context.Context, arg RedeemVoucherParams) (Voucher, error) {
+	row := q.db.QueryRow(ctx, redeemVoucher,
+		arg.ID,
+		arg.ScanID,
+		arg.BillAmountLak,
+		arg.ReceivedAt,
+		arg.ScannedAt,
+	)
+	var i Voucher
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
 }
 
 const shadowSwitchOn = `-- name: ShadowSwitchOn :one
@@ -1506,6 +2035,57 @@ func (q *Queries) UpsertEarnEligibility(ctx context.Context, arg UpsertEarnEligi
 	return result.RowsAffected(), nil
 }
 
+const upsertRewardSnapshot = `-- name: UpsertRewardSnapshot :execrows
+
+INSERT INTO reward_snapshots (reward_id, vendor_id, cost_points, face_value_lak, tripbuddy_share_lak,
+    funded_by, min_bill_lak, min_age, stock_limit, hidden_from, version, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $11, $12, $9, $10)
+ON CONFLICT (reward_id) DO UPDATE
+SET vendor_id = EXCLUDED.vendor_id, cost_points = EXCLUDED.cost_points, face_value_lak = EXCLUDED.face_value_lak,
+    tripbuddy_share_lak = EXCLUDED.tripbuddy_share_lak, funded_by = EXCLUDED.funded_by,
+    min_bill_lak = EXCLUDED.min_bill_lak, min_age = EXCLUDED.min_age, stock_limit = EXCLUDED.stock_limit,
+    hidden_from = EXCLUDED.hidden_from, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at
+WHERE reward_snapshots.version < EXCLUDED.version
+`
+
+type UpsertRewardSnapshotParams struct {
+	RewardID          string
+	VendorID          string
+	CostPoints        int32
+	FaceValueLak      int64
+	TripbuddyShareLak int64
+	FundedBy          string
+	MinBillLak        int64
+	MinAge            int16
+	Version           int64
+	UpdatedAt         pgtype.Timestamptz
+	StockLimit        pgtype.Int4
+	HiddenFrom        pgtype.Timestamptz
+}
+
+// Vouchers (intent 0034, Spec §2.1–§2.2, migrations 00014 and 00029).
+// Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when stale.
+func (q *Queries) UpsertRewardSnapshot(ctx context.Context, arg UpsertRewardSnapshotParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertRewardSnapshot,
+		arg.RewardID,
+		arg.VendorID,
+		arg.CostPoints,
+		arg.FaceValueLak,
+		arg.TripbuddyShareLak,
+		arg.FundedBy,
+		arg.MinBillLak,
+		arg.MinAge,
+		arg.Version,
+		arg.UpdatedAt,
+		arg.StockLimit,
+		arg.HiddenFrom,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const upsertUserStatus = `-- name: UpsertUserStatus :execrows
 INSERT INTO user_status (user_id, banned, version, event_id, updated_at)
 VALUES ($1, $2, $3, $4, now())
@@ -1529,6 +2109,37 @@ func (q *Queries) UpsertUserStatus(ctx context.Context, arg UpsertUserStatusPara
 		arg.Banned,
 		arg.Version,
 		arg.EventID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertVendorStaff = `-- name: UpsertVendorStaff :execrows
+INSERT INTO vendor_staff (vendor_id, user_id, active, version, updated_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (vendor_id, user_id) DO UPDATE
+SET active = EXCLUDED.active, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at
+WHERE vendor_staff.version < EXCLUDED.version
+`
+
+type UpsertVendorStaffParams struct {
+	VendorID  string
+	UserID    string
+	Active    bool
+	Version   int64
+	UpdatedAt pgtype.Timestamptz
+}
+
+// Version guard per (vendor, user), as UpsertRewardSnapshot.
+func (q *Queries) UpsertVendorStaff(ctx context.Context, arg UpsertVendorStaffParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertVendorStaff,
+		arg.VendorID,
+		arg.UserID,
+		arg.Active,
+		arg.Version,
+		arg.UpdatedAt,
 	)
 	if err != nil {
 		return 0, err
@@ -1621,6 +2232,147 @@ func (q *Queries) UserEntries(ctx context.Context, arg UserEntriesParams) ([]Use
 		return nil, err
 	}
 	return items, nil
+}
+
+const userVouchers = `-- name: UserVouchers :many
+SELECT id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at FROM vouchers
+WHERE user_id = $1 AND ($2::bigint = 0 OR id < $2::bigint)
+ORDER BY id DESC
+LIMIT $3::int
+`
+
+type UserVouchersParams struct {
+	UserID   string
+	Before   int64
+	RowLimit int32
+}
+
+// A user's vouchers newest first; before = 0 starts at the newest.
+func (q *Queries) UserVouchers(ctx context.Context, arg UserVouchersParams) ([]Voucher, error) {
+	rows, err := q.db.Query(ctx, userVouchers, arg.UserID, arg.Before, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Voucher
+	for rows.Next() {
+		var i Voucher
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.RewardID,
+			&i.VendorID,
+			&i.Code,
+			&i.CostPoints,
+			&i.FaceValueLak,
+			&i.TripbuddyShareLak,
+			&i.FundedBy,
+			&i.MinBillLak,
+			&i.SpendEntryID,
+			&i.IssuedAt,
+			&i.ExpiresAt,
+			&i.Status,
+			&i.ClosedAt,
+			&i.CancelReason,
+			&i.RefundEntryID,
+			&i.ScanID,
+			&i.BillAmountLak,
+			&i.ScannedAt,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const vendorStaffActive = `-- name: VendorStaffActive :one
+SELECT EXISTS (
+    SELECT 1 FROM vendor_staff WHERE vendor_id = $1 AND user_id = $2 AND active
+) AS active
+`
+
+type VendorStaffActiveParams struct {
+	VendorID string
+	UserID   string
+}
+
+func (q *Queries) VendorStaffActive(ctx context.Context, arg VendorStaffActiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, vendorStaffActive, arg.VendorID, arg.UserID)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
+}
+
+const voucherIssueRequest = `-- name: VoucherIssueRequest :one
+SELECT r.request_sha256, v.id, v.user_id, v.reward_id, v.vendor_id, v.code, v.cost_points, v.face_value_lak, v.tripbuddy_share_lak, v.funded_by, v.min_bill_lak, v.spend_entry_id, v.issued_at, v.expires_at, v.status, v.closed_at, v.cancel_reason, v.refund_entry_id, v.scan_id, v.bill_amount_lak, v.scanned_at, v.received_at
+FROM voucher_issue_requests r
+JOIN vouchers v ON v.id = r.voucher_id
+WHERE r.user_id = $1 AND r.request_id = $2
+`
+
+type VoucherIssueRequestParams struct {
+	UserID    string
+	RequestID pgtype.UUID
+}
+
+type VoucherIssueRequestRow struct {
+	RequestSha256     []byte
+	ID                int64
+	UserID            string
+	RewardID          string
+	VendorID          string
+	Code              string
+	CostPoints        int32
+	FaceValueLak      int64
+	TripbuddyShareLak int64
+	FundedBy          string
+	MinBillLak        int64
+	SpendEntryID      pgtype.Int8
+	IssuedAt          pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+	Status            string
+	ClosedAt          pgtype.Timestamptz
+	CancelReason      pgtype.Text
+	RefundEntryID     pgtype.Int8
+	ScanID            pgtype.UUID
+	BillAmountLak     pgtype.Int8
+	ScannedAt         pgtype.Timestamptz
+	ReceivedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) VoucherIssueRequest(ctx context.Context, arg VoucherIssueRequestParams) (VoucherIssueRequestRow, error) {
+	row := q.db.QueryRow(ctx, voucherIssueRequest, arg.UserID, arg.RequestID)
+	var i VoucherIssueRequestRow
+	err := row.Scan(
+		&i.RequestSha256,
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
 }
 
 const walletMigrationStates = `-- name: WalletMigrationStates :many
@@ -1773,4 +2525,15 @@ func (q *Queries) WriteOffBySource(ctx context.Context, arg WriteOffBySourcePara
 	var i WriteOffBySourceRow
 	err := row.Scan(&i.Amount, &i.N)
 	return i, err
+}
+
+const writeOffRecoveryBySource = `-- name: WriteOffRecoveryBySource :one
+SELECT COALESCE(sum(amount), 0)::int AS amount FROM write_off_recoveries WHERE source = $1
+`
+
+func (q *Queries) WriteOffRecoveryBySource(ctx context.Context, source string) (int32, error) {
+	row := q.db.QueryRow(ctx, writeOffRecoveryBySource, source)
+	var amount int32
+	err := row.Scan(&amount)
+	return amount, err
 }
