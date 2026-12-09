@@ -56,7 +56,9 @@ and 0042's `creator_budget_holds` (a foreign key below).
      :247) and the late-payment remedy (SLA :266). Req. 10 computes it once, when the correction
      is approved at instant A, from 0043's batches and lines as they stand at A, and stores it on
      the dispute; it never changes afterwards. "Live monthly batch for M" means a `monthly` batch
-     for M that is not rejected, withdrawn or expired (0043 req. 3). Two cases:
+     for M that is not rejected, withdrawn or expired (0043 req. 3). 0043 expires batches lazily
+     (0043 req. 9), so a batch still stored `pending` [72 h] or more after its `requested_at`
+     (0043's `PAYOUT_BATCH_EXPIRY`) counts as expired here, whatever its stored status. Two cases:
      1. **Extra batch.** An on-time dispute, M already has a live monthly batch at A, and the
         creator has a `paid` line in a batch for M or their last line for M is `failed`: the
         later of the end of the 25th of M+1 and 18:00 on the second working day after A's Lao
