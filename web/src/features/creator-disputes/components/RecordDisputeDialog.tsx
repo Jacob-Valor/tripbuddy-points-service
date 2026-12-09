@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -11,14 +10,13 @@ import { CHANNELS, lastClosedMonth, parseLak, receivedAt } from "../disputes";
 import { useDisputesI18n as useI18n } from "../i18n";
 
 // Req. 2 and 15: staff record what the creator sent; the month starts at the last closed month.
-export function RecordDisputeDialog() {
+export function RecordDisputeDialog({ userId = "", onRecorded }: { userId?: string; onRecorded: (id: string) => void }) {
   const { t } = useI18n();
-  const navigate = useNavigate();
   const create = useOpenDispute();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const empty = () => ({
-    user_id: "",
+    user_id: userId,
     period_month: lastClosedMonth(new Date()),
     channel: "whatsapp" as DisputeChannel,
     received: "",
@@ -58,7 +56,7 @@ export function RecordDisputeDialog() {
       toast.success(t("disp.recorded"));
       setF(empty());
       setOpen(false);
-      navigate({ to: "/creator-disputes/$disputeId", params: { disputeId: d.id } });
+      onRecorded(d.id);
     } catch (err) {
       setError(errorText(err, t));
     }

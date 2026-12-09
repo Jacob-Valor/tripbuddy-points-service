@@ -3,7 +3,7 @@
   "disp.record": "Record dispute",
   "disp.recordHelp": "What the creator sent by chat. Never paste bank or ID numbers.",
   "disp.creator": "Creator",
-  "disp.month": "Month",
+  "disp.month": "Disputed month",
   "disp.channel": "Channel",
   "disp.channel.whatsapp": "WhatsApp",
   "disp.channel.messenger": "Messenger",

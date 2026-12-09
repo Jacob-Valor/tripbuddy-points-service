@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./fixtures/login";
 
-// Intent 0042: the creator cash page (real cmd/admin, as points_admin), a closed month and one
-// creator's month on the creator page.
+// Intent 0042: the creator cash section of the creators page (real cmd/admin, as points_admin), a
+// closed month and one creator's month on the creator page.
 const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
 const close = {
   month: "2026-10",
@@ -45,7 +45,7 @@ const hold = {
 };
 
 for (const lang of ["en", "lo"] as const) {
-  test(`creator cash page renders from the staff API without console errors (${lang})`, async ({ page }) => {
+  test(`creator cash section renders from the staff API without console errors (${lang})`, async ({ page }) => {
     const errors: string[] = [];
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
@@ -59,16 +59,27 @@ for (const lang of ["en", "lo"] as const) {
     );
     await page
       .locator("#sidebar")
-      .getByRole("link", { name: lang === "en" ? "Creator cash" : "ເງິນຄຣີເອເຕີ" })
+      .getByRole("link", { name: lang === "en" ? "Creators" : "ຄຣີເອເຕີ" })
       .click();
     await Promise.all([closes, holds]);
-    await expect(page.getByRole("heading", { level: 1, name: lang === "en" ? /^Creator cash$/ : /^ເງິນຄຣີເອເຕີ$/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: lang === "en" ? /^Creator cash$/ : /^ເງິນຄຣີເອເຕີ$/ })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
 
+test("a reader without bp.report sees no creator cash closes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lang", "en"));
+  await page.route(/\/api\/v1\/admin\/creators\?/, (r) => r.fulfill(ok([])));
+  await signIn(page, "e2e-creator-cash-reader", ["bp.read"]);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.goto("/creators");
+  await expect(page.getByRole("heading", { level: 1, name: "Creators" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Creator cash" })).toHaveCount(0);
+});
+
 test("closed month, its lines, the holds and a creator's days", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("lang", "en"));
+  await page.route(/\/api\/v1\/admin\/creators\?/, (r) => r.fulfill(ok([])));
   await page.route(/\/api\/v1\/admin\/creator-cash\/closes$/, (r) => r.fulfill(ok([close])));
   await page.route(/\/api\/v1\/admin\/creator-cash\/closes\/2026-10$/, (r) => r.fulfill(ok({ ...close, lines: [line] })));
   await page.route(/\/api\/v1\/admin\/creator-cash\/holds\?/, (r) => r.fulfill(ok([hold])));
@@ -119,20 +130,19 @@ test("closed month, its lines, the holds and a creator's days", async ({ page })
   });
   await signIn(page, "e2e-creator-cash", ["bp.read", "bp.report"]);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await page.goto("/creator-cash");
+  await page.goto("/creators");
   const closes = page.getByRole("table", { name: "Closed months" });
   await expect(closes.getByText("60%")).toBeVisible();
   await expect(page.getByRole("table", { name: "Open holds" }).getByText("430,770 LAK")).toBeVisible();
 
-  await closes.getByRole("link", { name: "2026-10" }).click();
-  await page.waitForURL("**/creator-cash/2026-10");
+  await closes.getByRole("button", { name: "2026-10" }).click();
   await expect(page.getByText("60% (3/5)")).toBeVisible();
   const lines = page.getByRole("table", { name: "Creators" });
   await expect(lines.getByText("−1,730,770 LAK").or(lines.getByText("-1,730,770 LAK"))).toBeVisible();
 
   await lines.getByRole("link", { name: "u_e2e_cash" }).click();
   await page.waitForURL("**/creators/u_e2e_cash");
-  await page.getByLabel("Month").fill("2026-10");
+  await page.getByLabel("Month", { exact: true }).fill("2026-10");
   const days = page.getByRole("table", { name: "Days" });
   await expect(days.getByText("Counted")).toBeVisible();
   await expect(page.getByText("769,230 LAK")).toBeVisible();

@@ -3,8 +3,6 @@
   "nav.overview": "Overview",
   "nav.adjustments": "Adjustments",
   "nav.creators": "Creators",
-  "nav.creatorCash": "Creator cash",
-  "nav.creatorDisputes": "Creator disputes",
   "nav.wallets": "Wallets",
   "nav.killSwitches": "Kill switches",
   "nav.alerts": "Alerts",
@@ -280,9 +278,5 @@
   "nav.accounts": "Accounts",
   "nav.campaigns": "Campaigns",
   "nav.statements": "Sponsor statements",
-  "nav.group.funds": "Funds",
-  "adj.creatorCash": "Creator cash (LAK)",
-  "adj.dispute": "Dispute",
-  "adj.hold": "Hold",
-  "adj.creatorEntry": "Creator cash row"
+  "nav.group.funds": "Funds"
 }

@@ -23,11 +23,11 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0042 (PR #79).
 - `internal/arch_test.go`: the `adjust → creator` and `adjust → creatorcash` edges allowed.
 - Contract: `contracts/http/admin.openapi.json` (paths, `CreatorDispute`, `CreatorDisputeDetail`,
   `CreatorStatement`, `AuditLine`, enums, request fields, error codes); `make openapi`.
-- Dashboard: `features/creator-disputes` (api, helpers and tests, en + lo texts, list, record
-  form, actions), routes `/creator-disputes` and `/creator-disputes/$disputeId` (lazy), nav entry
-  "Creator disputes" (Points group, G then D, `bp.read`); adjustments show creator cash in LAK with
-  its kind and dispute or hold link; holds get Release / Cancel (`HoldActions`);
-  `e2e/creator-disputes.spec.ts`.
+- Dashboard: `features/creator-disputes` (api, helpers and tests, en + lo texts, `CreatorDisputes`
+  section with list, filters, record form, detail and actions) on the lazy creators list page (all
+  disputes) and creator page (that creator's); adjustments show creator cash in LAK with its kind
+  and a link to the creator page; the holds table of `CreatorCashCloses` gets Release / Cancel
+  (`HoldActions`); `e2e/creator-disputes.spec.ts`.
 - `docs/must-test.md` (section "Creator disputes and creator cash requests").
 
 ## What the code does where the spec left room
@@ -49,6 +49,12 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0042 (PR #79).
   reports pending = false. Netting with an approved `guarantee_topup` row is live.
 - **A creator cash key collision** returns 500 with "money bug" in the error (logged by the
   handler's 5xx path); no separate log line.
+
+- **No disputes page, nav entry or eager text** (spec req. 15 asks for a "Creator disputes" page):
+  the first-screen budget (150 KB) had ~47 bytes of room after #79's fix, so disputes are a section
+  of the lazy creators pages and a row opens its detail below the list. The adjustments screens
+  (first screen) label creator cash with the contract's words (`creator_cash · <kind>`, amount in
+  LAK) instead of new translated text, and link to the creator page instead of a dispute page.
 
 ## Risks
 - Negative corrections can leave a creator owing (finance, spec "Areas of concern").

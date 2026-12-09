@@ -45,7 +45,7 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
     <span>
       <code>{a.user_id}</code>:{" "}
       {a.target === "creator_cash" ? (
-        `${formatLAK(a.amount)} (${t("adj.creatorCash")}, ${a.creator_kind})`
+        `${formatLAK(a.amount)} (creator_cash · ${a.creator_kind})`
       ) : (
         <>
           <Points value={a.amount} /> {t("common.points")}

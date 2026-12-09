@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./fixtures/login";
 
-// Intent 0045: the creator disputes page (real cmd/admin, as points_admin), then one dispute and a
-// hold release with the staff API mocked.
+// Intent 0045: the disputes section of the creators page (real cmd/admin, as points_admin), then one
+// dispute and a hold release with the staff API mocked.
 const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
 const dispute = {
   id: "0b7d1c4e-0000-4000-8000-000000000045",
@@ -31,10 +31,12 @@ for (const lang of ["en", "lo"] as const) {
     await signIn(page, `e2e-disputes-${lang}`, ["bp.read", "bp.adjust"]);
     await expect(page.locator("#sidebar")).toBeVisible();
     const list = page.waitForResponse((r) => r.url().includes("/api/v1/admin/creator-disputes?") && r.status() === 200);
-    const name = lang === "en" ? "Creator disputes" : "ຄຳຮ້ອງຂອງຄຣີເອເຕີ";
-    await page.locator("#sidebar").getByRole("link", { name }).click();
+    await page
+      .locator("#sidebar")
+      .getByRole("link", { name: lang === "en" ? "Creators" : "ຄຣີເອເຕີ" })
+      .click();
     await list;
-    await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^${name}$`) })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: lang === "en" ? "Disputes" : "ຄຳຮ້ອງ" })).toBeVisible();
     await expect(page.getByRole("button", { name: lang === "en" ? "Record dispute" : "ບັນທຶກຄຳຮ້ອງ" })).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -70,10 +72,26 @@ test("a dispute's statement, a proposed correction and a hold release", async ({
   });
   await signIn(page, "e2e-disputes", ["bp.read", "bp.adjust", "bp.report"]);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await page.goto("/creator-disputes");
+  await page.route(/\/api\/v1\/admin\/creators\?/, (r) => r.fulfill(ok([])));
+  await page.route(/\/api\/v1\/admin\/creator-cash\/closes$/, (r) => r.fulfill(ok([])));
+  await page.route(/\/api\/v1\/admin\/creator-cash\/holds\?/, (r) =>
+    r.fulfill(
+      ok([
+        {
+          id: 7,
+          month: "2026-10",
+          user_id: "u_e2e_disp",
+          amount_lak: 430_770,
+          state: "open",
+          created_at: "2026-11-14T19:00:01Z",
+        },
+      ]),
+    ),
+  );
+  await page.goto("/creators");
   const table = page.getByRole("table", { name: "Disputes" });
   await expect(table.getByText("Overdue")).toBeVisible();
-  await table.getByRole("link", { name: "u_e2e_disp" }).click();
+  await table.getByRole("button", { name: "u_e2e_disp" }).click();
   await expect(page.getByText("769,230 LAK").first()).toBeVisible();
   await page.getByRole("button", { name: "Propose correction" }).click();
   await page.getByLabel("Correction in LAK (negative lowers what is owed)").fill("120,000");
@@ -88,11 +106,6 @@ test("a dispute's statement, a proposed correction and a hold release", async ({
     user_id: "u_e2e_disp",
   });
 
-  await page.route(/\/api\/v1\/admin\/creator-cash\/closes$/, (r) => r.fulfill(ok([])));
-  await page.route(/\/api\/v1\/admin\/creator-cash\/holds\?/, (r) =>
-    r.fulfill(ok([{ id: 7, month: "2026-10", user_id: "u_e2e_disp", amount_lak: 430_770, state: "open", created_at: "2026-11-14T19:00:01Z" }])),
-  );
-  await page.goto("/creator-cash");
   await page.getByRole("table", { name: "Open holds" }).getByRole("button", { name: "Release" }).click();
   await page.getByRole("dialog").getByRole("textbox").last().fill("budget allows it now");
   await page.getByRole("dialog").getByRole("button", { name: "Release" }).click();

@@ -28,19 +28,20 @@ export function CreatorLink({ userId }: { userId: string }) {
   );
 }
 
-export function ClosesTable({ rows }: { rows: CreatorCashClose[] }) {
+// The month button opens that close's lines below the table (CreatorCashCloses).
+export function ClosesTable({ rows, onOpen }: { rows: CreatorCashClose[]; onOpen: (month: string) => void }) {
   const { t } = useI18n();
   const columns = [
     closeCol.accessor("month", {
       header: t("cash.month"),
       cell: (c) => (
-        <Link
-          to="/creator-cash/$month"
-          params={{ month: c.getValue() }}
-          className="mono inline-flex min-h-6 items-center font-semibold hover:underline"
+        <button
+          type="button"
+          onClick={() => onOpen(c.getValue())}
+          className="mono inline-flex min-h-6 cursor-pointer items-center font-semibold hover:underline"
         >
           {c.getValue()}
-        </Link>
+        </button>
       ),
     }),
     closeCol.accessor("budget_lak", { header: t("cash.budget"), meta: { align: "right" }, cell: (c) => lak(c.getValue()) }),

@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { DataTable, type features } from "../../../components/DataTable";
 import { Pill } from "../../../components/ui/pill";
@@ -20,19 +19,19 @@ export function DisputeStatusPill({ d }: { d: Pick<CreatorDispute, "status" | "o
 }
 
 // Req. 15: rows come sorted by the nearer due time (byNearerDue).
-export function DisputesTable({ rows }: { rows: CreatorDispute[] }) {
+export function DisputesTable({ rows, onOpen }: { rows: CreatorDispute[]; onOpen: (id: string) => void }) {
   const { t } = useI18n();
   const columns = [
     col.accessor("user_id", {
       header: t("disp.creator"),
       cell: (c) => (
-        <Link
-          to="/creator-disputes/$disputeId"
-          params={{ disputeId: c.row.original.id }}
-          className="mono inline-flex min-h-6 items-center font-semibold hover:underline"
+        <button
+          type="button"
+          onClick={() => onOpen(c.row.original.id)}
+          className="mono inline-flex min-h-6 cursor-pointer items-center font-semibold hover:underline"
         >
           {c.getValue()}
-        </Link>
+        </button>
       ),
     }),
     col.accessor("period_month", { header: t("disp.month"), cell: (c) => <span className="mono">{c.getValue()}</span> }),

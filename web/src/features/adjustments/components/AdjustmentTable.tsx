@@ -54,15 +54,12 @@ export function AdjustmentTable({ rows, loading }: { rows: Adjustment[] | undefi
 
 // Points for a wallet request; LAK for a creator cash request (intent 0045), labelled with its kind
 // and never shown as points.
+// The label is the contract's own words (creator_cash · kind): no text in the first-screen dictionaries.
 export function AmountCell({ a }: { a: Pick<Adjustment, "amount" | "target" | "creator_kind"> }) {
-  const { t } = useI18n();
   if (a.target !== "creator_cash") return <Points value={a.amount} signed />;
   return (
-    <span className="grid justify-items-end">
-      <span className="num">{formatLAK(a.amount)}</span>
-      <span className="text-xs text-muted">
-        {t("adj.creatorCash")} · <span className="mono">{a.creator_kind}</span>
-      </span>
+    <span className="num">
+      {formatLAK(a.amount)} · creator_cash {a.creator_kind}
     </span>
   );
 }

@@ -45,11 +45,10 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0041 (PR #78).
   "Creator pay from views"), `contracts/README.md`, `ARCHITECTURE.md`, `.env.example`,
   `ops/kill-switches.md` (two rows), `ops/creator-close.md` (new), `ops/report.md` (the wrong
   "lives in tripbuddy-backend" line).
-- Dashboard (`web/`): `features/creator-cash` (api, pure helpers and tests, en + lo texts),
-  routes `/creator-cash` (closes and open holds, `bp.report`) and `/creator-cash/$month` (run row
-  and lines), a "Creator cash" section on `/creators/$userId` (one month's days, estimate, final,
-  holds), nav entry "Creator cash" (Points group, G then M, `bp.report`), generated
-  `lib/api/generated/admin.ts` and `routeTree.gen.ts`; `e2e/creator-cash.spec.ts`.
+- Dashboard (`web/`): `features/creator-cash` (api, pure helpers and tests, en + lo texts); a
+  "Creator cash" section on `/creators` (closed months, one month's run row and lines, open holds;
+  shown only with `bp.report`) and on `/creators/$userId` (one month's days, estimate, final,
+  holds); generated `lib/api/generated/admin.ts`; `e2e/creator-cash.spec.ts`.
   `features/kill-switches/incident.ts`: `creator.earn` and `creator.guarantee` start off by design,
   so they do not raise the "switches off" count (the smoke test's sidebar link name).
 
@@ -98,6 +97,11 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0041 (PR #78).
 - **`cmd/admin` reads the rate settings too** (`CreatorRates`, same check): the staff creator view
   caps the estimate with `CREATOR_MONTHLY_CAP_LAK` before the month closes.
 - **Runbook name**: `ops/creator-close.md` (the spec's name).
+- **No separate "Creator cash" screen or nav entry**: req. 20's screen is a section of the
+  Creators page. A new route and nav label put ~200 bytes gzip into the first screen, and
+  `develop` was 20 bytes under the [150 KB] first-screen budget (AdminDashboard §4.5). As a section
+  of an existing lazy page, everything loads with that page. Measured with `bun run build` +
+  `bun run budget`: `develop` 149.98 KB, first version 150.18 KB (fails), this one 149.99 KB.
 - **AGENTS.md** (env, commands and module lists) is not updated: the repo hook allows it only in a
   configuration task (`SDLC_TASK=config`); `ARCHITECTURE.md`, `.env.example`, `docs/` and the
   runbook carry it (as 0041).
@@ -130,7 +134,8 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0041 (PR #78).
   `TestCreatorCloseRefuses` (`cmd/creatorclose`); `TestNewServerRefusesBadCreatorRates`
   (`cmd/api`); `TestEveryTableHasRuntimeGrants` (`internal/ledger/pgrepo`).
 - Dashboard: `creatorCash.test.ts`, `locales.test.ts`, `nav.test.ts` (bun test); Playwright
-  `e2e/creator-cash.spec.ts` (real page in en and lo, mocked close, lines, holds and creator days).
+  `e2e/creator-cash.spec.ts` (real section in en and lo, hidden without `bp.report`, mocked close,
+  lines, holds and creator days).
 - Commands: `nix develop -c make check`; in `web/`: `bun run typecheck`, `bun run lint`,
   `bun test`, `bun run types-diff`, `bun run build`, `bun run budget`, `bun run e2e` (compose stack
   under its own project name, `report` run once for the CSV test).

@@ -45,9 +45,7 @@ function AdjustmentDetail() {
                 <div className="grid gap-1">
                   {a.target === "creator_cash" ? (
                     <>
-                      <span className="text-sm text-muted">
-                        {t("adj.creatorCash")} · <span className="mono">{a.creator_kind}</span>
-                      </span>
+                      <span className="mono text-sm text-muted">creator_cash · {a.creator_kind}</span>
                       <span className="num text-3xl font-bold">{formatLAK(a.amount)}</span>
                     </>
                   ) : (
@@ -74,26 +72,12 @@ function AdjustmentDetail() {
                   <Fact k={t("ks.reason")}>{a.reason}</Fact>
                   <Fact k={t("adj.secondPerson")}>{a.needs_approval ? t("adj.yes") : t("adj.no")}</Fact>
                   <Fact k={t("adj.entry")}>{a.entry_id ? <span className="mono">#{a.entry_id}</span> : "—"}</Fact>
-                  {a.creator_entry_id && (
-                    <Fact k={t("adj.creatorEntry")}>
-                      <span className="mono">#{a.creator_entry_id}</span>
-                    </Fact>
-                  )}
-                  {a.dispute_id && (
-                    <Fact k={t("adj.dispute")}>
-                      <Link
-                        to="/creator-disputes/$disputeId"
-                        params={{ disputeId: a.dispute_id }}
-                        className="mono underline underline-offset-4"
-                      >
-                        {a.dispute_id}
-                      </Link>
-                    </Fact>
-                  )}
-                  {a.hold_id !== undefined && (
-                    <Fact k={t("adj.hold")}>
-                      <Link to="/creator-cash" className="mono underline underline-offset-4">
-                        #{a.hold_id}
+                  {a.target === "creator_cash" && (
+                    <Fact k="creator_cash">
+                      <Link to="/creators/$userId" params={{ userId: a.user_id }} className="mono underline underline-offset-4">
+                        {a.creator_entry_id ? `#${a.creator_entry_id}` : a.user_id}
+                        {a.dispute_id ? ` · dispute ${a.dispute_id.slice(0, 8)}` : ""}
+                        {a.hold_id !== undefined ? ` · hold #${a.hold_id}` : ""}
                       </Link>
                     </Fact>
                   )}
