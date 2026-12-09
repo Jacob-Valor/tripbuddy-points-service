@@ -3,7 +3,7 @@
   "info": {
     "title": "tripbuddy-points-service — cmd/api",
     "version": "1.0.0",
-    "description": "Public wallet route and internal routes for tripbuddy-backend. Owner: points service. Envelope as tripbuddy-backend."
+    "description": "Public wallet, history and voucher routes for the app, and internal routes for tripbuddy-backend. Owner: points service. Envelope as tripbuddy-backend."
   },
   "components": {
     "securitySchemes": {
@@ -277,6 +277,358 @@
               "resolved",
               "not_open"
             ]
+          }
+        }
+      },
+      "Voucher": {
+        "type": "object",
+        "description": "One voucher (intent 0034). code is the QR content and the backup code (10 Crockford base32 characters). Values are copied at issue and never change.",
+        "required": [
+          "id",
+          "user_id",
+          "reward_id",
+          "vendor_id",
+          "code",
+          "cost_points",
+          "face_value_lak",
+          "tripbuddy_share_lak",
+          "funded_by",
+          "min_bill_lak",
+          "spend_entry_id",
+          "issued_at",
+          "expires_at",
+          "status",
+          "closed_at",
+          "refund_entry_id",
+          "bill_amount_lak",
+          "redeemed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "reward_id": {
+            "type": "string"
+          },
+          "vendor_id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{10}$"
+          },
+          "cost_points": {
+            "type": "integer"
+          },
+          "face_value_lak": {
+            "type": "integer"
+          },
+          "tripbuddy_share_lak": {
+            "type": "integer"
+          },
+          "funded_by": {
+            "type": "string"
+          },
+          "min_bill_lak": {
+            "type": "integer"
+          },
+          "spend_entry_id": {
+            "type": "integer"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "issued",
+              "redeemed",
+              "cancelled",
+              "expired",
+              "refused"
+            ]
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancel_reason": {
+            "type": "string",
+            "enum": [
+              "user",
+              "vendor_closed",
+              "user_banned",
+              "user_deleted",
+              "number_reassigned"
+            ]
+          },
+          "refund_entry_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "bill_amount_lak": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "redeemed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "VoucherPage": {
+        "type": "object",
+        "required": [
+          "vouchers"
+        ],
+        "properties": {
+          "vouchers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Voucher"
+            }
+          },
+          "next_before": {
+            "type": "integer",
+            "description": "Set when older vouchers exist: pass it as before"
+          }
+        }
+      },
+      "IssueVoucher": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "reward_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One per tap: a retry with the same body returns the same voucher (200); the same id with another body is 422 REQUEST_ID_REUSED"
+          },
+          "reward_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "device_id": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "App install id (Spec §3.0)"
+          }
+        }
+      },
+      "RedeemScan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scan_id",
+          "vendor_id",
+          "code",
+          "bill_amount_lak"
+        ],
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One per scan from the vendor app; a retry gets the stored answer"
+          },
+          "vendor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "QR content or typed backup code; case, spaces and hyphens ignored, O read as 0, I and L as 1"
+          },
+          "bill_amount_lak": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "scanned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The phone's clock: recorded, never trusted"
+          },
+          "device_id": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
+      "ScanAnswer": {
+        "type": "object",
+        "required": [
+          "scan",
+          "duplicate"
+        ],
+        "properties": {
+          "scan": {
+            "type": "object",
+            "required": [
+              "scan_id",
+              "vendor_id",
+              "received_at",
+              "result",
+              "voucher_id",
+              "bill_amount_lak",
+              "scanned_at"
+            ],
+            "properties": {
+              "scan_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "vendor_id": {
+                "type": "string"
+              },
+              "voucher_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "bill_amount_lak": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "scanned_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "received_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "redeemed",
+                  "already_redeemed",
+                  "unknown_code",
+                  "wrong_vendor",
+                  "not_staff",
+                  "voucher_closed",
+                  "bill_too_low",
+                  "redeem_off"
+                ],
+                "description": "Give the discount only on redeemed"
+              }
+            }
+          },
+          "voucher": {
+            "$ref": "#/components/schemas/Voucher"
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "type",
+          "amount",
+          "rule_key",
+          "reason",
+          "source_type",
+          "source_id",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "earn",
+              "spend",
+              "take_back",
+              "expiry",
+              "refund",
+              "admin"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer"
+          },
+          "rule_key": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source_type": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "spendable_after": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Pending until this instant (earn and refund entries still locked)"
+          }
+        }
+      },
+      "HistoryPage": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            }
+          },
+          "next_before": {
+            "type": "integer"
           }
         }
       }
@@ -806,6 +1158,437 @@
           },
           "422": {
             "description": "VALIDATION_ERROR or UNKNOWN_ALERT_RULE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/buddy-points/history": {
+      "get": {
+        "operationId": "getHistory",
+        "description": "The signed-in user's own ledger entries, newest first, 50 per page.",
+        "security": [
+          {
+            "UserToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Page older than this id (next_before of the previous page)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/HistoryPage"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/buddy-points/vouchers": {
+      "get": {
+        "operationId": "listVouchers",
+        "description": "The signed-in user's vouchers, newest first, 50 per page.",
+        "security": [
+          {
+            "UserToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Page older than this id (next_before of the previous page)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VoucherPage"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "issueVoucher",
+        "description": "Spend spendable points on a reward (Spec §2.1). Refused for banned (USER_BANNED) and not-eligible (NOT_ELIGIBLE) users, the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
+        "security": [
+          {
+            "UserToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueVoucher"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already issued by this request_id (a retry)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Voucher"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Voucher"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "USER_BANNED, NOT_ELIGIBLE, OWN_VENUE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "REWARD_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REWARD_UNAVAILABLE, OUT_OF_STOCK, VENDOR_LIMIT_REACHED, INSUFFICIENT_POINTS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR, REQUEST_ID_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/buddy-points/vouchers/{voucherID}/cancel": {
+      "post": {
+        "operationId": "cancelVoucher",
+        "description": "Cancel one of your vouchers within [24 h] of issue; the points come back locked for [24 h] (Spec §2.2). Cancelling a voucher you already cancelled returns it.",
+        "security": [
+          {
+            "UserToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "voucherID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Voucher"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "VOUCHER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VOUCHER_CLOSED, CANCEL_WINDOW_EXPIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/buddy-points/vouchers/redeem": {
+      "post": {
+        "operationId": "redeemVoucher",
+        "description": "Vendor mode scan (online, Phase 1a). The token's user must be active staff of vendor_id on the backend's staff list. Every business answer is 200 with scan.result; a repeated scan_id returns the stored answer (duplicate=true).",
+        "security": [
+          {
+            "UserToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemScan"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ScanAnswer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR, SCAN_ID_REUSED",
             "content": {
               "application/json": {
                 "schema": {

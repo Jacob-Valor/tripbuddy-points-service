@@ -53,8 +53,11 @@ var e2eLaunchDay = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 func router(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
 	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, e2eLaunchDay, earn.Lao) }
+	repo := pgrepo.New(p).WithCreators(creators)
+	svc := ledger.NewService(repo, ks, earn.Default, nil)
 	return public.NewRouter(public.Deps{
-		Ledger:       ledger.NewService(pgrepo.New(p).WithCreators(creators), ks, earn.Default, nil),
+		Ledger:       svc,
+		Vouchers:     ledger.NewVouchers(svc, repo, ks, ledger.DefaultVoucherSettings, nil, nil),
 		KillSwitches: killswitch.NewService(ks, nil),
 		Ping:         p.Ping,
 		Log:          slog.New(slog.DiscardHandler),

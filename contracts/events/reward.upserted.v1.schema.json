@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "reward.upserted.v1",
+  "title": "reward.upserted v1 (tripbuddy-backend → points-service)",
+  "description": "Sent whenever the backend creates or changes a reward (intent 0034; T9: the backend owns the catalogue, points keeps a snapshot). Always the whole reward, never a patch. Withdrawing a reward is this event with hidden_from set. A voucher copies cost, face value, share, funded_by and minimum bill at issue, so a later change never touches issued vouchers.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "reward.upserted"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the reward changed; stored as the snapshot's updated_at"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "cost_points",
+        "face_value_lak",
+        "funded_by",
+        "hidden_from",
+        "min_age",
+        "min_bill_lak",
+        "reward_id",
+        "stock_limit",
+        "tripbuddy_share_lak",
+        "vendor_id",
+        "version"
+      ],
+      "properties": {
+        "reward_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "vendor_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The backend's vendor id; also names the kill switch redeem.vendor.<vendor_id>"
+        },
+        "cost_points": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "Points the voucher costs (Spec Appendix A: 500 or 1,000)"
+        },
+        "face_value_lak": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000,
+          "description": "Discount in LAK (5,000 or 10,000)"
+        },
+        "tripbuddy_share_lak": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "What Tripbuddy owes the vendor per redeemed voucher, <= face_value_lak; equal to it when funded_by = tripbuddy (1a: Tripbuddy 100 %)"
+        },
+        "funded_by": {
+          "type": "string",
+          "pattern": "^(tripbuddy|vendor_split|sponsor:[A-Za-z0-9_-]{1,64})$"
+        },
+        "min_bill_lak": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000,
+          "description": "Smallest bill the voucher is redeemed on ([3×] face value)"
+        },
+        "min_age": {
+          "type": "integer",
+          "minimum": 13,
+          "maximum": 99
+        },
+        "stock_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Most issued + redeemed vouchers at a time; null = no limit"
+        },
+        "hidden_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "No new vouchers from this instant (reward withdrawn, or the vendor's notice day, Spec §5.2); issued ones stay valid. null = shown"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Change counter that only goes up per row (T37); an equal or older version is ignored (stale_version)"
+        }
+      }
+    }
+  }
+}

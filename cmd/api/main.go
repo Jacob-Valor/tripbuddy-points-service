@@ -58,11 +58,13 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	// creator.eligibility_changed reaches internal/creator through the ledger's port, inside the
 	// event transaction (intent 0041).
 	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, cfg.CreatorLaunchDay, earn.Lao) }
-	svc := ledger.NewService(ledgerpg.New(pool).WithCreators(creators), repo, earn.Default, nil)
+	ledgerRepo := ledgerpg.New(pool).WithCreators(creators)
+	svc := ledger.NewService(ledgerRepo, repo, earn.Default, nil)
+	vouchers := ledger.NewVouchers(svc, ledgerRepo, repo, ledger.DefaultVoucherSettings, nil, nil)
 	// Reported alerts land in monitor_alerts (points_app may write it); cmd/monitor delivers them.
 	alerts := monitor.Ingest{Store: monitorpg.New(pool), Now: time.Now}
 	handler := public.NewRouter(public.Deps{
-		Ledger: svc, KillSwitches: switches, Alerts: alerts, Ping: pool.Ping, Log: log,
+		Ledger: svc, Vouchers: vouchers, KillSwitches: switches, Alerts: alerts, Ping: pool.Ping, Log: log,
 		Tokens: tokenVerifier(cfg, log), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
 		Nonces: pgnonces.New(pool),
 	})
