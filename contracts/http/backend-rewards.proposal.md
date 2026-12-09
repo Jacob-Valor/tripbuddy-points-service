@@ -9,9 +9,11 @@ still open; this follows the draft-16 default. Owner: backend lead.
   `distance_km`; origin = query location → stored last tap → chosen city centre, else 422
   `LOCATION_REQUIRED`. `GET|PUT /api/v1/points/rewards/location` stores the last tap and the city
   (Luang Prabang, Vientiane, Vang Vieng, Pakse). Area `REWARD_AREA_KM` [20], boundary included.
-- Age from `user_profiles.date_of_birth` on the Lao date (13th / 18th birthday as points). With no
-  birth date, `REWARD_AGE_UNKNOWN=refuse` (default, matching points' `EARN_AGE_UNKNOWN=refuse`,
-  which refuses every spend) shows no rewards. The user's own vendors are left out (`OWN_VENUE`).
+- Age from `user_profiles.date_of_birth` on the Lao date (13th / 18th birthday as points). Points'
+  `EARN_AGE_UNKNOWN` defaults to `allow` (`internal/platform/config/api.go`): with no birth date the
+  spend goes through. With the backend's `REWARD_AGE_UNKNOWN=refuse`, that user sees an empty Rewards
+  list while points would allow the spend. Recommended: the backend defaults to `allow` too, until
+  the age backfill **[proposal]**. The user's own vendors are left out (`OWN_VENUE`).
 - Staff (ADMIN_SUPER): `/api/v1/admin/points/rewards` create, list, get, patch, withdraw (sets
   `hidden_from`). Every real change sends `reward.upserted` (whole row, version + 1) in the same
   transaction; bodies are tested against this repo's schema and vectors.
