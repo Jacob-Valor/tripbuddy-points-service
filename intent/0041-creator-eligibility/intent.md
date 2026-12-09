@@ -60,8 +60,8 @@ today:
   (Business #22, `BuddyPoint_RewardMechanism_draft_16.md:458`); it gates payout (0043).
 - **Points keeps the record.** Every snapshot is kept for good (finance and disputes need to see
   why a post did or did not earn). One row per creator holds the latest state and the first time
-  the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0043, 0045 and 0046
-  lock this row before anything else.
+  the creator was `payout_ready`, never cleared or moved later **[proposal]**. 0042, 0043, 0044,
+  0045 and 0046 lock this row before anything else (0042's month advisory lock comes first).
 - **One launch day for all of 0b.** A points setting `CREATOR_LAUNCH_DAY` (a Lao date, no default)
   is the "Phase 0b launch" of Business §6.1 (`:222`) and §6.3 (`:245`): the later of the day 0b is
   switched on in production and the day identity's `creator_payout` KYC and Creator Terms consent
@@ -139,7 +139,7 @@ Each has a proposed default the spec uses until someone decides.
    the check passes; 0046 reads `payout_ready_first_at`. Business §6.1 `:227`, Spec §3.3 `:206`
    and §5.1 `:247` now say the same. It was a question because, before #22, §6.1 listed verified
    identity under "Who can earn" and §3.3 said "Creator earnings: 18+" (`tripbuddy-point`
-   `30587ae`).
+   `ae8e7fc^`, the text #22 replaced).
 4. **The value of `CREATOR_LAUNCH_DAY`** (product owner). Definition decided across the 0b
    intents: the later of the 0b switch-on in production and identity's `creator_payout` KYC and
    Creator Terms go-live. Planned value: 2026-12-17, the first launch day (Business `:60`)
