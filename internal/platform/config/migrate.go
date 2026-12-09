@@ -76,3 +76,26 @@ func LoadRetention() (Retention, error) {
 	}
 	return c, nil
 }
+
+// Expiry is the cmd/expire configuration (intent 0035), run as the runtime role (points_app): it
+// writes entries and wallets as the API does. Dry run unless EXPIRY_APPLY=true.
+type Expiry struct {
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	Apply       bool   `env:"EXPIRY_APPLY" envDefault:"false"`
+	Months      int    `env:"EXPIRY_INACTIVE_MONTHS" envDefault:"12"`
+	MaxUsers    int    `env:"EXPIRY_MAX_USERS" envDefault:"5000"`
+}
+
+func LoadExpiry() (Expiry, error) {
+	c, err := env.ParseAs[Expiry]()
+	if err != nil {
+		return Expiry{}, fmt.Errorf("config: %w", err)
+	}
+	if c.Months < 1 || c.Months > 120 {
+		return Expiry{}, fmt.Errorf("config: EXPIRY_INACTIVE_MONTHS must be 1..120, got %d", c.Months)
+	}
+	if c.MaxUsers < 1 {
+		return Expiry{}, fmt.Errorf("config: EXPIRY_MAX_USERS must be > 0, got %d", c.MaxUsers)
+	}
+	return c, nil
+}

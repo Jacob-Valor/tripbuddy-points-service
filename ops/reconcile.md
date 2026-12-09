@@ -96,6 +96,8 @@ before turning it on again the schema owner clears `funder_accounts` and `entry_
 `SHADOW_ACCOUNTS_STALE`, migration 00022). Both are shadow data until reads move to C; clearing the
 moves also clears the sponsor statements built from them.
 
+Turning the shadow on in UAT, the nightly checks and the 14-night proof: `ops/funder-shadow.md`.
+
 ### Budget and sponsor accounts (intent 0030)
 
 Every run (switch on or off) also checks, through the view `v_account_mismatch`, that each budget

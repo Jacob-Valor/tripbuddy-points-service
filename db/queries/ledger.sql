@@ -253,6 +253,20 @@ INSERT INTO fraud_write_offs (user_id, source, amount, reason) VALUES ($1, $2, $
 -- Read inside the write transaction after the wallet lock; a key with no row is on.
 SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = sqlc.arg(key)::text), true)::bool AS on;
 
+-- name: ExpiryCandidates :many
+-- Wallets with points whose last activity is before the expiry cutoff (Spec B.2), by user_id after
+-- the keyset; the expiry job re-checks each under the wallet lock.
+SELECT user_id, balance, last_activity_at
+FROM wallets
+WHERE balance > 0 AND last_activity_at < sqlc.arg(before)::timestamptz
+  AND user_id > sqlc.arg(after_user)::text
+ORDER BY user_id
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: CountUserExpiries :one
+-- The seq of a user's next expiry rule_key (Spec B.1 `wallet:{user}:expiry:{user}:{seq}`).
+SELECT count(*)::int FROM point_entries WHERE user_id = $1 AND type = 'expiry';
+
 -- name: BudgetSlices :many
 -- No lock: an earn draws one slice and DrawBudgetSlice re-checks it under that row's lock.
 SELECT slice, balance FROM account_slices WHERE account_id = $1 ORDER BY slice;
