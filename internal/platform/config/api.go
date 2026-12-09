@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -31,6 +32,9 @@ type Config struct {
 	Port            int           `env:"PORT" envDefault:"8080"`
 	LogLevel        slog.Level    `env:"LOG_LEVEL" envDefault:"info"`
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`
+	// CreatorLaunchDay is CREATOR_LAUNCH_DAY, the Phase 0b launch Lao date (intent 0041 req. 19):
+	// no default; creator.eligibility_changed refuses a Founding window starting before it.
+	CreatorLaunchDay time.Time `env:"-"`
 }
 
 func Load() (Config, error) {
@@ -38,10 +42,26 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
-	if err := c.validate(); err != nil {
+	day, dayErr := LaunchDay()
+	if err := errors.Join(c.validate(), dayErr); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
+	c.CreatorLaunchDay = day
 	return c, nil
+}
+
+// LaunchDay reads CREATOR_LAUNCH_DAY (YYYY-MM-DD, required, no default) for every binary that
+// handles creator data; a binary that needs it refuses to start without a valid date.
+func LaunchDay() (time.Time, error) {
+	v, ok := os.LookupEnv("CREATOR_LAUNCH_DAY")
+	if !ok || v == "" {
+		return time.Time{}, errors.New("CREATOR_LAUNCH_DAY is required (YYYY-MM-DD, the Phase 0b launch Lao date)")
+	}
+	d, err := time.Parse(time.DateOnly, v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("CREATOR_LAUNCH_DAY %q must be a YYYY-MM-DD date", v)
+	}
+	return d, nil
 }
 
 // UsesJWKS is the one place that picks the user-token verifier: EdDSA against the backend's JWKS

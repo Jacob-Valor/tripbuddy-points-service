@@ -39,6 +39,13 @@ GRANT SELECT, INSERT, UPDATE ON earn_eligibility TO points_app;
 -- Old wallet migration (00019): cmd/import-wallets runs as points_app and appends one record per
 -- user (append-only: no UPDATE or DELETE); its entry and creator row use the grants above and below.
 GRANT SELECT, INSERT ON wallet_migrations TO points_app;
+-- Creator eligibility (00029, intent 0041): creator.eligibility_changed appends history
+-- (append-only) and moves the creators row. Only EnsureCreator inserts (user_id, updated_at), so a
+-- new row starts at version 0, not payout-ready; UPDATE on updated_at also lets every points_app
+-- locker take SELECT … FOR UPDATE. Only the event handler's ApplyCreator writes payout_ready (code rule).
+GRANT SELECT, INSERT ON creator_eligibility TO points_app;
+GRANT SELECT, INSERT (user_id, updated_at), UPDATE (version, payout_ready, payout_ready_first_at, updated_at)
+    ON creators TO points_app;
 
 -- Funder accounts (00021, intent 0028): the shadow moves them in the ledger write; cmd/reconcile
 -- reads them. Gaps are append-only.
@@ -105,6 +112,11 @@ GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
 -- Campaign summaries (intent 0037) read the decisions.
 GRANT SELECT ON campaign_decisions TO points_admin;
+-- Creator eligibility (00029, intent 0041): the staff creators routes read both tables. UPDATE
+-- (updated_at) lets staff lockers take FOR UPDATE and INSERT (user_id, updated_at) lets an approval
+-- add a missing row; neither can make a creator payout-ready (version and payout_ready untouched).
+GRANT SELECT ON creators, creator_eligibility TO points_admin;
+GRANT INSERT (user_id, updated_at), UPDATE (updated_at) ON creators TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 
 -- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It

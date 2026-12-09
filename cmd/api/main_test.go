@@ -251,6 +251,7 @@ func TestMainServesUntilSIGTERM(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "error")
 	t.Setenv("SHUTDOWN_TIMEOUT", "2s")
 	t.Setenv("DB_MAX_CONNS", "2")
+	t.Setenv("CREATOR_LAUNCH_DAY", "2026-12-17")
 	defer slog.SetDefault(slog.Default())
 
 	done := make(chan struct{})

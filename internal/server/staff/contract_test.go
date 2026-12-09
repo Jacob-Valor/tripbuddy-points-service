@@ -11,6 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creator"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -44,6 +45,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		"IssueKind":        issue.Kinds,
 		"IssueStatus":      issue.Statuses,
 		"CampaignStatus":   issue.CampaignStatuses,
+		"CreatorBasis":     creator.Bases,
 	}
 	for name, vals := range want {
 		if got := doc.Components.Schemas[name].Enum; !slices.Equal(got, vals) {
@@ -124,18 +126,24 @@ func TestListLimitMatchesContract(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, p := range doc.Paths["/api/v1/admin/adjustments"]["get"].Parameters {
-		if p.Name != "limit" {
-			continue
-		}
-		found = true
-		if p.Schema.Maximum != adjust.MaxListLimit || p.Schema.Default != adjust.DefaultListLimit {
-			t.Errorf("contract limit default %d maximum %d, Go %d and %d", p.Schema.Default, p.Schema.Maximum, adjust.DefaultListLimit, adjust.MaxListLimit)
-		}
+	// The creators list uses the same rule (intent 0041 req. 11).
+	if creator.MaxListLimit != adjust.MaxListLimit || creator.DefaultListLimit != adjust.DefaultListLimit {
+		t.Errorf("creator limits %d/%d differ from adjust's", creator.DefaultListLimit, creator.MaxListLimit)
 	}
-	if !found {
-		t.Error("listAdjustments has no limit parameter")
+	for _, path := range []string{"/api/v1/admin/adjustments", "/api/v1/admin/creators"} {
+		found := false
+		for _, p := range doc.Paths[path]["get"].Parameters {
+			if p.Name != "limit" {
+				continue
+			}
+			found = true
+			if p.Schema.Maximum != adjust.MaxListLimit || p.Schema.Default != adjust.DefaultListLimit {
+				t.Errorf("%s: contract limit default %d maximum %d, Go %d and %d", path, p.Schema.Default, p.Schema.Maximum, adjust.DefaultListLimit, adjust.MaxListLimit)
+			}
+		}
+		if !found {
+			t.Errorf("%s has no limit parameter", path)
+		}
 	}
 	status, err := os.ReadFile("../../../web/src/features/adjustments/status.ts")
 	if err != nil {

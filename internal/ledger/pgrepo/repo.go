@@ -17,8 +17,20 @@ import (
 )
 
 type Repo struct {
-	pool *pgxpool.Pool
-	q    *ledgerdb.Queries
+	pool     *pgxpool.Pool
+	q        *ledgerdb.Queries
+	creators CreatorsIn
+}
+
+// CreatorsIn binds the creator module's event port to the event transaction (cmd/api wires
+// internal/creator/pgrepo; intent 0041).
+type CreatorsIn func(pgx.Tx) ledger.CreatorEvents
+
+// WithCreators returns r handling creator events through f.
+func (r *Repo) WithCreators(f CreatorsIn) *Repo {
+	c := *r
+	c.creators = f
+	return &c
 }
 
 var _ ledger.Repo = (*Repo)(nil)
@@ -38,7 +50,7 @@ func (r *Repo) PruneInboundPayloads(ctx context.Context, before time.Time, limit
 
 func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(WithTx(t))
+		return fn(txRepo{q: ledgerdb.New(t), tx: t, creators: r.creators})
 	}))
 }
 
@@ -87,8 +99,25 @@ func (r reader) WalletMismatches(ctx context.Context) ([]ledger.WalletMismatch, 
 }
 
 type txRepo struct {
-	q  *ledgerdb.Queries
-	tx pgx.Tx
+	q        *ledgerdb.Queries
+	tx       pgx.Tx
+	creators CreatorsIn
+}
+
+// errNoCreators: a creator event reached a repo that cmd/* did not wire for it.
+var errNoCreators = errors.New("ledger pgrepo: creator events are not wired (Repo.WithCreators)")
+
+func (t txRepo) Creators() ledger.CreatorEvents {
+	if t.creators == nil {
+		return noCreators{}
+	}
+	return t.creators(t.tx)
+}
+
+type noCreators struct{}
+
+func (noCreators) ApplyEligibility(context.Context, string, time.Time, time.Time, []byte) (bool, error) {
+	return false, errNoCreators
 }
 
 func (t txRepo) InsertInboundEvent(ctx context.Context, e ledger.InboundEvent) (bool, error) {

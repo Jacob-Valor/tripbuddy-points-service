@@ -4,7 +4,8 @@ The Python backend owns users, posts and reviews. When something that can move p
 tells this service through a **transactional outbox** and a **relay**. This file explains the
 contract; the machine-readable parts are in `contracts/` (`post.created` schema and test vectors in
 `contracts/upstream/core/`; the `post.deleted` / `user.banned` / `user.unbanned` /
-`user.earning_changed` schemas and vectors and the feed item in `contracts/events/`). Both sides
+`user.earning_changed` / `creator.eligibility_changed` schemas and vectors and the feed item in
+`contracts/events/`). Both sides
 change them in the same PR pair.
 
 ```
@@ -128,7 +129,7 @@ Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
 `paused`, `user_banned`, `not_eligible`. A post that earns 0 is still a 200: the event was handled.
 For `post.deleted` it is `taken_back`, `not_earned`, `unlocked` or `already_processed` (§6), with a
 signed `amount` (0 or negative) and, when part of the take-back was written off, `written_off`.
-For `user.banned` / `user.unbanned` / `user.earning_changed` it is `applied` or `stale_version`
+For `user.banned` / `user.unbanned` / `user.earning_changed` / `creator.eligibility_changed` it is `applied` or `stale_version`
 (§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`. For
 `campaign.activity_completed` it is `awarded`, `already_processed`, `paused`, `user_banned`,
 `not_eligible`, `campaign_ended`, `outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
@@ -167,10 +168,11 @@ Two layers, both inside the one write transaction:
    decision qualified or not; it gets `already_processed`. A post is taken back once
    (`post:p_123:take_back:u_42:1`): a later `post.deleted` for it gets `already_processed`.
 
-User events (`user.banned`, `user.unbanned`, `user.earning_changed`) have no `rule_key`; instead the
-per-user **`version`** (T37) orders them: `user_status` and `earn_eligibility` each keep the highest
-version applied, and an event with an equal or lower version is answered `stale_version` and
-changes nothing.
+User events (`user.banned`, `user.unbanned`, `user.earning_changed`, `creator.eligibility_changed`)
+have no `rule_key`; instead the per-user **`version`** (T37) orders them: `user_status`,
+`earn_eligibility` and `creators` each keep the highest version applied, and an event with an equal
+or lower version is answered `stale_version` and changes nothing (a lower `creator.eligibility_changed`
+is still kept as history, §6).
 
 The relay may therefore retry freely, and deliver in any order.
 
@@ -298,6 +300,62 @@ Effect (intent 0018):
   `earn_eligibility` row has `can_earn = false`, read in its write transaction after the wallet
   lock; the 1a voucher intent carries this.
 - Points earned before the change stay in the wallet.
+
+### `creator.eligibility_changed` — live (points side; the identity producer is still to build)
+
+A user's **whole** creator state at `version` (intent 0041): whether the creator may be paid out,
+the Founding Creator window and the latest month-close target result. Sent by identity through its
+outbox and signed HTTP relay (same envelope and secret as `user.banned`) in the same transaction as
+every change that can change it, with `accounts.status_version` bumped. Schema:
+`contracts/events/creator.eligibility_changed.v1.schema.json`; vectors `creator.eligibility_changed.*`.
+
+```json
+{
+  "event_id": "5d2f7a10-3c4b-4e8f-9a61-2b7c9d0e4f18",
+  "type": "creator.eligibility_changed",
+  "occurred_at": "2026-12-31T17:20:00Z",
+  "data": {
+    "user_id": "u_42",
+    "version": 15,
+    "payout_ready": true,
+    "founding_from": null,
+    "founding_until": null,
+    "target": {
+      "month": "2026-12",
+      "met": true,
+      "followers": 240,
+      "followers_target": 100,
+      "views_30d": 3150,
+      "views_target": 1500
+    }
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `user_id` | required, 1–128 bytes; same value as the JWT `sub` |
+| `version` | required, integer ≥ 1: identity's `accounts.status_version`, so it only goes up per user (T37) |
+| `payout_ready` | required, boolean: 18+, KYC level `creator_payout` verified and not wiped, consent `creator_terms` accepted and not withdrawn. Does **not** gate earning (Business #22) |
+| `founding_from`, `founding_until` | both null, or both `YYYY-MM-DD` Lao dates, `founding_until` ≥ `founding_from`, `founding_from` not before `CREATOR_LAUNCH_DAY`; the Founding window, both days included |
+| `target` | null (never checked) or `month` (`YYYY-MM`), `met`, `followers`, `views_30d` (≥ 0), `followers_target` (≥ [100]), `views_target` (≥ [1,500]); `met` must equal `followers ≥ followers_target AND views_30d ≥ views_target` |
+| `occurred_at` | RFC 3339 with offset; same [5 min] / [7 days] window as `post.created`, otherwise 422. Its Lao day (`effective_on`) is the first day the snapshot applies |
+
+Anything else (a missing field, only one founding date, a target below its floor, `met` that
+disagrees with its numbers, a Founding window before `CREATOR_LAUNCH_DAY`) is 422
+`VALIDATION_ERROR` and nothing is stored; the relay dead-letters it (§2).
+
+Effect (intent 0041):
+
+- Every new `(user_id, version)` is appended to `creator_eligibility` (append-only, with
+  `effective_on`, `event_id`, `received_at`). The `creators` row (one per user, locked `FOR UPDATE`
+  after the `inbound_events` row) takes the version and its `payout_ready` when the version is
+  higher → `applied`. An already stored version, or a lower one (a late delivery, still kept as
+  history), is `stale_version`; the current state never goes back.
+- `payout_ready_first_at` is the earliest `occurred_at` of any payout-ready snapshot: a late one
+  can move it earlier, nothing moves it later or clears it.
+- No points or creator cash move, nothing in the pull feed (§8). Who earns creator cash on a day is
+  `creator.EligibleOn` over the snapshot in force that day (intent 0042 reads it per post).
 
 ### `post.deleted` — live
 

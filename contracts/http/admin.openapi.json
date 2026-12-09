@@ -807,6 +807,224 @@
             "description": "pending refund requests of exactly the unused sponsor points, at most 10,000,000 each, largest first; empty when the account held nothing"
           }
         }
+      },
+      "CreatorBasis": {
+        "type": "string",
+        "enum": [
+          "founding",
+          "target",
+          "none"
+        ]
+      },
+      "CreatorTarget": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "required": [
+              "month",
+              "met",
+              "followers",
+              "followers_target",
+              "views_30d",
+              "views_target"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "month": {
+                "type": "string",
+                "description": "YYYY-MM, the month that closed"
+              },
+              "met": {
+                "type": "boolean"
+              },
+              "followers": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "followers_target": {
+                "type": "integer",
+                "minimum": 100
+              },
+              "views_30d": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "views_target": {
+                "type": "integer",
+                "minimum": 1500
+              }
+            }
+          }
+        ],
+        "description": "The latest month-close result, or null when never checked"
+      },
+      "Creator": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "version",
+          "today",
+          "payout_ready",
+          "payout_ready_first_at",
+          "founding_from",
+          "founding_until",
+          "target",
+          "updated_at"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The highest applied version"
+          },
+          "today": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "eligible",
+              "basis",
+              "reason"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date",
+                "description": "Today's Lao date"
+              },
+              "eligible": {
+                "type": "boolean"
+              },
+              "basis": {
+                "$ref": "#/components/schemas/CreatorBasis"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "not_creator",
+                  ""
+                ],
+                "description": "not_creator when no snapshot is in force today"
+              }
+            }
+          },
+          "payout_ready": {
+            "type": "boolean"
+          },
+          "payout_ready_first_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Earliest occurred_at of a payout-ready snapshot; never cleared or moved later"
+          },
+          "founding_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "founding_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CreatorTarget"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreatorSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "effective_on",
+          "occurred_at",
+          "received_at",
+          "event_id",
+          "payout_ready",
+          "founding_from",
+          "founding_until",
+          "target"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Lao day of occurred_at: the first day it applies"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "payout_ready": {
+            "type": "boolean"
+          },
+          "founding_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "founding_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CreatorTarget"
+          }
+        }
+      },
+      "CreatorDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Creator"
+          },
+          {
+            "type": "object",
+            "required": [
+              "history"
+            ],
+            "properties": {
+              "history": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CreatorSnapshot"
+                }
+              }
+            }
+          }
+        ]
       }
     }
   },
@@ -3227,6 +3445,218 @@
           },
           "403": {
             "description": "FORBIDDEN (permission), MFA_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/creators": {
+      "get": {
+        "operationId": "listCreators",
+        "description": "Needs `bp.read`. Creators with a creators row of version >= 1 (intent 0041 req. 11), newest updated_at first. Read-only.",
+        "parameters": [
+          {
+            "name": "basis",
+            "in": "query",
+            "description": "Today's basis (Lao date): the rule creator.EligibleOn over the snapshot in force today.",
+            "schema": {
+              "$ref": "#/components/schemas/CreatorBasis"
+            }
+          },
+          {
+            "name": "payout_ready",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused.",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Creator"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR (basis, payout_ready or limit)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/creators/{user_id}": {
+      "get": {
+        "operationId": "getCreator",
+        "description": "Needs `bp.read`. One creator with every stored snapshot, highest version first (intent 0041 req. 12).",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/CreatorDetail"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (no creators row of version >= 1)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR (user_id is not a valid path segment)",
             "content": {
               "application/json": {
                 "schema": {

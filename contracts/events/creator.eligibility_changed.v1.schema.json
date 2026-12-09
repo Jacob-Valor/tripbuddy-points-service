@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "creator.eligibility_changed.v1",
+  "title": "creator.eligibility_changed v1 (identity → points-service)",
+  "description": "A user's whole creator state at version (intent 0041): payout-ready, the Founding Creator window and the latest month-close target result. Sent by identity through its outbox and signed HTTP relay in the same transaction as every change that can change it. Stored as history; applied to the creators row when data.version is higher than the stored one (T37); an already stored or lower version is answered stale_version. Its occurred_at's Lao day is the day it starts to apply. No points or creator cash move.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "creator.eligibility_changed"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset; within 5 min ahead and 7 days behind the receiver. Its Lao day (Asia/Vientiane) is effective_on"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "version",
+        "payout_ready",
+        "founding_from",
+        "founding_until",
+        "target"
+      ],
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The identity user id (same value as the JWT sub)"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "identity's accounts.status_version; only goes up per user (T37)"
+        },
+        "payout_ready": {
+          "type": "boolean",
+          "description": "18+, KYC level creator_payout verified and not wiped, consent creator_terms accepted and not withdrawn. Does not gate earning (Business #22)"
+        },
+        "founding_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Lao date, first day of the Founding Creator window; never before CREATOR_LAUNCH_DAY. Null with founding_until when not a Founding Creator"
+        },
+        "founding_until": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Lao date, last day of the window (included), >= founding_from; both null or both set"
+        },
+        "target": {
+          "description": "The latest month-close result, or null when never checked. met must equal followers >= followers_target AND views_30d >= views_target",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "month",
+                "met",
+                "followers",
+                "followers_target",
+                "views_30d",
+                "views_target"
+              ],
+              "properties": {
+                "month": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                  "description": "The month that closed, YYYY-MM"
+                },
+                "met": {
+                  "type": "boolean"
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "followers_target": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 2147483647
+                },
+                "views_30d": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "views_target": {
+                  "type": "integer",
+                  "minimum": 1500
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
