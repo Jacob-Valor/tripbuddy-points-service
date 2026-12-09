@@ -2,10 +2,10 @@
 Status: draft (docs only; no code yet). Accepted by: <product owner>, <web owner>, <date>.
 
 ## Before the code starts
-- Must be on `develop` first: #54 (intent 0030, 00024: `/issues`, `/accounts`), #57 (00025:
-  slices, `/campaigns`; stacked on #54) and #56 (intent 0033: `/sponsors/{id}/statement`; stacked on
-  #53). The web types come from `contracts/http/admin.openapi.json` as merged; nothing here is
-  written against a branch.
+- Must be on `develop` first: #54 (intent 0030, 00024: `/issues`, `/accounts`) and #57 (00025:
+  slices, `/campaigns`; stacked on #54). #56 (intent 0033: `/sponsors/{id}/statement`) is merged.
+  The web types come from `contracts/http/admin.openapi.json` as merged; nothing here is written
+  against a branch.
 - Optional: intent 0036 (end accounts on `/accounts`) and intent 0037 (`points_per_action`, campaign
   `summary`). Each screen shows those fields only once the contract has them (generated types fail
   the typecheck otherwise), so this work does not wait for them.
@@ -78,9 +78,11 @@ tests re-check what the screen must show: a refusal below 0 stays pending, a sec
   no Approve on their own request; B approves; `/accounts/sponsor:e2e_<ts>` shows 1,000 over 16
   slices; a refund of 2,000 is refused `INSUFFICIENT_BALANCE` and stays pending; B with a sign-in
   older than 5 min gets the step-up text and the dialog stays open; a reader sees no buttons.
-  PR b: `campaign-end.spec.ts`: create a campaign on that sponsor, a second one is refused
-  `CAMPAIGN_RUNNING`; end it with a reason → one pending refund of 1,000 linked; B approves it →
-  sponsor 0. `statement.spec.ts`: a `bp.report`-only person sees only Sponsor statements; the
+  PR b: `campaign-end.spec.ts` uses a sponsor of its own (`e2e_c_<ts>`), not the one above: the
+  2,000 refund left pending there blocks a campaign on that sponsor (`REFUND_PENDING`). It buys
+  1,000 points for its sponsor (A requests, B approves), creates a campaign on it, a second one is
+  refused `CAMPAIGN_RUNNING`; end it with a reason → one pending refund of 1,000 linked; B approves
+  it → sponsor 0. `statement.spec.ts`: a `bp.report`-only person sees only Sponsor statements; the
   previous month of an unknown sponsor is all zeros and adds up; the current month answers
   `MONTH_NOT_FINISHED`. `pages.spec.ts`: every new page renders its heading without console
   errors in en and lo.

@@ -49,8 +49,8 @@ Money rules are the server's (second person, never below 0); the screens must sh
 (`SAME_APPROVER`, `INSUFFICIENT_BALANCE`, `REFUND_PENDING`, `CAMPAIGN_RUNNING`, …) by code, never by
 message text. Launch freeze 17 Dec: review after launch.
 
-Depends on #54 (issue log, accounts), #57 (slices, campaigns; stacked on #54) and #56 (statement;
-stacked on #53). Not on develop yet.
+Depends on #54 (issue log, accounts) and #57 (slices, campaigns; stacked on #54), both open. #56
+(statement) is merged into `develop`.
 
 ## Out of scope
 Wallet funder breakdown (design §7 `GET /admin/wallets/{id}` "+ funder breakdown": no API yet);
@@ -71,4 +71,4 @@ alerts; editing a campaign (the API has no edit); any app (mobile) screen.
   refunded (the statement shows them as taken back).
 
 Acceptance: the product owner merges this PR (intent, spec and plan together, written ahead of the
-code so the build can start once #54, #56 and #57 merge).
+code so the build can start once #54 and #57 merge).
