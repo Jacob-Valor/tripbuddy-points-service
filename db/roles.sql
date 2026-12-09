@@ -67,13 +67,13 @@ GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
--- Reviews (00051, intent 0050): review.created / review.deleted record and move the review row and
+-- Reviews (00052, intent 0050): review.created / review.deleted record and move the review row and
 -- its media hashes in the event transaction; own-venue reads vendor_staff (granted below). The
--- monitor reads the queue only through v_review_queue (00052).
+-- monitor reads the queue only through v_review_queue (00053).
 GRANT SELECT, INSERT, UPDATE ON reviews TO points_app;
 GRANT SELECT, INSERT ON review_media TO points_app;
 GRANT SELECT ON v_review_queue TO points_app;
--- Daily streak (00053, intent 0051): a counted open appends its day and saved days (append-only);
+-- Daily streak (00055, intent 0051): a counted open appends its day and saved days (append-only);
 -- the app's streak read and the backend's 8 PM reminder list read them.
 GRANT SELECT, INSERT ON streak_days TO points_app;
 -- User ages (00054, intent 0052): user.age_changed upserts a row (version guard); every earn reads

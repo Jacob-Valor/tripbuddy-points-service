@@ -124,9 +124,9 @@ func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
 	}
 }
 
-// Review statuses, outcomes and flags (00051, intent 0050) are the Go ones.
+// Review statuses, outcomes and flags (00052, intent 0050) are the Go ones.
 func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00051_reviews.sql")
+	sql := migration(t, "00052_reviews.sql")
 	sameSet(t, "reviews.status", ledger.ReviewStatuses, sqlList(t, sql, "status"))
 	// 00056 (intents 0052-0054 meet 0050) last set the outcome CHECK.
 	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, after(t, migration(t, lifecycleOutcomes), "ADD CONSTRAINT reviews_outcome_check"), "outcome"))
@@ -144,10 +144,10 @@ func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 	}
 }
 
-// streak_days (00053, intent 0051): kinds, stored outcomes and freezes are the Go ones, and the
+// streak_days (00055, intent 0051): kinds, stored outcomes and freezes are the Go ones, and the
 // bought-freeze bound is the setting.
 func TestStreakVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00053_streak_days.sql")
+	sql := migration(t, "00055_streak_days.sql")
 	sameSet(t, "streak_days.kind", earn.StreakKinds, sqlList(t, sql, "kind"))
 	// 00056 (intents 0052-0054 meet 0051) last set the outcome and kind CHECKs: a refused day holds
 	// every outcome but the counted and saved ones.
@@ -177,8 +177,8 @@ func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 }
 
 func TestKillSwitchKeyGrammarMatchesTheCheck(t *testing.T) {
-	// 00062 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
-	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00062_voucher_issue_switch.sql"))
+	// 00051 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
+	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00051_voucher_issue_switch.sql"))
 	if m == nil {
 		t.Fatal("no key ~ '...' in the migration")
 	}
