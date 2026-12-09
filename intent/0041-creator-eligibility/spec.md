@@ -101,10 +101,11 @@ creator cash requests; ledger (0046) the one-off return.
    - The event handler locks this row `FOR UPDATE` (inserting it first when absent) in the event
      transaction, after the `inbound_events` row.
    - **Lock order: the `creators` row first, except 0042's month advisory lock, which comes
-     before it.** Everyone who writes or reads owed creator cash locks this row (`FOR UPDATE`)
-     before anything else. The lockers: 0042 (its cash writes, including the hold release), 0043
-     (the payout builder, in `user_id` order, and its `user.banned`/`user.unbanned` port in
-     `cmd/api`, which takes the lock after `inbound_events` and `user_status`, only when the row
+     before it, and, in the event transaction, the `inbound_events` row (and `user_status` for
+     0043's ban port).** Everyone who writes or reads owed creator cash locks this row
+     (`FOR UPDATE`) before anything else. The lockers: 0042 (its cash writes, including the hold
+     release), 0043 (the payout builder, in `user_id` order, and its `user.banned`/`user.unbanned`
+     port in `cmd/api`, which takes the lock after `inbound_events` and `user_status`, only when the row
      exists), 0044 (`cmd/guarantee` and the top-up approval, in `user_id` order), 0045 (the
      approval of a creator cash request) and 0046 (the return). No path takes `creators` and then
      `user_status`, and the post earn path never locks `creators`, so there is no cycle.
@@ -317,7 +318,9 @@ creator cash requests; ledger (0046) the one-off return.
   - **Creator events reach their module through ports, not imports.** The ledger's event handler
     (`internal/ledger` `eventTypes`, `service.go:110`) gets `creator.eligibility_changed` and
     `creator.views_qualified` through a narrow port called inside the event transaction, wired
-    in `cmd/api`. There is no `ledger → creatorcash` edge.
+    in `cmd/api`. 0043's ban port is reached the same way: `cmd/api` passes a factory
+    `func(pgx.Tx) ledger.BanHolds` that the ledger calls with its event transaction. There is no
+    `ledger → creatorcash` or `ledger → payout` edge.
   - **The writer rule.** Each adapter inserts only the `creator_earnings` kinds its module owns,
     with its own sqlc queries: `creatorcash/pgrepo` writes `post_day`, `month_close`,
     `guarantee_topup`, `hold_release`, `adjustment` and `fraud_deduction` (0045's approval runs
