@@ -371,8 +371,7 @@ type MonitorEarnBetweenParams struct {
 }
 
 // The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
-// v_review_queue in 00052),
-// plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+// v_review_queue in 00032, v_voucher_issues and v_voucher_redemptions in 00036), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
 	row := q.db.QueryRow(ctx, monitorEarnBetween, arg.FromAt, arg.ToAt)
@@ -437,6 +436,130 @@ func (q *Queries) MonitorReviewQueue(ctx context.Context) (MonitorReviewQueueRow
 	var i MonitorReviewQueueRow
 	err := row.Scan(&i.OldestQueuedAt, &i.Pending)
 	return i, err
+}
+
+const monitorVendorRedemptions = `-- name: MonitorVendorRedemptions :many
+SELECT vendor_id, count(*)::bigint AS redemptions
+FROM v_voucher_redemptions
+WHERE received_at >= $1::timestamptz AND received_at < $2::timestamptz
+GROUP BY vendor_id
+ORDER BY vendor_id
+`
+
+type MonitorVendorRedemptionsParams struct {
+	FromAt pgtype.Timestamptz
+	ToAt   pgtype.Timestamptz
+}
+
+type MonitorVendorRedemptionsRow struct {
+	VendorID    string
+	Redemptions int64
+}
+
+// Redemptions per vendor received in [from_at, to_at) (vendor_spike, vendor_day_high).
+func (q *Queries) MonitorVendorRedemptions(ctx context.Context, arg MonitorVendorRedemptionsParams) ([]MonitorVendorRedemptionsRow, error) {
+	rows, err := q.db.Query(ctx, monitorVendorRedemptions, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitorVendorRedemptionsRow
+	for rows.Next() {
+		var i MonitorVendorRedemptionsRow
+		if err := rows.Scan(&i.VendorID, &i.Redemptions); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const monitorVendorRedemptionsFor = `-- name: MonitorVendorRedemptionsFor :many
+SELECT vendor_id, count(*)::bigint AS redemptions
+FROM v_voucher_redemptions
+WHERE vendor_id = ANY ($1::text[])
+  AND received_at >= $2::timestamptz AND received_at < $3::timestamptz
+GROUP BY vendor_id
+ORDER BY vendor_id
+`
+
+type MonitorVendorRedemptionsForParams struct {
+	VendorIds []string
+	FromAt    pgtype.Timestamptz
+	ToAt      pgtype.Timestamptz
+}
+
+type MonitorVendorRedemptionsForRow struct {
+	VendorID    string
+	Redemptions int64
+}
+
+// The same, only for the given vendors: the history the current window is compared with.
+func (q *Queries) MonitorVendorRedemptionsFor(ctx context.Context, arg MonitorVendorRedemptionsForParams) ([]MonitorVendorRedemptionsForRow, error) {
+	rows, err := q.db.Query(ctx, monitorVendorRedemptionsFor, arg.VendorIds, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitorVendorRedemptionsForRow
+	for rows.Next() {
+		var i MonitorVendorRedemptionsForRow
+		if err := rows.Scan(&i.VendorID, &i.Redemptions); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const monitorVoucherUserDays = `-- name: MonitorVoucherUserDays :many
+SELECT user_id,
+       (issued_at AT TIME ZONE 'Asia/Vientiane')::date AS issue_day,
+       count(*)::bigint                                AS issued
+FROM v_voucher_issues
+WHERE issued_at >= $1::timestamptz
+GROUP BY user_id, issue_day
+HAVING count(*) > $2::bigint
+ORDER BY user_id, issue_day
+`
+
+type MonitorVoucherUserDaysParams struct {
+	Since    pgtype.Timestamptz
+	MoreThan int64
+}
+
+type MonitorVoucherUserDaysRow struct {
+	UserID   string
+	IssueDay pgtype.Date
+	Issued   int64
+}
+
+// (user, Lao day of issue) pairs with more than more_than vouchers issued since since (a Lao
+// midnight), any status (voucher_user_day_high).
+func (q *Queries) MonitorVoucherUserDays(ctx context.Context, arg MonitorVoucherUserDaysParams) ([]MonitorVoucherUserDaysRow, error) {
+	rows, err := q.db.Query(ctx, monitorVoucherUserDays, arg.Since, arg.MoreThan)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitorVoucherUserDaysRow
+	for rows.Next() {
+		var i MonitorVoucherUserDaysRow
+		if err := rows.Scan(&i.UserID, &i.IssueDay, &i.Issued); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const releaseMonitorLock = `-- name: ReleaseMonitorLock :one

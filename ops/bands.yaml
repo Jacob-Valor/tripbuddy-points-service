@@ -5,7 +5,9 @@
 # every MONITOR_INTERVAL (5 min). Its rules:
 #   points_spike (P1), wallet_ledger_mismatch (P1), unapproved_admin_change (P1),
 #   points_day_high (P2), cap_streak (P2), events_stalled (P2), admin_adjust_day_high (P2),
-#   review_queue_old (P2).
+#   review_queue_old (P2);
+#   voucher rules (intent 0044): vendor_spike (P1), vendor_day_high (P2), voucher_user_day_high (P2),
+#   whose bands MONITOR_VENDOR_* / MONITOR_VOUCHER_USER_DAY_MAX may override (ops/monitor.md).
 # External rules (monitor.External): another system detects and reports them on cmd/api
 # `POST /internal/v1/alerts` (docs/events.md §9); cmd/monitor delivers them like its own:
 #   dead_letter (P1, from tripbuddy-backend).
@@ -88,6 +90,27 @@ metrics:
     live_in: cmd/monitor
     rule: review_queue_old                # P2
     playbook: "ops/monitor.md review_queue_old"
+  - metric: redemptions_per_vendor_per_hour # per vendor
+    source: "v_voucher_redemptions (vouchers with status redeemed, by received_at)"
+    query: "SELECT vendor_id, date_trunc('hour', received_at), count(*) FROM v_voucher_redemptions GROUP BY 1, 2"
+    threshold: ">= 5 redemptions at one vendor in 60 min and > 5x its hourly average over the previous 7 days"
+    live_in: cmd/monitor
+    rule: vendor_spike                    # P1, one alert per vendor
+    playbook: "§4.7 vendor_spike"
+  - metric: redemptions_per_vendor_per_lao_day # per vendor
+    source: "v_voucher_redemptions"
+    query: "SELECT vendor_id, (received_at AT TIME ZONE 'Asia/Vientiane')::date, count(*) FROM v_voucher_redemptions GROUP BY 1, 2"
+    threshold: ">= 5 redemptions at one vendor so far today and > 3x its daily average over the previous 30 Lao days"
+    live_in: cmd/monitor
+    rule: vendor_day_high                 # P2, one alert per vendor and Lao day
+    playbook: "ops/monitor.md vendor_day_high"
+  - metric: vouchers_issued_per_user_per_lao_day # per user
+    source: "v_voucher_issues (every voucher, any status, by issued_at)"
+    query: "SELECT user_id, (issued_at AT TIME ZONE 'Asia/Vientiane')::date, count(*) FROM v_voucher_issues GROUP BY 1, 2"
+    threshold: "> 5 vouchers issued to one user in a Lao day, read over today and the previous 7 Lao days"
+    live_in: cmd/monitor
+    rule: voucher_user_day_high           # P2, one alert per user and Lao day
+    playbook: "ops/monitor.md voucher_user_day_high"
   - metric: earn_outcomes_per_hour        # awarded vs each refusal reason
     source: post_decisions
     query: "SELECT date_trunc('hour', created_at), outcome, count(*) FROM post_decisions GROUP BY 1, 2"

@@ -105,6 +105,8 @@ func TestRulesListsEveryRule(t *testing.T) {
 		CappedDays:        map[string][]time.Time{"u": {date(2026, 11, 21), date(2026, 11, 22), date(2026, 11, 23)}},
 		AdminEntries:      []AdminEntry{{EntryID: 1, Amount: 5000, CreatedAt: monday10, RequestedBy: "staff", Problem: "no_approval_id"}},
 		ReviewQueueOldest: monday10.Add(-40 * time.Hour), ReviewQueuePending: 3,
+		VoucherMetrics: VoucherMetrics{VendorSpikeCount: map[string]int64{"v": 50}, VendorToday: map[string]int64{"v": 50},
+			UserDays: []VoucherUserDay{{UserID: "u", Day: date(2026, 11, 23), Issued: 9}}},
 	}
 	var raised []string
 	for _, b := range Default.Evaluate(monday10, all).Breaches {
@@ -164,6 +166,12 @@ func bandThresholds(s Settings) map[string]string {
 			s.ApprovalThreshold, s.AdminLookbackDays),
 		RuleAdminAdjustDayHigh: fmt.Sprintf("> %d points (either direction) of one admin's applied adjustments in a Lao day", s.AdminDayHighPoints),
 		RuleReviewQueueOld:     fmt.Sprintf("the oldest review queue item (flagged or spot-check) waited more than %d h", int(s.ReviewQueueMaxAge.Hours())),
+		RuleVendorSpike: fmt.Sprintf(">= %d redemptions at one vendor in %d min and > %dx its hourly average over the previous %d days",
+			s.VendorSpikeMin, int(s.VendorSpikeWindow.Minutes()), s.VendorSpikeFactor, s.VendorSpikeHistoryDays),
+		RuleVendorDayHigh: fmt.Sprintf(">= %d redemptions at one vendor so far today and > %dx its daily average over the previous %d Lao days",
+			s.VendorDayMin, s.VendorDayFactor, s.VendorDayHistoryDays),
+		RuleVoucherUserDayHigh: fmt.Sprintf("> %d vouchers issued to one user in a Lao day, read over today and the previous %d Lao days",
+			s.VoucherUserDayMax, s.VoucherLookbackDays),
 		// Detected by tripbuddy-backend (Spec §6 P1, Appendix A "P1 dead-letter age"), not a Settings value.
 		RuleDeadLetter: "any item dead-lettered more than 1 h ago",
 	}

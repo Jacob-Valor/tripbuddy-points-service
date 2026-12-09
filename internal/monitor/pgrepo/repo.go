@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -113,6 +115,58 @@ func (s *Store) metrics(ctx context.Context, set monitor.Settings, now time.Time
 		m.ReviewQueueOldest = queue.OldestQueuedAt.Time
 	}
 	m.ReviewQueuePending = int(queue.Pending)
+	if m.VoucherMetrics, err = s.voucherMetrics(ctx, set.VoucherSettings, now); err != nil {
+		return m, err
+	}
+	return m, nil
+}
+
+// vendorCounts is redemptions per vendor in w: for every vendor, or only for vendors when not nil.
+func (s *Store) vendorCounts(ctx context.Context, w monitor.Window, vendors map[string]int64) (map[string]int64, error) {
+	out := map[string]int64{}
+	if vendors == nil {
+		rows, err := s.q.MonitorVendorRedemptions(ctx, monitordb.MonitorVendorRedemptionsParams{FromAt: ts(w.From), ToAt: ts(w.To)})
+		for _, r := range rows {
+			out[r.VendorID] = r.Redemptions
+		}
+		return out, err
+	}
+	if len(vendors) == 0 {
+		return out, nil
+	}
+	ids := slices.Sorted(maps.Keys(vendors))
+	rows, err := s.q.MonitorVendorRedemptionsFor(ctx, monitordb.MonitorVendorRedemptionsForParams{VendorIds: ids, FromAt: ts(w.From), ToAt: ts(w.To)})
+	for _, r := range rows {
+		out[r.VendorID] = r.Redemptions
+	}
+	return out, err
+}
+
+// voucherMetrics reads the voucher rules' counts through v_voucher_redemptions and v_voucher_issues.
+func (s *Store) voucherMetrics(ctx context.Context, set monitor.VoucherSettings, now time.Time) (monitor.VoucherMetrics, error) {
+	var m monitor.VoucherMetrics
+	var err error
+	spike, spikeHistory := set.VendorSpikeWindows(now)
+	if m.VendorSpikeCount, err = s.vendorCounts(ctx, spike, nil); err != nil {
+		return m, fmt.Errorf("vendor spike window: %w", err)
+	}
+	if m.VendorSpikeHistory, err = s.vendorCounts(ctx, spikeHistory, m.VendorSpikeCount); err != nil {
+		return m, fmt.Errorf("vendor spike history: %w", err)
+	}
+	today, dayHistory := set.VendorDayWindows(now)
+	if m.VendorToday, err = s.vendorCounts(ctx, today, nil); err != nil {
+		return m, fmt.Errorf("vendor today: %w", err)
+	}
+	if m.VendorDayHistory, err = s.vendorCounts(ctx, dayHistory, m.VendorToday); err != nil {
+		return m, fmt.Errorf("vendor day history: %w", err)
+	}
+	rows, err := s.q.MonitorVoucherUserDays(ctx, monitordb.MonitorVoucherUserDaysParams{Since: ts(set.VoucherSince(now)), MoreThan: set.VoucherUserDayMax})
+	if err != nil {
+		return m, fmt.Errorf("voucher user days: %w", err)
+	}
+	for _, r := range rows {
+		m.UserDays = append(m.UserDays, monitor.VoucherUserDay{UserID: r.UserID, Day: r.IssueDay.Time, Issued: r.Issued})
+	}
 	return m, nil
 }
 

@@ -43,6 +43,13 @@ type Monitor struct {
 	// ApprovalThreshold is the staff API's second-approver threshold (LoadAdmin): the
 	// unapproved_admin_change rule must flag exactly what the staff API lets through without one.
 	ApprovalThreshold int `env:"ADJUST_APPROVAL_THRESHOLD"`
+	// Voucher rule bands (intent 0044, Spec App. A: settings change without an app release); each
+	// defaults to monitor.DefaultVoucher and must be at least 1.
+	VendorSpikeFactor int `env:"MONITOR_VENDOR_SPIKE_FACTOR"`
+	VendorSpikeMin    int `env:"MONITOR_VENDOR_SPIKE_MIN"`
+	VendorDayFactor   int `env:"MONITOR_VENDOR_DAY_FACTOR"`
+	VendorDayMin      int `env:"MONITOR_VENDOR_DAY_MIN"`
+	VoucherUserDayMax int `env:"MONITOR_VOUCHER_USER_DAY_MAX"`
 }
 
 func (c Monitor) Dispatches() bool {
@@ -52,15 +59,22 @@ func (c Monitor) Dispatches() bool {
 func (c Monitor) Settings() monitor.Settings {
 	s := monitor.Default
 	s.Interval, s.AckTimeout, s.ApprovalThreshold = c.Interval, c.AckTimeout, int64(c.ApprovalThreshold)
+	s.VendorSpikeFactor, s.VendorSpikeMin = int64(c.VendorSpikeFactor), int64(c.VendorSpikeMin)
+	s.VendorDayFactor, s.VendorDayMin = int64(c.VendorDayFactor), int64(c.VendorDayMin)
+	s.VoucherUserDayMax = int64(c.VoucherUserDayMax)
 	return s
 }
 
 // LoadMonitor reads and validates Monitor from the environment. MONITOR_INTERVAL, ACK_TIMEOUT and
-// ADJUST_APPROVAL_THRESHOLD default to monitor.Default; the envDefault URLs on Monitor are the one
+// ADJUST_APPROVAL_THRESHOLD and the MONITOR_VENDOR_* / MONITOR_VOUCHER_* bands default to
+// monitor.Default; the envDefault URLs on Monitor are the one
 // definition of the third-party base URLs.
 func LoadMonitor() (Monitor, error) {
+	v := monitor.Default.VoucherSettings
 	c := Monitor{Interval: monitor.Default.Interval, AckTimeout: monitor.Default.AckTimeout,
-		ApprovalThreshold: int(monitor.Default.ApprovalThreshold)}
+		ApprovalThreshold: int(monitor.Default.ApprovalThreshold),
+		VendorSpikeFactor: int(v.VendorSpikeFactor), VendorSpikeMin: int(v.VendorSpikeMin),
+		VendorDayFactor: int(v.VendorDayFactor), VendorDayMin: int(v.VendorDayMin), VoucherUserDayMax: int(v.VoucherUserDayMax)}
 	if err := env.Parse(&c); err != nil {
 		return Monitor{}, fmt.Errorf("config: %w", err)
 	}
@@ -80,6 +94,18 @@ func (c Monitor) validate() error {
 	}
 	if c.ApprovalThreshold < 1 {
 		errs = append(errs, errors.New("ADJUST_APPROVAL_THRESHOLD must be at least 1"))
+	}
+	for _, b := range []struct {
+		name  string
+		value int
+	}{
+		{"MONITOR_VENDOR_SPIKE_FACTOR", c.VendorSpikeFactor}, {"MONITOR_VENDOR_SPIKE_MIN", c.VendorSpikeMin},
+		{"MONITOR_VENDOR_DAY_FACTOR", c.VendorDayFactor}, {"MONITOR_VENDOR_DAY_MIN", c.VendorDayMin},
+		{"MONITOR_VOUCHER_USER_DAY_MAX", c.VoucherUserDayMax},
+	} {
+		if b.value < 1 {
+			errs = append(errs, fmt.Errorf("%s must be at least 1", b.name))
+		}
 	}
 	switch c.Sink {
 	case SinkLog:

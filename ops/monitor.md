@@ -10,7 +10,8 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 `monitor_state`. `cmd/api` (also `points_app`) writes `monitor_alerts` too, for alerts other
 systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
-It reads the ledger only through read-only views (migrations 00006, 00018 and 00052, `SELECT` granted in
+It reads the ledger and vouchers only through read-only views (migrations 00006, 00018, 00032 and
+00036, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
@@ -19,7 +20,9 @@ It reads the ledger only through read-only views (migrations 00006, 00018 and 00
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
-| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0050) | `review_queue_old` |
+| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0039) | `review_queue_old` |
+| `v_voucher_redemptions` | `voucher_id`, `user_id`, `vendor_id`, `received_at` (`status = 'redeemed'` only; `received_at` is server time of the accepted scan) | `vendor_spike`, `vendor_day_high` |
+| `v_voucher_issues` | `voucher_id`, `user_id`, `vendor_id`, `funded_by`, `issued_at` (every voucher, any status, wheel prizes included) | `voucher_user_day_high` |
 
 `db/queries/monitor.sql` may name only `v_*` views and `monitor_*` tables; a test in
 `internal/monitor/pgrepo` fails otherwise.
@@ -39,6 +42,9 @@ are Lao time (Asia/Vientiane, UTC+7).
 | `unapproved_admin_change` | P1 | an admin entry above `ADJUST_APPROVAL_THRESHOLD` [1,000] points (either direction) whose `approval_id` is not a second person's approved request for that entry, created today or in the previous [7] Lao days | ledger entry id (one alert per entry) |
 | `admin_adjust_day_high` | P2 | one admin's applied manual adjustments (as requester, both directions, with or without a second approver) > [3,000] points in a Lao day, today or the previous [7] Lao days | admin id and Lao date (one alert per admin and day) |
 | `review_queue_old` | P2 | the oldest pending review queue item (flagged, or an approved review sampled for the [10%] spot-check) was queued more than [36 h] ago (Spec §6, App. A) | — |
+| `vendor_spike` | P1 | redemptions at one vendor in the last 60 min ≥ [5] **and** > [5×] its hourly average over the previous [7] days (the 168 hours before that hour) | vendor id (one alert per vendor) |
+| `vendor_day_high` | P2 | redemptions at one vendor so far today ≥ [5] **and** > [3×] its daily average over the previous [30] Lao days | vendor id and Lao date (one alert per vendor and day) |
+| `voucher_user_day_high` | P2 | one user issued > [5] vouchers (any status) in a Lao day, today or the previous [7] Lao days | user id and Lao date (one alert per user and day) |
 | `dead_letter` (external) | P1 | tripbuddy-backend has an outbox item dead-lettered more than [1 h] ago (Spec §6 P1); reported on `POST /internal/v1/alerts` | caller's optional `subject` |
 
 Both admin rules cover manual adjustments only: write-offs and manual refunds do not go through
@@ -46,7 +52,15 @@ Both admin rules cover manual adjustments only: write-offs and manual refunds do
 automatic ones. The ledger is append-only, so their alerts resolve only when the entry's Lao day
 leaves the [7]-day window (`AdminLookbackDays`); a reversing adjustment does not resolve them.
 
-Later, when the data exists: vendor redemption spike, payout total mismatch.
+The voucher rules (intent 0044) read only what the voucher code writes to `vouchers` (migration
+00014); until issue and redeem ship they find nothing. Two values are assumptions to confirm with
+the product owner: the spike's "hourly average" is every hour of the previous [7] days, and the
+[5]-redemption floor of `vendor_day_high` (Spec §6 names none) keeps a new vendor's first
+redemptions quiet. A vendor live for fewer days than the history has a lower average, so it alerts
+sooner. The five count bands can be changed without a release (`MONITOR_VENDOR_*`,
+`MONITOR_VOUCHER_USER_DAY_MAX`, [Environment](#environment)); the windows are `monitor.DefaultVoucher`.
+
+Later, when the data exists: payout total mismatch, vendor new-customer share.
 
 ## Playbook per alert (T38)
 
@@ -72,12 +86,15 @@ does not list. A new rule ships with its playbook, or CI stays red.
 | `events_stalled` | §4.3 events_stalled |
 | `unapproved_admin_change` | ops/monitor.md unapproved_admin_change |
 | `admin_adjust_day_high` | ops/monitor.md admin_adjust_day_high |
+| `vendor_spike` | §4.7 vendor_spike |
+| `vendor_day_high` | ops/monitor.md vendor_day_high |
+| `voucher_user_day_high` | ops/monitor.md voucher_user_day_high |
 | `dead_letter` | §4.6 dead_letter |
 | `review_queue_old` | ops/monitor.md review_queue_old |
 | `/reconcile` exit 1 (`cmd/reconcile`) | §4.4 reconcile exit 1 |
 
-Kill switch on / off is §4.5. When the later rules above ship, their playbooks exist already:
-vendor redemption spike §4.7.
+Kill switch on / off is §4.5. `vendor_spike` follows Playbooks §4.7 (vendor redemption spike);
+the queries for it are under [vendor_spike: queries for §4.7](#vendor_spike-queries-for-47).
 
 ### points_day_high
 
@@ -159,6 +176,53 @@ fires 12 h before that.
 | Switch back | If a switch went off: on again once the wave is over (step-up). The alert resolves when the oldest item is younger than [36 h] |
 | Who to tell | P2 group; the PM if the queue cannot be cleared (SLA/SOP §3.2.2); tech lead if items look like abuse |
 | After | Repeated: the PM reviews moderator staffing (Spec §4.4 "1 reviewer per 300 items a day") |
+### vendor_spike: queries for §4.7
+
+Playbooks §4.7 is the playbook (Spec §6 P1 "vendor spike alert"). What it needs from this service:
+
+- The hour: `SELECT r.voucher_id, r.user_id, r.received_at, s.staff_user_id, s.device_id FROM v_voucher_redemptions r JOIN voucher_scans s ON s.voucher_id = r.voucher_id AND s.result = 'redeemed' WHERE r.vendor_id = '<vendor id>' AND r.received_at >= now() - interval '1 hour' ORDER BY r.received_at;`
+  (same users? one staff phone scanning everything?)
+- Users on the vendor's staff list: `SELECT user_id, active FROM vendor_staff WHERE vendor_id = '<vendor id>';`
+- Linked accounts and repeat users over 60 days: the weekly farming report, dashboard → Farming
+  (`GET /api/v1/admin/reports/farming`, `bp.report`).
+- Stop redemptions at that vendor: `scripts/kill-switch.sh set redeem.vendor.<vendor id> off "<reason>"`
+  (`redeem.all` if it spreads). Until the redeem code ships these keys are stored only
+  (`ops/kill-switches.md`): tell the vendor team to pause the vendor in the backend instead.
+- The alert resolves when the last hour falls back under the band; an acknowledged P1 pages no more.
+
+### vendor_day_high
+
+Playbooks has no section for this rule yet (Spec §6 P2: "one vendor's redemptions > [3×] its 30-day
+average"). It is the slow form of §4.7: more redemptions at one vendor today than usual.
+
+| Step | What |
+|---|---|
+| Trigger | Redemptions at one vendor so far today (Lao) ≥ [5] and > [3×] its daily average over the previous [30] Lao days. One alert per vendor and Lao day; the Telegram message names the vendor id, the band-breach dispatch withholds it |
+| Impact | Possible vendor staff farming (Spec §4.1) or a leaked code; Tripbuddy pays the vendor's share of every redeem on the vendor statement |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it. If `vendor_spike` is open for the vendor too, follow §4.7 first. Today by user: `SELECT user_id, count(*) FROM v_voucher_redemptions WHERE vendor_id = '<vendor id>' AND (received_at AT TIME ZONE 'Asia/Vientiane')::date = (now() AT TIME ZONE 'Asia/Vientiane')::date GROUP BY 1 ORDER BY 2 DESC;` |
+| Diagnose | A promotion, festival or new vendor (few days of history lower the average)? The same users again, or users on the farming report (dashboard → Farming) with links to the vendor's staff? The [2] per user per vendor per 30 days limit held? |
+| Fix | Explained: nothing; note it in the incident channel. Farming: as §4.7 (linked accounts join the vendor's staff list, take back by admin adjustment with a second approver, hold the vendor statement line) |
+| Switch back | Only if `redeem.vendor.<id>` went off: as §4.7. The alert resolves when the Lao day ends |
+| Who to tell | Incident channel; vendor team; finance if a statement line is held |
+| After | Frequent false alarms: the product owner reviews the [3×] band or the [5] floor (`MONITOR_VENDOR_DAY_FACTOR`, `MONITOR_VENDOR_DAY_MIN`, P4) |
+
+### voucher_user_day_high
+
+Playbooks has no section for this rule yet (Spec §6 P2: "> [5] vouchers issued by one user in a
+day"). Each voucher costs the user points they earned; many in a day point to a farmed balance or
+codes being passed on.
+
+| Step | What |
+|---|---|
+| Trigger | One user was issued more than [5] vouchers (any status, wheel prizes included) in a Lao day, today or one of the previous [7] Lao days. One alert per user and day; the Telegram message names the user, the band-breach dispatch withholds the id |
+| Impact | Points converted into vouchers fast: a farmed balance cashing out, a stolen account, or codes sold or handed to a vendor |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it. That day's vouchers: `SELECT v.voucher_id, v.vendor_id, v.funded_by, v.issued_at, x.status, x.received_at FROM v_voucher_issues v JOIN vouchers x ON x.id = v.voucher_id WHERE v.user_id = '<user id>' AND (v.issued_at AT TIME ZONE 'Asia/Vientiane')::date = '<Lao date>' ORDER BY v.issued_at;` |
+| Diagnose | How the points were earned (`v_earn_entries` for the user, `cap_streak` alerts)? Vouchers for one vendor, redeemed soon after by staff of that vendor (`voucher_scans.staff_user_id`)? The user on the farming report? A real traveller planning a trip spends several at once |
+| Fix | Real use: nothing. Farming or a stolen account: suspend the account in tripbuddy-backend (points refuse vouchers to banned users), cancel the open vouchers through the voucher flow when it offers it, take back points by admin adjustment (second approver) |
+| Switch back | None (no switch). The alert resolves when that Lao day leaves the [7]-day window |
+| Who to tell | Incident channel; support if the account is suspended; finance if points were taken back |
+| After | Many real users above the band: the product owner reviews the [5] limit (`MONITOR_VOUCHER_USER_DAY_MAX`, P4) |
+
 ## External alerts (POST /internal/v1/alerts)
 
 Some alerts are detected by another system, which has no Telegram or SMS secrets (Tech stack §9.3,
@@ -208,7 +272,7 @@ FROM monitor_alerts WHERE rule = 'dead_letter' ORDER BY id DESC LIMIT 10;
   `GITHUB_DISPATCH_TOKEN` and `GITHUB_REPOSITORY` are set, the monitor sends a `band-breach`
   repository dispatch with `rule`, `severity`, `fingerprint`, `summary` and `opened_at`. Nothing
   identifying leaves the service: for rules with a subject (`cap_streak`, `unapproved_admin_change`,
-  `admin_adjust_day_high`) the fingerprint is the rule plus a 12-hex hash of the full fingerprint
+  `admin_adjust_day_high`, `vendor_spike`, `vendor_day_high`, `voucher_user_day_high`) the fingerprint is the rule plus a 12-hex hash of the full fingerprint
   and the summary omits the user, entry or admin id. A failed dispatch logs a
   warning (`breach dispatch failed`) and never delays the page. Unset (dev, log sink): no dispatch.
   `.github/workflows/band-breach.yml` then diagnoses it read-only (no database access from CI) with
@@ -230,6 +294,9 @@ FROM monitor_alerts ORDER BY opened_at DESC LIMIT 20;
 | `MONITOR_INTERVAL` | no | `5m` | time between rule runs |
 | `ACK_TIMEOUT` | no | `15m` | P1 unacknowledged → SMS |
 | `ADJUST_APPROVAL_THRESHOLD` | no | `1000` | second-approver threshold for `unapproved_admin_change`; set it to the staff API's (`cmd/admin`) value, at least 1 |
+| `MONITOR_VENDOR_SPIKE_FACTOR`, `MONITOR_VENDOR_SPIKE_MIN` | no | `5`, `5` | `vendor_spike` band: × the hourly average, and the floor (redemptions in the hour); at least 1 |
+| `MONITOR_VENDOR_DAY_FACTOR`, `MONITOR_VENDOR_DAY_MIN` | no | `3`, `5` | `vendor_day_high` band: × the 30-day daily average, and the floor (redemptions today); at least 1 |
+| `MONITOR_VOUCHER_USER_DAY_MAX` | no | `5` | `voucher_user_day_high`: more vouchers than this to one user in a Lao day alert; at least 1 |
 | `TELEGRAM_BOT_TOKEN` | telegram sink | — | bot token (never logged) |
 | `TELEGRAM_ONCALL_CHAT_ID` | telegram sink | — | P1 group |
 | `TELEGRAM_P2_CHAT_ID` | telegram sink | — | P2 group |

@@ -263,7 +263,8 @@ account lifecycle outcomes.
 `cmd/monitor` (`/monitor` in the image) runs the alert rules every `MONITOR_INTERVAL` as
 `points_app`, one active instance (advisory lock). Rules, routing, acks, SMS escalation, setup and
 its environment (`MONITOR_SINK`, `MONITOR_INTERVAL`, `ACK_TIMEOUT`, `ADJUST_APPROVAL_THRESHOLD` (same
-value as `cmd/admin`), `TELEGRAM_BOT_TOKEN`,
+value as `cmd/admin`), the voucher bands `MONITOR_VENDOR_SPIKE_FACTOR`, `MONITOR_VENDOR_SPIKE_MIN`,
+`MONITOR_VENDOR_DAY_FACTOR`, `MONITOR_VENDOR_DAY_MIN`, `MONITOR_VOUCHER_USER_DAY_MAX`, `TELEGRAM_BOT_TOKEN`,
 `TELEGRAM_ONCALL_CHAT_ID`, `TELEGRAM_P2_CHAT_ID`, `ONCALL_PHONES`, `TELBIZ_CLIENT_ID`,
 `TELBIZ_SECRET`, `RUNBOOK_URL`, optional `TELEGRAM_API_URL`, `TELBIZ_API_URL`):
 [ops/monitor.md](ops/monitor.md). Dev: `MONITOR_SINK=log make run-monitor` needs only

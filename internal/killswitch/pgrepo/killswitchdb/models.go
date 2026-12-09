@@ -505,6 +505,21 @@ type VSponsorStatementMonthly struct {
 	PointsTakenBack int64
 }
 
+type VVoucherIssue struct {
+	VoucherID int64
+	UserID    string
+	VendorID  string
+	FundedBy  string
+	IssuedAt  pgtype.Timestamptz
+}
+
+type VVoucherRedemption struct {
+	VoucherID  int64
+	UserID     string
+	VendorID   string
+	ReceivedAt pgtype.Timestamptz
+}
+
 type VWalletLedgerMismatch struct {
 	UserID               string
 	WalletBalance        int32
