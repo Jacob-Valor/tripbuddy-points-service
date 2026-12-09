@@ -115,8 +115,8 @@ not give; the reason is next to it, and intent.md "Open questions" names who dec
   > 0`; `creator_earnings_month_close` becomes `(kind IN ('month_close', 'guarantee_topup')) =
   (period_month IS NOT NULL)` with the key format per kind
   (`guarantee_topup:<user>:<YYYY-MM>`); `creator_earnings_approval` adds `guarantee_topup`;
-  `creator_earnings_reason` adds `guarantee_topup`. Intents 0045 and 0046 may redefine the same
-  CHECKs for their own kinds: whichever migration merges second keeps every kind.
+  `creator_earnings_reason` adds `guarantee_topup`. Intent 0046 may redefine the same CHECKs for
+  its own kind: whichever migration merges second keeps every kind.
 - `guarantee_lines`: `user_id` text, `period_month` date (first of month), `posts` integer ≥ 0,
   `earned_lak` bigint ≥ 0, `guarantee_lak` bigint > 0 (the [150,000] in force when computed),
   `topup_lak` bigint NULL, `outcome` text CHECK in (`guarantee_off`, `not_eligible`,
