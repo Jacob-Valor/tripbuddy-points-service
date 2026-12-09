@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Session } from "../../auth/session";
-import { offersApprove } from "./DecisionButtons";
+import { offersApprove, ownWallet } from "./DecisionButtons";
 
 const staff = (subject: string, appUser: string): Session => ({
   accessToken: "t",
@@ -24,5 +24,17 @@ describe("offersApprove", () => {
   });
   test("a pass without app_sub matches no wallet", () => {
     expect(offersApprove({ requested_by: "staff-a", user_id: "" }, staff("staff-b", ""))).toBe(true);
+  });
+});
+
+describe("ownWallet", () => {
+  test("the staff member's own wallet by sub or by app_sub", () => {
+    expect(ownWallet({ user_id: "staff-a" }, staff("staff-a", ""))).toBe(true);
+    expect(ownWallet({ user_id: "u_42" }, staff("staff-a", "u_42"))).toBe(true);
+  });
+  test("someone else's wallet, a pass without app_sub, or no session", () => {
+    expect(ownWallet({ user_id: "u_42" }, staff("staff-a", "u_7"))).toBe(false);
+    expect(ownWallet({ user_id: "" }, staff("staff-a", ""))).toBe(false);
+    expect(ownWallet({ user_id: "u_42" }, null)).toBe(false);
   });
 });

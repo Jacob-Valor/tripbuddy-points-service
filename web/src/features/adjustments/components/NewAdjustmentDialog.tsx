@@ -13,8 +13,10 @@ import { cn } from "../../../lib/cn";
 import { useI18n } from "../../../lib/i18n";
 import { formatPoints } from "../../../lib/money";
 import { type Settings, useSettings } from "../../auth/me";
+import { useAuth } from "../../auth/SessionProvider";
 import { useCreateAdjustment } from "../api";
 import { type NewAdjustmentInput, needsSecondPerson, newAdjustmentSchema } from "../schema";
+import { ownWallet } from "./DecisionButtons";
 
 // The form quotes the server's policy (threshold, cap, reason length), so it opens once /me has
 // answered; until then the button is there but disabled.
@@ -35,6 +37,7 @@ export function NewAdjustmentDialog({ userId }: { userId?: string }) {
 // A side sheet keeps the list (and the wallet, when opened from one) in view (spec §8).
 function NewAdjustmentForm({ userId, settings }: { userId?: string; settings: Settings }) {
   const { t } = useI18n();
+  const { session } = useAuth();
   const navigate = useNavigate();
   const create = useCreateAdjustment();
   const [open, setOpen] = useState(false);
@@ -49,13 +52,20 @@ function NewAdjustmentForm({ userId, settings }: { userId?: string; settings: Se
   });
   const amountRaw = useWatch({ control, name: "amount" });
   const amount = /^-?\d+$/.test(String(amountRaw).trim()) ? Number(amountRaw) : 0;
-  const second = needsSecondPerson(amount, settings);
+  const userIdRaw = useWatch({ control, name: "user_id" });
+  const second = needsSecondPerson(amount, settings) || ownWallet({ user_id: String(userIdRaw ?? "").trim() }, session);
 
   const submit = handleSubmit(async (body) => {
     setServerError(null);
     try {
       const a = await create.mutateAsync(body);
-      toast.success(a.status === "pending" ? t("adj.createdPending") : t("adj.createdApplied"));
+      toast.success(
+        a.status !== "pending"
+          ? t("adj.createdApplied")
+          : ownWallet(a, session)
+            ? t("adj.createdPendingOwn")
+            : t("adj.createdPending"),
+      );
       reset();
       setOpen(false);
       navigate({ to: "/adjustments/$adjustmentId", params: { adjustmentId: a.id } });

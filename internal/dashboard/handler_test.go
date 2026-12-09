@@ -302,11 +302,16 @@ func TestSilentIdentityTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	h = dashboard.WithIdentityTimeout(h, 100*time.Millisecond)
-	start := time.Now()
 	res := httptest.NewRecorder()
-	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader("{}")))
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("silent identity held the call %v", took)
+	done := make(chan struct{})
+	go func() {
+		h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader("{}")))
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("silent identity held the call past 2 s: no deadline")
 	}
 	if res.Code != http.StatusBadGateway || !strings.Contains(res.Body.String(), `"code":"IDENTITY_UNAVAILABLE"`) {
 		t.Errorf("silent identity = %d %s, want 502 IDENTITY_UNAVAILABLE", res.Code, res.Body.String())

@@ -50,3 +50,9 @@ issue-approve.spec.ts step-up); `go test ./internal/dashboard/ -run TestForwards
 - Identity records this pod's address for staff sign-ins (it trusts `X-Forwarded-For` only from
   its own proxy): identity's Caddy should trust the points egress range, and `clientIP` should take
   the right-most untrusted address. Not changeable here.
+- If identity sends its answer headers and then stalls, the call is still cut at 10 s, but the
+  browser already has the status, so it sees a cut-off answer and the generic sign-in error, not
+  the outage text. Nothing can change a status once sent.
+- Own wallet (intent 0029 outcome 3): the pending row and the create toast say an adjustment to
+  your own wallet (by `sub` or `app_sub`) always needs a second person; the new-adjustment form
+  shows "needs a second person" for it at any amount (`ownWallet`, `DecisionButtons.test.ts`).

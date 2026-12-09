@@ -17,6 +17,12 @@ export function offersApprove(a: Pick<Adjustment, "requested_by" | "user_id">, s
   return a.requested_by !== s?.subject && !(s?.appUser && a.user_id === s.appUser);
 }
 
+// The request moves the signed-in staff member's own wallet (by sub or the pass's app_sub): it
+// always waits for a second person (intent 0029), and the screens say so.
+export function ownWallet(a: Pick<Adjustment, "user_id">, s: Session | null): boolean {
+  return !!s && (a.user_id === s.subject || (s.appUser !== "" && a.user_id === s.appUser));
+}
+
 // Approve / reject a pending request. The requester's Withdraw is the reject call: the server
 // records it as withdrawn (T23 option (a)).
 export function DecisionButtons({ a }: { a: Adjustment }) {
@@ -45,7 +51,11 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
       <Button variant="secondary" onClick={() => setRejecting(true)}>
         {own ? t("adj.withdraw") : t("adj.reject")}
       </Button>
-      {own && <span className="self-center text-sm text-muted">{t("adj.waitingOther")}</span>}
+      {(own || ownWallet(a, session)) && (
+        <span className="self-center text-sm text-muted">
+          {ownWallet(a, session) ? t("adj.ownWalletWaits") : t("adj.waitingOther")}
+        </span>
+      )}
       <Dialog open={approving} onOpenChange={setApproving} title={t("adj.approveTitle")}>
         <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
         {error && (
