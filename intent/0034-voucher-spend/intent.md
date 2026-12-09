@@ -1,7 +1,7 @@
 # Intent: Voucher spend (Phase 1a): issue, redeem, cancel, expire, refund
 Author: points service (Paper Plane), from the Phase 1a spend rules and the launch go / no-go list.
 Origin: idea (Spec §2.1 "[Not built yet; launch go / no-go item.]"; `option-c-design.md` §11
-"Not built: voucher spend and expiry producers (need their own product intents)"). Record: none.
+"Not built: voucher spend code (waits for intent 0034 and T9)"). Record: none.
 Status: draft.
 
 ## Problem
@@ -20,10 +20,13 @@ What exists today, all unused by code:
   shadow on every write), whose comment says "Spend producers check spendability themselves
   (vouchers)".
 - Kill switch keys `redeem.all` and `redeem.vendor.<id>`, stored only (`ops/kill-switches.md`).
-- The ban and eligibility consumers (intents 0017, 0018). `docs/events.md` §6 says of both: "1a
-  spending: the voucher … must refuse a user whose `user_status` row is banned" / "whose
-  `earn_eligibility` row has `can_earn = false`, read in its write transaction after the wallet
-  lock; the 1a voucher intent carries this." This is that intent.
+- The ban and eligibility consumers (intents 0017, 0018). `docs/events.md` §6 says of the ban:
+  "the voucher redeem (not built yet) must refuse a user whose `user_status` row is banned, read
+  in its write transaction after the wallet lock; the 1a voucher intent carries this", and of
+  eligibility: "the voucher spend (not built yet) must also refuse a user whose `earn_eligibility`
+  row has `can_earn = false`, read in its write transaction after the wallet lock; the 1a voucher
+  intent carries this." This is that intent. The ban line names the redeem, while Spec §2.1
+  refuses a banned user at issue (open questions).
 
 ## Proposed outcome
 A user with enough spendable points gets a voucher in one tap, a vendor's staff redeem it once,
@@ -74,15 +77,15 @@ and points come back exactly when the Spec says they do:
   00014 format, and a duplicate means "already applied", return the first voucher; one
   transaction for spend entry + voucher (and for refund entry + voucher close); integers for
   points and LAK; Lao day for any daily count; spend and refund set `last_activity_at`.
-- **Who can spend** (`docs/events.md` §6 "1a spending", intents 0017 and 0018, T41): read
-  `user_status.banned` and `earn_eligibility.can_earn` in the write transaction **after** the
-  wallet lock; refuse either (`user_banned` wins if both), so a spend that starts after a ban
-  commits is refused.
+- **Who can spend** (Spec §2.1, `docs/events.md` §6 "1a spending", intents 0017 and 0018, T41):
+  at issue, read `user_status.banned` and `earn_eligibility.can_earn` in the write transaction
+  **after** the wallet lock; refuse either (`user_banned` wins if both), so a spend that starts
+  after a ban commits is refused. Whether a redeem also checks the ban is an open question.
 - **Option C** (intent 0028, `option-c-design.md` §6): a spend posts through `Service.PostEntry`
-  with type `spend`; the funder shadow takes it by spend rule v1 (sponsor first), and once PR #53
-  (intent 0033, migration 00023) lands it also writes the moves `user:{u}:{funder} →
-  end:redeemed` with `rule_version` 1. A refund credits back through `PostEntry`. Nothing in this
-  intent may change what A writes while `ledger.funder_shadow` is off.
+  with type `spend`; the funder shadow takes it by spend rule v1 (sponsor first) and writes the
+  moves `user:{u}:{funder} → end:redeemed` with `rule_version` 1 (intent 0033, migration 00023,
+  on `develop` since PR #53). A refund credits back through `PostEntry`. Nothing in this intent
+  may change what A writes while `ledger.funder_shadow` is off.
 - **Vendor money:** the voucher's `face_value_lak`, `tripbuddy_share_lak` and `funded_by` are
   copied at issue and never change (Spec B.3, 00014 trigger); 1a vouchers are Tripbuddy 100 %
   (Business §4.1), so share = face value. The payable itself is intent 0026's, not this one's.
@@ -122,11 +125,15 @@ and points come back exactly when the Spec says they do:
 - **Product owner + Legal:** age. A reward has `min_age` (13–99) but the points service has no
   date of birth; is the backend's catalogue filter (Spec §2.1, §3.3) enough, or must the spend
   check it?
+- **Product owner + tech lead:** ban at issue or at redeem. `docs/events.md` §6 says "the voucher
+  redeem (not built yet) must refuse a user whose `user_status` row is banned"; Spec §2.1 refuses
+  a banned user at issue ("No voucher is issued and no points move"), and the §6 eligibility line
+  says "voucher spend". This intent assumes issue (Spec §2.1). Must a redeem also be refused
+  while banned? The spec PR corrects whichever document loses.
 - **Product owner:** bans and open vouchers (Spec §3.2). Ban for cheating: "Open vouchers
   cancelled" while "Points lost": is the refund written and then lost, or no refund? Timed ban:
-  "no earning or spending while banned [proposal]" and vouchers "usable again after the ban ends":
-  must a redeem be refused while banned? `user_status` does not tell a timed ban from a cheating
-  ban.
+  "no earning or spending while banned [proposal]" and vouchers "usable again after the ban ends"
+  (the redeem question above). `user_status` does not tell a timed ban from a cheating ban.
 - **Finance + tech lead:** a refund of a spend paid by two funders (e.g. S_cola 20 + TripBuddy
   480): back to the same funder accounts (two refund moves, `reverses_entry_id`), or one entry?
   Today's shadow credits a refund to one funder.
