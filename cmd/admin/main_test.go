@@ -221,7 +221,7 @@ func TestStaffWithdrawAndExpiryEndToEnd(t *testing.T) {
 	}
 }
 
-// The review queue as points_admin (intent 0050): while earn.rule.review is seeded off (00063) an
+// The review queue as points_admin (intent 0050): while earn.rule.review is seeded off (00054) an
 // approval answers EARN_PAUSED; once on, approving a flagged review pays it (entry, wallet, audit
 // row in one transaction); rejecting one pays nothing; a decided review answers 409; nobody decides
 // their own review (SELF_ADJUSTMENT).

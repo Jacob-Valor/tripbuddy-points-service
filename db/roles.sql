@@ -67,20 +67,20 @@ GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
--- Reviews (00051, intent 0050): review.created / review.deleted record and move the review row and
+-- Reviews (00052, intent 0050): review.created / review.deleted record and move the review row and
 -- its media hashes in the event transaction; own-venue reads vendor_staff (granted below). The
--- monitor reads the queue only through v_review_queue (00052).
+-- monitor reads the queue only through v_review_queue (00053).
 GRANT SELECT, INSERT, UPDATE ON reviews TO points_app;
 GRANT SELECT, INSERT ON review_media TO points_app;
 GRANT SELECT ON v_review_queue TO points_app;
--- Daily streak (00053, intent 0051): a counted open appends its day and saved days (append-only);
+-- Daily streak (00055, intent 0051): a counted open appends its day and saved days (append-only);
 -- the app's streak read and the backend's 8 PM reminder list read them.
 GRANT SELECT, INSERT ON streak_days TO points_app;
--- User ages (00054, intent 0052): user.age_changed upserts a row (version guard); every earn reads
--- it. Account deletions (00055, intent 0053): the deletion events upsert a row; earns and
+-- User ages (00057, intent 0052): user.age_changed upserts a row (version guard); every earn reads
+-- it. Account deletions (00058, intent 0053): the deletion events upsert a row; earns and
 -- cmd/deletion read it. No DELETE: a state is replaced by a newer version, never removed.
 GRANT SELECT, INSERT, UPDATE ON user_ages, account_deletions TO points_app;
--- Test group (00055, intent 0054): earns read the run and append a user's assignment once
+-- Test group (00058, intent 0054): earns read the run and append a user's assignment once
 -- (append-only); only the staff API starts or ends a run.
 GRANT SELECT ON test_group_changes TO points_app;
 GRANT SELECT, INSERT ON test_group_members TO points_app;
@@ -140,7 +140,7 @@ GRANT INSERT (user_id, updated_at), UPDATE (updated_at) ON creators TO points_ad
 GRANT SELECT, UPDATE ON reviews TO points_admin;
 GRANT SELECT ON user_status, earn_eligibility TO points_admin;
 GRANT INSERT ON fraud_write_offs, budget_draws TO points_admin;
--- Test group (00055, intent 0054): staff start and end a run (append-only) and read group sizes.
+-- Test group (00058, intent 0054): staff start and end a run (append-only) and read group sizes.
 GRANT SELECT, INSERT ON test_group_changes TO points_admin;
 GRANT SELECT ON test_group_members TO points_admin;
 -- A flagged review's approval re-checks the author through EarnRefusal (intents 0050, 0052-0054):
