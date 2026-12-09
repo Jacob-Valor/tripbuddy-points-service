@@ -115,7 +115,9 @@ e2e` (paste the list reporter output); screenshots of each new page (light, dark
 - `/me` also gains `issue_expiry_hours` (from `issue.RequestTTL`); the request page's expiry uses it,
   not the adjustments' `approval_expiry_hours`.
 - The `Account` handler decodes the id once, and only when chi routed on the raw path (a
-  double-encoded `%253A` is never served).
+  double-encoded `%253A` is never served). `Repo.Account` reads `GetAccount` and `AccountSlices` in
+  one read-only repeatable-read transaction, as `Repo.Campaign` does: with two separate reads, a
+  draw committing between them could make the slices disagree with the balance (a false slice-gap alert).
 - Unit tests: `features/issues/{schema,status}.test.ts`, `features/campaigns/schema.test.ts`,
   `features/statements/addsUp.test.ts`, `features/accounts/accounts.test.ts`, `nav.test.ts`, funds
   locales parity. Go: `TestAccountSlicesRoute`, `TestCampaignGetRoute`, `TestPermissionPerRoute`

@@ -57,23 +57,38 @@ func (r *Repo) Accounts(ctx context.Context) ([]issue.Account, error) {
 	return out, nil
 }
 
+// Account reads the account and its slices in one read-only snapshot, so a draw committing between
+// the two reads cannot show slices that do not add up to the balance.
 func (r *Repo) Account(ctx context.Context, id string) (issue.AccountDetail, bool, error) {
-	row, err := r.q.GetAccount(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return issue.AccountDetail{}, false, nil
-	}
+	var (
+		out issue.AccountDetail
+		ok  bool
+	)
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, r.pool, opts, func(t pgx.Tx) error {
+		q := r.q.WithTx(t)
+		row, err := q.GetAccount(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		slices, err := q.AccountSlices(ctx, id)
+		if err != nil {
+			return err
+		}
+		ok = true
+		out = issue.AccountDetail{Account: issue.Account{ID: row.ID, Kind: row.Kind, Balance: row.Balance}, Slices: make([]int64, ledger.Slices)}
+		for _, s := range slices {
+			out.Slices[s.Slice] = s.Balance
+		}
+		return nil
+	})
 	if err != nil {
 		return issue.AccountDetail{}, false, pgutil.Busy(ctx, err)
 	}
-	slices, err := r.q.AccountSlices(ctx, id)
-	if err != nil {
-		return issue.AccountDetail{}, false, pgutil.Busy(ctx, err)
-	}
-	out := issue.AccountDetail{Account: issue.Account{ID: row.ID, Kind: row.Kind, Balance: row.Balance}, Slices: make([]int64, ledger.Slices)}
-	for _, s := range slices {
-		out.Slices[s.Slice] = s.Balance
-	}
-	return out, true, nil
+	return out, ok, nil
 }
 
 // Campaign reads the campaign, its decisions per outcome, its refund requests and its sponsor
