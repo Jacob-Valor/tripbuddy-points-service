@@ -78,8 +78,20 @@ ledger stay the truth: the first action is turning `ledger.funder_shadow` off (n
 then finding why the shadow fell behind. With the switch off the check is skipped; reconcile reads
 the switch in the same snapshot as the accounts, so a switch changed during the run cannot mix the two.
 
+It also checks each user funder account (user and funder, its Lao days together) against its
+entry moves (intent 0033): moves into the account minus moves out of it must equal its balance
+(`funder account moves mismatch` lines with `funder`, `account_balance`, `moves_net`; same exit 1).
+A mismatch here with none against the wallet means a funder account changed without its move (or
+the reverse): sponsor statements read the moves, so treat it like a wallet mismatch for that
+sponsor. The day split inside one funder is not in the moves and is not checked. Deploying 00023
+while the switch is on: every user with funder accounts but no moves fails this check until the
+shadow is restarted; follow "Deploying migration 00023" in `ops/kill-switches.md` (switch off, migrate
+and roll out, restart SQL, switch on) before the next reconcile.
+
 Every write reads the switch inside its own transaction after the user's wallet lock, so a write
 that started before the switch turned on cannot leave a user's accounts short. A user whose
 accounts were opened while the switch was on and who was written while it was off will disagree:
-before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`); the
-switch refuses to turn on until then (409 `SHADOW_ACCOUNTS_STALE`, migration 00022).
+before turning it on again the schema owner clears `funder_accounts` and `entry_moves` together
+(`ops/kill-switches.md`); the switch refuses to turn on while `funder_accounts` has rows (409
+`SHADOW_ACCOUNTS_STALE`, migration 00022). Both are shadow data until reads move to C; clearing the
+moves also clears the sponsor statements built from them.

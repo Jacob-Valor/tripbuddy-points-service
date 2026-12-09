@@ -107,7 +107,27 @@ func TestReconcile(t *testing.T) {
 		t.Fatalf("switch on, 7 of 10: err = %v, want errFunderMismatch", err)
 	}
 	exec(`UPDATE funder_accounts SET balance = 10 WHERE user_id = 'u1'`)
+	// The wallet agrees, but no entry move explains the 10 points (intent 0033).
+	if err := run(ctx, quiet, nil); !errors.Is(err, errFunderMismatch) {
+		t.Fatalf("switch on, account without moves: err = %v, want errFunderMismatch", err)
+	}
+	exec(`INSERT INTO entry_moves (entry_id, seq, from_account, to_account, funder, amount, created_at)
+	      SELECT id, 1, 'budget:content', 'user:u1:tripbuddy', 'tripbuddy', 10, created_at FROM point_entries WHERE rule_key = 'r1'`)
 	if err := run(ctx, quiet, nil); err != nil {
 		t.Fatalf("switch on, consistent: %v", err)
+	}
+
+	// The restart runbook (ops/kill-switches.md) clears both shadow tables as the schema owner and
+	// leaves the append-only trigger on.
+	exec(`BEGIN;
+	      ALTER TABLE entry_moves DISABLE TRIGGER entry_moves_no_truncate;
+	      TRUNCATE funder_accounts, entry_moves;
+	      ALTER TABLE entry_moves ENABLE TRIGGER entry_moves_no_truncate;
+	      COMMIT;`)
+	if err := run(ctx, quiet, nil); err != nil {
+		t.Fatalf("after the restart runbook: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `TRUNCATE entry_moves`); err == nil {
+		t.Fatal("TRUNCATE entry_moves allowed after the runbook: trigger left disabled")
 	}
 }
