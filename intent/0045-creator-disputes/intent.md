@@ -65,8 +65,8 @@ approver.
    **[proposal]** when intent 0043 admits the creator to an extra batch (a `paid` line for that
    month, or a last line that is `failed`); any other creator is paid in the next monthly batch.
 6. A dispute that arrives after the 20th is still recorded, marked late, and decided the same way
-   **[proposal]**. Its correction is paid in the next regular batch: the coming 25th if it is
-   approved before that month's build day, otherwise the 25th after.
+   **[proposal]**. Its correction is paid in the next monthly batch not yet built when it is
+   approved. The target date (`pay_by`) is fixed at approval from the batches that exist then.
 
 ## Affected users and systems
 - Creators: get a dated answer and a correction they can see. The reason on the correction is shown

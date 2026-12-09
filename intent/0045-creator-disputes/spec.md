@@ -6,8 +6,8 @@ as in intent.md (`tripbuddy-point` `ae8e7fc`). Every value not in the spec is ma
 ## Build order
 0041 → 0042 → **0045** → 0043 → 0044 → 0046. Each takes the next free migration number at build
 time (00028 is the highest on `develop`) and renumbers on rebase; `make check` after every rebase.
-This intent's migration needs 0041's `creators` table and grants, and 0042's
-`creator_budget_holds` (a foreign key below).
+This intent needs 0041's `creators` table (its migration) and grants (its `db/roles.sql` change),
+and 0042's `creator_budget_holds` (a foreign key below).
 
 ## Terms
 - **Statement month M**: a calendar month of creator earnings. Its final amount is fixed on the 15th
@@ -16,8 +16,6 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
 - **Lao time**: Asia/Vientiane (UTC+7). Every date below is a Lao date; times are stored UTC.
 - **Working day**: Monday to Friday, 08:00-18:00 Lao time (SLA :153). No holiday calendar
   **[proposal]**: none exists; finance may add one (open question 7).
-- **Build day**: 0043's `PAYOUT_BUILD_DAY` [21] **[proposal of 0043]**, the first day the monthly
-  batch for M may be built.
 - **Creator cash request**: an `adjustment_requests` row with `target = 'creator_cash'` (req. 8).
   Its approval is the only way this intent changes what a creator is owed.
 
@@ -42,7 +40,8 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
      message from making a second case.
    - Any `user_id` is accepted, with or without `creator_earnings` rows: "you paid me nothing" is a
      valid dispute.
-3. Each dispute shows, computed and never stored:
+3. Each dispute shows these values, computed at read time and never stored (`pay_by` is the one
+   exception: stored at approval):
    - `late`: true when the Lao date of `received_at` is after the 20th of M+1 (Spec :246).
    - `first_answer_due`: 18:00 on the first working day after the Lao date of `received_at`
      **[proposal]**: our reading of "[1 working day]" (SLA :167).
@@ -53,28 +52,29 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
      dispute answers it).
    - `overdue`: `first_answer_due` passed with no `first_answer_at`, or `resolve_due` passed while
      `open`.
-   - `pay_by` (only when `corrected`; A = the Lao date of the correction's approval)
-     **[proposal]**: the spec gives only "by the [25th]" (Spec :247) and the late-payment remedy
-     (SLA :266).
-     - On-time dispute, A before the build day of M+1: the end of the 25th of M+1 (the monthly
-       batch).
-     - On-time dispute, A on or after the build day of M+1, and the creator has a `paid` line in
-       a batch for M or their last line for M is `failed`: the later of the end of the 25th of M+1
-       and 18:00 on the second working day after A (an extra batch, SLA :266 "within [2 working
-       days]").
-     - On-time dispute, A on or after the build day of M+1, and the creator has no `paid` or
-       `failed` line for M (below the minimum, held, or no line at all, such as "you paid me
-       nothing"): the next monthly batch, as for a `late` dispute below. 0043 builds an extra
-       batch only for the creators of the case above.
-     - `late` dispute: the end of the 25th of A's month if A is before that month's build day,
-       otherwise the end of the 25th of the next month (the next regular batch).
+   - `pay_by` (only when `corrected`) **[proposal]**: the spec gives only "by the [25th]" (Spec
+     :247) and the late-payment remedy (SLA :266). Req. 10 computes it once, when the correction
+     is approved at instant A, from 0043's batches and lines as they stand at A, and stores it on
+     the dispute; it never changes afterwards. "Live monthly batch for M" means a `monthly` batch
+     for M that is not rejected, withdrawn or expired (0043 req. 3). Two cases:
+     1. **Extra batch.** An on-time dispute, M already has a live monthly batch at A, and the
+        creator has a `paid` line in a batch for M or their last line for M is `failed`: the
+        later of the end of the 25th of M+1 and 18:00 on the second working day after A's Lao
+        date (SLA :266 "within [2 working days]"). 0043 req. 3 (`extra`) admits exactly these
+        creators to an extra batch for M, and the [100,000 LAK] minimum does not apply to them.
+     2. **Next monthly batch.** Every other case: M has no live monthly batch yet at A (the
+        correction is in that batch when it is built), the creator has no `paid` or `failed` line
+        for M (below the minimum, held, or no line at all, such as "you paid me nothing"), or the
+        dispute is `late`. Let K be the earliest month from M on with no live monthly batch at A:
+        the later of the end of the 25th of K+1 and 18:00 on the second working day after A's Lao
+        date (a monthly batch built after its 25th is already late for everyone).
+     - Until 0043 is built (Build order) no batch exists, so case 2 applies with K = M. The read
+       of 0043's batches and lines in the approval transaction comes with 0043's build.
      - `pay_by` is a target. 0043's rules still decide whether the creator gets a line (minimum,
-       holds, `payout_ready`). 0043 req. 3 (`extra`) admits to an extra batch for M only a creator
-       with a `paid` line in a batch for M (a late correction) or whose last line for M is
-       `failed`, and the [100,000 LAK] minimum does not apply to them. The identity check gates
-       payout, not earning (Business #22, decided by the owner 2026-12-09,
-       `BuddyPoint_RewardMechanism_draft_16.md:458`; Spec :247): a correction is owed from its
-       approval whatever the identity check says, and 0043 holds the cash until `payout_ready`.
+       holds, `payout_ready`). The identity check gates payout, not earning (Business #22, decided
+       by the owner 2026-12-09, `BuddyPoint_RewardMechanism_draft_16.md:458`; Spec :247): a
+       correction is owed from its approval whatever the identity check says, and 0043 holds the
+       cash until `payout_ready`.
 4. `POST /api/v1/admin/creator-disputes/{id}/answered` (`bp.adjust` **[proposal]**) records the
    first answer: `answered_by` = caller, `answered_at` = now. Calling it again returns the dispute
    unchanged. 409 `DISPUTE_CLOSED` when the dispute is not `open`.
@@ -157,7 +157,8 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     5. store the request `approved`, with `creator_entry_id` (NULL for `cancel_hold` and for a
        `hold_release` netted to 0);
     6. store the linked dispute `corrected` (`resolved_by` = approver, `resolved_at` = now,
-       `resolution_reason` = the request's reason);
+       `decision_reason` = the request's reason, `pay_by` computed by req. 3 from 0043's batches
+       and lines read in this transaction);
     7. write the audit rows (`adjustment.approved`, `creator_dispute.corrected`).
 
     A retried approve finds the request `approved` and returns it (`adjust.go:287-289`). A unique
@@ -183,8 +184,9 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     built, so a correction approved before then is in it. A correction approved after the monthly
     batch for M is paid in an extra batch for M when 0043 req. 3 (`extra`) admits the creator (a
     `paid` line in a batch for M, or a last line for M that is `failed`), on any day after M is
-    closed; otherwise in the next monthly batch (req. 3 `pay_by`). 0043's build screen shows the
-    count of `open` disputes for M, read-only, as a warning.
+    closed; otherwise in the next monthly batch not yet built. Req. 3 fixes the `pay_by` for both
+    at approval. 0043's build screen shows the count of `open` disputes for M, read-only, as a
+    warning.
 
 ### Dashboard
 15. **Creator disputes** page (`bp.read` to see; buttons by permission):
@@ -220,11 +222,13 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
       (answered_at IS NULL))`.
     - `status text NOT NULL CHECK (status IN ('open', 'no_change', 'corrected'))`,
       `adjustment_request_id uuid NULL REFERENCES adjustment_requests (id)`, `resolved_by text
-      NULL`, `resolved_at timestamptz NULL`, `resolution_reason text NULL`.
+      NULL`, `resolved_at timestamptz NULL`, `decision_reason text NULL`, `pay_by timestamptz
+      NULL`.
     - `CHECK ((status = 'open') = (resolved_at IS NULL AND resolved_by IS NULL AND
-      resolution_reason IS NULL))`,
+      decision_reason IS NULL))`,
       `CHECK (status <> 'corrected' OR adjustment_request_id IS NOT NULL)`,
-      `CHECK (resolution_reason IS NULL OR char_length(btrim(resolution_reason)) >= 5)`.
+      `CHECK ((status = 'corrected') = (pay_by IS NOT NULL))`,
+      `CHECK (decision_reason IS NULL OR char_length(btrim(decision_reason)) >= 5)`.
     - Partial unique index on `(user_id, period_month) WHERE status = 'open'` (req. 2); index
       `(status, received_at DESC)`; unique index on `adjustment_request_id` where not null (one
       request corrects one dispute).
@@ -258,14 +262,17 @@ This intent's migration needs 0041's `creators` table and grants, and 0042's
     'approved'`, `creator_entry_id` = the row's id, `id::text` = its `approval_id`, the same
     `user_id` and `creator_kind`, the same `amount` (for `hold_release`: the row's amount is
     between 1 and the request's H, because of the netting), and `decided_by <> requested_by`.
-- **Grants** (`db/roles.sql`):
+- **Grants** are `db/roles.sql` changes, never a migration: that script revokes everything from
+  `points_app` and `points_admin` (`db/roles.sql:15`, `:76`) and is re-run after every migrate
+  (`db/roles.sql:1`). This intent adds:
   - `points_admin`: SELECT, INSERT on `creator_disputes`, UPDATE (`answered_by`, `answered_at`,
-    `status`, `adjustment_request_id`, `resolved_by`, `resolved_at`, `resolution_reason`). It
-    already has SELECT, INSERT on `creator_earnings` (`db/roles.sql:146`) and its grants on
-    `adjustment_requests`; SELECT on `creator_budget_holds` (0042). The `creators` lock needs
-    INSERT (`EnsureCreator`) and UPDATE (`updated_at`) on `creators`. Both are granted in 0041's
-    migration: the UPDATE by 0041's lock rule, the INSERT as 0041's **[proposal]** (0041 spec,
-    Grants).
+    `status`, `adjustment_request_id`, `resolved_by`, `resolved_at`, `decision_reason`,
+    `pay_by`). It already has SELECT, INSERT on `creator_earnings` (`db/roles.sql:146`) and its
+    grants on `adjustment_requests`; SELECT on `creator_budget_holds` comes with 0042's
+    `db/roles.sql` change, and SELECT on 0043's batches and lines with 0043's. The `creators`
+    lock needs INSERT (`EnsureCreator`) and UPDATE (`updated_at`) on `creators`, both in 0041's
+    `db/roles.sql` change: the UPDATE by 0041's lock rule, the INSERT as 0041's **[proposal]**
+    (0041 spec, Grants).
   - `points_app`: SELECT on `v_creator_cash_unapproved` only (it never reads
     `adjustment_requests`, `db/roles.sql:28-29`).
 - **Queries**: `db/queries/adjust.sql`: `AdjustTotals` adds `AND target = 'wallet'`; the insert
