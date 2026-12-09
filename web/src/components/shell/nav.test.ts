@@ -23,6 +23,7 @@ describe("visibleNav", () => {
       "/reviews",
       "/wallets",
       "/creators",
+      "/users",
       "/issues",
       "/accounts",
       "/campaigns",
@@ -56,6 +57,7 @@ describe("groupOf", () => {
     expect(groupOf("/")).toBe("monitor");
     expect(groupOf("/wallets/u_1")).toBe("points");
     expect(groupOf("/reviews")).toBe("points");
+    expect(groupOf("/users/u_1")).toBe("points");
     expect(groupOf("/kill-switches")).toBe("controls");
     expect(groupOf("/accounts/sponsor:s_cola")).toBe("funds");
     expect(groupOf("/profile")).toBeUndefined();

@@ -41,6 +41,10 @@ const StaffCreatorsUserIdLazyRouteImport = createFileRoute(
 const StaffIssuesIssueIdLazyRouteImport = createFileRoute(
   '/_staff/issues/$issueId',
 )()
+const StaffUsersIndexLazyRouteImport = createFileRoute('/_staff/users/')()
+const StaffUsersUserIdLazyRouteImport = createFileRoute(
+  '/_staff/users/$userId',
+)()
 
 const StaffRoute = StaffRouteImport.update({
   id: '/_staff',
@@ -159,6 +163,20 @@ const StaffReviewsIndexRoute = StaffReviewsIndexRouteImport.update({
 } as any).lazy(() =>
   import('./routes/_staff/reviews/index.lazy').then((d) => d.Route),
 )
+const StaffUsersIndexLazyRoute = StaffUsersIndexLazyRouteImport.update({
+  id: '/users/',
+  path: '/users/',
+  getParentRoute: () => StaffRoute,
+} as any).lazy(() =>
+  import('./routes/_staff/users/index.lazy').then((d) => d.Route),
+)
+const StaffUsersUserIdLazyRoute = StaffUsersUserIdLazyRouteImport.update({
+  id: '/users/$userId',
+  path: '/users/$userId',
+  getParentRoute: () => StaffRoute,
+} as any).lazy(() =>
+  import('./routes/_staff/users/$userId.lazy').then((d) => d.Route),
+)
 const StaffWalletsIndexRoute = StaffWalletsIndexRouteImport.update({
   id: '/wallets/',
   path: '/wallets/',
@@ -184,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/campaigns/$campaignId': typeof StaffCampaignsCampaignIdLazyRoute
   '/creators/$userId': typeof StaffCreatorsUserIdLazyRoute
   '/issues/$issueId': typeof StaffIssuesIssueIdLazyRoute
+  '/users/$userId': typeof StaffUsersUserIdLazyRoute
   '/adjustments/': typeof StaffAdjustmentsIndexRoute
   '/campaigns/': typeof StaffCampaignsIndexRoute
   '/creators/': typeof StaffCreatorsIndexRoute
@@ -191,6 +210,7 @@ export interface FileRoutesByFullPath {
   '/reviews/': typeof StaffReviewsIndexRoute
   '/wallets/': typeof StaffWalletsIndexRoute
   '/accounts/': typeof StaffAccountsIndexLazyRoute
+  '/users/': typeof StaffUsersIndexLazyRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -206,6 +226,7 @@ export interface FileRoutesByTo {
   '/campaigns/$campaignId': typeof StaffCampaignsCampaignIdLazyRoute
   '/creators/$userId': typeof StaffCreatorsUserIdLazyRoute
   '/issues/$issueId': typeof StaffIssuesIssueIdLazyRoute
+  '/users/$userId': typeof StaffUsersUserIdLazyRoute
   '/adjustments': typeof StaffAdjustmentsIndexRoute
   '/campaigns': typeof StaffCampaignsIndexRoute
   '/creators': typeof StaffCreatorsIndexRoute
@@ -213,6 +234,7 @@ export interface FileRoutesByTo {
   '/reviews': typeof StaffReviewsIndexRoute
   '/wallets': typeof StaffWalletsIndexRoute
   '/accounts': typeof StaffAccountsIndexLazyRoute
+  '/users': typeof StaffUsersIndexLazyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -230,6 +252,7 @@ export interface FileRoutesById {
   '/_staff/campaigns/$campaignId': typeof StaffCampaignsCampaignIdLazyRoute
   '/_staff/creators/$userId': typeof StaffCreatorsUserIdLazyRoute
   '/_staff/issues/$issueId': typeof StaffIssuesIssueIdLazyRoute
+  '/_staff/users/$userId': typeof StaffUsersUserIdLazyRoute
   '/_staff/adjustments/': typeof StaffAdjustmentsIndexRoute
   '/_staff/campaigns/': typeof StaffCampaignsIndexRoute
   '/_staff/creators/': typeof StaffCreatorsIndexRoute
@@ -237,6 +260,7 @@ export interface FileRoutesById {
   '/_staff/reviews/': typeof StaffReviewsIndexRoute
   '/_staff/wallets/': typeof StaffWalletsIndexRoute
   '/_staff/accounts/': typeof StaffAccountsIndexLazyRoute
+  '/_staff/users/': typeof StaffUsersIndexLazyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -254,6 +278,7 @@ export interface FileRouteTypes {
     | '/campaigns/$campaignId'
     | '/creators/$userId'
     | '/issues/$issueId'
+    | '/users/$userId'
     | '/adjustments/'
     | '/campaigns/'
     | '/creators/'
@@ -261,6 +286,7 @@ export interface FileRouteTypes {
     | '/reviews/'
     | '/wallets/'
     | '/accounts/'
+    | '/users/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -276,6 +302,7 @@ export interface FileRouteTypes {
     | '/campaigns/$campaignId'
     | '/creators/$userId'
     | '/issues/$issueId'
+    | '/users/$userId'
     | '/adjustments'
     | '/campaigns'
     | '/creators'
@@ -283,6 +310,7 @@ export interface FileRouteTypes {
     | '/reviews'
     | '/wallets'
     | '/accounts'
+    | '/users'
   id:
     | '__root__'
     | '/_staff'
@@ -299,6 +327,7 @@ export interface FileRouteTypes {
     | '/_staff/campaigns/$campaignId'
     | '/_staff/creators/$userId'
     | '/_staff/issues/$issueId'
+    | '/_staff/users/$userId'
     | '/_staff/adjustments/'
     | '/_staff/campaigns/'
     | '/_staff/creators/'
@@ -306,6 +335,7 @@ export interface FileRouteTypes {
     | '/_staff/reviews/'
     | '/_staff/wallets/'
     | '/_staff/accounts/'
+    | '/_staff/users/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -448,6 +478,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffReviewsIndexRouteImport
       parentRoute: typeof StaffRoute
     }
+    '/_staff/users/': {
+      id: '/_staff/users/'
+      path: '/users'
+      fullPath: '/users/'
+      preLoaderRoute: typeof StaffUsersIndexLazyRouteImport
+      parentRoute: typeof StaffRoute
+    }
+    '/_staff/users/$userId': {
+      id: '/_staff/users/$userId'
+      path: '/users/$userId'
+      fullPath: '/users/$userId'
+      preLoaderRoute: typeof StaffUsersUserIdLazyRouteImport
+      parentRoute: typeof StaffRoute
+    }
     '/_staff/wallets/': {
       id: '/_staff/wallets/'
       path: '/wallets'
@@ -478,6 +522,7 @@ interface StaffRouteChildren {
   StaffCampaignsCampaignIdLazyRoute: typeof StaffCampaignsCampaignIdLazyRoute
   StaffCreatorsUserIdLazyRoute: typeof StaffCreatorsUserIdLazyRoute
   StaffIssuesIssueIdLazyRoute: typeof StaffIssuesIssueIdLazyRoute
+  StaffUsersUserIdLazyRoute: typeof StaffUsersUserIdLazyRoute
   StaffAdjustmentsIndexRoute: typeof StaffAdjustmentsIndexRoute
   StaffCampaignsIndexRoute: typeof StaffCampaignsIndexRoute
   StaffCreatorsIndexRoute: typeof StaffCreatorsIndexRoute
@@ -485,6 +530,7 @@ interface StaffRouteChildren {
   StaffReviewsIndexRoute: typeof StaffReviewsIndexRoute
   StaffWalletsIndexRoute: typeof StaffWalletsIndexRoute
   StaffAccountsIndexLazyRoute: typeof StaffAccountsIndexLazyRoute
+  StaffUsersIndexLazyRoute: typeof StaffUsersIndexLazyRoute
 }
 
 const StaffRouteChildren: StaffRouteChildren = {
@@ -500,6 +546,7 @@ const StaffRouteChildren: StaffRouteChildren = {
   StaffCampaignsCampaignIdLazyRoute: StaffCampaignsCampaignIdLazyRoute,
   StaffCreatorsUserIdLazyRoute: StaffCreatorsUserIdLazyRoute,
   StaffIssuesIssueIdLazyRoute: StaffIssuesIssueIdLazyRoute,
+  StaffUsersUserIdLazyRoute: StaffUsersUserIdLazyRoute,
   StaffAdjustmentsIndexRoute: StaffAdjustmentsIndexRoute,
   StaffCampaignsIndexRoute: StaffCampaignsIndexRoute,
   StaffCreatorsIndexRoute: StaffCreatorsIndexRoute,
@@ -507,6 +554,7 @@ const StaffRouteChildren: StaffRouteChildren = {
   StaffReviewsIndexRoute: StaffReviewsIndexRoute,
   StaffWalletsIndexRoute: StaffWalletsIndexRoute,
   StaffAccountsIndexLazyRoute: StaffAccountsIndexLazyRoute,
+  StaffUsersIndexLazyRoute: StaffUsersIndexLazyRoute,
 }
 
 const StaffRouteWithChildren = StaffRoute._addFileChildren(StaffRouteChildren)
