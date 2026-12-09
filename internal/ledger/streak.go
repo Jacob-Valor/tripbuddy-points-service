@@ -119,8 +119,7 @@ func (s *Service) prepareAppOpened(ctx context.Context, ev Event) (applyFn, erro
 func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.AppOpened, paused bool) (EventResult, error) {
 	day := earn.LaoDay(ev.OccurredAt.UTC())
 	res := EventResult{EventID: ev.EventID, Type: ev.Type, ActionDay: day.Format(time.DateOnly)}
-	st := s.settings.Streak
-	if !st.Counted(o) {
+	if !s.settings.Streak.Counted(o) {
 		res.Outcome = earn.OutcomeNotCounted
 		return res, s.complete(ctx, tx, res)
 	}
@@ -134,12 +133,7 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 	if err != nil {
 		return res, err
 	}
-	switch {
-	case !rec.LastDecided.IsZero() && rec.LastDecided.Equal(day):
-		res.Outcome = earn.OutcomeAlreadyProcessed
-		return res, s.complete(ctx, tx, res)
-	case !rec.LastDecided.IsZero() && day.Before(rec.LastDecided):
-		res.Outcome = earn.OutcomeStaleDay
+	if res.Outcome = streakDayDecided(rec, day); res.Outcome != "" {
 		return res, s.complete(ctx, tx, res)
 	}
 
@@ -148,34 +142,66 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 	if err != nil {
 		return res, err
 	}
-	version := rec.Version
-	row := func(d StreakDay) error {
+	row := streakRows(ctx, tx, ev, o.UserID, rec.Version)
+	res.Outcome = streakRefusal(paused, refused, *o.PhoneVerified)
+	if refused != "" || !*o.PhoneVerified {
+		return res, s.refuseStreakDay(ctx, tx, res, rec, day, refused, row)
+	}
+	return s.countStreakDay(ctx, tx, res, o, rec, day, paused, row)
+}
+
+// streakDayDecided is the outcome of an open on a day already decided (or before it), "" for a new day.
+func streakDayDecided(rec StreakRecord, day time.Time) string {
+	switch {
+	case rec.LastDecided.IsZero():
+		return ""
+	case rec.LastDecided.Equal(day):
+		return earn.OutcomeAlreadyProcessed
+	case day.Before(rec.LastDecided):
+		return earn.OutcomeStaleDay
+	}
+	return ""
+}
+
+// streakRows writes this event's streak_days rows, numbering versions on from version.
+func streakRows(ctx context.Context, tx Tx, ev Event, userID string, version int) func(StreakDay) error {
+	return func(d StreakDay) error {
 		version++
-		d.UserID, d.Version, d.EventID = o.UserID, version, ev.EventID
+		d.UserID, d.Version, d.EventID = userID, version, ev.EventID
 		return tx.InsertStreakDay(ctx, d)
 	}
-	// The answer follows the refusal order of posts; what is stored follows the user: a refused
-	// user's day is decided without a streak day, an unverified phone decides nothing (no streak
-	// before phone verification), and a paused qualifying day still counts.
+}
+
+// streakRefusal is the answer in the refusal order of posts, "" when nothing refuses. What is
+// stored follows the user instead: a refused user's day is decided without a streak day, an
+// unverified phone decides nothing (no streak before phone verification), and a paused qualifying
+// day still counts.
+func streakRefusal(paused bool, refused string, phoneVerified bool) string {
 	switch {
 	case paused:
-		res.Outcome = earn.OutcomePaused
+		return earn.OutcomePaused
 	case refused != "":
-		res.Outcome = refused
-	case !*o.PhoneVerified:
-		res.Outcome = earn.OutcomePhoneUnverified
+		return refused
+	case !phoneVerified:
+		return earn.OutcomePhoneUnverified
 	}
-	switch {
-	case refused != "":
-		if err := row(StreakDay{LaoDay: day, Kind: earn.StreakRefused, Outcome: refused, BoughtFreezes: rec.BoughtFreezes}); err != nil {
-			return res, err
-		}
-		return res, s.complete(ctx, tx, res)
-	case !*o.PhoneVerified:
-		return res, s.complete(ctx, tx, res)
-	}
+	return ""
+}
 
-	step := st.Advance(rec.StreakState, day)
+// refuseStreakDay stores a refused user's day as refused; an unverified phone stores no day.
+func (s *Service) refuseStreakDay(ctx context.Context, tx Tx, res EventResult, rec StreakRecord, day time.Time, refused string, row func(StreakDay) error) error {
+	if refused != "" {
+		if err := row(StreakDay{LaoDay: day, Kind: earn.StreakRefused, Outcome: refused, BoughtFreezes: rec.BoughtFreezes}); err != nil {
+			return err
+		}
+	}
+	return s.complete(ctx, tx, res)
+}
+
+// countStreakDay writes the missed days a freeze saves, then the counted day: paid unless paused,
+// in which case it counts for the streak, pays nothing and is never paid later.
+func (s *Service) countStreakDay(ctx context.Context, tx Tx, res EventResult, o earn.AppOpened, rec StreakRecord, day time.Time, paused bool, row func(StreakDay) error) (EventResult, error) {
+	step := s.settings.Streak.Advance(rec.StreakState, day)
 	for _, sv := range step.Saved {
 		err := row(StreakDay{LaoDay: sv.Day, Kind: earn.StreakSaved, Outcome: earn.OutcomeSaved, Days: sv.Days,
 			Freeze: sv.Freeze, BoughtFreezes: rec.BoughtFreezes})
@@ -185,15 +211,22 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 	}
 	res.StreakDay, res.FreezesUsed = step.Days, len(step.Saved)
 	d := StreakDay{LaoDay: day, Kind: earn.StreakCounted, Days: step.Days, BoughtFreezes: step.BoughtFreezes}
-	if paused { // the day counts for the streak, pays nothing and is never paid later
+	if paused {
 		d.Outcome = earn.OutcomePaused
 		return res, s.finishStreak(ctx, tx, res, d, row)
 	}
 	d.Day7, res.Day7 = step.Day7, step.Day7
+	if err := s.payStreakDay(ctx, tx, o, day, step, &res, &d); err != nil {
+		return res, err
+	}
+	return res, s.finishStreak(ctx, tx, res, d, row)
+}
 
+// payStreakDay posts the day's points and the Day 7 bonus under the daily cap, filling res and d.
+func (s *Service) payStreakDay(ctx context.Context, tx Tx, o earn.AppOpened, day time.Time, step earn.StreakStep, res *EventResult, d *StreakDay) error {
 	earned, err := tx.SumCountingEarnOnDay(ctx, o.UserID, day, s.settings.CountingCategories)
 	if err != nil {
-		return res, err
+		return err
 	}
 	dayPts, bonus := s.settings.StreakPoints(step, earned)
 	res.Outcome = earn.OutcomeDailyCapReached
@@ -201,19 +234,19 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 		res.Outcome, res.RuleKey = earn.OutcomeAwarded, earn.StreakRuleKey(day, o.UserID, 1)
 		id, err := s.postStreak(ctx, tx, o, day, dayPts, 1, ReasonStreak)
 		if err != nil {
-			return res, err
+			return err
 		}
 		d.EntryID, res.EntryID = id, id
 	}
 	if bonus > 0 {
 		id, err := s.postStreak(ctx, tx, o, day, bonus, 2, ReasonStreakDay7)
 		if err != nil {
-			return res, err
+			return err
 		}
 		d.BonusEntryID = id
 	}
 	res.Amount, d.Points, d.Outcome = dayPts+bonus, dayPts+bonus, res.Outcome
-	return res, s.finishStreak(ctx, tx, res, d, row)
+	return nil
 }
 
 func (s *Service) finishStreak(ctx context.Context, tx Tx, res EventResult, d StreakDay, row func(StreakDay) error) error {
