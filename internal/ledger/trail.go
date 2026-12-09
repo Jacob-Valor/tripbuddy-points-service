@@ -49,7 +49,7 @@ type Trail struct {
 // order when the spendable ones do not cover it: A decided, a lock is per entry here); any other
 // debit takes its own funder first (TakeFirst). Inside one funder and day the oldest credit pays first.
 func (v RuleVersion) EarnTrail(entries []TrailEntry) (Trail, error) {
-	if !v.valid() {
+	if !v.Valid() {
 		return Trail{}, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	var (
