@@ -41,8 +41,9 @@ and `["user-status", id]`), `features/users/components/BanPanel.tsx`, texts in t
 ## Money and security check
 No points money moves and no points table changes. `bp.ban` only shows buttons; the backend decides
 with `users.ban` and step-up (`TestBanPermissionOpensNoStaffRoute` proves points grants nothing
-for it). The backend access token already lives in the session (sessionStorage) for the staff-token
-exchange; it is now also sent to the backend's admin routes, the same host. The reason goes to the
+for it). The backend access token already lives in the session (sessionStorage) because identity
+checks it on every staff pass call (ID26 sign-in, intent 0040); it is now also sent to the backend's
+admin routes, the same host. The reason goes to the
 backend audit log only.
 
 ## Areas of concern
@@ -51,8 +52,9 @@ backend audit log only.
   `changed_at` (null before any change); the GET needs `users.ban` (so it is only called with
   `bp.ban`).
 - **`AUTHENTICATION_ERROR` when the backend access token expired**: the session renews the backend
-  token only when the staff-token exchange fails, so a long-lived page may hold an expired one.
-  Staff sign in again — assumed acceptable (tech lead).
+  token only when identity refuses it at the next pass renewal (at most ~14 minutes after its
+  120 minutes end), so a ban in that window can be refused. Staff retry after the renewal or sign in
+  again — assumed acceptable (tech lead).
 - **Lao texts** written by the engineer — assumed, to confirm (Lao-speaking product owner).
 - **Cheating-ban confirm wording** says points are lost at once; the proposal's open question on
   who confirms forfeiture is unresolved — assumed, to confirm (Product + Finance).

@@ -872,7 +872,7 @@ export interface components {
             meta: Record<string, never>;
         };
         /**
-         * @description A permission in the staff token's bp claim; the route table in internal/server/staff/router.go. bp.ban opens no route here: it only tells the dashboard to show the tripbuddy-backend ban actions (intent 0048).
+         * @description A permission in the staff token's bp claim; the route table in internal/server/staff/router.go. bp.ban opens no route here: it only tells the dashboard to show the tripbuddy-backend ban actions (intent 0059).
          * @enum {unknown}
          */
         Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report" | "bp.ban";

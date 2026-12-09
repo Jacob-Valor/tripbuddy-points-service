@@ -1,7 +1,7 @@
 # Proposal: staff ban, timed ban and unban in tripbuddy-backend
 
-Status: **built on both sides, not merged** (intents 0046, 0048). Dashboard side: this repo's
-`feature/user-ban` (intent 0048, `web/src/lib/api/backend-ban.ts` through `backend-client.ts`, base
+Status: **built on both sides, not merged** (intents 0057, 0059). Dashboard side: this repo's
+`feature/user-ban` (intent 0059, `web/src/lib/api/backend-ban.ts` through `backend-client.ts`, base
 `BACKEND_URL`; the Ban / Unban actions on User status, shown with `bp.ban`). Backend side:
 tripbuddy-backend `feature/user-ban` (module `app/modules/user_ban`), stacked on
 `feature/points-outbox` (signed outbox and relay). The dashboard must not merge before the backend.
@@ -43,7 +43,7 @@ Product rules this serves (Spec draft 16 §3.2):
 
 Base: the backend admin API. All three take the staff member's **backend access token**
 (`Authorization: Bearer`, the same token the dashboard already holds as `backendAccess` and
-exchanges for its points staff token), never the points staff token.
+sends to identity for its staff pass, ID26), never the points staff pass.
 
 ### `POST /api/v1/admin/users/{user_id}/ban`
 

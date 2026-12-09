@@ -9,7 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// bp.ban gives no power over points (intent 0048): a token holding only it is refused on every
+// bp.ban gives no power over points (intent 0059): a token holding only it is refused on every
 // staff route, reads and writes alike. Ban and unban are tripbuddy-backend routes.
 func TestBanPermissionOpensNoStaffRoute(t *testing.T) {
 	routes, ok := newRouter(&fake{}).(chi.Routes)

@@ -1,7 +1,7 @@
 import { expect, type Page, type Request, test } from "@playwright/test";
 import { signIn } from "./fixtures/login";
 
-// Intent 0048: ban / unban call tripbuddy-backend, which is stood in for here (its routes are a
+// Intent 0059: ban / unban call tripbuddy-backend, which is stood in for here (its routes are a
 // proposal, contracts/http/backend-ban.proposal.md); the points status comes from the real cmd/admin.
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("lang", "en"));
@@ -72,7 +72,8 @@ test("a timed ban is sent to the backend with an idempotency key and the panel s
   await expect(page.getByText(/Banned in the backend\. Points updates shortly/)).toBeVisible();
   expect(posts).toHaveLength(1);
   const sent = posts[0] as Request;
-  expect(await sent.headerValue("authorization")).toBe("Bearer backend-e2e-ban");
+  // The backend access token the session keeps from its sign-in (fixtures/login.ts: first login).
+  expect(await sent.headerValue("authorization")).toBe("Bearer backend-e2e-ban-1");
   expect(await sent.headerValue("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
   expect(JSON.parse(sent.postData() ?? "{}")).toMatchObject({ kind: "timed", reason: "Abusive messages to a vendor" });
   await expect(panel.getByRole("button", { name: "Unban", exact: true })).toBeVisible();

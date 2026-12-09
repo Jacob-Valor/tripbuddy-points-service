@@ -1,9 +1,9 @@
 # Intent: Staff ban actions on User status
 Author: backend (Paper Plane). Origin: ticket (roadmap Step 1a staff dashboard, "Freeze / ban";
-follow-up of intent 0046). Record: none. Status: draft.
+follow-up of intent 0057). Record: none. Status: draft.
 
 ## Problem
-Intent 0046 gave staff a read-only User status screen; banning still means leaving the points
+Intent 0057 gave staff a read-only User status screen; banning still means leaving the points
 dashboard for the backend admin. The backend's staff ban routes are now being built from
 `contracts/http/backend-ban.proposal.md` (tripbuddy-backend `feature/user-ban`), so the dashboard
 can offer the actions where staff already look at the user.

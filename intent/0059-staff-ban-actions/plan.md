@@ -31,3 +31,15 @@ dialogs, texts. 5. e2e spec. 6. Docs and proposal status.
 `make check`; web `bun install --frozen-lockfile && bun run typecheck && bun run lint && bun test &&
 bun run types-diff && bun run build && bun run budget`. `web/e2e/user-ban.spec.ts` needs the compose
 stack and Playwright's Chromium (`bun run e2e`).
+
+## What the code does differently (rebase onto the ID26 sign-in, 2026-12-09)
+- Renumbered from intent 0048 to 0059: the team's dashboard sign-in (intent 0040) and creator cash
+  (0041-0046) took the old numbers.
+- The dashboard now signs in per ID26 (backend login, then identity's staff pass; intent 0040).
+  The new `Session` still keeps the backend access token (`backendAccess`, renewed by
+  `staff-pass.ts` `renew` when identity answers `AUTHENTICATION_ERROR`), so the ban panel sends
+  that token unchanged. `backendCall` was re-applied on top of the new `backend-client.ts` (the
+  sign-in calls go through it); `web/e2e/user-ban.spec.ts` expects the stand-in's new token name
+  (`backend-e2e-ban-1`).
+- A backend token past its 120 minutes is refreshed only at the next pass renewal, so a ban sent in
+  that window can get `AUTHENTICATION_ERROR` (spec "Areas of concern").
