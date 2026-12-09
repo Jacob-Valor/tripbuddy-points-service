@@ -159,3 +159,9 @@ on the third, `go run ./cmd/reconcile` exit 0.
   `ops/kill-switches.md` "Turning on sponsor campaign earns" checks it next to the Legal answer.
   The code does not enforce it: the rule's key is read like any earn switch, and the sponsor draw
   stays independent of the shadow.
+- Dashboard: `earn.rule.sponsor_activity` joins `ledger.funder_shadow` in the switches that are
+  off by default (`web/src/features/kill-switches/incident.ts`). Seeded off, it otherwise counted
+  as an incident: every screen showed "1 switched off" in the sidebar and the overview tile, and
+  the dashboard e2e (`web/e2e/smoke.spec.ts`) could not find the "Kill switches" nav link, whose
+  accessible name had become "Kill switches, 1 switched off". Turned off again after it was on, it
+  is not counted either (the same trade-off as the shadow).
