@@ -80,6 +80,9 @@ type ReminderPage struct {
 	Day       string           `json:"day"`
 	Items     []StreakReminder `json:"items"`
 	NextAfter string           `json:"next_after"`
+	// More: the page was full, so users after NextAfter may follow; false is the end. NextAfter
+	// passes users the page looked at and left out (run under 2), so an empty page can have more.
+	More bool `json:"more"`
 }
 
 // streakPauseKeys are the switches that pause streak earning: the rule and the daily category.
@@ -286,5 +289,6 @@ func (s *Service) StreakReminders(ctx context.Context, after string, limit int) 
 		}
 		page.NextAfter = c.UserID
 	}
+	page.More = len(cands) == limit
 	return page, nil
 }

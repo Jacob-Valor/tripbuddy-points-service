@@ -709,7 +709,8 @@
         "required": [
           "day",
           "items",
-          "next_after"
+          "next_after",
+          "more"
         ],
         "properties": {
           "day": {
@@ -737,7 +738,11 @@
           },
           "next_after": {
             "type": "string",
-            "description": "The last user_id this page looked at (items may skip it); the cursor for the next page. Equal to after when the page is empty: done"
+            "description": "The last user_id this page looked at (items may skip it); the cursor for the next page"
+          },
+          "more": {
+            "type": "boolean",
+            "description": "The page was full: ask again with after = next_after. false: done (a page can be empty and still have more)"
           }
         }
       }

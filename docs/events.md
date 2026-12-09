@@ -729,7 +729,8 @@ only says who is due. `GET /internal/v1/streak-reminders?after=<user_id>&limit=<
   count) and no `app.opened` decided today, as `{user_id, streak_days}`, in `user_id` order.
 - `after`: the previous page's `next_after`, empty to start; `limit` 1–500, default 100 (other values
   → 422 `VALIDATION_ERROR`). `next_after` is the last user the page looked at (it may not be in
-  `items`); a page whose `next_after` equals `after` is the end.
+  `items`); `more` is true when the page was full (ask again with `after = next_after`, also after
+  an empty page), false at the end.
 - The user's "streak reminders" push setting lives in the backend: it filters before sending.
 
 ## 9. Alerts (tripbuddy-backend → points-service)

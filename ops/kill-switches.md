@@ -16,7 +16,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
 | `redeem.all`, `redeem.vendor.<id>` | **live** (intent 0034) | voucher redeems (all / one vendor): a scan received while off answers `redeem_off` and the voucher stays open. New vouchers are still issued (assumed, to confirm: Spec §6 names "all redemptions") |
-| `earn.rule.streak` | **live** | daily streak points (`app.opened` → outcome `paused`, intent 0051) |
+| `earn.rule.streak` | **live**, seeded **off** (migration 00064) | daily streak points (`app.opened` → outcome `paused`, intent 0051) |
 | `earn.category.daily` | **live** | every earn rule in the `daily` category (today: the streak) |
 | `earn.category.visit` | stored only | earn rules of that category, when they ship |
 | `payout.all` | stored only | vendor payouts, when they ship |
@@ -54,7 +54,8 @@ incident channel when you turn a switch off.
 While `earn.rule.streak` or `earn.category.daily` is off, the app opens normally and the streak
 keeps counting, but the day pays 0: outcome `paused`, the user's Lao day is decided (a counted
 streak day with no points, no Day 7 bonus) and **never paid later**. Streaks are not broken by a
-switch. A banned or not-eligible user's day is decided without a streak day either way.
+switch. A banned or not-eligible user's day is decided without a streak day either way (and no
+freeze saves it: the next open starts at Day 1).
 
 While `earn.rule.sponsor_activity`, `earn.category.play` or a `game.sponsor.<id>` is off, sponsor
 activities still complete in the app but earn 0: outcome `paused`, the action decided in
