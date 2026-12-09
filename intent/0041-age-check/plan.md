@@ -38,3 +38,25 @@ refusal code (`user_banned`, `not_eligible`, `deletion_pending`, `under_age`, `a
 ## Proof
 `make check`; `EARN_COVER_MIN=98 LEDGER_COVER_MIN=95 scripts/cover-check.sh`. Named tests:
 `docs/must-test.md` "Account lifecycle (intents 0041-0043)".
+
+## What the code does differently (integration with reviews and the streak, 2026-12-09)
+Rebased onto review earning (intent 0039) and the daily streak (intent 0040), which landed below
+this branch:
+- `review.created` and the staff approval of a flagged review (`payFlagged`) call `EarnRefusal`
+  (they called the old `refusal`, which this branch removed): reviews now get `deletion_pending`,
+  `under_age`, `age_unknown` and `test_group` like posts. The approval checks the review's written
+  Lao day.
+- `app.opened` calls `EarnRefusal` too (it checked only ban and eligibility, so an `age_unknown`
+  user still got +5). A refused user's day is stored `refused` (no streak day, no points), also
+  while paused; the switch still answers first. So the test-group step can assign a new user on a
+  paused open (a post assigns only when not paused).
+- Migration `00036_lifecycle_review_streak_outcomes.sql` widens `reviews_outcome_check`,
+  `streak_days_outcome_check` and `streak_days_kind` for the four outcomes; without it such a
+  review or open failed the CHECK (HTTP 500).
+- `db/roles.sql`: `points_admin` may read `user_ages`, `account_deletions` and insert
+  `test_group_members`, because the flagged-review approval (cmd/admin) now runs `EarnRefusal`
+  (`TestStaffReviewQueueEndToEnd` answered 500 without them).
+- `ledger/pgrepo`: one `optDate` (the streak's nullable-date reader); the age upsert uses `date()`.
+- Tests: `TestReviewLifecycleRefusals`, `TestDecideFlaggedReviewLifecycleRefusals`,
+  `TestStreakLifecycleRefusals` (table), `TestHTTPReviewAgeUnknown`, `TestHTTPStreakAgeUnknown`
+  (Postgres, signed HTTP, `EARN_AGE_UNKNOWN=refuse`), vocabulary tests read 00036.

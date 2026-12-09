@@ -46,6 +46,19 @@ func sqlList(t *testing.T, sql, column string) []string {
 	return out
 }
 
+// lifecycleOutcomes widened the review and streak outcome CHECKs for the account lifecycle refusals.
+const lifecycleOutcomes = "00036_lifecycle_review_streak_outcomes.sql"
+
+// after is the migration text from the first marker on (the Up section comes first in the file).
+func after(t *testing.T, sql, marker string) string {
+	t.Helper()
+	i := strings.Index(sql, marker)
+	if i < 0 {
+		t.Fatalf("no %q in the migration", marker)
+	}
+	return sql[i:]
+}
+
 func sameSet(t *testing.T, what string, goVals, sqlVals []string) {
 	t.Helper()
 	g, s := slices.Sorted(slices.Values(goVals)), slices.Sorted(slices.Values(sqlVals))
@@ -115,7 +128,8 @@ func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
 func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 	sql := migration(t, "00051_reviews.sql")
 	sameSet(t, "reviews.status", ledger.ReviewStatuses, sqlList(t, sql, "status"))
-	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, sql, "outcome"))
+	// 00036 (intents 0041-0043 meet 0039) last set the outcome CHECK.
+	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, after(t, migration(t, lifecycleOutcomes), "ADD CONSTRAINT reviews_outcome_check"), "outcome"))
 	m := regexp.MustCompile(`flags <@ ARRAY\[([^\]]*)\]`).FindStringSubmatch(sql)
 	if m == nil {
 		t.Fatal("no flags <@ ARRAY[...] in the migration")
@@ -135,7 +149,14 @@ func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 func TestStreakVocabularyMatchesTheMigration(t *testing.T) {
 	sql := migration(t, "00053_streak_days.sql")
 	sameSet(t, "streak_days.kind", earn.StreakKinds, sqlList(t, sql, "kind"))
-	sameSet(t, "streak_days.outcome", earn.StreakOutcomes, sqlList(t, sql, "outcome"))
+	// 00036 (intents 0041-0043 meet 0040) last set the outcome and kind CHECKs: a refused day holds
+	// every outcome but the counted and saved ones.
+	widened := migration(t, lifecycleOutcomes)
+	sameSet(t, "streak_days.outcome", earn.StreakOutcomes, sqlList(t, after(t, widened, "ADD CONSTRAINT streak_days_outcome_check"), "outcome"))
+	refused := slices.DeleteFunc(slices.Clone(earn.StreakOutcomes), func(o string) bool {
+		return o == earn.OutcomeAwarded || o == earn.OutcomeDailyCapReached || o == earn.OutcomePaused || o == earn.OutcomeSaved
+	})
+	sameSet(t, "streak_days_kind refused outcomes", refused, sqlList(t, after(t, widened, "kind <> 'refused' OR"), "outcome"))
 	sameSet(t, "streak_days.freeze_used", earn.Freezes, sqlList(t, sql, "freeze_used"))
 	if !strings.Contains(sql, fmt.Sprintf("bought_freezes BETWEEN 0 AND %d", earn.Default.Streak.MaxBoughtFreezes)) {
 		t.Errorf("bought_freezes CHECK is not 0..%d", earn.Default.Streak.MaxBoughtFreezes)

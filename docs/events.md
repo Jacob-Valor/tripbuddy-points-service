@@ -137,11 +137,12 @@ For the user events (`user.banned`, `user.unbanned`, `user.earning_changed`, `us
 `not_eligible`, `deletion_pending`, `under_age`, `age_unknown`, `test_group`, `campaign_ended`,
 `outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
 For `review.created` it is `awarded`, `held_for_review`, `already_processed`, `paused`,
-`user_banned`, `not_eligible`, `phone_unverified`, `own_venue`, `place_review_limit`,
-`daily_review_limit` or `daily_cap_reached`; for `review.deleted` `taken_back`, `not_earned`,
+`user_banned`, `not_eligible`, `deletion_pending`, `under_age`, `age_unknown`, `test_group`,
+`phone_unverified`, `own_venue`, `place_review_limit`, `daily_review_limit` or `daily_cap_reached`; for `review.deleted` `taken_back`, `not_earned`,
 `unlocked` or `already_processed` (§6).
 For `app.opened` it is `awarded`, `daily_cap_reached`, `already_processed`, `stale_day`,
-`not_counted`, `paused`, `user_banned`, `not_eligible` or `phone_unverified` (§6), with
+`not_counted`, `paused`, `user_banned`, `not_eligible`, `deletion_pending`, `under_age`,
+`age_unknown`, `test_group` or `phone_unverified` (§6), with
 `streak_day`, `freezes_used` and `day7` when the day counted.
 
 `paused` means a kill switch was off when the event was processed (`earn.rule.post` or
@@ -620,7 +621,9 @@ Checks, in order (one transaction under the wallet lock; Spec §1.3, §4.4):
 
 1. **`already_processed`**: a review row exists (an edit, or a `review.deleted` that came first).
 2. **`paused`**: `earn.rule.review` or `earn.category.create` was off.
-3. **`user_banned`**, then **`not_eligible`**: as for posts.
+3. **`user_banned`**, then **`not_eligible`**, **`deletion_pending`**, **`under_age`** /
+   **`age_unknown`**, **`test_group`**: as for posts (§4). A flagged review approved later is
+   checked again the same way (on its written day) and refused, not paid, if one applies then.
 4. **`phone_unverified`**.
 5. **`own_venue`**: the author is active staff of `vendor_id`.
 6. Points: [5] stars + [10] text ≥ [30] + [15] ≥ [4] photos or ≥ 1 video + [10] visited (max [40]).
@@ -696,9 +699,11 @@ Checks, in order (one transaction under the wallet lock):
 2. **`already_processed`**: the user's Lao day was already decided (`streak_days`).
    **`stale_day`**: a later day was already decided (a late delivery); streak days are decided in
    day order, so it changes nothing.
-3. **`paused`** (`earn.rule.streak` or `earn.category.daily` off), then **`user_banned`**, then
-   **`not_eligible`**, then **`phone_unverified`**: the answer follows the post order. A banned or
-   not-eligible user's day is stored as `refused` (no streak day, never paid later); an unverified
+3. **`paused`** (`earn.rule.streak` or `earn.category.daily` off), then **`user_banned`**,
+   **`not_eligible`**, **`deletion_pending`**, **`under_age`** / **`age_unknown`**, **`test_group`**
+   (as for posts, §4), then **`phone_unverified`**: the answer follows the post order. A user
+   refused by any of the user steps has the day stored as `refused` with that outcome (no streak
+   day, never paid later), also while paused; an unverified
    phone decides nothing (an open after verification the same day counts); a paused day of an
    otherwise qualifying user **counts for the streak** with 0 points and is never paid later.
 4. Missed days since the last streak day are saved first, oldest first: the free freeze of the

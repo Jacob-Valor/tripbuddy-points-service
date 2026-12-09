@@ -111,10 +111,11 @@ func (s *Service) prepareAppOpened(ctx context.Context, ev Event) (applyFn, erro
 
 // applyAppOpened decides a user's Lao day of occurred_at from one open (intent 0051). Under the
 // wallet lock: an open under the counted-open time is not_counted; a day already decided answers
-// already_processed (a day before it stale_day); a kill switch, ban or ineligible user decides the
-// day without points (paused still counts as a streak day for an otherwise qualifying user); an
-// unverified phone decides nothing. Otherwise the missed days a freeze saves are written, then the
-// day with +5 and, on Day 7, the +20 bonus, under the [150] daily cap.
+// already_processed (a day before it stale_day); a kill switch or the user's state (EarnRefusal:
+// ban, eligibility, deletion, age, test group) decides the day without points (paused still counts
+// as a streak day for an otherwise qualifying user); an unverified phone decides nothing. Otherwise
+// the missed days a freeze saves are written, then the day with +5 and, on Day 7, the +20 bonus,
+// under the [150] daily cap.
 func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.AppOpened, paused bool) (EventResult, error) {
 	day := earn.LaoDay(ev.OccurredAt.UTC())
 	res := EventResult{EventID: ev.EventID, Type: ev.Type, ActionDay: day.Format(time.DateOnly)}
@@ -125,7 +126,8 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 	}
 
 	// Serialises this user's writes: the streak state and the day's cap sum cannot race.
-	if _, err := tx.LockWallet(ctx, o.UserID); err != nil {
+	w, err := tx.LockWallet(ctx, o.UserID)
+	if err != nil {
 		return res, err
 	}
 	rec, err := tx.StreakState(ctx, o.UserID)
@@ -141,11 +143,8 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 		return res, s.complete(ctx, tx, res)
 	}
 
-	banned, err := tx.UserBanned(ctx, o.UserID)
-	if err != nil {
-		return res, err
-	}
-	canEarn, err := tx.UserCanEarn(ctx, o.UserID)
+	// The user's state is asked without the switch: it decides what is stored even while paused.
+	refused, err := s.EarnRefusal(ctx, tx, EarnCheck{UserID: o.UserID, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
 	if err != nil {
 		return res, err
 	}
@@ -155,26 +154,20 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 		d.UserID, d.Version, d.EventID = o.UserID, version, ev.EventID
 		return tx.InsertStreakDay(ctx, d)
 	}
-	// The answer follows the refusal order of posts; what is stored follows the user: a banned or
-	// ineligible user's day is decided without a streak day, an unverified phone decides nothing
-	// (no streak before phone verification), and a paused qualifying day still counts.
+	// The answer follows the refusal order of posts; what is stored follows the user: a refused
+	// user's day is decided without a streak day, an unverified phone decides nothing (no streak
+	// before phone verification), and a paused qualifying day still counts.
 	switch {
 	case paused:
 		res.Outcome = earn.OutcomePaused
-	case banned:
-		res.Outcome = earn.OutcomeUserBanned
-	case !canEarn:
-		res.Outcome = earn.OutcomeNotEligible
+	case refused != "":
+		res.Outcome = refused
 	case !*o.PhoneVerified:
 		res.Outcome = earn.OutcomePhoneUnverified
 	}
 	switch {
-	case banned || !canEarn:
-		stored := earn.OutcomeUserBanned
-		if !banned {
-			stored = earn.OutcomeNotEligible
-		}
-		if err := row(StreakDay{LaoDay: day, Kind: earn.StreakRefused, Outcome: stored, BoughtFreezes: rec.BoughtFreezes}); err != nil {
+	case refused != "":
+		if err := row(StreakDay{LaoDay: day, Kind: earn.StreakRefused, Outcome: refused, BoughtFreezes: rec.BoughtFreezes}); err != nil {
 			return res, err
 		}
 		return res, s.complete(ctx, tx, res)

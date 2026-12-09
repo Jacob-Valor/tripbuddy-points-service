@@ -34,7 +34,8 @@ const (
 var (
 	StreakKinds    = []string{StreakCounted, StreakSaved, StreakRefused}
 	Freezes        = []string{FreezeFree, FreezeBought}
-	StreakOutcomes = []string{OutcomeAwarded, OutcomeDailyCapReached, OutcomePaused, OutcomeUserBanned, OutcomeNotEligible, OutcomeSaved}
+	StreakOutcomes = []string{OutcomeAwarded, OutcomeDailyCapReached, OutcomePaused, OutcomeUserBanned, OutcomeNotEligible,
+		OutcomeDeletionPending, OutcomeUnderAge, OutcomeAgeUnknown, OutcomeTestGroup, OutcomeSaved}
 )
 
 // StreakSettings are Appendix A "Earn · Daily".

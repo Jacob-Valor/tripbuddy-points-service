@@ -143,6 +143,10 @@ GRANT INSERT ON fraud_write_offs, budget_draws TO points_admin;
 -- Test group (00035, intent 0043): staff start and end a run (append-only) and read group sizes.
 GRANT SELECT, INSERT ON test_group_changes TO points_admin;
 GRANT SELECT ON test_group_members TO points_admin;
+-- A flagged review's approval re-checks the author through EarnRefusal (intents 0039, 0041-0043):
+-- it reads ages and deletions and, like the event path, may assign a first-seen user to a run.
+GRANT SELECT ON user_ages, account_deletions TO points_admin;
+GRANT INSERT ON test_group_members TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 
 -- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It

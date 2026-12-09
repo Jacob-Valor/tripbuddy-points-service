@@ -38,7 +38,8 @@ const (
 
 // ReviewOutcomes are the outcomes a reviews row can hold (the reviews.outcome CHECK says the same).
 var ReviewOutcomes = []string{
-	earn.OutcomePaused, earn.OutcomeUserBanned, earn.OutcomeNotEligible, earn.OutcomePhoneUnverified, earn.OutcomeOwnVenue,
+	earn.OutcomePaused, earn.OutcomeUserBanned, earn.OutcomeNotEligible, earn.OutcomeDeletionPending, earn.OutcomeUnderAge,
+	earn.OutcomeAgeUnknown, earn.OutcomeTestGroup, earn.OutcomePhoneUnverified, earn.OutcomeOwnVenue,
 	earn.OutcomePlaceReviewLimit, earn.OutcomeDailyReviewLimit, earn.OutcomeDailyCapReached, earn.OutcomeAwarded,
 	earn.OutcomeHeldForReview, DecisionReviewDeleted,
 }

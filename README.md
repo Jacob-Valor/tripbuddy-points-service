@@ -250,10 +250,12 @@ off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unl
 `already_processed` ([docs/events.md](docs/events.md) §6). A `review.created` is `awarded`, or
 `held_for_review` when the automatic check finds a duplicate text or a reused file (it waits in the
 staff review queue, `GET /api/v1/admin/reviews`), or refused (`own_venue`, `place_review_limit`,
-`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0050). An
-`app.opened` (daily streak, intent 0051) answers `awarded` (+5, +20 more on Day 7),
-`daily_cap_reached`, `already_processed` (the Lao day is decided), `stale_day`, `not_counted` (under 3 s), `paused`, `user_banned`, `not_eligible` or
-`phone_unverified`.
+`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0039). An
+`app.opened` (daily streak, intent 0040) answers `awarded` (+5, +20 more on Day 7),
+`daily_cap_reached`, `already_processed` (the Lao day is decided), `stale_day`, `not_counted`
+(under 3 s), `paused`, `user_banned`, `not_eligible`, `deletion_pending`, `under_age`,
+`age_unknown`, `test_group` or `phone_unverified`; a `review.created` is refused by the same
+account lifecycle outcomes.
 
 ## Monitor
 

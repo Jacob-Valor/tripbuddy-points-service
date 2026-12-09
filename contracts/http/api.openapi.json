@@ -141,7 +141,7 @@
           },
           "outcome": {
             "type": "string",
-            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, deletion_pending, under_age, age_unknown, test_group, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; review.created: awarded, held_for_review, already_processed, paused, user_banned, not_eligible, phone_unverified, own_venue, place_review_limit, daily_review_limit or daily_cap_reached; review.deleted: taken_back, not_earned, unlocked or already_processed; user events: applied or stale_version",
+            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, deletion_pending, under_age, age_unknown, test_group, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; review.created: awarded, held_for_review, already_processed, paused, user_banned, not_eligible, deletion_pending, under_age, age_unknown, test_group, phone_unverified, own_venue, place_review_limit, daily_review_limit or daily_cap_reached; review.deleted: taken_back, not_earned, unlocked or already_processed; app.opened: awarded, daily_cap_reached, already_processed, stale_day, not_counted, paused, user_banned, not_eligible, deletion_pending, under_age, age_unknown, test_group or phone_unverified; user events: applied or stale_version",
             "enum": [
               "awarded",
               "phone_unverified",
