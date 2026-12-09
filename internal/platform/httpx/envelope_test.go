@@ -53,8 +53,9 @@ func TestWriteSuccess(t *testing.T) {
 	if body["success"] != true || body["message"] != "Operation successful" || body["request_id"] != "req-1" {
 		t.Errorf("body = %v", body)
 	}
-	if _, err := time.Parse("2006-01-02T15:04:05.000000", body["timestamp"].(string)); err != nil {
-		t.Errorf("timestamp is not Python's naive isoformat: %v", err)
+	ts := body["timestamp"].(string)
+	if _, err := time.Parse(time.RFC3339Nano, ts); err != nil || !strings.HasSuffix(ts, "Z") {
+		t.Errorf("timestamp %q is not RFC 3339 UTC with Z: %v", ts, err)
 	}
 }
 
