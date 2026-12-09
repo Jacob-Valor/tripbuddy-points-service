@@ -137,6 +137,13 @@ func (v RuleVersion) TakeFirst(funder string, day time.Time, accts []FunderBalan
 	return draws, short, nil
 }
 
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // draw takes amount from ordered accounts that usable accepts, in order; it returns the shortfall.
 func draw(ordered []FunderBalance, amount int, usable func(FunderBalance) bool) ([]Draw, int) {
 	var draws []Draw
