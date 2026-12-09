@@ -731,3 +731,21 @@ LEFT JOIN user_status s ON s.user_id = u.user_id
 LEFT JOIN earn_eligibility e ON e.user_id = u.user_id
 LEFT JOIN account_deletions d ON d.user_id = u.user_id
 LEFT JOIN user_ages a ON a.user_id = u.user_id;
+-- Staff voucher reads (intent 0045): the dashboard's voucher lookup, rewards and staff lists.
+
+-- name: GetVoucherByCode :one
+SELECT * FROM vouchers WHERE code = $1;
+
+-- name: VoucherScansOf :many
+SELECT * FROM voucher_scans WHERE voucher_id = $1 ORDER BY received_at, scan_id;
+
+-- name: ListRewardSnapshots :many
+-- Keyset by reward_id; vendor_id NULL lists every vendor.
+SELECT * FROM reward_snapshots
+WHERE (sqlc.narg(vendor_id)::text IS NULL OR vendor_id = sqlc.narg(vendor_id))
+  AND reward_id > sqlc.arg(after)::text
+ORDER BY reward_id
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: ListVendorStaff :many
+SELECT * FROM vendor_staff WHERE vendor_id = $1 ORDER BY active DESC, user_id;

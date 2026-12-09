@@ -1110,6 +1110,41 @@ func (q *Queries) GetVoucher(ctx context.Context, id int64) (Voucher, error) {
 	return i, err
 }
 
+const getVoucherByCode = `-- name: GetVoucherByCode :one
+
+SELECT id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at FROM vouchers WHERE code = $1
+`
+
+// Staff voucher reads (intent 0045): the dashboard's voucher lookup, rewards and staff lists.
+func (q *Queries) GetVoucherByCode(ctx context.Context, code string) (Voucher, error) {
+	row := q.db.QueryRow(ctx, getVoucherByCode, code)
+	var i Voucher
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RewardID,
+		&i.VendorID,
+		&i.Code,
+		&i.CostPoints,
+		&i.FaceValueLak,
+		&i.TripbuddyShareLak,
+		&i.FundedBy,
+		&i.MinBillLak,
+		&i.SpendEntryID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.ClosedAt,
+		&i.CancelReason,
+		&i.RefundEntryID,
+		&i.ScanID,
+		&i.BillAmountLak,
+		&i.ScannedAt,
+		&i.ReceivedAt,
+	)
+	return i, err
+}
+
 const getVoucherScan = `-- name: GetVoucherScan :one
 SELECT scan_id, request_sha256, code, voucher_id, vendor_id, staff_user_id, device_id, bill_amount_lak, scanned_at, received_at, result FROM voucher_scans WHERE scan_id = $1
 `
@@ -1863,6 +1898,84 @@ func (q *Queries) LastTestGroupStart(ctx context.Context) ([]LastTestGroupStartR
 	for rows.Next() {
 		var i LastTestGroupStartRow
 		if err := rows.Scan(&i.ID, &i.Split, &i.ChangedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRewardSnapshots = `-- name: ListRewardSnapshots :many
+SELECT reward_id, vendor_id, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, min_age, stock_limit, hidden_from, version, updated_at FROM reward_snapshots
+WHERE ($1::text IS NULL OR vendor_id = $1)
+  AND reward_id > $2::text
+ORDER BY reward_id
+LIMIT $3::int
+`
+
+type ListRewardSnapshotsParams struct {
+	VendorID pgtype.Text
+	After    string
+	RowLimit int32
+}
+
+// Keyset by reward_id; vendor_id NULL lists every vendor.
+func (q *Queries) ListRewardSnapshots(ctx context.Context, arg ListRewardSnapshotsParams) ([]RewardSnapshot, error) {
+	rows, err := q.db.Query(ctx, listRewardSnapshots, arg.VendorID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RewardSnapshot
+	for rows.Next() {
+		var i RewardSnapshot
+		if err := rows.Scan(
+			&i.RewardID,
+			&i.VendorID,
+			&i.CostPoints,
+			&i.FaceValueLak,
+			&i.TripbuddyShareLak,
+			&i.FundedBy,
+			&i.MinBillLak,
+			&i.MinAge,
+			&i.StockLimit,
+			&i.HiddenFrom,
+			&i.Version,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVendorStaff = `-- name: ListVendorStaff :many
+SELECT vendor_id, user_id, active, version, updated_at FROM vendor_staff WHERE vendor_id = $1 ORDER BY active DESC, user_id
+`
+
+func (q *Queries) ListVendorStaff(ctx context.Context, vendorID string) ([]VendorStaff, error) {
+	rows, err := q.db.Query(ctx, listVendorStaff, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VendorStaff
+	for rows.Next() {
+		var i VendorStaff
+		if err := rows.Scan(
+			&i.VendorID,
+			&i.UserID,
+			&i.Active,
+			&i.Version,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3366,6 +3479,42 @@ func (q *Queries) VoucherIssueRequest(ctx context.Context, arg VoucherIssueReque
 		&i.ReceivedAt,
 	)
 	return i, err
+}
+
+const voucherScansOf = `-- name: VoucherScansOf :many
+SELECT scan_id, request_sha256, code, voucher_id, vendor_id, staff_user_id, device_id, bill_amount_lak, scanned_at, received_at, result FROM voucher_scans WHERE voucher_id = $1 ORDER BY received_at, scan_id
+`
+
+func (q *Queries) VoucherScansOf(ctx context.Context, voucherID pgtype.Int8) ([]VoucherScan, error) {
+	rows, err := q.db.Query(ctx, voucherScansOf, voucherID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VoucherScan
+	for rows.Next() {
+		var i VoucherScan
+		if err := rows.Scan(
+			&i.ScanID,
+			&i.RequestSha256,
+			&i.Code,
+			&i.VoucherID,
+			&i.VendorID,
+			&i.StaffUserID,
+			&i.DeviceID,
+			&i.BillAmountLak,
+			&i.ScannedAt,
+			&i.ReceivedAt,
+			&i.Result,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const walletMigrationStates = `-- name: WalletMigrationStates :many

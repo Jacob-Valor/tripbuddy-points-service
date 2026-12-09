@@ -618,6 +618,22 @@ type VoucherIssueRequest struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type VoucherRefusalRequest struct {
+	ID             pgtype.UUID
+	VoucherID      int64
+	UserID         string
+	VendorID       string
+	CostPoints     int32
+	Reason         string
+	RequestedBy    string
+	RequestedAt    pgtype.Timestamptz
+	Status         string
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
+	RefundEntryID  pgtype.Int8
+}
+
 type VoucherScan struct {
 	ScanID        pgtype.UUID
 	RequestSha256 []byte

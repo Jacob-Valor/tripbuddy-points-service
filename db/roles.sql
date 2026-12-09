@@ -208,5 +208,8 @@ GRANT SELECT ON vouchers, voucher_scans, reward_snapshots, vendor_staff TO point
 GRANT UPDATE (status, closed_at, cancel_reason, refund_entry_id) ON vouchers TO points_admin;
 GRANT SELECT, INSERT ON write_off_recoveries TO points_admin;
 GRANT SELECT, INSERT ON creator_earnings TO points_admin;
+-- Manual refusal refunds (00045, intent 0045): staff request and decide them; UPDATE only moves a
+-- pending row to its decision (the CHECKs keep the second person). No DELETE.
+GRANT SELECT, INSERT, UPDATE ON voucher_refusal_requests TO points_admin;
 -- points_report reads them for the farming report (D.8), creator cash owed (D.9c) and vendor statements.
 GRANT SELECT ON vouchers, voucher_scans, reward_snapshots, creator_earnings TO points_report;

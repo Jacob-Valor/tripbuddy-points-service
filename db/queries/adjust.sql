@@ -42,3 +42,40 @@ FROM adjustment_requests
 WHERE status IN ('pending', 'approved')
   AND (user_id = sqlc.arg(user_id) OR requested_by = sqlc.arg(requester))
   AND requested_at >= LEAST(sqlc.arg(user_since)::timestamptz, sqlc.arg(requester_since)::timestamptz);
+
+-- Manual refusal refunds (intent 0045, migration 00045): same lifecycle as adjustments.
+
+-- name: InsertVoucherRefusal :one
+-- Nothing is inserted (no row) when the voucher already has a pending or approved request.
+INSERT INTO voucher_refusal_requests (voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+ON CONFLICT (voucher_id) WHERE status IN ('pending', 'approved') DO NOTHING
+RETURNING *;
+
+-- name: LockVoucherRefusal :one
+SELECT * FROM voucher_refusal_requests WHERE id = $1 FOR UPDATE;
+
+-- name: GetVoucherRefusal :one
+SELECT * FROM voucher_refusal_requests WHERE id = $1;
+
+-- name: DecideVoucherRefusal :one
+UPDATE voucher_refusal_requests
+SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, refund_entry_id = $6
+WHERE id = $1 AND status = 'pending'
+RETURNING *;
+
+-- name: ExpireVoucherRefusals :many
+-- As ExpireAdjustments: a request still pending ttl after requested_at expires at that instant.
+UPDATE voucher_refusal_requests
+SET status = 'expired', decided_by = 'system', decided_at = requested_at + sqlc.arg(ttl)::interval,
+    decision_reason = sqlc.arg(reason)::text
+WHERE status = 'pending' AND requested_at <= sqlc.arg(cutoff)::timestamptz
+RETURNING *;
+
+-- name: ListVoucherRefusals :many
+SELECT * FROM voucher_refusal_requests
+WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(voucher_id)::bigint IS NULL OR voucher_id = sqlc.narg(voucher_id))
+  AND (sqlc.narg(user_id)::text IS NULL OR user_id = sqlc.narg(user_id))
+ORDER BY requested_at DESC, id
+LIMIT sqlc.arg(row_limit)::int;
