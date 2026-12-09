@@ -5074,7 +5074,7 @@
     "/api/v1/admin/reports/farming": {
       "get": {
         "operationId": "getFarmingReport",
-        "description": "Needs `bp.report` in the token's bp claim. Weekly farming report (Spec D.8, intent 0044): users with at least min_redemptions [4] redeemed vouchers in the window_days [60] Lao days before the report Monday and at least min_share_percent [50%] of them at one vendor, one row per such (user, vendor), ordered by share then redemptions, descending. Read-only; staff review it every Monday and add confirmed links to the vendor's staff list by hand (Spec §4.1).",
+        "description": "Needs `bp.report` in the token's bp claim. Weekly farming report (Spec D.8, intent 0055): users with at least min_redemptions [4] redeemed vouchers in the window_days [60] Lao days before the report Monday and at least min_share_percent [50%] of them at one vendor, one row per such (user, vendor), ordered by share then redemptions, descending. Read-only; staff review it every Monday and add confirmed links to the vendor's staff list by hand (Spec §4.1).",
         "parameters": [
           {
             "name": "week",

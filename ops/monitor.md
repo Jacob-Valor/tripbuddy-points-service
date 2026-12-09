@@ -10,8 +10,8 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 `monitor_state`. `cmd/api` (also `points_app`) writes `monitor_alerts` too, for alerts other
 systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
-It reads the ledger and vouchers only through read-only views (migrations 00006, 00018, 00032 and
-00037, `SELECT` granted in
+It reads the ledger and vouchers only through read-only views (migrations 00006, 00018, 00052 and
+00057, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
@@ -20,7 +20,7 @@ It reads the ledger and vouchers only through read-only views (migrations 00006,
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
-| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0039) | `review_queue_old` |
+| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0050) | `review_queue_old` |
 | `v_voucher_redemptions` | `voucher_id`, `user_id`, `vendor_id`, `received_at` (`status = 'redeemed'` only; `received_at` is server time of the accepted scan) | `vendor_spike`, `vendor_day_high` |
 | `v_voucher_issues` | `voucher_id`, `user_id`, `vendor_id`, `funded_by`, `issued_at` (every voucher, any status, wheel prizes included) | `voucher_user_day_high` |
 
@@ -52,7 +52,7 @@ Both admin rules cover manual adjustments only: write-offs and manual refunds do
 automatic ones. The ledger is append-only, so their alerts resolve only when the entry's Lao day
 leaves the [7]-day window (`AdminLookbackDays`); a reversing adjustment does not resolve them.
 
-The voucher rules (intent 0044) read only what the voucher code writes to `vouchers` (migration
+The voucher rules (intent 0055) read only what the voucher code writes to `vouchers` (migration
 00014); until issue and redeem ship they find nothing. Two values are assumptions to confirm with
 the product owner: the spike's "hourly average" is every hour of the previous [7] days, and the
 [5]-redemption floor of `vendor_day_high` (Spec §6 names none) keeps a new vendor's first

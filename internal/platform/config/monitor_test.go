@@ -132,7 +132,7 @@ func TestMonitorApprovalThresholdMatchesAdmin(t *testing.T) {
 	}
 }
 
-// TestMonitorVoucherBands: the voucher rule bands (intent 0044) default to monitor.DefaultVoucher,
+// TestMonitorVoucherBands: the voucher rule bands (intent 0055) default to monitor.DefaultVoucher,
 // can be set without a release, and each must be at least 1.
 func TestMonitorVoucherBands(t *testing.T) {
 	unsetMonitorEnv(t)

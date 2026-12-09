@@ -43,7 +43,7 @@ type Monitor struct {
 	// ApprovalThreshold is the staff API's second-approver threshold (LoadAdmin): the
 	// unapproved_admin_change rule must flag exactly what the staff API lets through without one.
 	ApprovalThreshold int `env:"ADJUST_APPROVAL_THRESHOLD"`
-	// Voucher rule bands (intent 0044, Spec App. A: settings change without an app release); each
+	// Voucher rule bands (intent 0055, Spec App. A: settings change without an app release); each
 	// defaults to monitor.DefaultVoucher and must be at least 1.
 	VendorSpikeFactor int `env:"MONITOR_VENDOR_SPIKE_FACTOR"`
 	VendorSpikeMin    int `env:"MONITOR_VENDOR_SPIKE_MIN"`

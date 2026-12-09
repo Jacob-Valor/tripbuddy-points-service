@@ -116,7 +116,7 @@ SELECT
 FROM m;
 
 -- name: FarmingPairs :many
--- Weekly farming report (Spec D.8, intent 0044): per (user, vendor), vouchers redeemed in
+-- Weekly farming report (Spec D.8, intent 0055): per (user, vendor), vouchers redeemed in
 -- [from_at, to_at) (received_at, server time), the user's total in the window, and whether the user
 -- is on that vendor's active staff list. Only users with at least min_total redemptions and pairs
 -- holding at least min_share_percent of the user's total (D.8's WHERE; report.FarmingRows checks it

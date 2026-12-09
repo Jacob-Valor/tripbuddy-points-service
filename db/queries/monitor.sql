@@ -1,5 +1,5 @@
 -- The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
--- v_review_queue in 00032, v_voucher_issues and v_voucher_redemptions in 00037), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+-- v_review_queue in 00052, v_voucher_issues and v_voucher_redemptions in 00057), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
 -- Earn points created in [from_at, to_at).

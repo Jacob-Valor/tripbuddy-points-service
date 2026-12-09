@@ -95,7 +95,7 @@ docker compose -f docker/compose.yaml run --rm --no-deps -e REPORT_MONTH=2026-11
 ## Weekly farming report (Spec D.8)
 
 Every Monday staff open dashboard → **Farming** (`GET /api/v1/admin/reports/farming[?week=YYYY-MM-DD]`,
-permission `bp.report`, intent 0044) and review the users it lists (Spec §4.1, §6). Nothing is
+permission `bp.report`, intent 0055) and review the users it lists (Spec §4.1, §6). Nothing is
 stored or sent: the staff API (`points_admin`) reads `vouchers`, `vendor_staff` and the
 `phone_id` / `device_id` of `point_entries` when the page asks.
 

@@ -6,7 +6,7 @@
 #   points_spike (P1), wallet_ledger_mismatch (P1), unapproved_admin_change (P1),
 #   points_day_high (P2), cap_streak (P2), events_stalled (P2), admin_adjust_day_high (P2),
 #   review_queue_old (P2);
-#   voucher rules (intent 0044): vendor_spike (P1), vendor_day_high (P2), voucher_user_day_high (P2),
+#   voucher rules (intent 0055): vendor_spike (P1), vendor_day_high (P2), voucher_user_day_high (P2),
 #   whose bands MONITOR_VENDOR_* / MONITOR_VOUCHER_USER_DAY_MAX may override (ops/monitor.md).
 # External rules (monitor.External): another system detects and reports them on cmd/api
 # `POST /internal/v1/alerts` (docs/events.md §9); cmd/monitor delivers them like its own:

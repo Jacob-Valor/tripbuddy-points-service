@@ -84,7 +84,7 @@ type Settings struct {
 	// review_queue_old: the oldest review queue item (flagged or spot-check, v_review_queue) has
 	// waited more than ReviewQueueMaxAge (Spec §6 P2, Appendix A "review queue 36 h"; intent 0050).
 	ReviewQueueMaxAge time.Duration
-	// Voucher rules (intent 0044, Spec §6): see vouchers.go.
+	// Voucher rules (intent 0055, Spec §6): see vouchers.go.
 	VoucherSettings
 
 	// An open alert of an External rule not re-sent for ExternalStaleAfter resolves (3× the
@@ -93,7 +93,7 @@ type Settings struct {
 	ExternalStaleAfter time.Duration
 }
 
-// Default is spec 0002; the admin rules' values are spec 0023, the voucher rules' spec 0044 (Spec App. A).
+// Default is spec 0002; the admin rules' values are spec 0023, the voucher rules' spec 0055 (Spec App. A).
 var Default = Settings{
 	Interval:           5 * time.Minute,
 	AckTimeout:         15 * time.Minute,

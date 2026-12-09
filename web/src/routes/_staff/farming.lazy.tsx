@@ -12,7 +12,7 @@ import { useFarmingI18n as useI18n } from "../../features/farming/i18n";
 
 export const Route = createLazyFileRoute("/_staff/farming")({ component: Farming });
 
-// Weekly farming report (Spec D.8, intent 0044). The server's codes (WEEK_NOT_STARTED,
+// Weekly farming report (Spec D.8, intent 0055). The server's codes (WEEK_NOT_STARTED,
 // VALIDATION_ERROR) show as QueryState shows any refusal.
 function Farming() {
   const { t } = useI18n();

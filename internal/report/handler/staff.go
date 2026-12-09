@@ -28,7 +28,7 @@ type Statements interface {
 	Sponsor(ctx context.Context, sid string, month time.Time) (report.Statement, error)
 }
 
-// Farming builds the weekly farming report (report.Farming, intent 0044).
+// Farming builds the weekly farming report (report.Farming, intent 0055).
 type Farming interface {
 	Week(ctx context.Context, week time.Time) (report.FarmingReport, error)
 }

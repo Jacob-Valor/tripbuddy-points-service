@@ -1,4 +1,4 @@
--- Voucher read model for the monitor (intent 0044, Spec §6): rules vendor_spike (P1),
+-- Voucher read model for the monitor (intent 0055, Spec §6): rules vendor_spike (P1),
 -- vendor_day_high (P2) and voucher_user_day_high (P2). Like 00006 and 00018, the views run with the
 -- owner's rights: points_app gets SELECT on the views (db/roles.sql), and cmd/monitor never names
 -- vouchers itself. Only the columns the rules read: no code, price or scan data.
@@ -18,7 +18,7 @@ SELECT id AS voucher_id, user_id, vendor_id, received_at
 FROM vouchers
 WHERE status = 'redeemed';
 
--- Weekly farming report (Spec D.8, intent 0044): accounts linked by the same verified phone. The
+-- Weekly farming report (Spec D.8, intent 0055): accounts linked by the same verified phone. The
 -- device link already has point_entries_device_idx (00010).
 CREATE INDEX point_entries_phone_idx ON point_entries (phone_id) WHERE phone_id IS NOT NULL;
 

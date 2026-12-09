@@ -11,13 +11,13 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 )
 
-// VoucherSettings are the voucher rules' bands (intent 0044, Spec §6 and App. A "Operations").
+// VoucherSettings are the voucher rules' bands (intent 0055, Spec §6 and App. A "Operations").
 // Counts are vouchers; days and hours are Lao time.
 type VoucherSettings struct {
 	// vendor_spike (P1): one vendor's redemptions in the last VendorSpikeWindow ≥ VendorSpikeMin and
 	// > VendorSpikeFactor × its hourly average over the VendorSpikeHistoryDays days before that
 	// window. The docs say only "its hourly average": a rolling 7-day average over every hour is
-	// assumed (spec 0044, to confirm with the product owner).
+	// assumed (spec 0055, to confirm with the product owner).
 	VendorSpikeWindow      time.Duration
 	VendorSpikeHistoryDays int
 	VendorSpikeFactor      int64
@@ -25,7 +25,7 @@ type VoucherSettings struct {
 
 	// vendor_day_high (P2): one vendor's redemptions so far today > VendorDayFactor × its daily
 	// average over the previous VendorDayHistoryDays Lao days, and ≥ VendorDayMin (an assumed floor,
-	// so a new vendor's first redemptions do not alert; spec 0044).
+	// so a new vendor's first redemptions do not alert; spec 0055).
 	VendorDayHistoryDays int
 	VendorDayFactor      int64
 	VendorDayMin         int64
@@ -37,7 +37,7 @@ type VoucherSettings struct {
 	VoucherLookbackDays int
 }
 
-// DefaultVoucher is spec 0044: Spec §6 and App. A values; VendorSpikeHistoryDays and VendorDayMin
+// DefaultVoucher is spec 0055: Spec §6 and App. A values; VendorSpikeHistoryDays and VendorDayMin
 // are assumptions listed in the spec.
 var DefaultVoucher = VoucherSettings{
 	VendorSpikeWindow:      time.Hour,
@@ -52,7 +52,7 @@ var DefaultVoucher = VoucherSettings{
 }
 
 // VoucherMetrics are the voucher counts the rules read (views v_voucher_redemptions and
-// v_voucher_issues, migration 00037). The history maps hold only vendors of the matching current map.
+// v_voucher_issues, migration 00057). The history maps hold only vendors of the matching current map.
 type VoucherMetrics struct {
 	VendorSpikeCount   map[string]int64 // vendor → redemptions in the current spike window
 	VendorSpikeHistory map[string]int64 // vendor → redemptions in the spike history window
