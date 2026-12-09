@@ -58,11 +58,12 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
    it, paging P1, when they differ.
 4. Finance transfers each line by hand, then **records the transfer** with the bank reference. That
    writes one negative `payout` row per creator. A failed transfer is recorded as failed; its amount
-   stays owed and goes into a later batch. A transfer marked failed that landed after all can still
-   be recorded paid.
+   stays owed and goes into a later batch. A transfer that already left the bank is always
+   recordable: an approver confirms it with a fresh sign-in code and a reason, even after a failed
+   mark or a hold.
 5. Creators on a ban or fraud **hold** are left out and shown on a held list. A hold placed after
-   the build takes the creator's line out of the file and blocks its record. A cheating ban starts
-   a [90-day] review. A timed ban ends with the unban. Fraud found later is a negative
+   the build takes the creator's line out of the file, so no new transfer starts. A cheating ban
+   starts a [90-day] review. A timed ban ends with the unban. Fraud found later is a negative
    `fraud_deduction` through the creator cash request of intent 0045. A negative owed sum is taken
    from future earnings.
 6. `payout.all` off stops building, approving and exporting batches.
@@ -85,11 +86,12 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
 - Money rules (AGENTS.md, skill `ledger-money-rules`): `creator_earnings` stays append-only; every
   row has a unique `idempotency_key`, and a duplicate means already applied; one transaction per
   write; integer LAK only; Lao dates for "the 20th" and "the 25th".
-- New tables and new CHECKs come in a new migration. Migration 00014 is never edited.
+- New tables and new CHECKs come in a new migration. Migration 00014 is never edited. Grants are a
+  `db/roles.sql` change, never a migration.
 - Two people for every batch, regardless of size (Spec:308, Spec:451).
 - Lock order shared by intents 0041-0046 (0041 req. 6): the `creators` row first, except 0042's
-  month advisory lock, which comes before it; the builder locks several in `user_id` order. One 0b launch day for all: 0041's
-  `CREATOR_LAUNCH_DAY`.
+  month advisory lock, which comes before it; the builder locks several in `user_id` order. One
+  0b launch day for all: 0041's `CREATOR_LAUNCH_DAY`.
 - Build order: 0041 → 0042 → 0045 → 0043 → 0044 → 0046; each takes the next free migration number
   and renumbers on rebase.
 - Legal: creator cash e-money status, KYC and tax (RM:467, Dec:59). The 0b launch go / no-go item
