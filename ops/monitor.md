@@ -11,7 +11,7 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
 It reads the ledger and vouchers only through read-only views (migrations 00006, 00018, 00053 and
-00057, `SELECT` granted in
+00060, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
