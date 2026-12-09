@@ -95,3 +95,5 @@ before turning it on again the schema owner clears `funder_accounts` and `entry_
 (`ops/kill-switches.md`); the switch refuses to turn on while `funder_accounts` has rows (409
 `SHADOW_ACCOUNTS_STALE`, migration 00022). Both are shadow data until reads move to C; clearing the
 moves also clears the sponsor statements built from them.
+
+Turning the shadow on in UAT, the nightly checks and the 14-night proof: `ops/funder-shadow.md`.
