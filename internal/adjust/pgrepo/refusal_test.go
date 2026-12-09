@@ -45,13 +45,18 @@ func openVoucher(t *testing.T) ledger.Voucher {
 	if err := owner.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&req); err != nil {
 		t.Fatal(err)
 	}
-	res, err := ledger.NewVouchers(svc, repo, nil, ledger.DefaultVoucherSettings, nil, nil).Issue(ctx,
+	res, err := ledger.NewVouchers(svc, repo, allOn{}, ledger.DefaultVoucherSettings, nil, nil).Issue(ctx,
 		ledger.IssueRequest{UserID: u, RequestID: req, RewardID: reward})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return res.Voucher
 }
+
+// allOn is a Switches with every switch on: Issue asks redeem.issue (00062) before it spends.
+type allOn struct{}
+
+func (allOn) Off(context.Context, ...string) ([]string, error) { return nil, nil }
 
 func code(err error) string {
 	if e, ok := apperr.As(err); ok {
@@ -244,7 +249,7 @@ func TestRefusalAfterVoucherClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := ledgerpg.New(owner)
-	if _, err := ledger.NewVouchers(ledger.NewService(repo, nil, earn.Default, nil), repo, nil, ledger.DefaultVoucherSettings, nil, nil).
+	if _, err := ledger.NewVouchers(ledger.NewService(repo, nil, earn.Default, nil), repo, allOn{}, ledger.DefaultVoucherSettings, nil, nil).
 		Cancel(ctx, v.UserID, v.ID); err != nil {
 		t.Fatal(err)
 	}
