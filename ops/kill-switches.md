@@ -12,14 +12,14 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 |---|---|---|
 | `earn.rule.post` | **live** | post points (`post.created` → outcome `paused`) |
 | `earn.category.create` | **live** | every earn rule in the `create` category (today: posts) |
-| `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check |
+| `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
 | `earn.category.daily`, `earn.category.visit` | stored only | earn rules of that category, when they ship |
 | `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.sponsor.<id>` | **live** | one sponsor's campaign earns (`<id>` is the `sid` of `sponsor:<sid>`); its games, when they ship |
 | `game.wheel` | stored only | lucky wheel, when it ships |
-| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused), and every entry whose moves reach an end account moves that account's home slice (intent 0036; what the slices cannot give is a gap); off writes nothing. Turning it on again after an off period: the schema owner clears the shadow first (below, "Restarting the funder shadow"), or reconcile reports the users written while off (budget draws need nothing: earns while off simply drew nothing) |
+| `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused), and every entry whose moves reach an end account moves that account's home slice (intent 0036; what the slices cannot give is a gap); off writes nothing. Turning it on again after an off period: the schema owner clears the shadow first (below, "Restarting the funder shadow"); until `funder_accounts` is empty the switch refuses to turn on with 409 `SHADOW_ACCOUNTS_STALE` (migration 00022). Budget draws need nothing: earns while off simply drew nothing |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.
 
@@ -94,6 +94,20 @@ it calls (identity draft 3 §6.4, ID13).
 Posts made while the switch was off stay unpaid. A goodwill grant, if the product owner wants
 one, is a separate decision (no tool for it yet).
 
+### Turning on sponsor campaign earns
+
+`earn.rule.sponsor_activity` is seeded off. Before you turn it on in an environment, check both:
+
+1. Legal has answered Business §11.1 (sponsor promotions, VAT); write the ticket in the reason.
+2. `scripts/kill-switch.sh list` shows `ledger.funder_shadow` on (`off: false`), and the
+   14-night shadow proof has started (its UAT log ticket, `ops/funder-shadow.md`, #58). If the shadow
+   is off, do not turn the sponsor rule on. The shadow opens a user's accounts from the wallet as
+   one TripBuddy-funded account, so sponsor points paid while it is off are later counted as
+   TripBuddy's: spend rule v1 stops spending them first and the sponsor statement never shows them
+   as given (intent 0037, spec "Areas of concern"; tech-lead default).
+
+Then turn it on with a reason naming both tickets, as any switch.
+
 ### Restarting the funder shadow
 
 `ledger.funder_shadow` is inverted (on = write). Before turning it on again after an off period,
@@ -150,3 +164,6 @@ SELECT * FROM kill_switch_changes ORDER BY changed_at DESC LIMIT 50;
 ```
 
 Add each use to `docs/lessons.md` ("Kill switch used").
+
+`ledger.funder_shadow`: turning it on in UAT, the stop rules and the clear before a restart are in
+`ops/funder-shadow.md`.

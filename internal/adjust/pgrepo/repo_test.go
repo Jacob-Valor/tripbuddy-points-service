@@ -519,6 +519,11 @@ func TestApprovedDebitMovesEndSlice(t *testing.T) {
 		_, err := owner.Exec(ctx, `UPDATE kill_switches SET off = $1 WHERE key = 'ledger.funder_shadow'`, off)
 		return err
 	}
+	// 00022 refuses the switch on while funder_accounts holds rows (another test's shadow run); the
+	// restart runbook clears them as the schema owner.
+	if _, err := owner.Exec(ctx, `DELETE FROM funder_accounts`); err != nil {
+		t.Fatal(err)
+	}
 	if err := set(false); err != nil {
 		t.Fatal(err)
 	}

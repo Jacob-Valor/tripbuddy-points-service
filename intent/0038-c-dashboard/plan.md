@@ -2,10 +2,10 @@
 Status: built (feature/c-dashboard). Accepted by: <product owner>, <web owner>, <date>.
 
 ## Before the code starts
-- Must be on `develop` first: #54 (intent 0030, 00024: `/issues`, `/accounts`), #57 (00025:
-  slices, `/campaigns`; stacked on #54) and #56 (intent 0033: `/sponsors/{id}/statement`; stacked on
-  #53). The web types come from `contracts/http/admin.openapi.json` as merged; nothing here is
-  written against a branch.
+- Must be on `develop` first: #54 (intent 0030, 00024: `/issues`, `/accounts`) and #57 (00025:
+  slices, `/campaigns`; stacked on #54). #56 (intent 0033: `/sponsors/{id}/statement`) is merged.
+  The web types come from `contracts/http/admin.openapi.json` as merged; nothing here is written
+  against a branch.
 - Optional: intent 0036 (end accounts on `/accounts`) and intent 0037 (`points_per_action`, campaign
   `summary`). Each screen shows those fields only once the contract has them (generated types fail
   the typecheck otherwise), so this work does not wait for them.
@@ -78,9 +78,11 @@ tests re-check what the screen must show: a refusal below 0 stays pending, a sec
   no Approve on their own request; B approves; `/accounts/sponsor:e2e_<ts>` shows 1,000 over 16
   slices; a refund of 2,000 is refused `INSUFFICIENT_BALANCE` and stays pending; B with a sign-in
   older than 5 min gets the step-up text and the dialog stays open; a reader sees no buttons.
-  PR b: `campaign-end.spec.ts`: create a campaign on that sponsor, a second one is refused
-  `CAMPAIGN_RUNNING`; end it with a reason → one pending refund of 1,000 linked; B approves it →
-  sponsor 0. `statement.spec.ts`: a `bp.report`-only person sees only Sponsor statements; the
+  PR b: `campaign-end.spec.ts` uses a sponsor of its own (`e2e_c_<ts>`), not the one above: the
+  2,000 refund left pending there blocks a campaign on that sponsor (`REFUND_PENDING`). It buys
+  1,000 points for its sponsor (A requests, B approves), creates a campaign on it, a second one is
+  refused `CAMPAIGN_RUNNING`; end it with a reason → one pending refund of 1,000 linked; B approves
+  it → sponsor 0. `statement.spec.ts`: a `bp.report`-only person sees only Sponsor statements; the
   previous month of an unknown sponsor is all zeros and adds up; the current month answers
   `MONTH_NOT_FINISHED`. `pages.spec.ts`: every new page renders its heading without console
   errors in en and lo.
@@ -92,8 +94,8 @@ e2e` (paste the list reporter output); screenshots of each new page (light, dark
 
 ## As built (feature/c-dashboard)
 - One PR, not two: the assignment named one branch, `feature/c-dashboard`, stacked on
-  `feature/c-integration` (owner waived the two-deep stack rule). Order of work followed: server,
-  then web, then e2e.
+  `feature/c-campaign-earns` (#64, itself on #65 and `develop`; owner waived the two-deep stack
+  rule). Order of work followed: server, then web, then e2e.
 - Server: `GET /accounts/{id}` and `GET /campaigns/{id}` (`bp.read`, read limit), `/me` settings
   `issue_max_amount`, `sponsor_point_lak`, `campaign_max_quota_per_user_day`. Queries `GetAccount`,
   `AccountSlices`, `CampaignByID`, `CampaignRefunds`. `Service.Campaign` first expires stale
@@ -107,9 +109,9 @@ e2e` (paste the list reporter output); screenshots of each new page (light, dark
   are in the main locales. Result: 148.4 KB. Parity test for the funds dictionary added.
 - Departure: End campaign does not list the answer's refunds in the dialog; the campaign page is
   read again and lists the refund requests (from `GET /campaigns/{id}`) with links.
-- Not built (fields not in the contract on `feature/c-integration`): intent 0037's
-  `points_per_action` and campaign `summary`, intent 0036's end accounts. The screens pick them up
-  once the contract has them.
+- Not built (fields not in the contract on `feature/c-integration`, this branch's first base):
+  intent 0037's `points_per_action` and campaign `summary`, intent 0036's end accounts. 0037's
+  fields came in with #64 and are built (last bullet); 0036 (#65) adds no contract field.
 - `/me` also gains `issue_expiry_hours` (from `issue.RequestTTL`); the request page's expiry uses it,
   not the adjustments' `approval_expiry_hours`.
 - The `Account` handler decodes the id once, and only when chi routed on the raw path (a
@@ -120,7 +122,7 @@ e2e` (paste the list reporter output); screenshots of each new page (light, dark
   and `TestMeShowsPermissionsAndPolicy` extended, `TestAccountReadChecksTheID`,
   `TestCampaignReadShowsItsRefunds`, `TestAccountSlicesOnPostgres`. e2e: `issue-approve`,
   `campaign-end` (setup through `e2e/funds.ts`), `statement`, `pages` (Funds pages, en and lo).
-- Combined with intent 0037 (`feature/c-campaign-earns`, #64/#65 merged in): `GET /campaigns/{id}`
+- Combined with intent 0037 (`feature/c-campaign-earns`, #64, with #65 in it): `GET /campaigns/{id}`
   is one endpoint. `CampaignDetail` = campaign (with `points_per_action`) + 0037's `summary` (paid
   points, paid users, refused per outcome) + `sponsor_balance` (top-level only; `summary` no longer
   repeats it) + `refunds`, read by one `Repo.Campaign` in a read-only repeatable-read transaction.

@@ -92,6 +92,9 @@ GRANT SELECT, INSERT ON entry_moves TO points_admin;
 -- debit finishes in end:taken_back; a move out of an end account they cannot give appends a gap.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
+-- The staff wallet view's locked points subtract a take-back's write-off (intent 0032): read only.
+GRANT SELECT ON fraud_write_offs TO points_admin;
+
 -- Issue log (00024, intent 0030): staff request and decide issues (UPDATE only moves a pending row
 -- to its decision, trigger issue_log_guard), add a sponsor's account on its first purchase and
 -- move budget and sponsor slices on approval (00025; account_balances is their sum, a view), and
@@ -100,8 +103,6 @@ GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_a
 GRANT SELECT ON account_balances TO points_admin;
 GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
--- The staff wallet view's locked points subtract a take-back's write-off (intent 0032): read only.
-GRANT SELECT ON fraud_write_offs TO points_admin;
 -- Campaign summaries (intent 0037) read the decisions.
 GRANT SELECT ON campaign_decisions TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;

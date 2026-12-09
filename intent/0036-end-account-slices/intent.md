@@ -21,11 +21,12 @@ intent 0033 (PR #53) writes one zero-sum `entry_moves` row per funder account pe
 
 ## Proposed outcome
 - Each end account is held in 16 slices in `account_slices` (the table #57 created for budgets and
-  sponsor accounts); its balance is the sum of its slices. Up to [16] writers per end account at a
-  time never wait on each other.
+  sponsor accounts); its balance is the sum of its slices. Up to [16] writers putting points into
+  one end account at a time never wait on each other.
 - While `ledger.funder_shadow` is on, every ledger entry whose moves reach an end account adds to
   one slice of it (the user's home slice), in the same transaction as the entry and its moves. A
-  move out of an end account (a refund of a spend, a lifted take-back) takes from that slice first,
+  move out of an end account (today only a refund of a spend, out of `end:redeemed`) locks all 16
+  slices of that account in slice order, takes from the user's slice first, then the fullest,
   never below 0; points that reached the end before the shadow was on cannot be taken and are
   recorded as a gap, never refusing or changing A's write.
 - `cmd/reconcile` checks, for each end account: sum of its slices = moves into it − moves out of it
@@ -47,12 +48,12 @@ switch is the rollback. Lock order (design §5): wallet → that user's funder a
 slice → end slice. No new kill-switch key. Launch freeze 17 Dec: review after launch. Money code
 needs tech-lead review.
 
-Depends on: #53 (intent 0033, migration 00023 `entry_moves`) and #57 (intent 0030, migration
-00025 `account_slices`, stacked on #54 / 00024). Not on develop yet: both must merge first.
+Depends on: #53 (intent 0033, migration 00023 `entry_moves`; merged into `develop`) and #57
+(intent 0030, migration 00025 `account_slices`, stacked on #54 / 00024; open, must merge first).
 
 ## Out of scope
 - The global M5 check (all accounts = total issued): needs the opening balances (`budget:opening`,
-  intent 0033) and the budget key question below settled first; a later intent.
+  intent 0033) in it; a later intent.
 - Month close reading the slices (#55 keeps closing end accounts from the earn trail).
 - A producer for `end:converted` (no conversion exists; its slices stay at 0).
 - Reversals back to the budget slice that paid (design §6 "Reversal (post deleted)"): #52 sends a
@@ -62,9 +63,6 @@ Depends on: #53 (intent 0033, migration 00023 `entry_moves`) and #57 (intent 003
 ## Open questions
 - Tech lead: slice chosen by user id (a user's end points always sit in one slice, so a later
   refund finds them; assumed) or by entry (spreads one heavy user, loses that property).
-- Tech lead: #53 credits a TripBuddy earn from `budget:{category}` (`budget:create`) while #57 draws
-  the budget `budget:content` for the same earn (`ledger.CategoryBudget`). Harmless for end slices,
-  but the M5 check needs one key; which one wins.
 - Product owner: a deleted post's points go to `end:taken_back` (#52) or back to the budget (design
   §6).
 - Finance: are end balances needed per month from the slices, or is the month close's trail enough.
@@ -72,4 +70,4 @@ Depends on: #53 (intent 0033, migration 00023 `entry_moves`) and #57 (intent 003
   refunded (they stay in `end:taken_back`); hard-stop budgets; [12] LAK a sponsor point.
 
 Acceptance: the product owner merges this PR (intent, spec and plan together, written ahead of the
-code so the build can start once #53 and #57 merge). Money changes need tech-lead review.
+code; the build is #65, which waits for #57). Money changes need tech-lead review.

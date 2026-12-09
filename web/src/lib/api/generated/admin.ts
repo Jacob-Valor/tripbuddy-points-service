@@ -1201,6 +1201,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description REASON_REQUIRED, VALIDATION_ERROR */
             422: {
                 headers: {

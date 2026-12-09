@@ -37,6 +37,8 @@ type Reader interface {
 	AccountMismatches(ctx context.Context) ([]AccountMismatch, error)
 	// BudgetGaps lists earns recorded at or after since that no budget slice could pay.
 	BudgetGaps(ctx context.Context, since time.Time) ([]BudgetDraw, error)
+	// ShadowOn reads ShadowSwitchKey in the snapshot; a key with no row is on.
+	ShadowOn(ctx context.Context) (bool, error)
 	// EndAccountMismatches lists end accounts whose slices differ from their entry moves plus
 	// their gaps (intent 0036).
 	EndAccountMismatches(ctx context.Context) ([]EndMismatch, error)

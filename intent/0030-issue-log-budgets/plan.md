@@ -69,10 +69,15 @@ PR b (`feature/c-budget-slices` → PR a), as built:
   the vocabulary test), 0 otherwise. The list's `status` filter is checked against the statuses (422).
 - Migration order (owner decision): 00022 (#46) → 00023 (#53) → 00024 issue log (this PR, #54)
   → 00025 slices (#57) → 00026 (#55). Merge after #46 and #53.
-- PR b departures: intent 0029's entry moves are not on develop, so earn draws are recorded in
-  their own append-only `budget_draws` (one row per earn, the slice or null) instead of being
-  inferred from `point_entries` category/funded_by (that would break after a switch off/on, when
-  earns in between drew nothing); reconcile reads them through `v_account_mismatch`. The account
+- PR b departures: entry moves (intent 0033, `entry_moves`, migration 00023) are on develop since
+  #53, but earn draws are recorded in their own append-only `budget_draws` (one row per earn, the
+  slice or null) instead of being inferred from `entry_moves` or from `point_entries`
+  category/funded_by: a move names the budget, not the slice, and the restart runbook clears the
+  moves, while category/funded_by would break after a switch off/on, when earns in between drew
+  nothing. For a gap, `entry_moves` still records `budget:<category>` → user although no slice
+  paid, so the moves and the slices do not agree per budget account, and nothing checks
+  `entry_moves` against the slices; reconcile checks the slices against the approved issue log
+  and `budget_draws` through `v_account_mismatch`. The account
   check runs on every reconcile, not only while the switch is on: with it off nothing draws, so
   the slices must equal the issue log. A draw reads the 16 slices unlocked and updates one with a
   conditional UPDATE (re-picks up to 16 times if another earn emptied it), so earns never wait on
@@ -85,7 +90,9 @@ PR b (`feature/c-budget-slices` → PR a), as built:
   end. `CreateCampaign` is refused (409 `REFUND_PENDING`) while a refund of the sponsor account is
   pending (stale ones are expired first), so a refund sized on the balance never competes with a
   new campaign. `cmd/reconcile` runs every check (wallets, accounts, funder accounts while on) and
-  returns them joined: one run reports all failures, still exit 1.
+  returns them joined: one run reports all failures, still exit 1. After #53 the funder check
+  reads the switch inside its own snapshot (`ReconcileFunders`, `Skipped`), so `run` no longer
+  reads it separately.
 - Lock waits: a staff approval that moves points out of an account locks all 16 of its slices
   until it commits; an earn drawing a slice of that budget waits on that row, at most the pool's
   `lock_timeout`, then fails as a retryable 503 (`pgutil.Busy`) and the backend's outbox retries

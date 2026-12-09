@@ -2,6 +2,7 @@ package pgrepo_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/csv"
 	"errors"
@@ -237,5 +238,38 @@ func TestLockedPointsAgreeWithTheWalletView(t *testing.T) {
 	}
 	if int64(walletLocked) != m.ClosingLocked || walletLocked != 70+50+10 {
 		t.Errorf("wallet view locked %d, report closing_locked %d, want 130 both", walletLocked, m.ClosingLocked)
+	}
+}
+
+// TestSaveKeepsTheFirstRunOfAMonth: when two report jobs build the same month at once, the
+// second Save hits ON CONFLICT DO NOTHING and gets the stored run back, not its own bytes (finance
+// signs off one file). Service.Get reads a stored month, and reports a missing one as not found.
+func TestSaveKeepsTheFirstRunOfAMonth(t *testing.T) {
+	scratch(t)
+	ctx := context.Background()
+	store := pgrepo.New(pool)
+	nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	at := lao(2026, 12, 2, 9).UTC()
+	run := func(by, body string) report.Run {
+		sum := sha256.Sum256([]byte(body))
+		return report.Run{Month: nov, CSV: []byte(body), SHA256: sum[:], Rows: 1, Closing: 10, CreatedAt: at, CreatedBy: by}
+	}
+
+	first, err := store.Save(ctx, run("job-a", "section,line,value,note\nmovement,closing,10,\n"))
+	if err != nil || first.CreatedBy != "job-a" {
+		t.Fatalf("first save = %+v %v", first, err)
+	}
+	second, err := store.Save(ctx, run("job-b", "section,line,value,note\nmovement,closing,99,\n"))
+	if err != nil || second.CreatedBy != "job-a" || string(second.CSV) != string(first.CSV) || string(second.SHA256) != string(first.SHA256) {
+		t.Fatalf("second save = by %q csv %q, %v; want the first run", second.CreatedBy, second.CSV, err)
+	}
+
+	svc := report.NewService(store, report.Default, func() time.Time { return at })
+	got, ok, err := svc.Get(ctx, nov)
+	if err != nil || !ok || got.CreatedBy != "job-a" || !got.CreatedAt.Equal(at) || string(got.CSV) != string(first.CSV) {
+		t.Fatalf("get stored = %+v %v %v", got, ok, err)
+	}
+	if _, ok, err := svc.Get(ctx, nov.AddDate(0, -1, 0)); err != nil || ok {
+		t.Fatalf("get missing month = %v %v, want not found", ok, err)
 	}
 }

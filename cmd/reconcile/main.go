@@ -14,7 +14,6 @@ import (
 	"os"
 	"time"
 
-	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
@@ -73,20 +72,10 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	}
 	defer pool.Close()
 	repo := pgrepo.New(pool)
-	// Read first: a switch turned on during the run is checked from the next run on.
-	shadow, err := ledger.ShadowOn(ctx, killswitchpg.New(pool))
-	if err != nil {
-		return fmt.Errorf("reconcile: %w", err)
-	}
 	// Every check runs even when an earlier one failed, so one run reports all of them; any failure
-	// still exits 1.
-	errs := []error{reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo), reconcileEndAccounts(ctx, log, repo)}
-	if shadow {
-		errs = append(errs, reconcileFunders(ctx, log, repo))
-	} else {
-		log.Info("reconcile funder accounts skipped: switch " + ledger.ShadowSwitchKey + " is off")
-	}
-	return errors.Join(errs...)
+	// still exits 1. ReconcileFunders reads the shadow switch in its own snapshot.
+	return errors.Join(reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo),
+		reconcileEndAccounts(ctx, log, repo), reconcileFunders(ctx, log, repo))
 }
 
 func reconcileWallets(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {
@@ -111,6 +100,10 @@ func reconcileFunders(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) 
 	sum, err := ledger.ReconcileFunders(ctx, repo, time.Now().Add(-gapWindow))
 	if err != nil {
 		return fmt.Errorf("reconcile funder accounts: %w", err)
+	}
+	if sum.Skipped {
+		log.Info("reconcile funder accounts skipped: switch " + ledger.ShadowSwitchKey + " is off")
+		return nil
 	}
 	for _, m := range sum.Mismatches {
 		log.Warn("funder accounts mismatch", slog.String("user_id", m.UserID), slog.Int("wallet_balance", m.WalletBalance),

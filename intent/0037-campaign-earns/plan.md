@@ -1,11 +1,11 @@
 # Plan: Campaign earns with a per-user daily quota (from spec.md 2026-12-08)
-Status: built on `feature/c-campaign-earns` (stacked on `feature/c-integration`); see "As built". Accepted by: <product owner>, <tech lead>, <date>.
+Status: built on `feature/c-campaign-earns` (#64, stacked on #65 `feature/c-end-slices`); see "As
+built". Accepted by: <product owner>, <tech lead>, <date>.
 
 ## Before the code starts
-- Must be on `develop` first: #46 (00022) → #53 (00023) → #54 (00024) → **#57** (intent 0030,
-  00025: `campaigns`, sponsor slices, `campaign_refunds`, `v_account_mismatch`) → #55 (00026, for
-  the migration number). #53 is needed for the shadow mirror's moves (statements); without it the
-  shadow still credits the funder account.
+- On `develop` already: #46 (00022) and #53 (00023, the shadow mirror's moves for statements).
+  Still to merge: #54 (00024) → **#57** (intent 0030, 00025: `campaigns`, sponsor slices,
+  `campaign_refunds`, `v_account_mismatch`) → #55 (00026, for the migration number).
 - tripbuddy-backend agrees the event name and payload (spec req. 1) and opens its producer PR
   (same branch name in both repos, PRs linked). The points side can merge first: an unknown type
   dead-letters until it does, and the rule ships switched off.
@@ -36,8 +36,10 @@ Status: built on `feature/c-campaign-earns` (stacked on `feature/c-integration`)
   summary) → `make openapi` (`docs/openapi.json`), `web/src/lib/api/generated/admin.ts`
   (`bun run types`).
 - Docs: `docs/events.md` (§4 outcomes, §6 live entry with the rule; the "Planned" line this PR
-  adds goes), `ops/kill-switches.md` (three keys live, the seeded-off row, "what the user sees"),
-  `ops/reconcile.md` (campaign draws in the account check), `docs/must-test.md`.
+  adds goes), `ops/kill-switches.md` (three keys live, the seeded-off row, "what the user sees",
+  the steps for turning the sponsor rule on: Legal answer, then `ledger.funder_shadow` on with its
+  14-night proof started), `ops/reconcile.md` (campaign draws in the account check),
+  `docs/must-test.md`.
 - Tests (below).
 
 ## Order of work
@@ -53,7 +55,9 @@ Status: built on `feature/c-campaign-earns` (stacked on `feature/c-integration`)
   CHECK is not redefined), `earn.category.play` and `game.sponsor.{sid}` (existing keys): any off →
   `paused`, read before the transaction.
 - `ledger.funder_shadow` gates only the mirror into funder accounts and moves (intent 0028). The
-  sponsor draw does not depend on it (spec req. 5): it is the hard stop, not shadow data.
+  sponsor draw does not depend on it (spec req. 5): it is the hard stop, not shadow data. Operating
+  rule, not code: the shadow is on (its 14-night proof started) before `earn.rule.sponsor_activity`
+  is turned on (spec "Areas of concern").
 - No other new key. Rollback: `earn.rule.sponsor_activity` off (events answer `paused`).
 
 ## Risks
@@ -107,8 +111,8 @@ on, `scripts/sign.sh POST /internal/v1/events <body>` twice (awarded, then dupli
 on the third, `go run ./cmd/reconcile` exit 0.
 
 ## As built (departures from the plan above)
-- Branch `feature/c-campaign-earns` from `feature/c-integration` (develop + #53 #56 #54 #57 #55 #52
-  #60) with #65 merged in, not from `develop`; migration **00028** (00027 is intent 0036's).
+- Branch `feature/c-campaign-earns` stacked on `feature/c-end-slices` (#65: `develop` + intent
+  0036), not on `develop`; migration **00028** (00027 is intent 0036's).
 - Campaign end vs earn (spec req. 8, "Design" lock order): the earn does **not** read the campaign
   `FOR SHARE`. A locking read needs UPDATE on `campaigns`, which `points_app` must not have. Instead
   the earn takes slice 0 of the sponsor account `FOR KEY SHARE` (`GateSponsorSlices`; `points_app`
@@ -142,7 +146,11 @@ on the third, `go run ./cmd/reconcile` exit 0.
 - Not run here: the compose-stack proof (purchase, campaign, switch on, `scripts/sign.sh` twice,
   quota, `cmd/reconcile`); `TestCampaignEventThroughHTTP` and the Postgres tests cover the same
   path through the signed endpoint against Postgres.
-- Stacked on #65 (`feature/c-end-slices`, intent 0036, migration 00027), merged in: 00028's
-  `v_account_mismatch` Up keeps 0036's end-account exclusion on `held` and adds the awarded
-  decisions; its Down restores 00027's view (with the exclusion), not 00025's. Merge order: 0036,
-  then 0037.
+- 00028's `v_account_mismatch` Up keeps 0036's end-account exclusion on `held` and adds the
+  awarded decisions; its Down restores 00027's view (with the exclusion), not 00025's. Merge order:
+  0036, then 0037.
+- Operating default (spec "Areas of concern", review of #62; no code): `ledger.funder_shadow` is
+  on, and its 14-night proof has started, before `earn.rule.sponsor_activity` is turned on.
+  `ops/kill-switches.md` "Turning on sponsor campaign earns" checks it next to the Legal answer.
+  The code does not enforce it: the rule's key is read like any earn switch, and the sponsor draw
+  stays independent of the shadow.

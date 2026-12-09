@@ -140,6 +140,15 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6); intent
   sponsors. Owner: tech lead.
 - With the switch off, sponsor statements (#56, built from `entry_moves`) miss campaign earns;
   `campaign_decisions` is the exact record of what was given until the shadow is on. Owner: Finance.
+- Sponsor points paid while the shadow is off are later counted as TripBuddy's. On its first
+  write after the shadow turns on (first time, or after the restart in `ops/kill-switches.md`),
+  `applyShadow` opens the user's whole wallet balance as one `FundedTripbuddy` account at
+  `OpeningDay` (move from `budget:opening`). Sponsor points the user still holds then sit in a
+  TripBuddy account: spend rule v1 no longer spends them first, and the sponsor statement never
+  shows them as given. Default chosen: `ledger.funder_shadow` is on, and its 14-night proof
+  (`ops/funder-shadow.md`) has started, before `earn.rule.sponsor_activity` is turned on; the
+  runbook step for turning the sponsor rule on (`ops/kill-switches.md`, code PR) checks it. Open:
+  the sponsor rule while a stop rule has the shadow off. Owner: tech lead.
 - 18+ for sponsor games is enforced by the backend (it does not send the event for a minor); this
   service holds no date of birth. Owner: backend lead + Legal.
 - Fraud on kiosk check-ins (shared accounts, repeated `activity_id`s): bounded by the quota per day
@@ -149,5 +158,5 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §6); intent
 ## Open questions carried from intent.md
 Event name and payload, campaign id in the backend (backend lead); fixed points per action; partial
 last action on quota; all-or-nothing on an almost empty sponsor; spike rules; C gating A (tech
-lead); Legal §11.1; spend rule v1, hard-stop budgets, 12 LAK, sponsor take-backs not refunded
-(defaults).
+lead); shadow on before the sponsor rule (tech lead; default chosen, off-period case open); Legal
+§11.1; spend rule v1, hard-stop budgets, 12 LAK, sponsor take-backs not refunded (defaults).
