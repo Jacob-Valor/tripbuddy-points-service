@@ -85,16 +85,16 @@ type Scan struct {
 // RewardSnapshot and VendorStaff are snapshots stored under a per-row version guard (T37).
 type RewardSnapshot struct {
 	Reward
-	Version   int64
-	UpdatedAt time.Time
+	Version   int64     `json:"version"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type VendorStaff struct {
-	VendorID  string
-	UserID    string
-	Active    bool
-	Version   int64
-	UpdatedAt time.Time
+	VendorID  string    `json:"vendor_id"`
+	UserID    string    `json:"user_id"`
+	Active    bool      `json:"active"`
+	Version   int64     `json:"version"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // IssueRequest is POST /vouchers. RequestID is one UUID per tap, so a retry returns the same voucher.
