@@ -50,7 +50,7 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
   `applyAppOpened` (wallet lock → state → refusals → saved rows → `PostEntry` ×1–2 → day row →
   result), `Streak`, `StreakReminders`. Ports: `StreakTx` (`StreakState`, `InsertStreakDay`), `Repo`
   (`StreakState`, `StreakCandidates`).
-- Migration `00033_streak_days.sql`: append-only `streak_days` (PK (user_id, version), unique
+- Migration `00053_streak_days.sql`: append-only `streak_days` (PK (user_id, version), unique
   (user_id, lao_day), `kind` counted/saved/refused, `outcome`, `streak_day`, `freeze_used`,
   `bought_freezes` 0..2, `day7`, `points`, `entry_id`, `bonus_entry_id`, `event_id`; CHECKs tie
   kind, outcome, freeze, points and entries); index (lao_day, user_id); triggers refuse UPDATE,

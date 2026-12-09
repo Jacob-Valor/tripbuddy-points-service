@@ -599,7 +599,7 @@ WHERE (status = 'flagged' AND sqlc.arg(kind)::text IN ('', 'flagged'))
 ORDER BY queued_at, review_id
 LIMIT sqlc.arg(row_limit)::int;
 
--- Daily streak (intent 0040): one append-only streak_days row per user and decided Lao day.
+-- Daily streak (intent 0051): one append-only streak_days row per user and decided Lao day.
 
 -- name: StreakState :one
 -- The user's latest streak day (counted or saved; NULLs when none), the last free freeze, and the

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// EventAppOpened: the backend received one app session of a user (intent 0040, Spec §1.1).
+	// EventAppOpened: the backend received one app session of a user (intent 0051, Spec §1.1).
 	EventAppOpened   = "app.opened"
 	SourceStreak     = "streak"
 	ReasonStreak     = "Streak"
@@ -109,7 +109,7 @@ func (s *Service) prepareAppOpened(ctx context.Context, ev Event) (applyFn, erro
 	return func(ctx context.Context, tx Tx) (EventResult, error) { return s.applyAppOpened(ctx, tx, ev, o, paused) }, nil
 }
 
-// applyAppOpened decides a user's Lao day of occurred_at from one open (intent 0040). Under the
+// applyAppOpened decides a user's Lao day of occurred_at from one open (intent 0051). Under the
 // wallet lock: an open under the counted-open time is not_counted; a day already decided answers
 // already_processed (a day before it stale_day); a kill switch, ban or ineligible user decides the
 // day without points (paused still counts as a streak day for an otherwise qualifying user); an

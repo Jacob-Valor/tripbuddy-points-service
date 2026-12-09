@@ -1,4 +1,4 @@
--- Daily streak (intent 0040, Spec §1.1, Appendix A "Earn · Daily"): one append-only row per user
+-- Daily streak (intent 0051, Spec §1.1, Appendix A "Earn · Daily"): one append-only row per user
 -- and decided Lao day. A counted open writes its day (counted, or refused for a banned or
 -- not-eligible user) and, first, the missed days a freeze saved. The user's streak is their latest
 -- counted or saved row; version orders a user's rows (1, 2, ...), written under the wallet lock.

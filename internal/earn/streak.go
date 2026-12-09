@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// RuleStreak is the earn rule of app.opened (intent 0040); its kill switch is
+// RuleStreak is the earn rule of app.opened (intent 0051); its kill switch is
 // RuleSwitchKey(RuleStreak), next to CategorySwitchKey(CategoryDaily).
 const RuleStreak = "streak"
 

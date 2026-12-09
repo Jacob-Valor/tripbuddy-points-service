@@ -129,10 +129,10 @@ func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 	}
 }
 
-// streak_days (00033, intent 0040): kinds, stored outcomes and freezes are the Go ones, and the
+// streak_days (00053, intent 0051): kinds, stored outcomes and freezes are the Go ones, and the
 // bought-freeze bound is the setting.
 func TestStreakVocabularyMatchesTheMigration(t *testing.T) {
-	sql := migration(t, "00033_streak_days.sql")
+	sql := migration(t, "00053_streak_days.sql")
 	sameSet(t, "streak_days.kind", earn.StreakKinds, sqlList(t, sql, "kind"))
 	sameSet(t, "streak_days.outcome", earn.StreakOutcomes, sqlList(t, sql, "outcome"))
 	sameSet(t, "streak_days.freeze_used", earn.Freezes, sqlList(t, sql, "freeze_used"))

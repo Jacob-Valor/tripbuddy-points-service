@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "app.opened.v1",
   "title": "app.opened v1 (tripbuddy-backend → points-service)",
-  "description": "Sent through the outbox when the backend receives an app session of a signed-in user (intent 0040, Spec §1.1). The backend sends foreground sessions only: background refresh, push delivery and offline opens are not sessions. points-service counts an open of at least 3 s in the foreground ([3 s], Appendix A) and decides the user's Lao day of occurred_at once: the first counted open pays +5 (category daily, not locked, in the [150]/day cap; rule_key streak:{lao date}:earn:{user_id}:1) and on every 7th streak day +20 more (rule_key streak:{lao date}:earn:{user_id}:2). Missed days are saved by the week's free freeze first. Outcomes: awarded, daily_cap_reached, already_processed, stale_day, not_counted, paused, user_banned, not_eligible, phone_unverified",
+  "description": "Sent through the outbox when the backend receives an app session of a signed-in user (intent 0051, Spec §1.1). The backend sends foreground sessions only: background refresh, push delivery and offline opens are not sessions. points-service counts an open of at least 3 s in the foreground ([3 s], Appendix A) and decides the user's Lao day of occurred_at once: the first counted open pays +5 (category daily, not locked, in the [150]/day cap; rule_key streak:{lao date}:earn:{user_id}:1) and on every 7th streak day +20 more (rule_key streak:{lao date}:earn:{user_id}:2). Missed days are saved by the week's free freeze first. Outcomes: awarded, daily_cap_reached, already_processed, stale_day, not_counted, paused, user_banned, not_eligible, phone_unverified",
   "type": "object",
   "required": [
     "event_id",

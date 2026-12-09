@@ -7,7 +7,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
-// GetStreak answers the signed-in user's own daily streak (auth.RequireUser, intent 0040).
+// GetStreak answers the signed-in user's own daily streak (auth.RequireUser, intent 0051).
 func (h Public) GetStreak(w http.ResponseWriter, r *http.Request) {
 	v, err := h.Ledger.Streak(r.Context(), auth.UserID(r.Context()))
 	if err != nil {

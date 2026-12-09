@@ -1779,7 +1779,7 @@
             }
           }
         },
-        "description": "The signed-in user's daily streak on today's Lao date (intent 0040, Spec §1.1): run length, cycle day, whether today's open counted, freezes, and whether the 8 PM reminder is due."
+        "description": "The signed-in user's daily streak on today's Lao date (intent 0051, Spec §1.1): run length, cycle day, whether today's open counted, freezes, and whether the 8 PM reminder is due."
       }
     },
     "/internal/v1/streak-reminders": {

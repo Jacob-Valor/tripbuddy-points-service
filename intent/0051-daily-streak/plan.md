@@ -3,8 +3,8 @@ Status: built (`feature/streak`). Accepted by: <product owner>, <tech lead>, <da
 owner accepts intent, spec and plan together with the code in this PR.
 
 ## Files that change
-- `intent/0040-daily-streak/{intent,spec,plan}.md`.
-- `db/migrations/00033_streak_days.sql` (new); `db/roles.sql` (`points_app` SELECT, INSERT on
+- `intent/0051-daily-streak/{intent,spec,plan}.md`.
+- `db/migrations/00053_streak_days.sql` (new); `db/roles.sql` (`points_app` SELECT, INSERT on
   `streak_days`).
 - `db/queries/ledger.sql`: `StreakState`, `InsertStreakDay`, `StreakReminderCandidates` → `make
   sqlc` (generated `ledgerdb` and every package's `models.go`).

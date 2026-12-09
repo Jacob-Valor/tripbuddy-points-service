@@ -76,7 +76,7 @@ type EventResult struct {
 	ActionDay string `json:"action_day,omitempty"`
 	// WrittenOff is the part of a take-back the balance no longer held, recorded in fraud_write_offs.
 	WrittenOff int `json:"written_off,omitempty"`
-	// app.opened (intent 0040): the run length on the day, the missed days a freeze saved first,
+	// app.opened (intent 0051): the run length on the day, the missed days a freeze saved first,
 	// and whether the day completed a 7-day cycle.
 	StreakDay   int  `json:"streak_day,omitempty"`
 	FreezesUsed int  `json:"freezes_used,omitempty"`

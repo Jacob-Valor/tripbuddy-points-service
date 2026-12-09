@@ -128,7 +128,7 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Configuration bugs (unknown campaign, other activity, no `points_per_action`) → 422, nothing stored; vectors run through the real validation | `TestCampaignEventRejects`, `TestCampaignActivityVectors` (`internal/ledger`) |
 | `points_per_action` 1..quota on create; `GET /campaigns/{id}` needs `bp.read` and sums the decisions | `TestCreateCampaignChecks` (`internal/issue`), `TestCampaignSummaryOnPostgres` (`internal/issue/pgrepo`), `TestCampaignRoutes` (`internal/server/staff`) |
 
-## Daily streak (intent 0040, Spec §1.1)
+## Daily streak (intent 0051, Spec §1.1)
 
 | Path / rule | Proven by |
 |---|---|

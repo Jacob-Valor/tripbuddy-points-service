@@ -33,7 +33,7 @@ docs). Staff API and dashboard unchanged.
 Money rules (AGENTS.md, skill `ledger-money-rules`): append-only, unique `rule_key` per Spec B.1
 (`streak:2026-12-01:earn:42:1`), one transaction under the wallet lock, integers, Lao day. Streak and
 Day 7 points are not locked and count toward the [150]/day cap (category `daily`). Refusal order as
-posts: kill switch → `user_banned` → `not_eligible`. Migration number 00033 only. Launch freeze 17
+posts: kill switch → `user_banned` → `not_eligible`. Migration number 00053 only. Launch freeze 17
 Dec.
 
 ## Out of scope

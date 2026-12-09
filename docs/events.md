@@ -597,7 +597,7 @@ kill switch does not stop it.
 
 ### `app.opened` — live (points side; the tripbuddy-backend producer is still to build)
 
-Daily streak (Spec §1.1, Appendix A "Earn · Daily", intent 0040). Sent through the outbox when the
+Daily streak (Spec §1.1, Appendix A "Earn · Daily", intent 0051). Sent through the outbox when the
 backend receives an app session of a signed-in user. The app reports the session once it has been
 in the foreground for [3 s] (or when it ends); background refresh, push delivery and offline opens
 are not sessions and are not sent. Schema: `contracts/events/app.opened.v1.schema.json`.

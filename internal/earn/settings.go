@@ -23,7 +23,7 @@ type Settings struct {
 	MaxEventAge time.Duration
 	// Review holds the review rule's values (intent 0050).
 	Review ReviewSettings
-	// Streak is the daily streak (Spec §1.1, Appendix A "Earn · Daily"; intent 0040).
+	// Streak is the daily streak (Spec §1.1, Appendix A "Earn · Daily"; intent 0051).
 	Streak StreakSettings
 }
 

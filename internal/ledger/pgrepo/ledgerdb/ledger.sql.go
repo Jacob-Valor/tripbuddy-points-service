@@ -2435,7 +2435,7 @@ type StreakStateRow struct {
 	BoughtFreezes  int32
 }
 
-// Daily streak (intent 0040): one append-only streak_days row per user and decided Lao day.
+// Daily streak (intent 0051): one append-only streak_days row per user and decided Lao day.
 // The user's latest streak day (counted or saved; NULLs when none), the last free freeze, and the
 // latest decided day of any kind with the user's highest version (0 when none).
 func (q *Queries) StreakState(ctx context.Context, userID string) (StreakStateRow, error) {
