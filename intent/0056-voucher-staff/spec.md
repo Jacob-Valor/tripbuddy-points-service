@@ -12,7 +12,9 @@ it in review or names the change.
    `REFUND_ALREADY_REQUESTED`, unique partial index). The request copies `user_id`, `vendor_id`,
    `cost_points` for the queue; nothing moves. Audit `voucher_refund.requested`.
 2. **Approve** (`POST …/{id}/approve`, `bp.approve` + step-up): never by the requester (403
-   `SAME_APPROVER`; CHECK `voucher_refusal_second_person`), whatever the amount (Spec §6). In one
+   `SAME_APPROVER`; CHECK `voucher_refusal_second_person`), whatever the amount (Spec §6), and never
+   by the voucher's owner, whose wallet the refund credits: approver `sub` or the pass's `app_sub`
+   equal to the voucher's `user_id` is 403 `SELF_ADJUSTMENT`, as for adjustments (intent 0029). In one
    transaction: lock the request, then the voucher's wallet, then the voucher (wallet → voucher, as
    every voucher write); the voucher must still be `issued` (else 409 `VOUCHER_CLOSED`, nothing
    written, the request stays pending for a reject); the voucher becomes `refused`
@@ -28,7 +30,8 @@ it in review or names the change.
    `ADJUSTMENT_EXPIRED`. Rejected, withdrawn and expired requests free the voucher for a new request.
 5. **Reads** (`bp.read`): `GET /vouchers?user_id=&before=` (a user's vouchers, newest first, 50 a
    page), `GET /vouchers/{id}` and `GET /vouchers/by-code/{code}` (code read as a scan reads it;
-   with every stored scan, oldest first, including staff id, device and bill), `GET
+   with every stored scan, oldest first, including staff id, device and bill; voucher and scan
+   codes whole only with `bp.adjust`, otherwise all but the last 4 characters are `*`), `GET
    /rewards?vendor_id=&after=` (snapshots by `reward_id`, 50 a page), `GET
    /vendors/{vendorID}/staff` (active first), `GET /voucher-refunds?status=&user_id=&voucher_id=
    &limit=` and `GET /voucher-refunds/{id}` (expire stale requests first, as adjustments).
@@ -56,8 +59,11 @@ it in review or names the change.
   approved** (product owner): the shop refused it while valid; whichever of expiry and approval
   runs first refunds it, once.
 - **History text** "Voucher refunded: the shop refused it" (product owner; the app translates).
-- **Staff see open vouchers' codes** with `bp.read` (tech lead, security): a code alone redeems
-  nothing (a scan needs an active staff member of that vendor), and support reads it to the vendor.
+- **[proposal] Voucher codes masked without `bp.adjust`** (tech lead, security; replaces "staff see
+  open vouchers' codes with `bp.read`"): a live code works like cash at the shop, so `bp.read` alone
+  sees `******` + the last 4 characters (enough to match a code a user or vendor reads out) on the
+  voucher, its scans and a user's list; `bp.adjust` (support, who ask for refunds and talk to the
+  vendor) sees the whole code. The conservative choice; the owners may widen or narrow it.
 
 ## Design
 - **Where:** request lifecycle in `adjust` (`refusal.go`, `handler/refusals.go`,

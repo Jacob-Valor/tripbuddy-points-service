@@ -95,6 +95,9 @@ type Settings struct {
 	// review_spotcheck_late: spot-check items still undecided more than ReviewSpotCheckLateAfter after
 	// the review was written (Spec §4.4 "within [5] days of writing"; points unlock at 7 days).
 	ReviewSpotCheckLateAfter time.Duration
+	// ReviewLock is how long after writing a review's points stay locked; the spot-check message
+	// names it (earn.ReviewSettings.Lock is the one value).
+	ReviewLock time.Duration
 
 	// An open alert of an External rule not re-sent for ExternalStaleAfter resolves (3× the
 	// [10 min] re-send interval the reporting service keeps while the rule fires), so a sender that
@@ -129,6 +132,7 @@ var Default = Settings{
 	// The review queue's due times (intent 0050), one definition with the staff list's overdue.
 	ReviewEscalateAfter:      earn.DefaultReview.FlaggedDueAfter,
 	ReviewSpotCheckLateAfter: earn.DefaultReview.SpotCheckDueAfter,
+	ReviewLock:               earn.DefaultReview.Lock,
 	ExternalStaleAfter:       30 * time.Minute,
 	VoucherSettings:          DefaultVoucher,
 }
@@ -372,7 +376,7 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 	if !m.ReviewSpotCheckOldest.IsZero() && now.Sub(m.ReviewSpotCheckOldest) > s.ReviewSpotCheckLateAfter {
 		add(RuleReviewSpotCheckLate, P2, "", fmt.Sprintf("Spot-check items undecided more than %d days after writing: %d; the oldest was written %s ago (points unlock %d days after writing).",
 			int(s.ReviewSpotCheckLateAfter.Hours()/24), m.ReviewSpotCheckLate, now.Sub(m.ReviewSpotCheckOldest).Truncate(time.Minute),
-			int(earn.DefaultReview.Lock.Hours()/24)), "")
+			int(s.ReviewLock.Hours()/24)), "")
 	}
 
 	if h := now.In(earn.Lao).Hour(); h < s.StallFromHour || h >= s.StallToHour {

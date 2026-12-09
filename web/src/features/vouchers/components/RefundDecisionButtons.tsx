@@ -7,6 +7,7 @@ import { useAuth, useCan } from "../../auth/SessionProvider";
 import { useApproveVoucherRefund, useRejectVoucherRefund, type VoucherRefund } from "../api";
 import { refundErrorText } from "../errors";
 import { useVoucherI18n as useI18n } from "../i18n";
+import { offersRefundApprove, ownVoucher } from "../status";
 
 export function RefundSummary({ r }: { r: VoucherRefund }) {
   const { t } = useI18n();
@@ -18,8 +19,8 @@ export function RefundSummary({ r }: { r: VoucherRefund }) {
   );
 }
 
-// Every voucher refund needs a second person (Spec §6): the requester never sees Approve (the
-// server refuses it with SAME_APPROVER and the database has a CHECK) and sees Withdraw instead of Reject.
+// Every voucher refund needs a second person (Spec §6): neither the requester nor the voucher's owner
+// sees Approve (offersRefundApprove); the requester sees Withdraw instead of Reject.
 export function RefundDecisionButtons({ r }: { r: VoucherRefund }) {
   const { t } = useI18n();
   const { session } = useAuth();
@@ -33,7 +34,7 @@ export function RefundDecisionButtons({ r }: { r: VoucherRefund }) {
   const own = r.requested_by === session?.subject;
   return (
     <div className="flex flex-wrap gap-2">
-      {!own && (
+      {offersRefundApprove(r, session) && (
         <Button
           variant="primary"
           onClick={() => {
@@ -47,7 +48,11 @@ export function RefundDecisionButtons({ r }: { r: VoucherRefund }) {
       <Button variant="secondary" onClick={() => setRejecting(true)}>
         {own ? t("adj.withdraw") : t("adj.reject")}
       </Button>
-      {own && <span className="self-center text-sm text-muted">{t("adj.waitingOther")}</span>}
+      {(own || ownVoucher(r, session)) && (
+        <span className="self-center text-sm text-muted">
+          {ownVoucher(r, session) ? t("vch.refund.ownVoucher") : t("adj.waitingOther")}
+        </span>
+      )}
       <Dialog open={approving} onOpenChange={setApproving} title={t("vch.refund.approveTitle")}>
         <div className="rounded-control border border-line bg-raised p-3 text-sm">
           <RefundSummary r={r} />

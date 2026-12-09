@@ -55,3 +55,19 @@ Nothing.
   `VendorLink` in the voucher tables opens the staff page. e2e `vendor-staff.spec.ts` walks both links.
 - The "G then" letter for Vouchers is `h`: `v` opens Reviews (intent 0050) and `p` Vendor payables.
 - First-screen bundle on top of the earlier branches: 147.5 → 148.2 KB gzip of 150.
+
+## What the code does differently (review fixes, 2026-12-10)
+- **Owner never approves its refund.** `adjust.Refusals.Approve(ctx, id, approver, approverAppUser)`
+  refuses 403 `SELF_ADJUSTMENT` when the approver's `sub` or the pass's `app_sub` is the voucher's
+  `user_id` (the handler passes `staff.AppUser`). The dashboard hides Approve for the owner too
+  (`offersRefundApprove`, `ownVoucher` in `features/vouchers/status.ts`) and says why
+  (`vch.refund.ownVoucher`). Tests: `TestRefusalApproveOnceBySecondPerson` (in memory),
+  `TestRefusalOwnVoucherOnPostgres`, `TestVoucherRefundRoutes` (app_sub passed on), web `status.test.ts`.
+- **[proposal] Codes masked without `bp.adjust`** (spec, assumed list): `ledger.MaskCode`,
+  `Voucher.Masked`, `VoucherDetail.Masked`; `handler/staff_vouchers.go` masks `GET /vouchers`,
+  `/vouchers/{id}` and `/vouchers/by-code/{code}` (voucher and scan codes) unless the token has
+  `bp.adjust`. Contract: `Voucher.code` pattern accepts the mask, descriptions say who sees what;
+  `docs/openapi.json` and `admin.ts` regenerated. The voucher page shows no Copy button for a
+  masked code (`isMaskedCode`, `vch.codeMasked`). Tests: `TestMaskCode`,
+  `TestVoucherCodesMaskedWithoutAdjust`.
+- Reject's step-up is tested (`TestVoucherRefundRoutes`, `stale` token → `STEP_UP_REQUIRED`).

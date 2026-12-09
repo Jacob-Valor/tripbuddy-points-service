@@ -94,6 +94,7 @@ var (
 	errRefusalDecided      = apperr.New(apperr.Conflict, "ALREADY_DECIDED", "this refund request was already decided")
 	errRefusalExpired      = apperr.New(apperr.Conflict, "ADJUSTMENT_EXPIRED", "this refund request expired: nobody decided it within 72 h")
 	errRefusalSameApprover = apperr.New(apperr.Forbidden, "SAME_APPROVER", "a second person must approve every voucher refund")
+	errRefusalOwnVoucher   = apperr.New(apperr.Forbidden, "SELF_ADJUSTMENT", "nobody may approve a refund of their own voucher")
 	errRefusalRequested    = apperr.New(apperr.Conflict, ledger.CodeRefundRequested, "this voucher already has a pending or approved refund request")
 )
 
@@ -131,15 +132,20 @@ func (s *Refusals) Request(ctx context.Context, n NewRefusal) (Refusal, error) {
 	return out, err
 }
 
-// Approve refuses and refunds the voucher. Approving an approved request returns it unchanged.
-func (s *Refusals) Approve(ctx context.Context, id, approver string) (Refusal, error) {
+// Approve refuses and refunds the voucher. Approving an approved request returns it unchanged. The
+// approver is never its requester, nor the voucher's owner, whose wallet the refund credits
+// (approverAppUser: the approver's own app account, claim app_sub; empty when none).
+func (s *Refusals) Approve(ctx context.Context, id, approver, approverAppUser string) (Refusal, error) {
 	if approver == "" {
 		return Refusal{}, errApproverRequired
 	}
 	now := s.now().UTC()
 	return s.decide(ctx, id, now, true, func(tx RefusalTx, r Refusal) (Refusal, error) {
-		if approver == r.RequestedBy {
+		switch {
+		case approver == r.RequestedBy:
 			return Refusal{}, errRefusalSameApprover
+		case approver == r.UserID || (approverAppUser != "" && approverAppUser == r.UserID):
+			return Refusal{}, errRefusalOwnVoucher
 		}
 		v, err := tx.Refuse(ctx, r.VoucherID)
 		if err != nil {

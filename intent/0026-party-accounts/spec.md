@@ -31,13 +31,22 @@ approver are the issue log (intent 0030), the sponsor statement is intent 0033, 
    `INSUFFICIENT_BALANCE`). A refund may give back at most paid − refunded. Checked when requested
    and again at approval under the vendor's lock (the request stays pending when refused).
    Amount 1 to [10,000,000,000] LAK; bank reference 1 to 128 characters; reason ≥ [5].
+   **Kill switch `payout.all` [proposal]:** while it is off a payment is neither recorded nor
+   approved (409 `PAYOUT_PAUSED`; a pending one stays pending and may expire); a retried approval of
+   an approved payment and refunds still go through. Read before the transaction, like the ledger's
+   switches. Not seeded: no row = on, so nothing changes until someone turns it off.
 6. **Calendar (Spec §5.2):** a statement is for a finished Lao month (`MONTH_NOT_FINISHED`, served
    from 15 min after the month end); it is ready on the [3rd] of the next Lao month, mistakes by the
    [7th], paid by the [10th]. A payment request waits for the [3rd] (`STATEMENT_NOT_READY`); a
    refund only needs a finished month.
 7. **Disputes:** a mistake the vendor reported, with a reason, for a finished month. With a
-   `voucher_id` (an owed line of that vendor and month) the dispute **holds that line only**: its
-   share is excluded from what may be paid until the dispute is closed. One open dispute per voucher
+   `voucher_id` (an owed line of that vendor and month) the dispute **holds that line only**: the
+   part of its share still unpaid when the dispute is opened (`held_lak`) is excluded from what may
+   be paid until the dispute is closed. Payments are not tied to lines; they settle the oldest
+   months first, so `held_lak` = min(share, what may still be paid up to the line's month, other
+   holds excluded), never below 0. A dispute opened after its line was paid holds 0 (part paid:
+   only the rest) and never blocks the vendor's other lines **[proposal]**; `held_lak` is fixed at
+   opening (a later refund does not raise it). One open dispute per voucher
    (409 `DISPUTE_OPEN`). A dispute opened after the [7th] is recorded with `late = true`. Closing it
    needs a resolution and one person (no money moves).
 8. **Statement** per vendor and Lao month: opening, owed (with the count of lines), paid, refunded,
@@ -82,8 +91,8 @@ approver are the issue log (intent 0030), the sponsor statement is intent 0033, 
 | `GET /api/v1/admin/vendors/{id}/statement?month=YYYY-MM` | `bp.read` | `VendorStatement`; 404 `NOT_FOUND`, 422 `VALIDATION_ERROR`, `MONTH_NOT_FINISHED` |
 | `GET /api/v1/admin/vendors/{id}/statement.csv?month=` | `bp.report` | `text/csv` attachment |
 | `GET /api/v1/admin/vendor-payments[?status&vendor_id&month&limit]`, `GET …/{id}` | `bp.read` | `VendorPaymentRequest[]` / one |
-| `POST /api/v1/admin/vendor-payments` | `bp.adjust` | 201 pending request; 404, 422 `REASON_REQUIRED`, `VALIDATION_ERROR`, `MONTH_NOT_FINISHED`, `STATEMENT_NOT_READY`, `INSUFFICIENT_BALANCE` |
-| `POST /api/v1/admin/vendor-payments/{id}/approve` (`{}`) | `bp.approve` + step-up | 200; 403 `SAME_APPROVER`, 409 `ALREADY_DECIDED`, `VENDOR_PAYMENT_EXPIRED`, 422 `INSUFFICIENT_BALANCE` |
+| `POST /api/v1/admin/vendor-payments` | `bp.adjust` | 201 pending request; 404, 409 `PAYOUT_PAUSED`, 422 `REASON_REQUIRED`, `VALIDATION_ERROR`, `MONTH_NOT_FINISHED`, `STATEMENT_NOT_READY`, `INSUFFICIENT_BALANCE` |
+| `POST /api/v1/admin/vendor-payments/{id}/approve` (`{}`) | `bp.approve` + step-up | 200; 403 `SAME_APPROVER`, 409 `ALREADY_DECIDED`, `VENDOR_PAYMENT_EXPIRED`, `PAYOUT_PAUSED`, 422 `INSUFFICIENT_BALANCE` |
 | `POST /api/v1/admin/vendor-payments/{id}/reject` (`{reason}`) | `bp.approve` + step-up | 200 rejected / withdrawn |
 | `GET /api/v1/admin/vendor-disputes[?status&vendor_id&month&limit]` | `bp.read` | `VendorDispute[]` |
 | `POST /api/v1/admin/vendor-disputes` (`{vendor_id, month, voucher_id?, reason}`) | `bp.adjust` | 201; 409 `DISPUTE_OPEN` |
@@ -136,6 +145,12 @@ is set to `redeemed`; false when nothing was posted (already posted, not redeeme
 - **Paid lines count in the month of approval**, not the statement month they pay (a cash view,
   like the bank statement). Assumed, to confirm (Finance).
 - **Late disputes are accepted** and marked `late`, not refused. Assumed, to confirm (Finance).
+- **[proposal] A dispute holds only what is still unpaid of its line** (requirement 7, review of
+  PR #88): payments settle the oldest months first. The conservative reading within a month: when
+  part of a month is unpaid the disputed line counts as unpaid first. To confirm (Finance + owner).
+- **[proposal] `payout.all` stops payments, not refunds** (requirement 5, review of PR #88): a refund
+  records money that came back and pays nobody. It does not stop the bank transfer, which staff
+  make by hand. To confirm (tech lead).
 - The owed line is posted after the redeem, by a job, until the redeem branch (intent 0034) calls
   the hook; statements read after the [3rd] are whole as long as the job runs (reconcile pages
   otherwise).

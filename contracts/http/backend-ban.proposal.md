@@ -1,11 +1,31 @@
 # Proposal: staff ban, timed ban and unban in tripbuddy-backend
 
-Status: **proposal, not built anywhere** (intent 0057). Owner: backend lead; to confirm with the tech
-lead. Nothing in this repo calls these routes: the points dashboard shows the ban state read only
-(`GET /api/v1/admin/users/{user_id}/status`) and tells staff to ban and unban in the backend admin
-until the backend serves this contract. When it does, the dashboard adds the actions through
-`web/src/lib/api/backend-client.ts` (base `BACKEND_URL`, as the venue QR screens will call the
-backend's `venue_qr` API).
+Status: **built on both sides, not merged** (intents 0057, 0059). Dashboard side: this repo's
+`feature/user-ban` (intent 0059, `web/src/lib/api/backend-ban.ts` through `backend-client.ts`, base
+`BACKEND_URL`; the Ban / Unban actions on User status, shown with `bp.ban`). Backend side:
+tripbuddy-backend `feature/user-ban` (module `app/modules/user_ban`), stacked on
+`feature/points-outbox` (signed outbox and relay). The dashboard must not merge before the backend.
+Owner: backend lead; to confirm with the tech lead.
+
+**As built in the backend (departures from the text below):**
+- Only the `ADMIN_SUPER` role may call the three routes (the backend has roles, not a `users.ban`
+  permission); others get 403 `FORBIDDEN`. Identity should grant `bp.ban` only to super-admins so
+  the dashboard shows the buttons to the same people.
+- No step-up: backend tokens carry no `auth_time`, so `STEP_UP_REQUIRED` is never sent yet.
+- The body is inside the backend envelope's `data`; `changed_at` has milliseconds; `version` is the
+  per-user event version (0 when the user never had an event).
+- `Idempotency-Key` is optional; a key reused with a different body → 409 `IDEMPOTENCY_KEY_REUSED`.
+  A ban equal to the current one answers 200 with the current state and sends no event.
+- A caller who is banned gets 403 `ACCOUNT_BANNED`. 422 `VALIDATION_ERROR` names the field in
+  `fields[0].field`; 429 has `details.retry_after_seconds`. `reason` is capped at 1,000 characters.
+- `GET` returns `history` (≤ 20, newest first): `{action: "ban"|"unban", kind, until, reason,
+  changed_by, changed_at, version, source}`. `kind` may be null on a ban made by the older paths
+  (`PUT /users/{id}/ban`, `PATCH /users/{id}/status`), which now also audit and send events; the
+  review-author suspension is a `cheating` ban.
+- Unban has no staff check. A timed ban ends by a cron every minute (actor `system`, source
+  `expiry`); the relay sends every minute, so points learns within about two minutes.
+- Events: `user.banned` `{user_id, version, kind?, until?}` (`until` only for `timed`);
+  `user.unbanned` `{user_id, version}`.
 
 Why the backend: it is the source of truth for users and their ban / delete status (TechStack §2).
 Points only consumes `user.banned` / `user.unbanned` (contracts in `../events/`, T4, T37) and
@@ -23,7 +43,7 @@ Product rules this serves (Spec draft 16 §3.2):
 
 Base: the backend admin API. All three take the staff member's **backend access token**
 (`Authorization: Bearer`, the same token the dashboard already holds as `backendAccess` and
-exchanges for its points staff token), never the points staff token.
+sends to identity for its staff pass, ID26), never the points staff pass.
 
 ### `POST /api/v1/admin/users/{user_id}/ban`
 

@@ -2,8 +2,9 @@
 Status: built. Accepted by: <name>, <date>.
 
 ## Files that change
-- `db/queries/ledger.sql` (`StaffUserState`); `make sqlc`. `db/roles.sql` (SELECT for
-  `points_admin` on the four event tables). No migration.
+- `db/queries/ledger.sql` (`StaffUserState`); `make sqlc`. `db/roles.sql`: no new grant
+  (`points_admin` already reads the four event tables for the review queue and the flagged-review
+  approval, intents 0050 and 0052-0054); a comment says the staff view relies on them. No migration.
 - `internal/ledger/userstatus.go` (new: `UserStatuses`, `UserStatusView`, `UserRecord`,
   `UserStatusRepo`), `internal/ledger/service.go` (`walletView` shared with the staff view),
   `internal/ledger/pgrepo/userstatus.go` (new: `Repo.UserRecord`, one snapshot).

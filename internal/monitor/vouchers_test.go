@@ -75,6 +75,17 @@ func TestVendorSpikeSummary(t *testing.T) {
 	}
 }
 
+// The day-high summary shows the daily average with two decimals: 20 over 30 days is 0.66 a day,
+// never 0.
+func TestVendorDayHighSummary(t *testing.T) {
+	r := Default.Evaluate(monday10, Metrics{LastEventAt: monday10, VoucherMetrics: VoucherMetrics{
+		VendorToday: map[string]int64{"v1": 5}, VendorDayHistory: map[string]int64{"v1": 20}}})
+	if len(r.Breaches) != 1 || !strings.Contains(r.Breaches[0].Summary, "averaged 0.66 a day.") ||
+		!strings.Contains(r.Breaches[0].PublicSummary, "averaged 0.66 a day") {
+		t.Fatalf("breaches %+v", r.Breaches)
+	}
+}
+
 func TestVoucherWindows(t *testing.T) {
 	s := Default.VoucherSettings
 	// 00:30 Lao on the 23rd is 17:30 UTC on the 22nd; the Lao day starts at 17:00 UTC.

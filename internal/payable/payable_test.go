@@ -267,8 +267,21 @@ func code(err error) string {
 
 func clock(t *time.Time) func() time.Time { return func() time.Time { return *t } }
 
+// switches is a kill switch store: a key set to true is off, any other key is on.
+type switches map[string]bool
+
+func (s switches) Off(_ context.Context, keys ...string) ([]string, error) {
+	var off []string
+	for _, k := range keys {
+		if s[k] {
+			off = append(off, k)
+		}
+	}
+	return off, nil
+}
+
 // seeded: vendor v1 redeemed three vouchers in November (10,000 + 5,000 + 2,500 LAK) and one in
-// December; v2 one in November.
+// December; v2 one in November. Every kill switch is on.
 func seeded(now *time.Time) (*mem, *payable.Service) {
 	m := newMem()
 	m.vouchers[1] = voucher{"v1", 10_000, nov}
@@ -276,7 +289,7 @@ func seeded(now *time.Time) (*mem, *payable.Service) {
 	m.vouchers[3] = voucher{"v2", 7_000, nov}
 	m.vouchers[4] = voucher{"v1", 2_500, nov}
 	m.vouchers[5] = voucher{"v1", 9_999, dec}
-	return m, payable.NewService(m, clock(now))
+	return m, payable.NewService(m, switches{}, clock(now))
 }
 
 func pay(vendor string, amount int64) payable.NewRequest {
@@ -503,6 +516,116 @@ func TestDisputeHoldsItsLine(t *testing.T) {
 	}
 	if _, err := svc.OpenDispute(ctx, payable.NewDispute{VendorID: "v1", Month: "2026-12", Reason: "december not over", OpenedBy: "staff-a"}); code(err) != "MONTH_NOT_FINISHED" {
 		t.Errorf("running month: %v", err)
+	}
+}
+
+// TestPayoutSwitchStopsPayments: while payout.all is off no payment is requested or approved (a
+// pending one stays pending and is approved once the switch is back on); a retried approval and a
+// refund (money that came back) still go through.
+func TestPayoutSwitchStopsPayments(t *testing.T) {
+	now := dec4
+	m, _ := seeded(&now)
+	sw := switches{}
+	svc := payable.NewService(m, sw, clock(&now))
+	ctx := context.Background()
+	paid, err := svc.RequestPayment(ctx, pay("v1", 5_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, paid.ID, "staff-b"); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := svc.RequestPayment(ctx, pay("v1", 10_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw[payable.PayoutSwitch] = true
+	if _, err := svc.RequestPayment(ctx, pay("v1", 1)); code(err) != "PAYOUT_PAUSED" {
+		t.Errorf("request while off: %v", err)
+	}
+	if _, err := svc.Approve(ctx, waiting.ID, "staff-b"); code(err) != "PAYOUT_PAUSED" {
+		t.Fatalf("approve while off: %v", err)
+	}
+	if r := m.reqs[waiting.ID]; r.Status != payable.StatusPending || m.payable("v1", nov).Paid != 5_000 {
+		t.Errorf("a refused approval changed something: %+v %+v", r, m.payable("v1", nov))
+	}
+	if r, err := svc.Approve(ctx, paid.ID, "staff-c"); err != nil || r.DecidedBy != "staff-b" {
+		t.Errorf("retry of an approved payment while off: %+v %v", r, err)
+	}
+	refund := pay("v1", 5_000)
+	refund.Kind = payable.KindRefund
+	back, err := svc.RequestPayment(ctx, refund)
+	if err != nil {
+		t.Fatalf("refund request while off: %v", err)
+	}
+	if _, err := svc.Approve(ctx, back.ID, "staff-b"); err != nil {
+		t.Fatalf("refund approval while off: %v", err)
+	}
+	delete(sw, payable.PayoutSwitch)
+	if _, err := svc.Approve(ctx, waiting.ID, "staff-b"); err != nil {
+		t.Fatalf("approve once back on: %v", err)
+	}
+	if p := m.payable("v1", nov); p.Paid != 15_000 || p.Refunded != 5_000 {
+		t.Errorf("after: %+v", p)
+	}
+}
+
+// TestLateDisputeHoldsOnlyWhatIsUnpaid: a dispute opened after its line was paid holds only the part
+// payments have not settled (they settle the oldest months first), so it never blocks the vendor's
+// other lines.
+func TestLateDisputeHoldsOnlyWhatIsUnpaid(t *testing.T) {
+	// 4 Jan 2027 10:00 Lao: December's statement is ready; November's disputes are late.
+	jan4 := time.Date(2027, 1, 4, 3, 0, 0, 0, time.UTC)
+	one := int64(1)
+	dispute := payable.NewDispute{VendorID: "v1", Month: "2026-11", VoucherID: &one, Reason: "vendor says bill was lower", OpenedBy: "staff-a"}
+	december := func(amount int64) payable.NewRequest {
+		n := pay("v1", amount)
+		n.Month, n.Reason = "2026-12", "December statement"
+		return n
+	}
+	for _, c := range []struct {
+		name                 string
+		paidNov, held, decOK int64
+	}{
+		// November's 17,500 paid in full on 4 Dec: voucher 1's 10,000 is paid, nothing to hold.
+		{"paid line", 17_500, 0, 9_999},
+		// 12,500 of November paid: 5,000 of it is unpaid, at most that much of voucher 1 is held.
+		{"part paid", 12_500, 5_000, 9_999},
+		// Nothing paid: the whole line is held; the rest of November and December may be paid.
+		{"unpaid", 0, 10_000, 17_499},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			now := dec4
+			m, svc := seeded(&now)
+			ctx := context.Background()
+			if c.paidNov > 0 {
+				r, err := svc.RequestPayment(ctx, pay("v1", c.paidNov))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			now = jan4
+			d, err := svc.OpenDispute(ctx, dispute)
+			if err != nil || d.HeldLAK != c.held {
+				t.Fatalf("late dispute holds %d, want %d (%v)", d.HeldLAK, c.held, err)
+			}
+			if _, err := svc.RequestPayment(ctx, december(c.decOK+1)); code(err) != "INSUFFICIENT_BALANCE" {
+				t.Errorf("above December's line: %v", err)
+			}
+			r, err := svc.RequestPayment(ctx, december(c.decOK))
+			if err != nil {
+				t.Fatalf("December's line is blocked by the November dispute: %v", err)
+			}
+			if _, err := svc.Approve(ctx, r.ID, "staff-b"); err != nil {
+				t.Fatal(err)
+			}
+			if p := m.payable("v1", dec); p.Available() != 0 || p.Held != c.held {
+				t.Errorf("after December's payment: %+v", p)
+			}
+		})
 	}
 }
 

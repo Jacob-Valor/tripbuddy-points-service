@@ -154,7 +154,8 @@ func NewVouchers(svc *Service, repo VoucherRepo, switches Switches, s VoucherSet
 }
 
 // Issue spends cost_points from the user's spendable points and issues one voucher (Spec §2.1), all
-// in one transaction under the wallet lock and the reward lock.
+// in one transaction under the wallet lock and the reward lock. With redeem.issue off a new request
+// is refused with ISSUE_PAUSED; a replayed request_id still gets the voucher it already issued.
 func (x *Vouchers) Issue(ctx context.Context, r IssueRequest) (IssueResult, error) {
 	if r.UserID == "" {
 		return IssueResult{}, apperr.Validation("user is required")
@@ -169,8 +170,14 @@ func (x *Vouchers) Issue(ctx context.Context, r IssueRequest) (IssueResult, erro
 		return IssueResult{}, apperr.Validation(fmt.Sprintf("device_id must be at most %d bytes", MaxIDLen))
 	}
 	sha := requestHash(r.RewardID, r.DeviceID)
+	// Read before the transaction, as the earn and redeem switches: a switch applies to requests
+	// received after its change commits.
+	off, err := x.switches.Off(ctx, RedeemIssueSwitch)
+	if err != nil {
+		return IssueResult{}, err
+	}
 	var res IssueResult
-	err := x.repo.InVoucherTx(ctx, func(tx VoucherTx) error {
+	err = x.repo.InVoucherTx(ctx, func(tx VoucherTx) error {
 		w, err := tx.LockWallet(ctx, r.UserID)
 		if err != nil {
 			return err
@@ -185,6 +192,9 @@ func (x *Vouchers) Issue(ctx context.Context, r IssueRequest) (IssueResult, erro
 			}
 			res = IssueResult{Voucher: prior, Duplicate: true}
 			return nil
+		}
+		if len(off) > 0 {
+			return apperr.New(apperr.Conflict, CodeIssuePaused, "Getting new vouchers is paused; try again later")
 		}
 		now := x.now().UTC() // after the lock: see applyPost
 		v, err := x.issue(ctx, tx, r, w, now)
@@ -414,7 +424,9 @@ func scanState(ctx context.Context, tx VoucherTx, r RedeemRequest, redeemOff boo
 	return st, err
 }
 
-// answerScan stores the scan with its result and, on "redeemed", redeems the voucher.
+// answerScan stores the scan with its result and, on "redeemed", redeems the voucher. Only a
+// redeemed scan carries the voucher: any other result is for staff who may not redeem it (another
+// vendor's, or not redeemable now), so they get the result alone, never its owner or code.
 func (x *Vouchers) answerScan(ctx context.Context, tx VoucherTx, r RedeemRequest, sha []byte, st ScanState) (RedeemResult, error) {
 	now := x.now().UTC()
 	s := Scan{
@@ -437,20 +449,18 @@ func (x *Vouchers) answerScan(ctx context.Context, tx VoucherTx, r RedeemRequest
 		return res, err
 	}
 	res := RedeemResult{Scan: s}
-	switch {
-	case s.Result == ScanRedeemed:
+	if s.Result == ScanRedeemed {
 		v, err := tx.RedeemVoucher(ctx, st.Voucher.ID, s)
 		if err != nil {
 			return RedeemResult{}, err
 		}
 		res.Voucher = &v
-	case st.Found:
-		res.Voucher = &st.Voucher
 	}
 	return res, nil
 }
 
 // storedScan returns the stored answer of scanID: the same body is a retry, another body is refused.
+// As in answerScan, only a redeemed scan carries its voucher.
 func (x *Vouchers) storedScan(ctx context.Context, tx VoucherTx, scanID string, sha []byte) (RedeemResult, bool, error) {
 	s, ok, err := tx.VoucherScan(ctx, scanID)
 	if err != nil || !ok {
@@ -460,7 +470,7 @@ func (x *Vouchers) storedScan(ctx context.Context, tx VoucherTx, scanID string, 
 		return RedeemResult{}, false, apperr.New(apperr.Invalid, CodeScanReused, "scan_id was used for another scan")
 	}
 	res := RedeemResult{Scan: s, Duplicate: true}
-	if s.VoucherID != nil {
+	if s.Result == ScanRedeemed && s.VoucherID != nil {
 		v, found, err := tx.LockVoucher(ctx, *s.VoucherID)
 		if err != nil {
 			return res, true, err
@@ -514,11 +524,20 @@ type ExpireRun struct {
 	Expired       int
 	VoucherPoints int64 // the expired vouchers' cost; a part may have paid down open write-offs instead of a refund
 	Skipped       int   // already closed when locked (redeemed or cancelled in between)
+	Failed        []ExpireFailure
+}
+
+// ExpireFailure is one voucher whose expiry transaction failed and rolled back; it stays open.
+type ExpireFailure struct {
+	VoucherID int64
+	Err       error
 }
 
 // ExpireVouchers closes every issued voucher past its expiry (Spec §2.2): status expired, points
 // back locked for RefundLock. One transaction per voucher (wallet lock, then voucher lock), so a
-// stop part-way leaves every voucher either open or fully expired; a rerun continues.
+// stop part-way leaves every voucher either open or fully expired; a rerun continues. A voucher
+// whose transaction fails is recorded in Failed and the run goes on, so one voucher that always
+// fails cannot hold back every later one; the caller reports the failures.
 func (x *Vouchers) ExpireVouchers(ctx context.Context, maxVouchers int) (ExpireRun, error) {
 	var run ExpireRun
 	if maxVouchers <= 0 {
@@ -526,23 +545,26 @@ func (x *Vouchers) ExpireVouchers(ctx context.Context, maxVouchers int) (ExpireR
 	}
 	now := x.now().UTC()
 	var after int64
-	for left := maxVouchers; left > 0; left = maxVouchers - run.Expired - run.Skipped {
+	for left := maxVouchers; left > 0; left = maxVouchers - run.Expired - run.Skipped - len(run.Failed) {
 		ids, err := x.repo.ExpiredOpenVouchers(ctx, now, after, min(ExpiryBatchSize, left))
 		if err != nil || len(ids) == 0 {
 			return run, err
 		}
 		for _, id := range ids {
+			if err := ctx.Err(); err != nil { // stopped: the rest is not a voucher failure
+				return run, err
+			}
 			after = id
 			v, done, err := x.expireOne(ctx, id)
-			if err != nil {
-				return run, fmt.Errorf("voucher %d: %w", id, err)
-			}
-			if !done {
+			switch {
+			case err != nil:
+				run.Failed = append(run.Failed, ExpireFailure{VoucherID: id, Err: err})
+			case !done:
 				run.Skipped++
-				continue
+			default:
+				run.Expired++
+				run.VoucherPoints += int64(v.CostPoints)
 			}
-			run.Expired++
-			run.VoucherPoints += int64(v.CostPoints)
 		}
 	}
 	return run, nil
