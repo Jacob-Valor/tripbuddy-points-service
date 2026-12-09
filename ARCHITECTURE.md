@@ -39,7 +39,7 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | The one place for token code | `internal/auth` (`RequireUser`, `RequireSigned`, `StaffGuard`; `auth.UserID`, `auth.Staff` give the caller) |
 | Sign-in screens or module | service: none, this is not the issuer · dashboard: sign-in page in `web/src/features/auth`, its token handling only in `web/src/features/auth/session.ts` |
 | `clients/` (outside systems) | `internal/clients`; the JWKS fetch lives in `internal/auth/jwks.go` (token code) |
-| Jobs and the worker entry | one binary per job: `cmd/monitor`, `cmd/reconcile`, `cmd/report`, `cmd/close`, `cmd/retention`, `cmd/expire` (Kubernetes CronJobs and a Deployment); one-off `cmd/import-wallets` (Spec B.0, run by hand, `ops/wallet-migration.md`) |
+| Jobs and the worker entry | one binary per job: `cmd/monitor`, `cmd/reconcile`, `cmd/report`, `cmd/close`, `cmd/retention`, `cmd/expire`, `cmd/creatorclose` (Kubernetes CronJobs and a Deployment); one-off `cmd/import-wallets` (Spec B.0, run by hand, `ops/wallet-migration.md`) |
 | Where table definitions live | `db/migrations` (goose); owners in the Modules table |
 | Route / service / repository / schema | `handler/` / the module package (`Service`) / `pgrepo/` / request and response structs in `handler/`, domain types in the module |
 
