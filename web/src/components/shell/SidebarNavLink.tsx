@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowUpDown,
   BadgeCheck,
+  Banknote,
   Bell,
   FileSpreadsheet,
   FileText,
@@ -31,6 +32,7 @@ const icons: Record<NavIcon, LucideIcon> = {
   accounts: Landmark,
   campaigns: Megaphone,
   creators: BadgeCheck,
+  creatorCash: Banknote,
   statements: FileSpreadsheet,
 };
 
