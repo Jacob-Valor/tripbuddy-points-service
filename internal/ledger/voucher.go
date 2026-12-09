@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 )
 
 // Vouchers (intent 0034, Spec §2.1–§2.2, §4.1, §4.3, §5.2, B.3): a user turns spendable points into
@@ -22,6 +24,7 @@ const (
 
 	CancelByUser       = "user"
 	CancelVendorClosed = "vendor_closed"
+	CancelUserDeleted  = "user_deleted"
 
 	SourceVoucher = "voucher"
 	ReasonVoucher = "Voucher"
@@ -29,6 +32,7 @@ const (
 	ReasonVoucherCancelled    = "Voucher cancelled"
 	ReasonVoucherExpired      = "Voucher expired unused"
 	ReasonVoucherVendorClosed = "Voucher refunded: the shop closed"
+	ReasonVoucherUserDeleted  = "Voucher refunded: account deleted"
 )
 
 // Scan results (the voucher_scans.result CHECK; Spec §2.1, B.3).
@@ -160,12 +164,16 @@ const (
 	CodeVoucherClosed       = "VOUCHER_CLOSED"
 	CodeCancelWindowExpired = "CANCEL_WINDOW_EXPIRED"
 	CodeScanReused          = "SCAN_ID_REUSED"
+	CodeDeletionPending     = "DELETION_PENDING"
+	CodeUnderAge            = "UNDER_AGE"
+	CodeAgeUnknown          = "AGE_UNKNOWN"
 )
 
 // IssueState is what the issue transaction read under the wallet and reward locks.
 type IssueState struct {
-	Banned        bool
-	CanEarn       bool
+	// UserRefusal is Service.SpendRefusal's outcome: "" or user_banned, not_eligible,
+	// deletion_pending, under_age, age_unknown (account lifecycle, intents 0041-0043).
+	UserRefusal   string
 	VendorStaff   bool // the user is active staff of the reward's vendor
 	LiveOfReward  int  // issued or redeemed vouchers of the reward
 	VendorRecent  int  // the user's issued or redeemed vouchers at the vendor inside VendorWindow
@@ -173,18 +181,16 @@ type IssueState struct {
 	RewardMissing bool
 }
 
-// IssueRefusal is the code that refuses the issue, or "" when the voucher may be issued. A ban
-// wins over eligibility (T41), and both win over the reward's own limits.
+// IssueRefusal is the code that refuses the issue, or "" when the voucher may be issued. The
+// user's own state (ban first, T41) wins over the reward's limits.
 func (s VoucherSettings) IssueRefusal(r Reward, st IssueState, now time.Time) string {
 	switch {
 	case st.RewardMissing:
 		return CodeRewardNotFound
 	case r.HiddenFrom != nil && !now.Before(*r.HiddenFrom):
 		return CodeRewardUnavailable
-	case st.Banned:
-		return CodeUserBanned
-	case !st.CanEarn:
-		return CodeNotEligible
+	case st.UserRefusal != "":
+		return userRefusalCodes[st.UserRefusal]
 	case st.VendorStaff:
 		return CodeOwnVenue
 	case r.StockLimit != nil && st.LiveOfReward >= *r.StockLimit:
@@ -195,6 +201,15 @@ func (s VoucherSettings) IssueRefusal(r Reward, st IssueState, now time.Time) st
 		return CodeInsufficientPoints
 	}
 	return ""
+}
+
+// userRefusalCodes maps SpendRefusal's outcomes to the issue's error codes.
+var userRefusalCodes = map[string]string{
+	earn.OutcomeUserBanned:      CodeUserBanned,
+	earn.OutcomeNotEligible:     CodeNotEligible,
+	earn.OutcomeDeletionPending: CodeDeletionPending,
+	earn.OutcomeUnderAge:        CodeUnderAge,
+	earn.OutcomeAgeUnknown:      CodeAgeUnknown,
 }
 
 // ScanState is what the redeem transaction read for one scan.

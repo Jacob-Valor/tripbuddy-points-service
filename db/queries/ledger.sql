@@ -670,12 +670,14 @@ WHERE account_deletions.version < EXCLUDED.version;
 SELECT pending, requested_at, version FROM account_deletions WHERE user_id = $1;
 
 -- name: DeletionsDue :many
--- Pending deletions whose grace ended before the cutoff and whose wallet still holds points, by
--- user_id after the keyset; cmd/deletion re-checks each under the wallet lock.
+-- Pending deletions whose grace ended before the cutoff and whose wallet still holds points or who
+-- still hold an open voucher (its refund is forfeited with the rest, intent 0034), by user_id after
+-- the keyset; cmd/deletion re-checks each under the wallet lock.
 SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance
 FROM account_deletions d
 JOIN wallets w ON w.user_id = d.user_id
-WHERE d.pending AND d.requested_at < sqlc.arg(before)::timestamptz AND w.balance > 0
+WHERE d.pending AND d.requested_at < sqlc.arg(before)::timestamptz
+  AND (w.balance > 0 OR EXISTS (SELECT 1 FROM vouchers v WHERE v.user_id = d.user_id AND v.status = 'issued'))
   AND d.user_id > sqlc.arg(after_user)::text
 ORDER BY d.user_id
 LIMIT sqlc.arg(row_limit)::int;
@@ -749,3 +751,7 @@ LIMIT sqlc.arg(row_limit)::int;
 
 -- name: ListVendorStaff :many
 SELECT * FROM vendor_staff WHERE vendor_id = $1 ORDER BY active DESC, user_id;
+
+-- name: OpenVouchersOfUser :many
+-- A deleted account's open vouchers (cmd/deletion), by id; each is locked again before its refund.
+SELECT id FROM vouchers WHERE user_id = sqlc.arg(user_id)::text AND status = 'issued' ORDER BY id;

@@ -55,6 +55,7 @@ func run(ctx context.Context, log *slog.Logger, args []string, now func() time.T
 		slog.Int64("forfeited_points", r.ForfeitedPoints),
 		slog.Int("skipped_changed", r.SkippedChanged),
 		slog.Int("skipped_empty", r.SkippedEmpty),
+		slog.Int("vouchers_cancelled", r.VouchersCancelled),
 		slog.Bool("capped", r.Capped))
 	if err != nil {
 		return fmt.Errorf("deletion: %w", err)

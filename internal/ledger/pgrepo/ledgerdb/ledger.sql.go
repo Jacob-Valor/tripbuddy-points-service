@@ -596,7 +596,8 @@ const deletionsDue = `-- name: DeletionsDue :many
 SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance
 FROM account_deletions d
 JOIN wallets w ON w.user_id = d.user_id
-WHERE d.pending AND d.requested_at < $1::timestamptz AND w.balance > 0
+WHERE d.pending AND d.requested_at < $1::timestamptz
+  AND (w.balance > 0 OR EXISTS (SELECT 1 FROM vouchers v WHERE v.user_id = d.user_id AND v.status = 'issued'))
   AND d.user_id > $2::text
 ORDER BY d.user_id
 LIMIT $3::int
@@ -615,8 +616,9 @@ type DeletionsDueRow struct {
 	Balance     int32
 }
 
-// Pending deletions whose grace ended before the cutoff and whose wallet still holds points, by
-// user_id after the keyset; cmd/deletion re-checks each under the wallet lock.
+// Pending deletions whose grace ended before the cutoff and whose wallet still holds points or who
+// still hold an open voucher (its refund is forfeited with the rest, intent 0034), by user_id after
+// the keyset; cmd/deletion re-checks each under the wallet lock.
 func (q *Queries) DeletionsDue(ctx context.Context, arg DeletionsDueParams) ([]DeletionsDueRow, error) {
 	rows, err := q.db.Query(ctx, deletionsDue, arg.Before, arg.AfterUser, arg.RowLimit)
 	if err != nil {
@@ -2338,6 +2340,31 @@ func (q *Queries) NextVoucherID(ctx context.Context) (int64, error) {
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const openVouchersOfUser = `-- name: OpenVouchersOfUser :many
+SELECT id FROM vouchers WHERE user_id = $1::text AND status = 'issued' ORDER BY id
+`
+
+// A deleted account's open vouchers (cmd/deletion), by id; each is locked again before its refund.
+func (q *Queries) OpenVouchersOfUser(ctx context.Context, userID string) ([]int64, error) {
+	rows, err := q.db.Query(ctx, openVouchersOfUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const openVouchersOfVendor = `-- name: OpenVouchersOfVendor :many

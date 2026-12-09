@@ -75,7 +75,10 @@ type DeletionRun struct {
 	ForfeitedPoints int64
 	SkippedChanged  int // cancelled or re-requested since the candidate read
 	SkippedEmpty    int // balance already 0
-	Capped          bool
+	// VouchersCancelled counts open vouchers cancelled and refunded just before their owner's
+	// forfeit, so a deleted account leaves nothing redeemable (Spec §2.2, intent 0034).
+	VouchersCancelled int
+	Capped            bool
 }
 
 // Deleter runs the deletion job (cmd/deletion).
@@ -138,7 +141,7 @@ func (d *Deleter) Run(ctx context.Context, o DeletionOptions) (DeletionRun, erro
 // that committed since the candidate read wins) and posts the balance read under the lock, locked
 // points included: the account is gone, nothing unlocks later.
 func (d *Deleter) forfeitOne(ctx context.Context, c DeletionDue, run *DeletionRun) error {
-	var forfeited int
+	var forfeited, cancelled int
 	var skip *int
 	err := d.repo.InDeletionTx(ctx, func(tx DeletionTx) error {
 		w, err := tx.LockWallet(ctx, c.UserID)
@@ -153,6 +156,16 @@ func (d *Deleter) forfeitOne(ctx context.Context, c DeletionDue, run *DeletionRu
 		case !ok || !del.Pending || del.Version != c.Version || del.RequestedAt.After(run.Cutoff):
 			skip = &run.SkippedChanged
 			return nil
+		}
+		if cancelled, err = d.cancelOpenVouchers(ctx, tx, c.UserID); err != nil {
+			return err
+		}
+		if cancelled > 0 { // the refunds moved the balance: read it again under the same lock
+			if w, err = tx.LockWallet(ctx, c.UserID); err != nil {
+				return err
+			}
+		}
+		switch {
 		case w.Balance <= 0:
 			skip = &run.SkippedEmpty
 			return nil
@@ -178,6 +191,7 @@ func (d *Deleter) forfeitOne(ctx context.Context, c DeletionDue, run *DeletionRu
 	if err != nil {
 		return err
 	}
+	run.VouchersCancelled += cancelled
 	if skip != nil {
 		*skip++
 		return nil
@@ -185,4 +199,34 @@ func (d *Deleter) forfeitOne(ctx context.Context, c DeletionDue, run *DeletionRu
 	run.Forfeited++
 	run.ForfeitedPoints += int64(forfeited)
 	return nil
+}
+
+// cancelOpenVouchers cancels and refunds the user's open vouchers in the forfeit's transaction,
+// which already holds the wallet lock (lock order wallet → voucher). The refunds are spendable at
+// once because the forfeit right after takes the whole balance. Storage without vouchers has none.
+func (d *Deleter) cancelOpenVouchers(ctx context.Context, tx DeletionTx, userID string) (int, error) {
+	vt, ok := tx.(VoucherTx)
+	if !ok {
+		return 0, nil
+	}
+	ids, err := vt.OpenVouchersOfUser(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		v, found, err := vt.LockVoucher(ctx, id)
+		if err != nil {
+			return n, err
+		}
+		if !found || v.Status != VoucherIssued {
+			continue
+		}
+		c := VoucherClose{Status: VoucherCancelled, CancelReason: CancelUserDeleted, ClosedAt: d.now().UTC()}
+		if _, err := d.svc.refundVoucher(ctx, vt, v, c, ReasonVoucherUserDeleted, 0); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }

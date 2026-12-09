@@ -18,7 +18,8 @@ func (m *memRepo) DeletionsDue(_ context.Context, before time.Time, afterUser st
 	var out []ledger.DeletionDue
 	for _, d := range m.deletions {
 		w := m.wallets[d.UserID]
-		if d.Pending && d.RequestedAt.Before(before) && w.Balance > 0 && d.UserID > afterUser {
+		open, _ := m.OpenVouchersOfUser(context.Background(), d.UserID)
+		if d.Pending && d.RequestedAt.Before(before) && (w.Balance > 0 || len(open) > 0) && d.UserID > afterUser {
 			out = append(out, ledger.DeletionDue{UserID: d.UserID, RequestedAt: d.RequestedAt, Version: d.Version, Balance: w.Balance})
 		}
 	}

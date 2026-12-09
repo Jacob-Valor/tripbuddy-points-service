@@ -34,7 +34,7 @@ func TestPostDeletedVectors(t *testing.T) {
 // The voucher snapshot events' refusals need no storage; their accepted vectors run against
 // Postgres (pgrepo TestVoucherEventVectors), since the in-memory repo keeps no vouchers.
 func TestVoucherEventInvalidVectors(t *testing.T) {
-	runVectors(t, "../../contracts/events/vectors/reward.upserted.invalid-*.json", 4)
+	runVectors(t, "../../contracts/events/vectors/reward.upserted.invalid-*.json", 5)
 	runVectors(t, "../../contracts/events/vectors/vendor.staff_changed.invalid-*.json", 2)
 	runVectors(t, "../../contracts/events/vectors/vendor.closed.invalid-*.json", 1)
 }

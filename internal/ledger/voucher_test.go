@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
@@ -15,10 +17,14 @@ var vNow = time.Date(2026, 12, 20, 5, 0, 0, 0, time.UTC)
 
 func ptr[T any](v T) *T { return &v }
 
+func refused(outcome string) func(*ledger.IssueState) {
+	return func(st *ledger.IssueState) { st.UserRefusal = outcome }
+}
+
 func TestIssueRefusal(t *testing.T) {
 	s := ledger.DefaultVoucherSettings
 	base := ledger.Reward{RewardID: "r", VendorID: "v", CostPoints: 500, StockLimit: ptr(10)}
-	ok := ledger.IssueState{CanEarn: true, Spendable: 500, LiveOfReward: 9, VendorRecent: 1}
+	ok := ledger.IssueState{Spendable: 500, LiveOfReward: 9, VendorRecent: 1}
 	cases := []struct {
 		name   string
 		reward func(*ledger.Reward)
@@ -29,9 +35,14 @@ func TestIssueRefusal(t *testing.T) {
 		{"no reward", nil, func(st *ledger.IssueState) { st.RewardMissing = true }, ledger.CodeRewardNotFound},
 		{"hidden from now", func(r *ledger.Reward) { r.HiddenFrom = ptr(vNow) }, nil, ledger.CodeRewardUnavailable},
 		{"hidden from tomorrow is still shown", func(r *ledger.Reward) { r.HiddenFrom = ptr(vNow.Add(time.Hour)) }, nil, ""},
-		{"banned", nil, func(st *ledger.IssueState) { st.Banned = true }, ledger.CodeUserBanned},
-		{"banned wins over not eligible", nil, func(st *ledger.IssueState) { st.Banned, st.CanEarn = true, false }, ledger.CodeUserBanned},
-		{"not eligible", nil, func(st *ledger.IssueState) { st.CanEarn = false }, ledger.CodeNotEligible},
+		{"banned", nil, refused(earn.OutcomeUserBanned), ledger.CodeUserBanned},
+		{"not eligible", nil, refused(earn.OutcomeNotEligible), ledger.CodeNotEligible},
+		{"deletion pending", nil, refused(earn.OutcomeDeletionPending), ledger.CodeDeletionPending},
+		{"under age", nil, refused(earn.OutcomeUnderAge), ledger.CodeUnderAge},
+		{"age unknown", nil, refused(earn.OutcomeAgeUnknown), ledger.CodeAgeUnknown},
+		{"user refusal wins over the reward's limits", nil, func(st *ledger.IssueState) {
+			st.UserRefusal, st.VendorStaff, st.Spendable = earn.OutcomeUserBanned, true, 0
+		}, ledger.CodeUserBanned},
 		{"own venue", nil, func(st *ledger.IssueState) { st.VendorStaff = true }, ledger.CodeOwnVenue},
 		{"stock full", nil, func(st *ledger.IssueState) { st.LiveOfReward = 10 }, ledger.CodeOutOfStock},
 		{"no stock limit", func(r *ledger.Reward) { r.StockLimit = nil }, func(st *ledger.IssueState) { st.LiveOfReward = 1e6 }, ""},
@@ -150,18 +161,19 @@ func TestValidateReward(t *testing.T) {
 		t.Errorf("50/50 reward refused: %v", err)
 	}
 	for name, change := range map[string]func(*ledger.RewardEvent){
-		"no reward id":       func(r *ledger.RewardEvent) { r.RewardID = "" },
-		"vendor id slash":    func(r *ledger.RewardEvent) { r.VendorID = "a/b" },
-		"cost 0":             func(r *ledger.RewardEvent) { r.CostPoints = 0 },
-		"face 0":             func(r *ledger.RewardEvent) { r.FaceValueLAK = 0 },
-		"unknown funder":     func(r *ledger.RewardEvent) { r.FundedBy = "wheel_budget" },
-		"no share":           func(r *ledger.RewardEvent) { r.TripbuddyShareLAK = nil },
-		"share over face":    func(r *ledger.RewardEvent) { r.TripbuddyShareLAK = ptr[int64](5001) },
-		"tripbuddy not full": func(r *ledger.RewardEvent) { r.TripbuddyShareLAK = ptr[int64](4999) },
-		"no min bill":        func(r *ledger.RewardEvent) { r.MinBillLAK = nil },
-		"age 100":            func(r *ledger.RewardEvent) { r.MinAge = 100 },
-		"negative stock":     func(r *ledger.RewardEvent) { r.StockLimit = ptr(-1) },
-		"version 0":          func(r *ledger.RewardEvent) { r.Version = 0 },
+		"no reward id":                         func(r *ledger.RewardEvent) { r.RewardID = "" },
+		"vendor id slash":                      func(r *ledger.RewardEvent) { r.VendorID = "a/b" },
+		"cost 0":                               func(r *ledger.RewardEvent) { r.CostPoints = 0 },
+		"face 0":                               func(r *ledger.RewardEvent) { r.FaceValueLAK = 0 },
+		"unknown funder":                       func(r *ledger.RewardEvent) { r.FundedBy = "wheel_budget" },
+		"no share":                             func(r *ledger.RewardEvent) { r.TripbuddyShareLAK = nil },
+		"share over face":                      func(r *ledger.RewardEvent) { r.TripbuddyShareLAK = ptr[int64](5001) },
+		"tripbuddy not full":                   func(r *ledger.RewardEvent) { r.TripbuddyShareLAK = ptr[int64](4999) },
+		"no min bill":                          func(r *ledger.RewardEvent) { r.MinBillLAK = nil },
+		"age 100":                              func(r *ledger.RewardEvent) { r.MinAge = 100 },
+		"age 19 (points holds only 13 and 18)": func(r *ledger.RewardEvent) { r.MinAge = 19 },
+		"negative stock":                       func(r *ledger.RewardEvent) { r.StockLimit = ptr(-1) },
+		"version 0":                            func(r *ledger.RewardEvent) { r.Version = 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := good()
