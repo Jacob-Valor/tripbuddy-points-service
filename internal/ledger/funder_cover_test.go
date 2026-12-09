@@ -187,7 +187,7 @@ func TestReconcileFunders(t *testing.T) {
 	if err != nil || sum.OK() || len(sum.Mismatches) != 1 || sum.Mismatches[0].NegativeAccounts != 1 {
 		t.Fatalf("negative: %+v %v", sum, err)
 	}
-	for _, method := range []string{"InSnapshot", "FunderMismatches", "ShadowGaps"} {
+	for _, method := range []string{"InSnapshot", "ShadowOn", "FunderMismatches", "ShadowGaps"} {
 		repo.failOn = method
 		if _, err := ledger.ReconcileFunders(ctx, repo, time.Time{}); !errors.Is(err, errFail) {
 			t.Errorf("%s failing: %v", method, err)
@@ -195,22 +195,17 @@ func TestReconcileFunders(t *testing.T) {
 	}
 }
 
-func TestShadowOnReadsTheSwitch(t *testing.T) {
-	ctx := context.Background()
-	for _, c := range []struct {
-		sw     offSwitches
-		on     bool
-		failed bool
-	}{
-		{offSwitches{}, true, false}, // no row is on
-		{offSwitches{ledger.ShadowSwitchKey: true}, false, false},
-		{offSwitches{"earn.rule.post": true}, true, false},
-		{offSwitches{failing: true}, false, true},
-	} {
-		on, err := ledger.ShadowOn(ctx, c.sw)
-		if (err != nil) != c.failed || (err == nil && on != c.on) {
-			t.Errorf("%v: on %v err %v", c.sw, on, err)
-		}
+// With the switch off in the snapshot nothing is checked, however far the accounts are off.
+func TestReconcileFundersSkipsWhileOff(t *testing.T) {
+	repo := newMemRepo()
+	repo.funders["noy"] = []ledger.FunderBalance{{Funder: ledger.FundedTripbuddy, LaoDay: ledger.OpeningDay, Balance: 7}}
+	sum, err := ledger.ReconcileFunders(context.Background(), repo, time.Time{}) // repo.shadow false: off
+	if err != nil || !sum.Skipped || !sum.OK() || len(sum.Gaps) != 0 {
+		t.Fatalf("switch off: %+v %v", sum, err)
+	}
+	repo.shadow = true
+	if sum, err := ledger.ReconcileFunders(context.Background(), repo, time.Time{}); err != nil || sum.Skipped || sum.OK() {
+		t.Fatalf("switch on: %+v %v", sum, err)
 	}
 }
 

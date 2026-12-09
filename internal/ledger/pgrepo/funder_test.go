@@ -12,12 +12,16 @@ import (
 )
 
 // shadowOn turns the database's ledger.funder_shadow on for the test and off again after it (the
-// package's tests run one at a time on the shared database).
+// package's tests run one at a time on the shared database). Like the runbook it clears
+// funder_accounts first: 00022 refuses turning the switch on over accounts from an earlier period.
 func shadowOn(t *testing.T) {
 	t.Helper()
 	set := func(off bool) error {
 		_, err := pool.Exec(context.Background(), `UPDATE kill_switches SET off = $1 WHERE key = $2`, off, ledger.ShadowSwitchKey)
 		return err
+	}
+	if _, err := pool.Exec(context.Background(), `DELETE FROM funder_accounts`); err != nil {
+		t.Fatal(err)
 	}
 	if err := set(false); err != nil {
 		t.Fatal(err)
@@ -329,5 +333,65 @@ func TestFunderAdapterRefusesBadWrites(t *testing.T) {
 	}
 	if n := countRows(t, `SELECT count(*) FROM fraud_write_offs WHERE user_id = $1`, u); n != 0 {
 		t.Errorf("write-offs written: %d", n)
+	}
+}
+
+// funderSum is the user's funder accounts total and wallet balance.
+func funderSum(t *testing.T, userID string) (funders, wallet int) {
+	t.Helper()
+	if err := pool.QueryRow(context.Background(), `SELECT
+		(SELECT coalesce(sum(balance), 0) FROM funder_accounts WHERE user_id = $1),
+		(SELECT coalesce(sum(balance), 0) FROM wallets WHERE user_id = $1)`, userID).Scan(&funders, &wallet); err != nil {
+		t.Fatal(err)
+	}
+	return funders, wallet
+}
+
+// TestWalletImportMovesFunderShadow: switch on, a user who already has funder accounts is
+// imported; the import credits them like any earn, so they still add up to the wallet and
+// reconcile finds nothing. A re-run is already applied and moves nothing twice.
+func TestWalletImportMovesFunderShadow(t *testing.T) {
+	requireDB(t)
+	shadowOn(t)
+	ctx := context.Background()
+	u := user(t)
+	if res := send(t, shadowService(t0), u, post{eventID: "e1", postID: "p1", at: t0}); res.Amount <= 0 {
+		t.Fatalf("earn not paid: %+v", res)
+	}
+	mig := ledger.NewMigrator(pgrepo.New(pool), func() time.Time { return migratedAt })
+	w := plan(t, ledger.OldWallet{UserID: u, OldBalance: 100, CreatorPoints: 30, CreatorLAK: 2500})
+	for run, want := range []bool{true, false} {
+		if ok, err := mig.Apply(ctx, w); ok != want || err != nil {
+			t.Fatalf("run %d: apply = %v, %v", run, ok, err)
+		}
+		if f, b := funderSum(t, u); f != b {
+			t.Fatalf("run %d: funder accounts %d, wallet %d", run, f, b)
+		}
+	}
+	if m := funderMismatch(t, u); m != nil {
+		t.Fatalf("reconcile: %+v", *m)
+	}
+	day := earn.LaoDay(migratedAt).Format(time.DateOnly)
+	var imported int
+	for _, r := range funderRows(t, u) {
+		if r.funder == ledger.FundedTripbuddy && r.day == day {
+			imported = r.balance
+		}
+	}
+	if imported != int(w.NewPoints) {
+		t.Fatalf("imported day account %d, want %d: %+v", imported, w.NewPoints, funderRows(t, u))
+	}
+}
+
+// TestWalletImportShadowOffWritesNothing: with the switch off the import writes no funder account.
+func TestWalletImportShadowOffWritesNothing(t *testing.T) {
+	requireDB(t)
+	u := user(t)
+	mig := ledger.NewMigrator(pgrepo.New(pool), func() time.Time { return migratedAt })
+	if ok, err := mig.Apply(context.Background(), plan(t, ledger.OldWallet{UserID: u, OldBalance: 100})); !ok || err != nil {
+		t.Fatalf("apply = %v, %v", ok, err)
+	}
+	if rows := funderRows(t, u); len(rows) != 0 {
+		t.Fatalf("switch off wrote funder accounts: %+v", rows)
 	}
 }

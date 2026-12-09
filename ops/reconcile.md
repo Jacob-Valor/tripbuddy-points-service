@@ -75,9 +75,11 @@ to `wallets.balance` (`funder accounts mismatch` lines; exit 1 `funder accounts 
 wallet`) and logs `funder shadow gap` lines from the last 24 h (`short`: the shadow held less than
 the ledger debited; `locked`: a spend of points the shadow still held locked). The wallet and
 ledger stay the truth: the first action is turning `ledger.funder_shadow` off (no money moves),
-then finding why the shadow fell behind. With the switch off the check is skipped.
+then finding why the shadow fell behind. With the switch off the check is skipped; reconcile reads
+the switch in the same snapshot as the accounts, so a switch changed during the run cannot mix the two.
 
 Every write reads the switch inside its own transaction after the user's wallet lock, so a write
 that started before the switch turned on cannot leave a user's accounts short. A user whose
 accounts were opened while the switch was on and who was written while it was off will disagree:
-before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`).
+before turning it on again the schema owner clears `funder_accounts` (`ops/kill-switches.md`); the
+switch refuses to turn on until then (409 `SHADOW_ACCOUNTS_STALE`, migration 00022).

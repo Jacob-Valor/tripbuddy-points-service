@@ -241,12 +241,13 @@ func (m *Migrator) Check(ctx context.Context, ms []WalletMigration) (MigrationCh
 		c.Failures = append(c.Failures, MigrationFailure{UserID: userID, Problem: fmt.Sprintf(format, args...)})
 	}
 	for _, w := range ms {
+		// Taken off first: a user in the file is never also reported as missing from it.
+		s, ok := stored[w.UserID]
+		delete(stored, w.UserID)
 		if err := CheckMigration(w.OldWallet, w.NewPoints, w.CreatorLAKCarried, w.Shortfall); err != nil {
 			fail(w.UserID, "computed: %v", err)
 			continue
 		}
-		s, ok := stored[w.UserID]
-		delete(stored, w.UserID)
 		switch {
 		case !ok:
 			c.Pending = append(c.Pending, w)
@@ -276,8 +277,10 @@ func (m *Migrator) Apply(ctx context.Context, w WalletMigration) (bool, error) {
 		return false, err
 	}
 	err := m.repo.InMigrationTx(ctx, func(tx MigrationTx) error {
+		var before Wallet
 		if w.NewPoints > 0 {
-			if _, err := tx.LockWallet(ctx, w.UserID); err != nil {
+			var err error
+			if before, err = tx.LockWallet(ctx, w.UserID); err != nil {
 				return err
 			}
 		}
@@ -286,12 +289,14 @@ func (m *Migrator) Apply(ctx context.Context, w WalletMigration) (bool, error) {
 		}
 		now := m.now().UTC() // after the lock: see applyPost
 		rec := MigrationRecord{WalletMigration: w, MigratedAt: now}
+		var entry NewEntry
 		if w.NewPoints > 0 {
-			e, inserted, err := tx.InsertEntry(ctx, NewEntry{
+			entry = NewEntry{
 				UserID: w.UserID, Type: TypeEarn, Category: CategoryAdmin, Amount: int(w.NewPoints),
 				RuleKey: MigrationRuleKey(w.UserID), ActionDay: earn.LaoDay(now), FundedBy: FundedTripbuddy,
 				Reason: ReasonMigration, SourceType: SourceMigration, SourceID: w.UserID, CreatedAt: now,
-			})
+			}
+			e, inserted, err := tx.InsertEntry(ctx, entry)
 			if err != nil {
 				return err
 			}
@@ -321,7 +326,11 @@ func (m *Migrator) Apply(ctx context.Context, w WalletMigration) (bool, error) {
 			return nil
 		}
 		// An earn entry is activity (Spec B.2), so migrated points expire only after a year without any.
-		return tx.ApplyToWallet(ctx, w.UserID, int(w.NewPoints), activityAt(TypeEarn, int(w.NewPoints), now))
+		if err := tx.ApplyToWallet(ctx, w.UserID, int(w.NewPoints), activityAt(TypeEarn, int(w.NewPoints), now)); err != nil {
+			return err
+		}
+		// Like every other write (intent 0028): with the shadow on, funder accounts keep up with A.
+		return applyShadow(ctx, tx, before.Balance, entry, rec.EntryID)
 	})
 	if errors.Is(err, errAlreadyMigrated) {
 		return false, nil
