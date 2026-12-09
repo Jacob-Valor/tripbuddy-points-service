@@ -44,7 +44,7 @@ func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
 
 // WithTx is the ledger's write operations inside a transaction the caller owns, so another
 // adapter (adjustments) can post an entry in the same transaction as its own rows.
-func WithTx(t pgx.Tx) ledger.Tx { return txRepo{q: ledgerdb.New(t)} }
+func WithTx(t pgx.Tx) ledger.Tx { return txRepo{q: ledgerdb.New(t), tx: t} }
 
 func (r *Repo) InSnapshot(ctx context.Context, fn func(ledger.Reader) error) error {
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
@@ -86,7 +86,10 @@ func (r reader) WalletMismatches(ctx context.Context) ([]ledger.WalletMismatch, 
 	return out, nil
 }
 
-type txRepo struct{ q *ledgerdb.Queries }
+type txRepo struct {
+	q  *ledgerdb.Queries
+	tx pgx.Tx
+}
 
 func (t txRepo) InsertInboundEvent(ctx context.Context, e ledger.InboundEvent) (bool, error) {
 	n, err := t.q.InsertInboundEvent(ctx, ledgerdb.InsertInboundEventParams{
@@ -419,9 +422,19 @@ func (t txRepo) BudgetSlices(ctx context.Context, account string) ([ledger.Slice
 	return out, err
 }
 
+// DrawSlice runs its conditional UPDATE in a savepoint. Under READ COMMITTED a re-check that fails
+// after waiting keeps the row locked; rolling back to the savepoint drops that lock, so a draw that
+// took nothing holds no slice while the earn tries another or locks them all in order.
 func (t txRepo) DrawSlice(ctx context.Context, account string, slice, amount int) (bool, error) {
-	n, err := t.q.DrawBudgetSlice(ctx, ledgerdb.DrawBudgetSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (PickSlice)
-	return n == 1, err
+	sp, err := t.tx.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	n, err := t.q.WithTx(sp).DrawBudgetSlice(ctx, ledgerdb.DrawBudgetSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (PickSlice)
+	if err != nil || n == 0 {
+		return false, errors.Join(err, sp.Rollback(ctx))
+	}
+	return true, sp.Commit(ctx)
 }
 
 func (t txRepo) InsertBudgetDraw(ctx context.Context, d ledger.BudgetDraw) error {

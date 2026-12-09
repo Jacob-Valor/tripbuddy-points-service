@@ -39,7 +39,8 @@ type FunderTx interface {
 	// BudgetSlices reads the slice balances of a budget account without locking them (an earn
 	// takes one slice; DrawSlice re-checks it under its row lock).
 	BudgetSlices(ctx context.Context, account string) ([Slices]int, error)
-	// DrawSlice takes amount from one slice when it still holds it; false when it no longer does.
+	// DrawSlice takes amount from one slice when it still holds it; false when it no longer does,
+	// and then it holds no lock on the slice.
 	DrawSlice(ctx context.Context, account string, slice, amount int) (bool, error)
 	InsertBudgetDraw(ctx context.Context, d BudgetDraw) error
 	// CreditEndSlice adds amount to one slice of an end account (intent 0036); never refused. It

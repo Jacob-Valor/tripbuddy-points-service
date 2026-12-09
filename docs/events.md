@@ -133,10 +133,12 @@ For `user.banned` / `user.unbanned` / `user.earning_changed` it is `applied` or 
 `campaign.activity_completed` it is `awarded`, `already_processed`, `paused`, `user_banned`,
 `not_eligible`, `campaign_ended`, `outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
 
-`paused` means a kill switch (`earn.rule.post` or `earn.category.create`, see
-`ops/kill-switches.md`) was off when the event was processed: amount 0, no ledger entry, and the
-post is recorded as decided (not qualified). It is **never paid later**, even after the switch is
-turned back on, and it does not use a daily bracket slot. The relay must not resend it.
+`paused` means a kill switch was off when the event was processed (`earn.rule.post` or
+`earn.category.create` for a post; `earn.rule.sponsor_activity`, `earn.category.play` or
+`game.sponsor.{sid}` for a campaign action; see `ops/kill-switches.md`): amount 0, no ledger entry,
+and the post or action is recorded as decided (not qualified). It is **never paid later**, even
+after the switch is turned back on, and it does not use a daily bracket slot. The relay must not
+resend it.
 
 `user_banned` means the author was banned (§6 `user.banned`) when the event was processed. It is
 checked after `already_processed` and `paused`, before the earn rule, and is the same as `paused`:
