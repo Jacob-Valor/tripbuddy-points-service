@@ -44,6 +44,9 @@ GRANT SELECT, INSERT ON wallet_migrations TO points_app;
 -- reads them. Gaps are append-only.
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_app;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_app;
+-- Entry moves (00023, intent 0033): appended with the funder accounts (append-only: no UPDATE or
+-- DELETE); cmd/reconcile reads them.
+GRANT SELECT, INSERT ON entry_moves TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
@@ -69,6 +72,9 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 -- Staff adjustments move funder accounts in shadow too (00021).
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
+-- Adjustments append their entry moves (00023); sponsor statements (staff route, intent 0033) read
+-- them.
+GRANT SELECT, INSERT ON entry_moves TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 

@@ -46,6 +46,9 @@ var staffTokens = tokens{
 	"reader":   {Subject: "staff-r", Audience: []string{"points-dashboard"}, Permissions: []string{"bp.read"}, SessionID: "sess-r"},
 	"totp":     staffToken("staff-t", now, "pwd", "totp"),
 	"stale":    staffToken("staff-s", now.Add(-5*time.Minute-time.Second), "pwd", "totp"),
+	// auth_time ahead of this clock: within the token leeway it is clock drift; beyond it, refused.
+	"skewed": staffToken("staff-k", now.Add(auth.Leeway), "pwd", "totp"),
+	"future": staffToken("staff-f", now.Add(auth.Leeway+time.Second), "pwd", "totp"),
 	"no-auth-time": {Subject: "staff-n", Audience: []string{"points-dashboard"}, Permissions: allPerms, SessionID: "sess-n",
 		AMR: []string{"pwd", "totp"}},
 	"no-sid":   {Subject: "staff-x", Audience: []string{"points-dashboard"}, Permissions: allPerms, AuthTime: now},
@@ -148,7 +151,8 @@ func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handl
 		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f,
 		Policy:  staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
 		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
-		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Statements: report.NewStatements(statementMoves{}, clock),
+		Ping:       func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
 
@@ -387,7 +391,7 @@ func TestMFARequiredOnlyWithFlag(t *testing.T) {
 }
 
 // Step-up (ID13): approve, reject and turning a switch back on need auth_time within
-// STEP_UP_MAX_AGE; turning a switch off never does.
+// STEP_UP_MAX_AGE, and not more than auth.Leeway ahead of the clock; turning a switch off never does.
 func TestStepUpRequired(t *testing.T) {
 	needs := []struct{ name, method, path, body string }{
 		{"approve", http.MethodPost, "/api/v1/admin/adjustments/adj-1/approve", `{}`},
@@ -395,7 +399,7 @@ func TestStepUpRequired(t *testing.T) {
 		{"switch on", http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", `{"off":false,"reason":"abuse over"}`},
 	}
 	for _, n := range needs {
-		for _, tok := range []string{"stale", "no-auth-time"} {
+		for _, tok := range []string{"stale", "no-auth-time", "future"} {
 			f := &fake{}
 			status, env := call(t, newRouter(f), n.method, n.path, tok, n.body)
 			if status != http.StatusForbidden || errCode(env) != "STEP_UP_REQUIRED" {
@@ -405,11 +409,13 @@ func TestStepUpRequired(t *testing.T) {
 				t.Errorf("%s with %s reached the service: %+v", n.name, tok, f)
 			}
 		}
-		if status, env := call(t, newRouter(&fake{}), n.method, n.path, "totp", n.body); status != http.StatusOK {
-			t.Errorf("%s with a fresh auth_time: %d %v", n.name, status, env)
+		for _, tok := range []string{"totp", "skewed"} {
+			if status, env := call(t, newRouter(&fake{}), n.method, n.path, tok, n.body); status != http.StatusOK {
+				t.Errorf("%s with a fresh auth_time (%s): %d %v", n.name, tok, status, env)
+			}
 		}
 	}
-	for _, tok := range []string{"stale", "no-auth-time"} {
+	for _, tok := range []string{"stale", "no-auth-time", "future"} {
 		f := &fake{}
 		status, env := call(t, newRouter(f), http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", tok, `{"off":true,"reason":"abuse wave"}`)
 		if status != http.StatusOK || f.change == nil || !f.change.Off {
@@ -475,6 +481,24 @@ func TestKillSwitchBodyRejects(t *testing.T) {
 		status, env := call(t, newRouter(f), http.MethodPut, "/api/v1/admin/kill-switches/earn.rule.post", "full", body)
 		if status != http.StatusUnprocessableEntity || errCode(env) != "VALIDATION_ERROR" || f.change != nil {
 			t.Errorf("body %q: %d %s, change %+v", body, status, errCode(env), f.change)
+		}
+	}
+}
+
+// Router misses on the staff API stay in the envelope too: an unknown path is 404 NOT_FOUND and a
+// known path with the wrong method is 405 METHOD_NOT_ALLOWED.
+func TestRouterMissesAreEnveloped(t *testing.T) {
+	h := newRouter(&fake{})
+	for _, c := range []struct {
+		method, path string
+		status       int
+		code         string
+	}{
+		{http.MethodGet, "/nope", http.StatusNotFound, "NOT_FOUND"},
+		{http.MethodDelete, "/healthz", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED"},
+	} {
+		if status, env := call(t, h, c.method, c.path, "", ""); status != c.status || errCode(env) != c.code {
+			t.Errorf("%s %s = %d %s, want %d %s", c.method, c.path, status, errCode(env), c.status, c.code)
 		}
 	}
 }

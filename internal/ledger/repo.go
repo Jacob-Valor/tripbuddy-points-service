@@ -25,8 +25,12 @@ type Reader interface {
 	UserEntries(ctx context.Context, userID string, before int64, limit int) ([]FeedEntry, error)
 	// FunderMismatches lists users whose funder accounts do not add up to the wallet (intent 0028).
 	FunderMismatches(ctx context.Context) ([]FunderMismatch, error)
+	// MoveMismatches lists user funder accounts whose balance differs from their entry moves (intent 0033).
+	MoveMismatches(ctx context.Context) ([]MoveMismatch, error)
 	// ShadowGaps lists shadow debits recorded at or after since that fell short or hit locked points.
 	ShadowGaps(ctx context.Context, since time.Time) ([]ShadowGap, error)
+	// ShadowOn reads ShadowSwitchKey in the snapshot; a key with no row is on.
+	ShadowOn(ctx context.Context) (bool, error)
 }
 
 // Switches reports which kill switches are off; internal/killswitch implements it. A key with no
