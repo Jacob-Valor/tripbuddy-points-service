@@ -137,8 +137,9 @@ func (s *Service) applyAppOpened(ctx context.Context, tx Tx, ev Event, o earn.Ap
 		return res, s.complete(ctx, tx, res)
 	}
 
-	// The user's state is asked without the switch: it decides what is stored even while paused.
-	refused, err := s.EarnRefusal(ctx, tx, EarnCheck{UserID: o.UserID, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
+	// The user's state decides what is stored even while paused; a paused open assigns nobody to
+	// the test group (stateRefusal).
+	refused, err := s.stateRefusal(ctx, tx, EarnCheck{UserID: o.UserID, Paused: paused, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: s.now().UTC()})
 	if err != nil {
 		return res, err
 	}
