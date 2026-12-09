@@ -164,7 +164,8 @@ function BanDialog({ userId, onClose }: { userId: string; onClose: () => void })
       return;
     }
     setProblem(null);
-    // A cheating ban costs the user their points and vouchers: one more, explicit step.
+    // A cheating ban is the heavier one, so it takes one more, explicit step. It does not cost the user
+    // points or vouchers yet: no forfeit is built for it.
     if (r.body.kind === "cheating") setConfirming(r.body);
     else void send(r.body);
   };
