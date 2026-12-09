@@ -72,11 +72,12 @@ the schema before its own migration.
    this order. The first rule that matches leaves the creator out with that reason; the build
    screen lists them:
    1. `not_payout_ready`: no `creators` row, or `payout_ready` is false (0041; Spec:247 identity
-      check before the first payout). **This is the only identity gate on creator cash** (owner
-      decision 2026-12-09 on M1, payout-only gate): creators earn before the check passes
-      (0042), and this rule keeps their owed cash out of every batch until `payout_ready` is true.
-      The cash is carried, never lost: the first batch after the check passes pays all of it
-      (with req. 2 for migrated cash). A creator with no row is not locked and no row is inserted
+      check before the first payout). **This is the only identity gate on creator cash**
+      (Business #22, decided by the owner 2026-12-09: RM:458 and Spec:247 at `tripbuddy-point`
+      ae8e7fc). Creators earn before the check passes (0042), and this rule keeps their owed cash
+      out of every batch until `payout_ready` is true. The cash is carried, never lost: the first
+      batch after the check passes pays all of it (with req. 2 for migrated cash). A creator with
+      no row is not locked and no row is inserted
       **[proposal: nothing is written for that creator, so there is nothing to race]**.
    2. `open_line`: the creator is on an open line of another batch (req. 7). This runs before
       Owed(M) is read; the unique open-line index backs it.
@@ -357,7 +358,7 @@ the schema before its own migration.
   Export is step-up and audited with the file hash.
 
 ## Areas of concern
-- Owed cash builds up for creators who never pass the identity check (payout-only gate, req. 4.1):
+- Owed cash builds up for creators who never pass the identity check (Business #22, req. 4.1):
   it stays in `creator_earnings` and is never paid. The held list shows each creator and the total
   (req. 21, screen 5). Migrated cash of such creators goes back to points after the deadline
   (0046); earned cash has no such rule. Owner: Finance (whether to remind, report or write off).

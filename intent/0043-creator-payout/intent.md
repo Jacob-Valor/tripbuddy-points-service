@@ -46,10 +46,11 @@ The planned flow is Seq:2223-2297 (flow 39). Its own gap list says the batch tab
    `payout_ready`), held, below the minimum, or nothing owed. An **extra batch** **[proposal]** can
    be built any day after the month is closed, for late corrections (intent 0045) and failed
    transfers only.
-   **Not ready to be paid is the only identity gate** (owner decision 2026-12-09, payout-only
-   gate): creators earn before the identity check, and their owed cash is carried, never lost,
-   until `payout_ready` is true; the first batch after that pays it all. Cash of creators who never
-   verify builds up, so the held list shows each one with the amount owed and since when.
+   **Not ready to be paid is the only identity gate** (Business #22, decided by the owner
+   2026-12-09: RM:458 at `tripbuddy-point` ae8e7fc). Creators earn before the identity check, and
+   their owed cash is carried, never lost, until `payout_ready` is true; the first batch after that
+   pays it all. Cash of creators who never verify builds up, so the held list shows each one with
+   the amount owed and since when.
 2. A **different** staff member approves the batch with a fresh sign-in code. The approved total is
    stored. A batch nobody decides in [72 h] expires. The requester can withdraw it.
 3. Finance downloads the **export file** of the approved lines: one file per batch, the same on
