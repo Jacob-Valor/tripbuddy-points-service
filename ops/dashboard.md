@@ -17,6 +17,7 @@ in identity (two super-admins per grant, ID16); the backend role grants nothing:
 | `bp.approve` | approve another person's request; reject it, or withdraw your own (status `withdrawn`, intent 0022) |
 | `bp.kill_switch` | turn kill switches off and on (reason required) |
 | `bp.report` | list and download monthly reports |
+| `bp.ban` | show Ban / Unban on User status (intent 0048); they call tripbuddy-backend, which checks its own `users.ban` and step-up. Opens no points route |
 
 Removing a grant in identity takes effect within 15 minutes (the next pass renewal).
 

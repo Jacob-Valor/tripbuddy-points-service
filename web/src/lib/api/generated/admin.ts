@@ -872,10 +872,10 @@ export interface components {
             meta: Record<string, never>;
         };
         /**
-         * @description A permission in the staff token's bp claim; the route table in internal/server/staff/router.go.
+         * @description A permission in the staff token's bp claim; the route table in internal/server/staff/router.go. bp.ban opens no route here: it only tells the dashboard to show the tripbuddy-backend ban actions (intent 0048).
          * @enum {unknown}
          */
-        Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report";
+        Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report" | "bp.ban";
         /**
          * @description pending until decided. approved wrote the ledger entry; rejected (by a second person), withdrawn (by its requester) and expired (still pending settings.approval_expiry_hours after requested_at; decided_by `system`, decided_at = requested_at + that time) wrote nothing.
          * @enum {unknown}
@@ -5582,7 +5582,7 @@ type ReadonlyArray<T> = [
     unknown[]
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const pathsApiV1AdminCreatorsGetParametersQueryPayout_readyValues: ReadonlyArray<FlattenedDeepRequired<paths>["/api/v1/admin/creators"]["get"]["parameters"]["query"]["payout_ready"]> = ["true", "false"];
-export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"];
+export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report", "bp.ban"];
 export const adjustmentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentStatus"]> = ["pending", "approved", "rejected", "expired", "withdrawn"];
 export const entryTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryType"]> = ["earn", "spend", "take_back", "expiry", "refund", "admin"];
 export const entryCategoryValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryCategory"]> = ["daily", "create", "visit", "play", "admin"];
