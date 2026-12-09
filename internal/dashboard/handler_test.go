@@ -215,8 +215,50 @@ func TestIdentityDownIsBadGateway(t *testing.T) {
 	}
 	res := httptest.NewRecorder()
 	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", strings.NewReader("{}")))
-	if res.Code != http.StatusBadGateway {
-		t.Errorf("identity down = %d, want 502", res.Code)
+	if res.Code != http.StatusBadGateway || !strings.Contains(res.Body.String(), `"code":"IDENTITY_UNAVAILABLE"`) {
+		t.Errorf("identity down = %d %s, want 502 IDENTITY_UNAVAILABLE in the envelope", res.Code, res.Body.String())
+	}
+}
+
+// The browser's cookies and query never reach identity, identity's cookies and security headers
+// never reach this origin, and an oversized body is refused before identity sees it.
+func TestIdentityForwardKeepsTheOriginClean(t *testing.T) {
+	var cookie, query string
+	calls := 0
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		cookie, query = r.Header.Get("Cookie"), r.URL.RawQuery
+		_, _ = io.ReadAll(r.Body)
+		w.Header().Set("Set-Cookie", "sid=1")
+		w.Header().Set("Content-Security-Policy", "default-src *")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer identity.Close()
+	h, err := dashboard.NewHandler(files, cfg, identity.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login?next=evil", strings.NewReader("{}"))
+	req.Header.Set("Cookie", "staff=1")
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+	if cookie != "" || query != "" {
+		t.Errorf("identity got cookie %q query %q", cookie, query)
+	}
+	if res.Header().Get("Set-Cookie") != "" || len(res.Header().Values("Content-Security-Policy")) != 1 ||
+		strings.Contains(res.Header().Get("Content-Security-Policy"), "default-src *") {
+		t.Errorf("identity's headers on this origin: %v", res.Header())
+	}
+
+	calls = 0
+	big := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(strings.Repeat("x", 65<<10)))
+	res = httptest.NewRecorder()
+	h.ServeHTTP(res, big)
+	if res.Code != http.StatusRequestEntityTooLarge || !strings.Contains(res.Body.String(), `"code":"REQUEST_TOO_LARGE"`) {
+		t.Errorf("oversized body = %d %s, want 413 REQUEST_TOO_LARGE", res.Code, res.Body.String())
+	}
+	if calls > 0 {
+		t.Errorf("identity read an oversized body %d times", calls)
 	}
 }
 

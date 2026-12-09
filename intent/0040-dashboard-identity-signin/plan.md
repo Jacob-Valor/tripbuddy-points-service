@@ -37,3 +37,15 @@ Status: built (feature/dashboard-identity-signin). Accepted by: <engineer>, <dat
 `make check`; `cd web && bun test && bun run typecheck && bun run lint && bun run types-diff &&
 bun run build && bun run budget`; compose stack + `make smoke` + `bun run e2e` (signin.spec.ts,
 issue-approve.spec.ts step-up); `go test ./internal/dashboard/ -run TestForwardsSignInCallsToIdentity`.
+
+## Changes after review (independent verdict on #69)
+- Forwarder: waits at most 10 s for identity's answer headers; reads a sign-in body whole up to
+  64 KiB first and refuses a larger one with 413 `REQUEST_TOO_LARGE` before identity sees it; drops
+  the browser's `Cookie` and query; drops identity's `Set-Cookie` and its copies of this host's
+  security headers; identity down answers 502 `IDENTITY_UNAVAILABLE` in the API envelope, shown as
+  an outage text (`auth.identityDown`). Test: `TestIdentityForwardKeepsTheOriginClean`.
+- `app_sub` has no producer yet: identity's token carries none, so Approve stays visible on the
+  owner's own wallet until tripbuddy-auth#1 adds it (server side: #68 `SELF_ADJUSTMENT`).
+- Identity records this pod's address for staff sign-ins (it trusts `X-Forwarded-For` only from
+  its own proxy): identity's Caddy should trust the points egress range, and `clientIP` should take
+  the right-most untrusted address. Not changeable here.

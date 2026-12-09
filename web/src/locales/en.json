@@ -24,6 +24,7 @@
   "auth.inactive": "This account is not active. Ask your team lead.",
   "auth.clientInvalid": "Sign-in is not set up for this dashboard. Tell the tech team (client points-dashboard-web).",
   "auth.tooMany": "Too many attempts. Try again in {minutes} min.",
+  "auth.identityDown": "Sign-in is unavailable right now. Try again in a minute; if it lasts, tell the tech team.",
   "auth.codeWrong": "That code is not right. Check your authenticator app and try again.",
   "auth.challengeExpired": "Sign-in took too long. Enter your email and password again.",
   "auth.notEnrolled": "Your authenticator is not set up yet. Ask your team lead for an enrolment code, set up your authenticator, then sign in again.",

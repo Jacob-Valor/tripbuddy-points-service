@@ -5,9 +5,11 @@
 package dashboard
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -17,6 +19,9 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
 // RuntimeConfig is what the browser app reads from /config.json, so one image runs in every environment.
@@ -28,6 +33,10 @@ type RuntimeConfig struct {
 const (
 	cacheImmutable = "public, max-age=31536000, immutable"
 	cacheNo        = "no-cache"
+	// identityTimeout bounds the wait for identity's answer headers; maxIdentityBody caps a sign-in
+	// body (an email, a password or a code is a few hundred bytes).
+	identityTimeout = 10 * time.Second
+	maxIdentityBody = 64 << 10
 )
 
 // identityPaths are the identity calls the sign-in makes (password, authenticator step and
@@ -58,7 +67,7 @@ func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handle
 	if err != nil {
 		return nil, err
 	}
-	return &handler{files: files, config: conf, identity: forward(u), headers: map[string]string{
+	own := map[string]string{
 		"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
 			"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		"X-Content-Type-Options":       "nosniff",
@@ -68,21 +77,39 @@ func NewHandler(files fs.FS, cfg RuntimeConfig, identityURL string) (http.Handle
 		"Cross-Origin-Opener-Policy":   "same-origin",
 		"Cross-Origin-Resource-Policy": "same-origin",
 		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=()",
-	}}, nil
+	}
+	return &handler{files: files, config: conf, identity: forward(u, own), headers: own}, nil
 }
 
-// forward sends a request to identity with the host's name and the caller's address chain; an
-// unreachable identity answers 502, which the app shows as an outage.
-func forward(identity *url.URL) http.Handler {
+// forward sends a request to identity with the host's name and the caller's address chain. An
+// unreachable or silent identity answers 502 IDENTITY_UNAVAILABLE in the API envelope. The browser
+// sends no cookie and no query here, so none is passed on; identity's cookies and security headers
+// stay off this origin (own: the headers this host sets).
+func forward(identity *url.URL, own map[string]string) http.Handler {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = identityTimeout
 	return &httputil.ReverseProxy{
+		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(identity)
+			r.Out.URL.RawQuery = ""
+			r.Out.Header.Del("Cookie")
+			// The inbound chain is kept because ingress-nginx overwrites X-Forwarded-For with the
+			// real peer (use-forwarded-headers off, its default). Identity trusts the chain only from
+			// its own proxy, so it records this pod's address until its proxy trusts ours (#69 notes).
 			r.Out.Header["X-Forwarded-For"] = r.In.Header["X-Forwarded-For"]
 			r.SetXForwarded()
 		},
+		ModifyResponse: func(res *http.Response) error {
+			res.Header.Del("Set-Cookie")
+			for k := range own {
+				res.Header.Del(k)
+			}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.ErrorContext(r.Context(), "identity unreachable", slog.String("path", r.URL.Path), slog.Any("error", err))
-			http.Error(w, "identity unreachable", http.StatusBadGateway)
+			httpx.WriteError(w, r, httpx.NewError(http.StatusBadGateway, "IDENTITY_UNAVAILABLE", "sign-in is unavailable; try again in a minute"))
 		},
 	}
 }
@@ -92,6 +119,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(k, v)
 	}
 	if r.Method == http.MethodPost && identityPaths[r.URL.Path] {
+		// Read whole first, so an oversized body is refused before identity sees any of it.
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxIdentityBody))
+		if err != nil {
+			httpx.WriteError(w, r, httpx.NewError(http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "the sign-in request is too large"))
+			return
+		}
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		h.identity.ServeHTTP(w, r)
 		return
 	}

@@ -28,6 +28,12 @@ describe("identityError", () => {
     expect(identityError(e, inEnglish).text).toBe("Too many attempts. Try again in 10 min.");
   });
 
+  test("identity unreachable through this host is an outage, in both languages", () => {
+    const e = new ApiError(502, "IDENTITY_UNAVAILABLE", "sign-in is unavailable");
+    expect(identityError(e, inEnglish).text).toBe(en["auth.identityDown"]);
+    expect(identityError(e, inLao).text).toBe(lo["auth.identityDown"]);
+  });
+
   test("an expired challenge or a missing authenticator sends the form back to the password", () => {
     expect(identityError(new ApiError(401, "MFA_CHALLENGE_EXPIRED", "expired"), inEnglish).restart).toBe(true);
     expect(identityError(new ApiError(409, "MFA_ENROLMENT_REQUIRED", "enrol"), inEnglish).restart).toBe(true);
