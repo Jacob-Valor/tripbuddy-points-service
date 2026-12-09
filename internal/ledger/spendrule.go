@@ -74,21 +74,17 @@ func (v RuleVersion) compare(a, b FunderBalance) int {
 	return strings.Compare(a.Funder, b.Funder)
 }
 
-// takeOrder is TakeFirst's order: funder's accounts first (its day account first when day is set),
-// each group in v's order.
+// takeOrder is TakeFirst's order: funder's accounts first, each group in v's order. A set day (the
+// action day of the entry a take-back reverses, intent 0032) puts funder's account of that day first.
 func (v RuleVersion) takeOrder(funder string, day time.Time) func(a, b FunderBalance) int {
-	rank := func(b FunderBalance) int {
-		switch {
-		case b.Funder != funder:
-			return 2
-		case day.IsZero() || !b.LaoDay.Equal(day):
-			return 1
-		}
-		return 0
-	}
 	return func(a, b FunderBalance) int {
-		if r := rank(a) - rank(b); r != 0 {
+		if r := boolRank(a.Funder != funder) - boolRank(b.Funder != funder); r != 0 {
 			return r
+		}
+		if !day.IsZero() {
+			if r := boolRank(!a.LaoDay.Equal(day)) - boolRank(!b.LaoDay.Equal(day)); r != 0 {
+				return r
+			}
 		}
 		return v.compare(a, b)
 	}

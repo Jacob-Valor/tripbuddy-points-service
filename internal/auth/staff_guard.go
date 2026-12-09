@@ -71,10 +71,12 @@ func (g *StaffGuard) Require(next http.Handler) http.Handler {
 }
 
 // FreshAuth is the step-up rule (ID13): the person proved who they are at most StepUpMaxAge ago.
-// A token without auth_time never passes.
+// A token without auth_time never passes, and neither does one more than Leeway in the future: a
+// skewed or wrong identity clock would otherwise count as fresh until that time arrives.
 func (g *StaffGuard) FreshAuth(r *http.Request) error {
 	at := Staff(r.Context()).AuthTime
-	if at.IsZero() || g.Now().Sub(at) > g.StepUpMaxAge {
+	age := g.Now().Sub(at)
+	if at.IsZero() || age > g.StepUpMaxAge || age < -Leeway {
 		return errStepUp
 	}
 	return nil
