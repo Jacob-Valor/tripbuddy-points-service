@@ -2553,6 +2553,63 @@ func (q *Queries) ShadowSwitchOn(ctx context.Context, key string) (bool, error) 
 	return on, err
 }
 
+const staffUserState = `-- name: StaffUserState :one
+SELECT s.banned, s.version AS ban_version, s.updated_at AS ban_recorded_at,
+       e.can_earn, e.reason AS earn_reason, e.version AS earn_version, e.updated_at AS earn_recorded_at,
+       d.pending AS deletion_pending, d.requested_at AS deletion_requested_at,
+       d.version AS deletion_version, d.updated_at AS deletion_recorded_at,
+       a.turns_13_on, a.turns_18_on, a.version AS age_version, a.updated_at AS age_recorded_at
+FROM (SELECT $1::text AS user_id) u
+LEFT JOIN user_status s ON s.user_id = u.user_id
+LEFT JOIN earn_eligibility e ON e.user_id = u.user_id
+LEFT JOIN account_deletions d ON d.user_id = u.user_id
+LEFT JOIN user_ages a ON a.user_id = u.user_id
+`
+
+type StaffUserStateRow struct {
+	Banned              pgtype.Bool
+	BanVersion          pgtype.Int8
+	BanRecordedAt       pgtype.Timestamptz
+	CanEarn             pgtype.Bool
+	EarnReason          pgtype.Text
+	EarnVersion         pgtype.Int8
+	EarnRecordedAt      pgtype.Timestamptz
+	DeletionPending     pgtype.Bool
+	DeletionRequestedAt pgtype.Timestamptz
+	DeletionVersion     pgtype.Int8
+	DeletionRecordedAt  pgtype.Timestamptz
+	Turns13On           pgtype.Date
+	Turns18On           pgtype.Date
+	AgeVersion          pgtype.Int8
+	AgeRecordedAt       pgtype.Timestamptz
+}
+
+// The staff user status view (intent 0046): the four per-user states the signed user events keep,
+// in one statement. A table with no row for the user leaves its columns null (its version is
+// never null in a row, so a null version means "no record").
+func (q *Queries) StaffUserState(ctx context.Context, userID string) (StaffUserStateRow, error) {
+	row := q.db.QueryRow(ctx, staffUserState, userID)
+	var i StaffUserStateRow
+	err := row.Scan(
+		&i.Banned,
+		&i.BanVersion,
+		&i.BanRecordedAt,
+		&i.CanEarn,
+		&i.EarnReason,
+		&i.EarnVersion,
+		&i.EarnRecordedAt,
+		&i.DeletionPending,
+		&i.DeletionRequestedAt,
+		&i.DeletionVersion,
+		&i.DeletionRecordedAt,
+		&i.Turns13On,
+		&i.Turns18On,
+		&i.AgeVersion,
+		&i.AgeRecordedAt,
+	)
+	return i, err
+}
+
 const streakReminderCandidates = `-- name: StreakReminderCandidates :many
 SELECT s.user_id::text AS user_id, s.lao_day::date AS lao_day, s.streak_day::int AS streak_day,
     s.bought_freezes::int AS bought_freezes,

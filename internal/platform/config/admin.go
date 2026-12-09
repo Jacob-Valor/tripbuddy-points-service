@@ -30,6 +30,10 @@ type Admin struct {
 	StaffWritesPerMinute int `env:"STAFF_WRITES_PER_MINUTE" envDefault:"10"`
 	StaffWriteBurst      int `env:"STAFF_WRITE_BURST" envDefault:"5"`
 	StaffReadsPerMinute  int `env:"STAFF_READS_PER_MINUTE" envDefault:"120"`
+
+	// DeletionGraceDays is cmd/deletion's grace, read here only to show staff the forfeit due date
+	// (intent 0046); set it to the job's value.
+	DeletionGraceDays int `env:"DELETION_GRACE_DAYS" envDefault:"30"`
 }
 
 func LoadAdmin() (Admin, error) {
@@ -52,6 +56,7 @@ func LoadAdmin() (Admin, error) {
 			errs = append(errs, fmt.Errorf("%s must be at least 1", n.name))
 		}
 	}
+	errs = append(errs, checkGraceDays(c.DeletionGraceDays))
 	if c.StepUpMaxAge <= 0 {
 		errs = append(errs, errors.New("STEP_UP_MAX_AGE must be positive"))
 	}

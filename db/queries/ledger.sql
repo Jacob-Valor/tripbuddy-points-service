@@ -713,3 +713,18 @@ SELECT id, split, changed_at FROM test_group_changes WHERE running ORDER BY id D
 -- name: LockTestGroup :exec
 -- Serialises staff starts and ends of the test group (one transaction-scoped advisory lock).
 SELECT pg_advisory_xact_lock(43004300);
+
+-- name: StaffUserState :one
+-- The staff user status view (intent 0046): the four per-user states the signed user events keep,
+-- in one statement. A table with no row for the user leaves its columns null (its version is
+-- never null in a row, so a null version means "no record").
+SELECT s.banned, s.version AS ban_version, s.updated_at AS ban_recorded_at,
+       e.can_earn, e.reason AS earn_reason, e.version AS earn_version, e.updated_at AS earn_recorded_at,
+       d.pending AS deletion_pending, d.requested_at AS deletion_requested_at,
+       d.version AS deletion_version, d.updated_at AS deletion_recorded_at,
+       a.turns_13_on, a.turns_18_on, a.version AS age_version, a.updated_at AS age_recorded_at
+FROM (SELECT sqlc.arg(user_id)::text AS user_id) u
+LEFT JOIN user_status s ON s.user_id = u.user_id
+LEFT JOIN earn_eligibility e ON e.user_id = u.user_id
+LEFT JOIN account_deletions d ON d.user_id = u.user_id
+LEFT JOIN user_ages a ON a.user_id = u.user_id;

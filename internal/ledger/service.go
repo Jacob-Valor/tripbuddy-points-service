@@ -425,11 +425,16 @@ func (s *Service) Wallet(ctx context.Context, userID string) (WalletView, error)
 	if err != nil || !ok {
 		return WalletView{}, err
 	}
+	return walletView(w, lockedRaw), nil
+}
+
+// walletView clamps the locked points to the balance (a take-back may have spent them).
+func walletView(w Wallet, lockedRaw int) WalletView {
 	locked := max(min(w.Balance, lockedRaw), 0)
 	return WalletView{
 		Balance:        w.Balance,
 		Locked:         locked,
 		Spendable:      max(0, w.Balance-locked),
 		LastActivityAt: w.LastActivityAt,
-	}, nil
+	}
 }

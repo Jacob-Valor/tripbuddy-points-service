@@ -569,6 +569,15 @@
           }
         ]
       },
+      "EligibilityReason": {
+        "enum": [
+          "vendor_member",
+          "sponsor_member",
+          "staff_account",
+          "none"
+        ],
+        "type": "string"
+      },
       "Entry": {
         "properties": {
           "amount": {
@@ -1689,6 +1698,294 @@
           "small"
         ],
         "type": "string"
+      },
+      "UserStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "age": {
+            "$ref": "#/components/schemas/UserStatusAge"
+          },
+          "as_of": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ban": {
+            "$ref": "#/components/schemas/UserStatusBan"
+          },
+          "deletion": {
+            "$ref": "#/components/schemas/UserStatusDeletion"
+          },
+          "earn_eligibility": {
+            "$ref": "#/components/schemas/UserStatusEligibility"
+          },
+          "lao_date": {
+            "description": "The Lao date (Asia/Vientiane) the age flags are for",
+            "format": "date",
+            "type": "string"
+          },
+          "test_group": {
+            "$ref": "#/components/schemas/UserStatusTestGroup"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "wallet": {
+            "$ref": "#/components/schemas/UserStatusWallet"
+          }
+        },
+        "required": [
+          "user_id",
+          "as_of",
+          "lao_date",
+          "ban",
+          "earn_eligibility",
+          "deletion",
+          "age",
+          "test_group",
+          "wallet"
+        ],
+        "type": "object"
+      },
+      "UserStatusAge": {
+        "additionalProperties": false,
+        "description": "user_ages (user.age_changed); null when none received. Never a birth date.",
+        "properties": {
+          "is_13_plus": {
+            "description": "On lao_date: true from turns_13_on itself",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "is_18_plus": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "known": {
+            "description": "false: no birth date on file (dates and flags null)",
+            "type": "boolean"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "turns_13_on": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turns_18_on": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "known",
+          "turns_13_on",
+          "turns_18_on",
+          "is_13_plus",
+          "is_18_plus",
+          "version",
+          "recorded_at"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "UserStatusBan": {
+        "additionalProperties": false,
+        "description": "user_status (user.banned / user.unbanned); null when no event was ever received (not banned)",
+        "properties": {
+          "banned": {
+            "type": "boolean"
+          },
+          "recorded_at": {
+            "description": "When points stored the event, not when the backend banned",
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "T37: only a higher version replaces it",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "banned",
+          "version",
+          "recorded_at"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "UserStatusDeletion": {
+        "additionalProperties": false,
+        "description": "account_deletions (user.deletion_requested / _cancelled); null when none received",
+        "properties": {
+          "forfeit_due_at": {
+            "description": "requested_at + grace_days; cmd/deletion forfeits at its first daily run after it",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grace_days": {
+            "description": "DELETION_GRACE_DAYS [30]",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending",
+          "requested_at",
+          "forfeit_due_at",
+          "grace_days",
+          "version",
+          "recorded_at"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "UserStatusEligibility": {
+        "additionalProperties": false,
+        "description": "earn_eligibility (user.earning_changed); null when none received (can earn)",
+        "properties": {
+          "can_earn": {
+            "type": "boolean"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/EligibilityReason"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "can_earn",
+          "reason",
+          "version",
+          "recorded_at"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "UserStatusTestGroup": {
+        "additionalProperties": false,
+        "description": "test_group_members; null when never assigned",
+        "properties": {
+          "assigned_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "in_test": {
+            "description": "false: control group, earns normally",
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": "integer"
+          },
+          "run_running": {
+            "description": "The user's run is the running one",
+            "type": "boolean"
+          },
+          "withheld_now": {
+            "type": "boolean"
+          },
+          "withheld_until": {
+            "description": "assigned_at + the test length [90 days]; null for control",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "in_test",
+          "assigned_at",
+          "withheld_until",
+          "run_running",
+          "withheld_now"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "UserStatusWallet": {
+        "additionalProperties": false,
+        "description": "wallets; null when the user has no wallet",
+        "properties": {
+          "balance": {
+            "type": "integer"
+          },
+          "last_activity_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locked": {
+            "type": "integer"
+          },
+          "spendable": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "balance",
+          "locked",
+          "spendable",
+          "last_activity_at"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "Voucher": {
         "description": "One voucher (intent 0034). code is the QR content and the backup code (10 Crockford base32 characters). Values are copied at issue and never change.",
@@ -5220,6 +5517,99 @@
               }
             },
             "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{userID}/status": {
+      "get": {
+        "description": "Needs `bp.read` in the token's bp claim. Read only (intent 0046): everything points holds that stops a user earning or spending, read in one snapshot. Each section is null when points has no row for it (\"no record\"). Ban, eligibility, deletion and age are what points last received from the backend's signed user events; ban and unban are done in the backend admin (proposal: contracts/http/backend-ban.proposal.md). The age flags are for `lao_date` (Asia/Vientiane); no birth date is ever returned.",
+        "operationId": "getUserStatusStaff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/UserStatus"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND (points holds no record of this user: no wallet, no user event state, no test group assignment)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
             "headers": {
               "Retry-After": {
                 "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",

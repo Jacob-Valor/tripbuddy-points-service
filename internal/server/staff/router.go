@@ -65,6 +65,7 @@ type Deps struct {
 	Policy       Policy
 	Wallets      ledgerhttp.Wallets
 	TestGroups   ledgerhttp.TestGroups
+	UserStatuses ledgerhttp.UserStatuses
 	KillSwitches killswitchhttp.Switches
 	Alerts       monitorhttp.Alerts
 	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
@@ -83,6 +84,7 @@ func NewRouter(d Deps) http.Handler {
 	issues := issuehttp.Staff{Issues: d.Issues, Log: d.Log}
 	switches := killswitchhttp.Staff{Switches: d.KillSwitches, Guard: g, Log: d.Log}
 	wallets := ledgerhttp.Staff{Wallets: d.Wallets, Log: d.Log}
+	userStatus := ledgerhttp.StaffUserStatus{Statuses: d.UserStatuses, Log: d.Log}
 	testGroup := ledgerhttp.StaffTestGroup{TestGroups: d.TestGroups, Guard: g, Log: d.Log}
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
@@ -117,6 +119,7 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermRead)).Get("/kill-switches", switches.List)
 		r.With(g.Need(auth.PermKillSwitch)).Put("/kill-switches/{key}", switches.Put)
 		r.With(g.Need(auth.PermRead)).Get("/wallets/{userID}", wallets.GetWallet)
+		r.With(g.Need(auth.PermRead)).Get("/users/{userID}/status", userStatus.Get)
 		r.With(g.Need(auth.PermRead)).Get("/alerts", alerts.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports", reports.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports/{month}.csv", reports.Download)
