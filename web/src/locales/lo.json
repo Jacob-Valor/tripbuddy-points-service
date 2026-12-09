@@ -4,6 +4,7 @@
   "nav.adjustments": "ການປັບຄະແນນ",
   "nav.creators": "ຄຣີເອເຕີ",
   "nav.creatorCash": "ເງິນຄຣີເອເຕີ",
+  "nav.creatorDisputes": "ຄຳຮ້ອງຂອງຄຣີເອເຕີ",
   "nav.wallets": "ກະເປົາຄະແນນ",
   "nav.killSwitches": "ສະວິດປິດດ່ວນ",
   "nav.alerts": "ການແຈ້ງເຕືອນ",
@@ -279,5 +280,9 @@
   "nav.accounts": "ບັນຊີ",
   "nav.campaigns": "ແຄມເປນ",
   "nav.statements": "ໃບແຈ້ງຍອດຜູ້ສະໜັບສະໜູນ",
-  "nav.group.funds": "ກອງທຶນ"
+  "nav.group.funds": "ກອງທຶນ",
+  "adj.creatorCash": "ເງິນຄຣີເອເຕີ (ກີບ)",
+  "adj.dispute": "ຄຳຮ້ອງ",
+  "adj.hold": "ເງິນທີ່ກັກໄວ້",
+  "adj.creatorEntry": "ແຖວເງິນຄຣີເອເຕີ"
 }

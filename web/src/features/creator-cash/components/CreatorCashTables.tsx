@@ -7,6 +7,7 @@ import { formatLAK, formatPoints } from "../../../lib/money";
 import type { CreatorCashClose, CreatorCashDay, CreatorCashHold, CreatorCashLine } from "../api";
 import { factorPercent, OUTCOME_TONES } from "../creatorCash";
 import { useCreatorCashI18n as useI18n } from "../i18n";
+import { HoldActions } from "./HoldActions";
 
 const closeCol = createColumnHelper<typeof features, CreatorCashClose>();
 const lineCol = createColumnHelper<typeof features, CreatorCashLine>();
@@ -86,9 +87,10 @@ export function HoldsTable({ rows, withUser = true }: { rows: CreatorCashHold[];
     holdCol.accessor("amount_lak", { header: t("cash.held"), meta: { align: "right" }, cell: (c) => lak(c.getValue()) }),
     holdCol.accessor("state", {
       header: t("cash.outcome"),
-      cell: (c) => <Pill tone="warn">{t(`cash.state.${c.getValue()}`)}</Pill>,
+      cell: (c) => <Pill tone={c.getValue() === "decided" ? "neutral" : "warn"}>{t(`cash.state.${c.getValue()}`)}</Pill>,
     }),
     holdCol.accessor("created_at", { header: t("cash.finished"), cell: (c) => formatVientiane(c.getValue()) }),
+    holdCol.display({ id: "request", header: t("cash.request"), cell: (c) => <HoldActions h={c.row.original} /> }),
   ];
   return <DataTable label={t("cash.holds")} columns={columns} data={rows} />;
 }

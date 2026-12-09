@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   type LucideIcon,
   Megaphone,
+  MessageSquareWarning,
   NotebookPen,
   Power,
   Wallet,
@@ -33,6 +34,7 @@ const icons: Record<NavIcon, LucideIcon> = {
   campaigns: Megaphone,
   creators: BadgeCheck,
   creatorCash: Banknote,
+  disputes: MessageSquareWarning,
   statements: FileSpreadsheet,
 };
 

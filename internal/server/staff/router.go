@@ -101,6 +101,11 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermAdjust)).Post("/adjustments", adjustments.Create)
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/approve", adjustments.Approve)
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/reject", adjustments.Reject)
+		r.With(g.Need(auth.PermRead)).Get("/creator-disputes", adjustments.Disputes)
+		r.With(g.Need(auth.PermRead)).Get("/creator-disputes/{id}", adjustments.Dispute)
+		r.With(g.Need(auth.PermAdjust)).Post("/creator-disputes", adjustments.OpenDispute)
+		r.With(g.Need(auth.PermAdjust)).Post("/creator-disputes/{id}/answered", adjustments.AnswerDispute)
+		r.With(g.Need(auth.PermAdjust)).Post("/creator-disputes/{id}/no-change", adjustments.NoChange)
 		r.With(g.Need(auth.PermRead)).Get("/issues", issues.List)
 		r.With(g.Need(auth.PermRead)).Get("/issues/{id}", issues.Get)
 		r.With(g.Need(auth.PermAdjust)).Post("/issues", issues.Create)
@@ -167,6 +172,8 @@ type settingsView struct {
 	SponsorPointLAK            int `json:"sponsor_point_lak"`
 	CampaignMaxQuotaPerUserDay int `json:"campaign_max_quota_per_user_day"`
 	IssueExpiryHours           int `json:"issue_expiry_hours"`
+	// The creator cash request cap in LAK (intent 0045).
+	CreatorMaxAmountLAK int `json:"creator_max_amount_lak"`
 }
 
 type meView struct {
@@ -194,6 +201,7 @@ func me(p Policy) http.HandlerFunc {
 			SponsorPointLAK:            issue.LAKPerSponsorPoint,
 			CampaignMaxQuotaPerUserDay: issue.MaxQuotaPerUserDay,
 			IssueExpiryHours:           int(issue.RequestTTL / time.Hour),
+			CreatorMaxAmountLAK:        adjust.MaxCreatorAmount,
 		}}, "Staff session")
 	}
 }

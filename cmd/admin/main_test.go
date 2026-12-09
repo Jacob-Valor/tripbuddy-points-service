@@ -265,3 +265,66 @@ func TestRunServesUntilCancel(t *testing.T) {
 		t.Fatal("run did not stop after cancel")
 	}
 }
+
+// Through the real router, service and database (intent 0045): a dispute is recorded, answered and
+// corrected by a second person with step-up; a reader cannot write; the creator cash list and the
+// dispute detail show the result.
+func TestCreatorDisputeEndToEnd(t *testing.T) {
+	key := newStaffKey(t)
+	srv, pool, err := newServer(context.Background(), testAdminConfig(adminDB(t), key.jwks.URL), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	a := key.token(t, "staff-a", 0, "bp.read", "bp.adjust")
+	b := key.token(t, "staff-b", 0, "bp.read", "bp.approve")
+	bStale := key.token(t, "staff-b", 6*time.Minute, "bp.read", "bp.approve")
+	r := key.token(t, "staff-r", 0, "bp.read")
+	month := time.Now().In(time.FixedZone("ICT", 7*3600)).AddDate(0, -1, 0).Format("2006-01")
+	received := time.Now().Add(-time.Minute).Format(time.RFC3339)
+	body := `{"user_id":"c-e2e","period_month":"` + month + `","channel":"whatsapp","received_at":"` + received + `","summary":"views are missing"}`
+
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/creator-disputes", r, body); status != http.StatusForbidden {
+		t.Fatalf("reader recorded a dispute: %d %v", status, env)
+	}
+	status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/creator-disputes", a, body)
+	if status != http.StatusCreated {
+		t.Fatalf("open: %d %v", status, env)
+	}
+	id := env["data"].(map[string]any)["id"].(string)
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/creator-disputes/"+id+"/answered", a, ``); status != http.StatusOK {
+		t.Fatalf("answered: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", a,
+		`{"user_id":"c-e2e","amount":50000,"reason":"recounted the views","target":"creator_cash","creator_kind":"adjustment","dispute_id":"`+id+`"}`)
+	if status != http.StatusCreated || env["data"].(map[string]any)["status"] != "pending" {
+		t.Fatalf("correction: %d %v", status, env)
+	}
+	req := env["data"].(map[string]any)["id"].(string)
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+req+"/approve", bStale, `{}`); status != http.StatusForbidden ||
+		env["error"].(map[string]any)["code"] != "STEP_UP_REQUIRED" {
+		t.Fatalf("approve without step-up: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+req+"/approve", b, `{}`); status != http.StatusOK {
+		t.Fatalf("approve: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/creator-disputes/"+id, r, "")
+	data, _ := env["data"].(map[string]any)
+	if status != http.StatusOK || data["status"] != "corrected" || data["pay_by"] == nil || data["statement"].(map[string]any)["owed_lak"] != float64(50000) {
+		t.Fatalf("detail: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/adjustments?target=creator_cash&user_id=c-e2e", r, "")
+	if list, _ := env["data"].([]any); status != http.StatusOK || len(list) != 1 || list[0].(map[string]any)["dispute_id"] != id {
+		t.Fatalf("creator cash list: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/creator-disputes?overdue=true&status=open", r, ""); status != http.StatusOK {
+		t.Fatalf("overdue list: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/creator-disputes/"+id+"/no-change", a, `{"reason":"statement is right"}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "DISPUTE_CLOSED" {
+		t.Fatalf("no change on a corrected dispute: %d %v", status, env)
+	}
+}

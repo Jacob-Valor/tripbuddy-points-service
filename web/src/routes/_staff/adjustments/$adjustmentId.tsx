@@ -13,6 +13,7 @@ import { expiresAt } from "../../../features/adjustments/status";
 import { useSettings } from "../../../features/auth/me";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
+import { formatLAK } from "../../../lib/money";
 
 export const Route = createFileRoute("/_staff/adjustments/$adjustmentId")({ component: AdjustmentDetail });
 
@@ -42,11 +43,22 @@ function AdjustmentDetail() {
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
               <Card className="grid gap-5">
                 <div className="grid gap-1">
-                  <span className="text-sm text-muted">{t("common.points")}</span>
-                  <span className="flex flex-wrap items-baseline gap-x-3">
-                    <Points value={a.amount} signed className="text-3xl font-bold" />
-                    <Lak points={a.amount} className="text-base text-muted" />
-                  </span>
+                  {a.target === "creator_cash" ? (
+                    <>
+                      <span className="text-sm text-muted">
+                        {t("adj.creatorCash")} · <span className="mono">{a.creator_kind}</span>
+                      </span>
+                      <span className="num text-3xl font-bold">{formatLAK(a.amount)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-sm text-muted">{t("common.points")}</span>
+                      <span className="flex flex-wrap items-baseline gap-x-3">
+                        <Points value={a.amount} signed className="text-3xl font-bold" />
+                        <Lak points={a.amount} className="text-base text-muted" />
+                      </span>
+                    </>
+                  )}
                   {a.needs_approval && <span className="text-sm font-semibold text-orange">{t("adj.needsSecond")}</span>}
                 </div>
                 <dl className="m-0 grid gap-x-6 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
@@ -62,6 +74,29 @@ function AdjustmentDetail() {
                   <Fact k={t("ks.reason")}>{a.reason}</Fact>
                   <Fact k={t("adj.secondPerson")}>{a.needs_approval ? t("adj.yes") : t("adj.no")}</Fact>
                   <Fact k={t("adj.entry")}>{a.entry_id ? <span className="mono">#{a.entry_id}</span> : "—"}</Fact>
+                  {a.creator_entry_id && (
+                    <Fact k={t("adj.creatorEntry")}>
+                      <span className="mono">#{a.creator_entry_id}</span>
+                    </Fact>
+                  )}
+                  {a.dispute_id && (
+                    <Fact k={t("adj.dispute")}>
+                      <Link
+                        to="/creator-disputes/$disputeId"
+                        params={{ disputeId: a.dispute_id }}
+                        className="mono underline underline-offset-4"
+                      >
+                        {a.dispute_id}
+                      </Link>
+                    </Fact>
+                  )}
+                  {a.hold_id !== undefined && (
+                    <Fact k={t("adj.hold")}>
+                      <Link to="/creator-cash" className="mono underline underline-offset-4">
+                        #{a.hold_id}
+                      </Link>
+                    </Fact>
+                  )}
                 </dl>
               </Card>
               <Card className="grid gap-3">
