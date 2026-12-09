@@ -1,6 +1,7 @@
 // Command reconcile compares every wallet with its ledger entries (Spec B.2) and, while the
 // funder-accounts shadow switch is on (intent 0028), every user's funder accounts with the wallet;
-// read-only, exits 1 when any disagrees. Runs as the runtime role (DATABASE_URL); no arguments.
+// and every budget and sponsor account with the approved issue log minus the earn draws (intent
+// 0030, whatever the switch: with it off nothing draws). Read-only, exits 1 when any disagrees. Runs as the runtime role (DATABASE_URL); no arguments.
 package main
 
 import (
@@ -44,6 +45,10 @@ var errMismatch = errors.New("wallets disagree with the ledger")
 // errFunderMismatch makes reconcile exit 1 when funder accounts disagree with the wallet.
 var errFunderMismatch = errors.New("funder accounts disagree with the wallet")
 
+// errAccountMismatch makes reconcile exit 1 when a budget or sponsor account disagrees with the
+// issue log and the earn draws (intent 0030).
+var errAccountMismatch = errors.New("budget and sponsor accounts disagree with the issue log")
+
 // gapWindow is how far back shadow gaps are logged: one nightly run's worth.
 const gapWindow = 24 * time.Hour
 
@@ -61,6 +66,12 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	}
 	defer pool.Close()
 	repo := pgrepo.New(pool)
+	// Every check runs even when an earlier one failed, so one run reports all of them; any failure
+	// still exits 1. ReconcileFunders reads the shadow switch in its own snapshot.
+	return errors.Join(reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo), reconcileFunders(ctx, log, repo))
+}
+
+func reconcileWallets(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {
 	sum, err := ledger.Reconcile(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("reconcile: %w", err)
@@ -75,7 +86,7 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if !sum.OK() {
 		return fmt.Errorf("%w: %d wallets", errMismatch, len(sum.Mismatches))
 	}
-	return reconcileFunders(ctx, log, repo)
+	return nil
 }
 
 func reconcileFunders(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {
@@ -103,6 +114,26 @@ func reconcileFunders(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) 
 		slog.Int("mismatched_move_accounts", len(sum.MoveMismatches)), slog.Int("gaps", len(sum.Gaps)))
 	if !sum.OK() {
 		return fmt.Errorf("%w: %d users against the wallet, %d accounts against their moves", errFunderMismatch, len(sum.Mismatches), len(sum.MoveMismatches))
+	}
+	return nil
+}
+
+// reconcileAccounts runs whatever the shadow switch says: with it off no earn draws a budget, so
+// every account must hold exactly what the approved issue log moved.
+func reconcileAccounts(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {
+	sum, err := ledger.ReconcileAccounts(ctx, repo, time.Now().Add(-gapWindow))
+	if err != nil {
+		return fmt.Errorf("reconcile accounts: %w", err)
+	}
+	for _, m := range sum.Mismatches {
+		log.Warn("account mismatch", slog.String("account", m.Account), slog.Int64("expected", m.Expected), slog.Int64("held", m.Held))
+	}
+	for _, g := range sum.Gaps {
+		log.Warn("budget gap", slog.Int64("entry_id", g.EntryID), slog.String("account", g.Account), slog.Int("amount", g.Amount))
+	}
+	log.Info("reconcile accounts", slog.Int("mismatched_accounts", len(sum.Mismatches)), slog.Int("budget_gaps", len(sum.Gaps)))
+	if !sum.OK() {
+		return fmt.Errorf("%w: %d accounts", errAccountMismatch, len(sum.Mismatches))
 	}
 	return nil
 }

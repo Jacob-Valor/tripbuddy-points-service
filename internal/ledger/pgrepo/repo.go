@@ -410,6 +410,56 @@ func (t txRepo) InsertWriteOff(ctx context.Context, w ledger.WriteOff) error {
 	return t.q.InsertWriteOff(ctx, ledgerdb.InsertWriteOffParams{UserID: w.UserID, Source: w.Source, Amount: amount, Reason: w.Reason})
 }
 
+func (t txRepo) BudgetSlices(ctx context.Context, account string) ([ledger.Slices]int, error) {
+	var out [ledger.Slices]int
+	rows, err := t.q.BudgetSlices(ctx, account)
+	for _, r := range rows {
+		out[r.Slice] = int(r.Balance)
+	}
+	return out, err
+}
+
+func (t txRepo) DrawSlice(ctx context.Context, account string, slice, amount int) (bool, error) {
+	n, err := t.q.DrawBudgetSlice(ctx, ledgerdb.DrawBudgetSliceParams{AccountID: account, Slice: int16(slice), Amount: int64(amount)}) //nolint:gosec // slice is 0-15 (PickSlice)
+	return n == 1, err
+}
+
+func (t txRepo) InsertBudgetDraw(ctx context.Context, d ledger.BudgetDraw) error {
+	amount, err := int4(d.Amount)
+	if err != nil {
+		return err
+	}
+	p := ledgerdb.InsertBudgetDrawParams{EntryID: d.EntryID, AccountID: d.Account, Amount: amount}
+	if d.Slice != nil {
+		p.Slice = pgtype.Int2{Int16: int16(*d.Slice), Valid: true} //nolint:gosec // slice is 0-15 (PickSlice)
+	}
+	return t.q.InsertBudgetDraw(ctx, p)
+}
+
+func (r reader) AccountMismatches(ctx context.Context) ([]ledger.AccountMismatch, error) {
+	rows, err := r.q.AccountMismatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.AccountMismatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.AccountMismatch{Account: row.AccountID, Expected: row.Expected, Held: row.Held})
+	}
+	return out, nil
+}
+
+func (r reader) BudgetGaps(ctx context.Context, since time.Time) ([]ledger.BudgetDraw, error) {
+	rows, err := r.q.BudgetGaps(ctx, ts(since))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ledger.BudgetDraw, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ledger.BudgetDraw{EntryID: row.EntryID, Account: row.AccountID, Amount: int(row.Amount)})
+	}
+	return out, nil
+}
+
 func (t txRepo) EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (ledger.Earned, bool, error) {
 	e, err := t.q.EarnToTakeBack(ctx, ledgerdb.EarnToTakeBackParams{EarnKey: earnKey, TakeBackKey: takeBackKey})
 	if errors.Is(err, pgx.ErrNoRows) {

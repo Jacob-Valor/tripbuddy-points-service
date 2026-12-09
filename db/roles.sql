@@ -47,6 +47,11 @@ GRANT SELECT, INSERT ON funder_shadow_gaps TO points_app;
 -- Entry moves (00023, intent 0033): appended with the funder accounts (append-only: no UPDATE or
 -- DELETE); cmd/reconcile reads them.
 GRANT SELECT, INSERT ON entry_moves TO points_app;
+-- Budget slices (00025, intent 0030): with the funder shadow on, a TripBuddy earn draws one slice of
+-- its budget and appends its draw (append-only); cmd/reconcile reads the account check view.
+GRANT SELECT, UPDATE ON account_slices TO points_app;
+GRANT SELECT, INSERT ON budget_draws TO points_app;
+GRANT SELECT ON v_account_mismatch TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts
@@ -81,8 +86,11 @@ GRANT SELECT ON fraud_write_offs TO points_admin;
 
 -- Issue log (00024, intent 0030): staff request and decide issues (UPDATE only moves a pending row
 -- to its decision, trigger issue_log_guard), add a sponsor's account on its first purchase and
--- move budget and sponsor balances on approval. No DELETE anywhere.
-GRANT SELECT, INSERT, UPDATE ON issue_log, account_balances TO points_admin;
+-- move budget and sponsor slices on approval (00025; account_balances is their sum, a view), and
+-- create and end campaigns. No DELETE anywhere.
+GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_admin;
+GRANT SELECT ON account_balances TO points_admin;
+GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 

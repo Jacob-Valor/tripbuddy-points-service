@@ -43,6 +43,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		"AlertSeverity":    {string(monitor.P1), string(monitor.P2)},
 		"IssueKind":        issue.Kinds,
 		"IssueStatus":      issue.Statuses,
+		"CampaignStatus":   issue.CampaignStatuses,
 	}
 	for name, vals := range want {
 		if got := doc.Components.Schemas[name].Enum; !slices.Equal(got, vals) {

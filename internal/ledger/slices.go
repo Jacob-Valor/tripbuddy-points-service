@@ -3,6 +3,7 @@ package ledger
 import (
 	"errors"
 	"hash/fnv"
+	"slices"
 )
 
 // Slices is how many slices a busy account (budget, end, busy sponsor) is split into, so writes of
@@ -35,4 +36,61 @@ func PickSlice(key string, balances [Slices]int, amount int) (int, error) {
 		}
 	}
 	return 0, ErrNoSlice
+}
+
+// ErrSlicesShort: the slices of an account hold less than a staff move takes from it; the move is
+// refused (an account never goes below 0).
+var ErrSlicesShort = errors.New("the account's slices hold less than the amount (hard stop at 0)")
+
+// Spread is how an approved credit lands on an account's slices: evenly, the remainder one point
+// each on the lowest slices (migration 00025 spreads the old balances the same way).
+func Spread(amount int) [Slices]int {
+	var out [Slices]int
+	for s := range Slices {
+		out[s] = amount / Slices
+		if s < amount%Slices {
+			out[s]++
+		}
+	}
+	return out
+}
+
+// TakeSlices is how a staff move (refund, top-up, reclass) takes amount out of an account: the
+// fullest slices first, levelling them down (the lowest slices give the last odd points), each
+// clamped at what it holds, so the slices stay even for the earns that draw one slice each. Less
+// than amount in all slices: ErrSlicesShort.
+func TakeSlices(balances [Slices]int, amount int) ([Slices]int, error) {
+	var take [Slices]int
+	if amount <= 0 {
+		return take, ErrDrawAmount
+	}
+	above := func(level int) int { // points above level in all slices
+		n := 0
+		for _, b := range balances {
+			n += max(b-level, 0)
+		}
+		return n
+	}
+	if above(0) < amount {
+		return take, ErrSlicesShort
+	}
+	// The highest level the slices can be cut down to and still give amount.
+	lo, hi := 0, slices.Max(balances[:])
+	for lo < hi {
+		if mid := (lo + hi + 1) / 2; above(mid) >= amount {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	// Cut every slice to lo+1, then one more point from the slices at lo+1, lowest slice first.
+	left := amount - above(lo+1)
+	for s, b := range balances {
+		take[s] = max(b-lo-1, 0)
+		if left > 0 && b > lo {
+			take[s]++
+			left--
+		}
+	}
+	return take, nil
 }
