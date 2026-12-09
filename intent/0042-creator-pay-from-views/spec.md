@@ -10,18 +10,15 @@ this file is at that commit):
 - Sequences (`BuddyPoint_Sequences_draft_16.md:2160-2210`);
 - `Decisions.md` (C1 decided at `:151`; #5, #10 and #11 open at `:54`, `:59-60`).
 
-Every value the sources don't give is marked **[proposal]** with its reason. The 0b intents share
-one set of resolutions (main agent, 2026-12-09). This spec applies the ones that name 0042:
-- H1, H2, M2, M4, M5, M6 and the build order;
-- M1, decided as Business #22 (a payout-only gate);
-- round 2: N1 (the module table and writer rule), N2 (the guarantee lock) and N4 (the lock
-  order).
+Every value the sources don't give is marked **[proposal]** with its reason. Rules that the
+creator cash intents 0041-0046 share are cited to the intent that owns them (for example
+"0041 req. 6").
 
 ## Build order
 0041 → 0042 → 0045 → 0043 → 0044 → 0046. Each code PR takes the next free migration number at
 build time and renumbers on rebase. Run `make check` after every rebase.
-- 0042 needs 0041's tables, its `creators` lock (`creator/pgrepo.LockCreator`, grant M3) and
-  `creator.EligibleOn`.
+- 0042 needs 0041's tables, its `creators` lock (`creator/pgrepo.LockCreator`, with 0041's
+  `db/roles.sql` grant) and `creator.EligibleOn`.
 - 0045, 0043, 0044 and 0046 build on 0042's tables, the `creatorcash` service (0044, 0045) and
   the "creator cash kinds and switches" migration (req. 22).
 
@@ -101,7 +98,7 @@ build time and renumbers on rebase. Run `make check` after every rebase.
 
    `counted` with `quantity` 0 writes the decision but no money row: 00014 requires `quantity` > 0
    (`:221`). A later revision may still raise the count, and the close pays it.
-7. **Eligibility is decided once per post (M2).**
+7. **Eligibility is decided once per post** (0041 req. 8).
    - On a post's first count, points calls intent 0041's `creator.EligibleOn(s *creator.Snapshot,
      day)` for the Lao day of `posted_at`. 0041's adapter picks the snapshot in force on that day
      from the append-only `creator_eligibility`: the highest `version` with `effective_on` ≤ day.
@@ -116,7 +113,7 @@ build time and renumbers on rebase. Run `make check` after every rebase.
 
    **`payout_ready` does not gate earning: Business #22**, decided by the owner 2026-12-09
    (`tripbuddy-point` ae8e7fc, `BuddyPoint_RewardMechanism_draft_16.md:458`; Business `:227` and
-   Spec `:206`, `:247` now say the same). This was resolution M1 and intent 0041 open question 3.
+   Spec `:206`, `:247` now say the same). It was intent 0041 open question 3.
    It is a payout-only gate: "identity check before the first payout" (Spec `:247`).
    - A post earns from its first day if the creator has a basis (`founding` or `target`) on the
      Lao posting day, whether or not the identity check has passed.
@@ -194,7 +191,7 @@ build time and renumbers on rebase. Run `make check` after every rebase.
         `period_month` = the 1st of M, any sign, zero allowed);
       - one `creator_budget_holds` row per creator whose held amount is > 0.
     - A re-run after success writes nothing and exits 0 ("already closed").
-    - It does **not** run the Founding guarantee (M6). Intent 0044's own job, `cmd/guarantee`,
+    - It does **not** run the Founding guarantee. Intent 0044's own job, `cmd/guarantee`,
       runs after this close and refuses while `creator_month_closes` has no row for M.
 14. Final count: for every `counted` day of M, the `quantity` of the highest revision. A day's full
     amount is floor(`quantity` × the day's `rate_lak`). A creator's full month A is the sum over
@@ -216,7 +213,7 @@ build time and renumbers on rebase. Run `make check` after every rebase.
        "held for finance to decide"]**. The owed final is F = P − H, so the sum of F ≤ B.
     4. The `month_close` row = F − the sum of that creator's `post_day` rows with `earn_day` in M.
        The creator's `creator_earnings` rows for month M then add up to exactly F.
-    5. The cost of capping first (F6, for Finance under open question 3): at the floor, a capped
+    5. The cost of capping first (for Finance, open question 3): at the floor, a capped
        creator gets floor(2,000,000 × 0.6) = 1,200,000. Under HowItWorks' order (`:65`, then the
        cap at `:66`), the same creator gets up to 2,000,000 whenever their views at the cut rate
        still exceed the cap. Which order to use is a Finance choice.
@@ -233,16 +230,17 @@ build time and renumbers on rebase. Run `make check` after every rebase.
       - `started_at` and `finished_at`.
     - Both tables are append-only. Intent 0043 checks the run row to know M is closed, and intent
       0044's job checks it before it runs.
-17. Locks (M5).
+17. Locks (0041 req. 6).
     - A count for month M first takes a shared transaction-level advisory lock on M. It then takes
-      the creator's `creators` row `FOR UPDATE` through `creator/pgrepo.LockCreator` (0041 grants
-      `points_app` `UPDATE (updated_at)`, M3). With no `creators` row, `EligibleOn` already says
-      "not eligible", so nothing owed is written and no row is inserted.
+      the creator's `creators` row `FOR UPDATE` through `creator/pgrepo.LockCreator`. 0041's
+      `db/roles.sql` change grants `points_app` `UPDATE (updated_at)` for it. With no `creators`
+      row, `EligibleOn` already says "not eligible", so nothing owed is written and no row is
+      inserted.
     - The close takes the exclusive advisory lock on M first, then every creator's `creators` row
       of M, in `user_id` order.
-    - The month lock always comes before any row lock. This is the one exception to 0041's rule
-      of "the `creators` row first" (N4). Intents 0043, 0044, 0045 and 0046 never take the month
-      lock, so there is no cycle.
+    - The month lock always comes before any row lock. This is the one exception to the rule "the
+      `creators` row first" (0041 req. 6). Intents 0043, 0044, 0045 and 0046 never take the
+      month lock, so there is no cycle.
     - A count in flight finishes before the close reads. A later count sees `month_closed`. So no
       correction is ever half in a close.
 
@@ -254,8 +252,8 @@ build time and renumbers on rebase. Run `make check` after every rebase.
       the D.9c report (`db/roles.sql:147`) and the dashboard.
     - Shape: `id` bigserial PK, `period_month`, `user_id`, `amount_lak` > 0, `created_at`; UNIQUE
       (`period_month`, `user_id`). It is append-only and never updated.
-    - Finance decides each hold once, through intent 0045's creator cash request (H2), as agreed
-      with 0045's author:
+    - Finance decides each hold once, through intent 0045's creator cash request, as 0045
+      specifies (0045 req. 8-10):
       - `adjustment_requests.hold_id` references the hold. It is set only when `creator_kind` is
         `hold_release` or `cancel_hold`.
       - A unique index on `hold_id`, over `pending` and `approved` requests, means a hold has at
@@ -265,7 +263,7 @@ build time and renumbers on rebase. Run `make check` after every rebase.
         refused with 409 `HOLD_DECIDED` or `HOLD_PENDING` when it can't proceed.
       - The rules are those of every creator cash request: a `bp.adjust` requester and a
         different `bp.approve` approver, step-up, [72 h] expiry, withdraw, `SAME_APPROVER` and
-        `SELF_ADJUSTMENT`. The `creators` row is locked first (M5).
+        `SELF_ADJUSTMENT`. The `creators` row is locked first (0041 req. 6, 0045 req. 10).
     - A hold is **open** while no approved request with its `hold_id` exists.
     - An approved `hold_release` writes at most one `creator_earnings` row. The writer is the
       `creatorcash` service, run inside 0045's approval transaction through
@@ -290,7 +288,8 @@ build time and renumbers on rebase. Run `make check` after every rebase.
       This order is 0044's **[proposal]**.
     - The hold-release writer reads the guarantee line under the creator's `creators` lock
       (`LockCreator`), and 0044's `cmd/guarantee` takes the same lock before it reads F and the
-      hold releases (N2). So either the release sees the line, or the job sees the release.
+      hold releases (0044, "Job `cmd/guarantee`"). So either the release sees the line, or the
+      job sees the release.
     - An approved `cancel_hold` writes no money row.
     - A hold is released or cancelled whole, never in part **[proposal]**. Only the netting
       above lowers what a release pays.
@@ -332,7 +331,7 @@ build time and renumbers on rebase. Run `make check` after every rebase.
       in intent 0037]**.
     - `ops/kill-switches.md` gets its row. Intent 0043 fixes the `payout.all` row.
 
-### Migration "creator cash kinds and switches" (H1)
+### Migration "creator cash kinds and switches"
 22. 0042 owns **one** migration that sets every new `creator_earnings` kind of the 0b intents and
     both creator switch keys. 0044 and 0046 state the rules they need and refer to it; they never
     redefine these CHECKs or keys. 00014 is never edited. The CHECKs are dropped and re-added, as
@@ -407,13 +406,14 @@ build time and renumbers on rebase. Run `make check` after every rebase.
 - **Migrations** (the next free numbers at build time; 00028 is the highest on `develop`):
   - "creator cash kinds and switches" (req. 22);
   - the tables of req. 10, 16 and 18, each with the `money_append_only` triggers (00014);
-  - grants:
+  - grants, all as changes to `db/roles.sql`. It revokes everything and is re-run after every
+    migrate, so no migration holds a GRANT:
     - `points_app`: SELECT and INSERT on the req. 10, 16 and 18 tables (it already has
       `creator_earnings`, `roles.sql:139`);
     - `points_admin`: SELECT on all of them;
     - `points_report`: SELECT on closes, lines and holds.
-- **Modules (N1, binding for the 0b intents).** These are service packages, checked by
-  `internal/arch_test.go` `TestForbiddenEdges`:
+- **Modules, shared by intents 0041-0046 (0041 spec, "Module edges").** These are service
+  packages, checked by `internal/arch_test.go` `TestForbiddenEdges`:
 
   | Module | May import (new edges in bold) |
   |---|---|
@@ -455,7 +455,7 @@ build time and renumbers on rebase. Run `make check` after every rebase.
 - **Never below 0:** `post_day` rows are > 0. A `month_close` row may be negative when
   corrections, the cap or the budget lower the estimate, but it brings the month to F, and F ≥ 0.
   So this intent never takes a creator's sum below 0. Payouts and deductions are intents 0043 and
-  0045, under the same `creators` lock (M5).
+  0045, under the same `creators` lock (0041 req. 6).
 - **Unique keys:** `post_day:<post>:<day>`, `month_close:<user>:<YYYY-MM>` and
   `hold_release:<hold_id>`; the PKs on posts, days, revisions, closes, lines and holds; and
   `event_id` in `inbound_events`. A retry or a re-run writes nothing twice.
@@ -481,9 +481,9 @@ build time and renumbers on rebase. Run `make check` after every rebase.
 - **Dead-letter beyond [7 days].** A backend outage longer than the `occurred_at` window
   dead-letters counts. A re-queued body stays too old, so the backend must emit a new event: a new
   `event_id`, a fresh `occurred_at`, the same revision and count. Owner: backend lead.
-- **Owed cash before the identity check.** Under the payout-only gate (M1), a creator can be owed
-  cash for months before the identity check passes. 0043's `not_payout_ready` rule holds it, and
-  the carry-over and 6-month rules are 0043's. Owner: Finance (intent 0043).
+- **Owed cash before the identity check.** Under the payout-only gate (Business #22), a creator
+  can be owed cash for months before the identity check passes. 0043's `not_payout_ready` rule
+  holds it, and the carry-over and 6-month rules are 0043's. Owner: Finance (intent 0043).
 - **One transaction per close.** At hundreds of creators this is small [inference: Business:225
   sizes the app at 10,000 monthly users]. Owner: tech lead.
 - **Bans.** Days decided `user_banned` never pay (req. 5). Spec §3.2 holds earnings already owed
