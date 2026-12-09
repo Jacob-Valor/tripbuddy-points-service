@@ -116,6 +116,127 @@ func (q *Queries) BudgetSlices(ctx context.Context, accountID string) ([]BudgetS
 	return items, nil
 }
 
+const closeEntryTotals = `-- name: CloseEntryTotals :many
+
+SELECT type, sum(amount)::bigint AS total
+FROM point_entries
+WHERE created_at < $1::timestamptz
+GROUP BY type
+`
+
+type CloseEntryTotalsRow struct {
+	Type  string
+	Total int64
+}
+
+// Month close (intent 0031): cmd/close runs these as points_report.
+// Every entry type's total amount written before the month end.
+func (q *Queries) CloseEntryTotals(ctx context.Context, monthEnd pgtype.Timestamptz) ([]CloseEntryTotalsRow, error) {
+	rows, err := q.db.Query(ctx, closeEntryTotals, monthEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CloseEntryTotalsRow
+	for rows.Next() {
+		var i CloseEntryTotalsRow
+		if err := rows.Scan(&i.Type, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const closeTrailEntries = `-- name: CloseTrailEntries :many
+SELECT e.user_id, e.id, e.type, e.amount, e.funded_by, e.action_day, e.spendable_after, e.created_at,
+       r.action_day AS reverses_day
+FROM point_entries e
+LEFT JOIN point_entries r ON r.id = e.reverses_entry_id
+WHERE e.user_id = ANY($1::text[]) AND e.created_at < $2::timestamptz
+ORDER BY e.user_id, e.id
+`
+
+type CloseTrailEntriesParams struct {
+	UserIds  []string
+	MonthEnd pgtype.Timestamptz
+}
+
+type CloseTrailEntriesRow struct {
+	UserID         string
+	ID             int64
+	Type           string
+	Amount         int32
+	FundedBy       string
+	ActionDay      pgtype.Date
+	SpendableAfter pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	ReversesDay    pgtype.Date
+}
+
+// reverses_day: the shadow takes a post-deleted take-back from the reversed entry's day first.
+func (q *Queries) CloseTrailEntries(ctx context.Context, arg CloseTrailEntriesParams) ([]CloseTrailEntriesRow, error) {
+	rows, err := q.db.Query(ctx, closeTrailEntries, arg.UserIds, arg.MonthEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CloseTrailEntriesRow
+	for rows.Next() {
+		var i CloseTrailEntriesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ID,
+			&i.Type,
+			&i.Amount,
+			&i.FundedBy,
+			&i.ActionDay,
+			&i.SpendableAfter,
+			&i.CreatedAt,
+			&i.ReversesDay,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const closeUsersAfter = `-- name: CloseUsersAfter :many
+SELECT user_id FROM wallets WHERE user_id > $1::text ORDER BY user_id LIMIT $2
+`
+
+type CloseUsersAfterParams struct {
+	After    string
+	RowLimit int32
+}
+
+func (q *Queries) CloseUsersAfter(ctx context.Context, arg CloseUsersAfterParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, closeUsersAfter, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const completeInboundEvent = `-- name: CompleteInboundEvent :exec
 UPDATE inbound_events SET result = $2 WHERE event_id = $1
 `
@@ -708,6 +829,29 @@ func (q *Queries) InsertMigrationCreatorEarning(ctx context.Context, arg InsertM
 	return id, err
 }
 
+const insertPeriodClose = `-- name: InsertPeriodClose :exec
+INSERT INTO period_closes (month, account, closing, sha256, closed_at) VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertPeriodCloseParams struct {
+	Month    pgtype.Date
+	Account  string
+	Closing  int64
+	Sha256   string
+	ClosedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertPeriodClose(ctx context.Context, arg InsertPeriodCloseParams) error {
+	_, err := q.db.Exec(ctx, insertPeriodClose,
+		arg.Month,
+		arg.Account,
+		arg.Closing,
+		arg.Sha256,
+		arg.ClosedAt,
+	)
+	return err
+}
+
 const insertPostDecision = `-- name: InsertPostDecision :exec
 INSERT INTO post_decisions (user_id, post_id, action_day, qualified, outcome, event_id)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -837,6 +981,16 @@ func (q *Queries) LockFunderAccounts(ctx context.Context, userID string) ([]Lock
 	return items, nil
 }
 
+const lockPeriodCloses = `-- name: LockPeriodCloses :exec
+SELECT pg_advisory_xact_lock(hashtextextended('period_closes', 0))
+`
+
+// One close at a time: a month chains after the row read under this lock.
+func (q *Queries) LockPeriodCloses(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockPeriodCloses)
+	return err
+}
+
 const lockWallet = `-- name: LockWallet :one
 SELECT user_id, balance, last_activity_at, updated_at
 FROM wallets WHERE user_id = $1
@@ -896,6 +1050,36 @@ func (q *Queries) MoveMismatches(ctx context.Context) ([]MoveMismatchesRow, erro
 			&i.Funder,
 			&i.AccountBalance,
 			&i.MovesNet,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const periodCloses = `-- name: PeriodCloses :many
+SELECT month, account, closing, sha256, closed_at FROM period_closes
+`
+
+func (q *Queries) PeriodCloses(ctx context.Context) ([]PeriodClose, error) {
+	rows, err := q.db.Query(ctx, periodCloses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PeriodClose
+	for rows.Next() {
+		var i PeriodClose
+		if err := rows.Scan(
+			&i.Month,
+			&i.Account,
+			&i.Closing,
+			&i.Sha256,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}

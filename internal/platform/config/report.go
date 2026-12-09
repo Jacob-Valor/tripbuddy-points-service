@@ -22,10 +22,20 @@ func LoadReport() (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("config: %w", err)
 	}
-	if c.MonthRaw != "" {
-		if c.Month, err = time.Parse("2006-01", c.MonthRaw); err != nil {
-			return Report{}, fmt.Errorf("config: REPORT_MONTH must be YYYY-MM: %w", err)
-		}
+	if c.Month, err = parseMonth("REPORT_MONTH", c.MonthRaw); err != nil {
+		return Report{}, err
 	}
 	return c, nil
+}
+
+// parseMonth reads a YYYY-MM setting as the first day of that month (UTC date); empty is zero.
+func parseMonth(name, raw string) (time.Time, error) {
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	m, err := time.Parse("2006-01", raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("config: %s must be YYYY-MM: %w", name, err)
+	}
+	return m, nil
 }

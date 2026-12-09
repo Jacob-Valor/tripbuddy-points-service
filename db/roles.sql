@@ -115,6 +115,9 @@ GRANT SELECT ON report_runs TO points_admin;
 -- (points_admin) read budgets, end totals and sponsor statements; points_app never does.
 GRANT SELECT ON v_points_given_monthly, v_end_totals_monthly, v_sponsor_statement_monthly, v_wallet_picture
     TO points_report, points_admin;
+-- Month close (00026, intent 0031): cmd/close reads the ledger and wallets (above) and appends
+-- period_closes; no role may change a stored close (trigger), no other role reads it yet.
+GRANT SELECT, INSERT ON period_closes TO points_report;
 
 -- Phase 1a money tables (00014). points_app issues, cancels, expires and redeems vouchers, applies
 -- reward and staff snapshots from backend events, and appends creator post_day rows. A voucher's

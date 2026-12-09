@@ -52,28 +52,42 @@ func (v RuleVersion) Valid() bool { return v == SponsorFirst || v == OldestDayFi
 // Order returns the accounts in v's spend order (a sorted copy; the input is not changed).
 func (v RuleVersion) Order(accts []FunderBalance) []FunderBalance {
 	out := slices.Clone(accts)
-	sponsorRank := func(b FunderBalance) int {
-		if IsSponsorFunder(b.Funder) {
-			return 0
-		}
-		return 1
-	}
-	slices.SortStableFunc(out, func(a, b FunderBalance) int {
-		byRank := sponsorRank(a) - sponsorRank(b)
-		byDay := a.LaoDay.Compare(b.LaoDay)
-		first, second := byRank, byDay
-		if v == OldestDayFirst {
-			first, second = byDay, byRank
-		}
-		if first != 0 {
-			return first
-		}
-		if second != 0 {
-			return second
-		}
-		return strings.Compare(a.Funder, b.Funder)
-	})
+	slices.SortStableFunc(out, v.compare)
 	return out
+}
+
+// compare is v's spend order: rank (sponsor before TripBuddy) and Lao day, in v's precedence, then
+// funder.
+func (v RuleVersion) compare(a, b FunderBalance) int {
+	byRank := boolRank(!IsSponsorFunder(a.Funder)) - boolRank(!IsSponsorFunder(b.Funder))
+	byDay := a.LaoDay.Compare(b.LaoDay)
+	first, second := byRank, byDay
+	if v == OldestDayFirst {
+		first, second = byDay, byRank
+	}
+	if first != 0 {
+		return first
+	}
+	if second != 0 {
+		return second
+	}
+	return strings.Compare(a.Funder, b.Funder)
+}
+
+// takeOrder is TakeFirst's order: funder's accounts first, each group in v's order. A set day (the
+// action day of the entry a take-back reverses, intent 0032) puts funder's account of that day first.
+func (v RuleVersion) takeOrder(funder string, day time.Time) func(a, b FunderBalance) int {
+	return func(a, b FunderBalance) int {
+		if r := boolRank(a.Funder != funder) - boolRank(b.Funder != funder); r != 0 {
+			return r
+		}
+		if !day.IsZero() {
+			if r := boolRank(!a.LaoDay.Equal(day)) - boolRank(!b.LaoDay.Equal(day)); r != 0 {
+				return r
+			}
+		}
+		return v.compare(a, b)
+	}
 }
 
 // Spend picks the accounts that pay a spend of amount at at, in v's order, from spendable points
@@ -117,17 +131,8 @@ func (v RuleVersion) TakeFirst(funder string, day time.Time, accts []FunderBalan
 	if amount <= 0 {
 		return nil, 0, ErrDrawAmount
 	}
-	rank := func(b FunderBalance) int {
-		switch {
-		case b.Funder != funder:
-			return 2
-		case day.IsZero() || !b.LaoDay.Equal(day):
-			return 1
-		}
-		return 0
-	}
-	ordered := v.Order(accts)
-	slices.SortStableFunc(ordered, func(a, b FunderBalance) int { return rank(a) - rank(b) })
+	ordered := slices.Clone(accts)
+	slices.SortStableFunc(ordered, v.takeOrder(funder, day))
 	draws, short = draw(ordered, amount, func(FunderBalance) bool { return true })
 	return draws, short, nil
 }
