@@ -14,15 +14,15 @@ never pasted in chat, tickets or the log below.
 ## 1. Preconditions
 
 1. **Code merged into `develop` and deployed to UAT** (merge order from the design, §11):
-   - intent 0028 and migration 00021 (already on `develop`);
-   - #46 (migration 00022, funder accounts kept in step on import and re-enable);
-   - #53 → #56 (intent 0033, migration 00023: entry moves, sponsor statement);
+   - intent 0028 and migration 00021 (merged);
+   - #46 (migration 00022, funder accounts kept in step on import and re-enable; merged);
+   - #53 → #56 (intent 0033, migration 00023: entry moves, sponsor statement; merged);
    - #54 → #57 (intent 0030, migrations 00024/00025: issue log, budgets, account reconcile);
    - #55 (intent 0031, migration 00026: month close, earn trail);
    - #52 (intent 0032, `post.deleted` take-back) if it is meant to be in the proof.
 
-   The proof may start with only 00021 merged, but every later merge that changes a write path or
-   reconcile **restarts the 14-night count** (§5): start once the set above is in.
+   Start once the set above is in. Every later merge that changes a write path or reconcile
+   **restarts the 14-night count** (§5).
 2. **Migrations up to date** in UAT (schema owner, `MIGRATE_DATABASE_URL`):
    `/migrate status` lists every migration of the merged set as applied, none pending.
 3. **Switch is off:** `scripts/kill-switch.sh list` shows `ledger.funder_shadow` with `off: true`.
@@ -64,7 +64,7 @@ balance, all TripBuddy, spendable). Users with no activity have no rows yet; tha
 | `/reconcile` exit code | 0 | job status; exit 1 = P1 page |
 | Wallet vs ledger | no `wallet mismatch` lines | reconcile log |
 | Funder accounts vs wallet (M4) | no `funder accounts mismatch` lines | reconcile log |
-| Entry moves and account checks | no mismatch lines from the checks added by #56 / #57 / #55, once merged | reconcile log |
+| Entry moves and account checks | no `funder account moves mismatch` lines (#53), nor mismatch lines from the checks #57 / #55 add once merged | reconcile log |
 | `short` gaps, last 24 h | 0 | query below and `funder shadow gap` log lines |
 | `locked` gaps, last 24 h | counted, not a failure (lock granularity, intent 0028 spec) | query below |
 | Monitor alerts | no new open alert from the ledger or reconcile | dashboard Alerts, Telegram channel |
@@ -106,26 +106,25 @@ caused, or an unexplained switch change.
    `point_entries`. Ledger and wallet are the truth. If the wallet vs ledger check failed too, that
    is an A bug: follow `ops/reconcile.md` "When it fails" (Playbooks §4.4).
 3. **Fix in code** with its own PR and intent; deploy to UAT.
-4. **Restart:** the accounts miss what happened while off, so the schema owner clears them before
-   turning on again (`ops/kill-switches.md`, `ledger.funder_shadow` row). In UAT, as schema owner:
-
-   ```sql
-   BEGIN;
-   SELECT count(*) FROM funder_accounts;  -- note it in the ticket
-   TRUNCATE funder_accounts;
-   COMMIT;
-   ```
+4. **Restart:** the accounts miss what happened while off, so the schema owner clears the shadow
+   before turning on again. In UAT, as schema owner, note `SELECT count(*) FROM funder_accounts;`
+   in the ticket, then run the full "Restarting the funder shadow" SQL in `ops/kill-switches.md`.
+   Always run all of it: on `develop` it clears `funder_accounts` and `entry_moves`; once #65
+   (intent 0036, migration 00027) merges it also clears `end_slice_gaps` and sets the end-account
+   slices back to 0. Clearing `funder_accounts` alone leaves the old `entry_moves`, and the next
+   reconcile fails the moves check for every user written before the stop.
 
    `funder_shadow_gaps` is append-only history; leave it. Then repeat §1 steps 3–6 and §2.
    Until `funder_accounts` is empty the switch refuses to turn on (409 `SHADOW_ACCOUNTS_STALE`,
-   migration 00022). Once entry moves (intent 0033) and end slices (intent 0036) are merged, use the
-   full "Restarting the funder shadow" SQL in `ops/kill-switches.md` instead, which also clears
-   `entry_moves` and `end_slice_gaps` and zeroes the end slices.
+   migration 00022).
 5. **Restart the count at night 1** in a new log table; link the stopped one. Add a lesson to
    `docs/lessons.md` ("Kill switch used").
 
-A merge to UAT that touches a write path, a migration or reconcile also restarts the count (no
-clear needed if the switch stayed on and reconcile stayed clean; say so in the log).
+A merge to UAT that touches a write path, a migration or reconcile also restarts the count. If it
+adds a shadow table or a reconcile check over existing shadow data, follow that migration's own
+deploy note in `ops/kill-switches.md` ("Deploying migration …": switch off, migrate, full restart
+SQL, switch on) and log the clear. Any other such merge needs no clear if the switch stayed on and
+reconcile stayed clean; say so in the log.
 
 ## 6. Gates before reads move to C
 
