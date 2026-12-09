@@ -297,9 +297,9 @@ and 0042's `creator_budget_holds` (a foreign key below).
     | `ledger` (0046) | earn (existing), **creator** |
 
     - Creator events reach their module through ports, not imports. The ledger's event handler
-      gets `creator.eligibility_changed` and `creator.views_qualified` through narrow port
-      interfaces wired in `cmd/api`, like `Switches` today. There is no `ledger → creatorcash`
-      edge.
+      gets `creator.eligibility_changed` and `creator.views_qualified` through a narrow port
+      called inside the event transaction, wired in `cmd/api`. There is no `ledger →
+      creatorcash` edge.
     - The writer rule. Each adapter inserts only the `creator_earnings` kinds its module owns,
       with its own sqlc queries. `creatorcash/pgrepo`: `post_day`, `month_close`,
       `guarantee_topup`, `hold_release`, `adjustment`, `fraud_deduction`. `payout/pgrepo`:
