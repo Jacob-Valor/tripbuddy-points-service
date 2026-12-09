@@ -72,8 +72,9 @@ GRANT SELECT, INSERT ON kill_switch_changes TO points_admin;
 -- Staff adjustments move funder accounts in shadow too (00021).
 GRANT SELECT, INSERT, UPDATE ON funder_accounts TO points_admin;
 GRANT SELECT, INSERT ON funder_shadow_gaps TO points_admin;
--- Adjustments append their entry moves (00023); a plain INSERT needs no SELECT.
-GRANT INSERT ON entry_moves TO points_admin;
+-- Adjustments append their entry moves (00023); sponsor statements (staff route, intent 0033) read
+-- them.
+GRANT SELECT, INSERT ON entry_moves TO points_admin;
 GRANT SELECT ON monitor_alerts TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 

@@ -38,9 +38,10 @@ PR-a, entry moves:
 PR-b, sponsor statements:
 6. `GET /api/v1/admin/sponsors/{id}/statement?month=YYYY-MM`, staff token with `bp.report`, read
    limit as other staff reads. `{id}` is a sponsor id (`[A-Za-z0-9_-]{1,64}`), else 422
-   `VALIDATION_ERROR`; `month` required `YYYY-MM`, else 422. A month that has not ended in Lao time
-   (now < first instant of the next Lao month) → 422 `MONTH_NOT_FINISHED` (as `cmd/report` refuses
-   it).
+   `VALIDATION_ERROR`; `month` required `YYYY-MM`, else 422. A month is refused until [15 min] after
+   it ended in Lao time (now < first instant of the next Lao month + 15 min) → 422
+   `MONTH_NOT_FINISHED` (as `cmd/report` refuses an unfinished month; the grace is the month close's,
+   because a move carries its entry's `created_at`, taken before the commit).
 7. Numbers, all integers, from `entry_moves` with `funder = sponsor:{id}` and the Lao month
    [start, end) on `created_at` (UTC bounds of Asia/Vientiane midnights, `earn.LaoMonthBounds`):
    `opening_held` (moves in − out before start), `given` (from `sponsor:{id}` into users),
@@ -62,8 +63,8 @@ PR-b, sponsor statements:
   moves (`creditSource`, `debitEnd`, `debitMoves`, `OpeningBudget`). `Reader.MoveMismatches`,
   `MoveMismatch`, `FunderSummary.MoveMismatches` (`reconcile.go`). Queries `InsertEntryMove`,
   `MoveMismatches` in `db/queries/ledger.sql`.
-- Report (PR-b): `report.Statement`, `report.Statements` port, `Service.SponsorStatement`;
-  `report/pgrepo` query `SponsorStatement` in `db/queries/report.sql`; `report/handler`
+- Report (PR-b): `report.Statement`, port `report.StatementStore`, service `report.Statements`
+  (`Sponsor`); `report/pgrepo` query `SponsorMoves` in `db/queries/report.sql`; `report/handler`
   `Staff.SponsorStatement`; route in `internal/server/staff` behind `bp.report`;
   `contracts/http/admin.openapi.json` → `make openapi`, web types regenerated.
 - No new env, no new kill-switch key, no event change.

@@ -151,7 +151,8 @@ func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handl
 		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f,
 		Policy:  staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
 		Wallets: f, KillSwitches: switches{f}, Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
-		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Statements: report.NewStatements(statementMoves{}, clock),
+		Ping:       func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
 
