@@ -125,9 +125,14 @@ on the third, `go run ./cmd/reconcile` exit 0.
   enough and does not block that check (`TestCampaignEndWaitsForAnEarnInFlight` in
   `internal/issue/pgrepo` drives that interleaving deterministically; `TestCampaignEndRacesEarnOnPostgres`
   races 40 earns against an end). The earn's all-slice fallback locks `FOR NO KEY UPDATE`, so it
-  never deadlocks with other earns' gates. Lock order: wallet → sponsor slice 0 (key share) →
-  sponsor slice(s) → the user's funder accounts → end slice (intent 0036). Grants: `points_app`
-  SELECT on `campaigns` only.
+  does not wait on other earns' gates. Earn against earn: the single-slice draw (`DrawSlice`, a
+  conditional UPDATE) runs in a savepoint that is rolled back when its re-check fails. Under READ
+  COMMITTED a failed re-check keeps the row locked, and two earns each left holding a different
+  home slice deadlocked (40P01) once both fell back to locking 0→15
+  (`TestCampaignFallbackDrawNeverDeadlocks` drives that interleaving deterministically). The
+  TripBuddy budget draw uses the same `DrawSlice`, so it gets the savepoint too. Lock order:
+  wallet → sponsor slice 0 (key share) → sponsor slice(s) → the user's funder accounts → end slice
+  (intent 0036). Grants: `points_app` SELECT on `campaigns` only.
 - Port names: `Tx` gains a `CampaignTx` (`GateSponsor`, `Campaign`, `CampaignDecided`,
   `CampaignPaidOnDay`, `InsertCampaignDecision`, `LockSponsorSlices`, `TakeSponsorSlices`); the
   single-slice draw reuses `FunderTx.BudgetSlices`/`DrawSlice` (their queries take any account), so
