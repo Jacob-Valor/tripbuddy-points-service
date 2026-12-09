@@ -13,6 +13,15 @@ type AccountBalance struct {
 	Balance   int64
 }
 
+type AccountDeletion struct {
+	UserID      string
+	Pending     bool
+	RequestedAt pgtype.Timestamptz
+	Version     int64
+	EventID     string
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type AccountSlice struct {
 	AccountID string
 	Slice     int16
@@ -292,6 +301,46 @@ type RequestNonce struct {
 	ExpiresAt pgtype.Timestamptz
 }
 
+type Review struct {
+	ReviewID       string
+	UserID         string
+	PlaceID        pgtype.Text
+	VendorID       pgtype.Text
+	WrittenAt      pgtype.Timestamptz
+	ActionDay      pgtype.Date
+	Stars          int16
+	TextLength     int32
+	TextSha256     pgtype.Text
+	PhotoCount     int32
+	VideoCount     int32
+	Visited        bool
+	Qualified      bool
+	Points         int32
+	Outcome        string
+	Status         string
+	Flags          []string
+	SpotCheck      bool
+	SpotCheckedAt  pgtype.Timestamptz
+	QueuedAt       pgtype.Timestamptz
+	EntryID        pgtype.Int8
+	Paid           int32
+	TakenBack      int32
+	WrittenOff     int32
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
+	EventID        string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+type ReviewMedium struct {
+	UserID    string
+	Sha256    string
+	ReviewID  string
+	CreatedAt pgtype.Timestamptz
+}
+
 type RewardSnapshot struct {
 	RewardID          string
 	VendorID          string
@@ -305,6 +354,50 @@ type RewardSnapshot struct {
 	HiddenFrom        pgtype.Timestamptz
 	Version           int64
 	UpdatedAt         pgtype.Timestamptz
+}
+
+type StreakDay struct {
+	UserID        string
+	Version       int32
+	LaoDay        pgtype.Date
+	Kind          string
+	Outcome       string
+	StreakDay     pgtype.Int4
+	FreezeUsed    pgtype.Text
+	BoughtFreezes int16
+	Day7          bool
+	Points        int32
+	EntryID       pgtype.Int8
+	BonusEntryID  pgtype.Int8
+	EventID       string
+	CreatedAt     pgtype.Timestamptz
+}
+
+type TestGroupChange struct {
+	ID        int64
+	Running   bool
+	Split     pgtype.Text
+	Reason    string
+	ChangedBy string
+	ChangedAt pgtype.Timestamptz
+}
+
+type TestGroupMember struct {
+	UserID     string
+	RunID      int64
+	InTest     bool
+	Bucket     int32
+	SplitBp    int32
+	AssignedAt pgtype.Timestamptz
+}
+
+type UserAge struct {
+	UserID    string
+	Turns13On pgtype.Date
+	Turns18On pgtype.Date
+	Version   int64
+	EventID   string
+	UpdatedAt pgtype.Timestamptz
 }
 
 type UserStatus struct {
@@ -372,12 +465,33 @@ type VPointsGivenMonthly struct {
 	Entries     int64
 }
 
+type VReviewQueue struct {
+	ReviewID string
+	Kind     string
+	QueuedAt pgtype.Timestamptz
+}
+
 type VSponsorStatementMonthly struct {
 	LaoMonth        pgtype.Date
 	FundedBy        string
 	SponsorID       string
 	PointsGiven     int64
 	PointsTakenBack int64
+}
+
+type VVoucherIssue struct {
+	VoucherID int64
+	UserID    string
+	VendorID  string
+	FundedBy  string
+	IssuedAt  pgtype.Timestamptz
+}
+
+type VVoucherRedemption struct {
+	VoucherID  int64
+	UserID     string
+	VendorID   string
+	ReceivedAt pgtype.Timestamptz
 }
 
 type VWalletLedgerMismatch struct {
@@ -469,6 +583,14 @@ type Voucher struct {
 	ReceivedAt        pgtype.Timestamptz
 }
 
+type VoucherIssueRequest struct {
+	UserID        string
+	RequestID     pgtype.UUID
+	RequestSha256 []byte
+	VoucherID     int64
+	CreatedAt     pgtype.Timestamptz
+}
+
 type VoucherScan struct {
 	ScanID        pgtype.UUID
 	RequestSha256 []byte
@@ -501,4 +623,12 @@ type WalletMigration struct {
 	EntryID           pgtype.Int8
 	CreatorEarningID  pgtype.Int8
 	MigratedAt        pgtype.Timestamptz
+}
+
+type WriteOffRecovery struct {
+	ID        int64
+	UserID    string
+	Source    string
+	Amount    int32
+	CreatedAt pgtype.Timestamptz
 }

@@ -24,6 +24,8 @@ import (
 	killswitchhttp "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/handler"
 	ledgerhttp "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/handler"
 	monitorhttp "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/handler"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
+	payablehttp "github.com/paperplanehq/tripbuddy-points-service/internal/payable/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
@@ -73,6 +75,7 @@ type Deps struct {
 	Creators     creatorhttp.Creators
 	Reviews      reviewhttp.Reviews
 	Farming      reporthttp.Farming
+	Payables     payablehttp.Payables // vendor payable (intent 0026)
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -91,6 +94,7 @@ func NewRouter(d Deps) http.Handler {
 	creators := creatorhttp.Staff{Creators: d.Creators, Log: d.Log}
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Farming: d.Farming, Log: d.Log}
 	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
+	payables := payablehttp.Staff{Payables: d.Payables, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -136,6 +140,17 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermAdjust)).Post("/reviews/{id}/reject", reviews.Reject)
 		r.With(g.Need(auth.PermReport)).Get("/test-group", testGroup.Get)
 		r.With(g.Need(auth.PermKillSwitch)).Put("/test-group", testGroup.Put)
+		r.With(g.Need(auth.PermRead)).Get("/vendors", payables.Vendors)
+		r.With(g.Need(auth.PermRead)).Get("/vendors/{id}/statement", payables.Statement)
+		r.With(g.Need(auth.PermReport)).Get("/vendors/{id}/statement.csv", payables.StatementCSV)
+		r.With(g.Need(auth.PermRead)).Get("/vendor-payments", payables.Payments)
+		r.With(g.Need(auth.PermRead)).Get("/vendor-payments/{id}", payables.Payment)
+		r.With(g.Need(auth.PermAdjust)).Post("/vendor-payments", payables.CreatePayment)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/vendor-payments/{id}/approve", payables.ApprovePayment)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/vendor-payments/{id}/reject", payables.RejectPayment)
+		r.With(g.Need(auth.PermRead)).Get("/vendor-disputes", payables.Disputes)
+		r.With(g.Need(auth.PermAdjust)).Post("/vendor-disputes", payables.OpenDispute)
+		r.With(g.Need(auth.PermAdjust)).Post("/vendor-disputes/{id}/close", payables.CloseDispute)
 	})
 	return r
 }
@@ -178,6 +193,11 @@ type settingsView struct {
 	SponsorPointLAK            int `json:"sponsor_point_lak"`
 	CampaignMaxQuotaPerUserDay int `json:"campaign_max_quota_per_user_day"`
 	IssueExpiryHours           int `json:"issue_expiry_hours"`
+	// The vendor statement calendar (Spec §5.2, intent 0026): Lao days of the next month.
+	VendorStatementReadyDay  int `json:"vendor_statement_ready_day"`
+	VendorDisputesByDay      int `json:"vendor_disputes_by_day"`
+	VendorPayByDay           int `json:"vendor_pay_by_day"`
+	VendorPaymentExpiryHours int `json:"vendor_payment_expiry_hours"`
 }
 
 type meView struct {
@@ -205,6 +225,10 @@ func me(p Policy) http.HandlerFunc {
 			SponsorPointLAK:            issue.LAKPerSponsorPoint,
 			CampaignMaxQuotaPerUserDay: issue.MaxQuotaPerUserDay,
 			IssueExpiryHours:           int(issue.RequestTTL / time.Hour),
+			VendorStatementReadyDay:    payable.ReadyDay,
+			VendorDisputesByDay:        payable.DisputesDay,
+			VendorPayByDay:             payable.PayByDay,
+			VendorPaymentExpiryHours:   int(payable.RequestTTL / time.Hour),
 		}}, "Staff session")
 	}
 }
