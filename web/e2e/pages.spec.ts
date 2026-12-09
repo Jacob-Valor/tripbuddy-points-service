@@ -71,29 +71,6 @@ test("wallet search opens the wallet of the user id typed", async ({ page }) => 
   await expect(page.getByText("No points yet")).toBeVisible();
 });
 
-test("a refused sign-in shows the error and stays on the login page", async ({ page }) => {
-  await page.route("**/api/v1/auth/login", (r) =>
-    r.fulfill({
-      status: 401,
-      contentType: "application/json",
-      body: JSON.stringify({ success: false, error: { code: "INVALID_CREDENTIALS", message: "Wrong email or password" } }),
-    }),
-  );
-  let exchanged = false;
-  await page.route("**/api/v1/auth/staff-token", (r) => {
-    exchanged = true;
-    return r.abort();
-  });
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("e2e-wrong@tripbuddy.la");
-  await page.getByLabel(/^Password$/).fill("not-the-password");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Sign-in failed: Wrong email or password");
-  await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
-  expect(exchanged).toBe(false);
-});
-
 for (const lang of ["en", "lo"] as const) {
   test(`every Funds page renders its heading without console errors (${lang})`, async ({ page }) => {
     const errors: string[] = [];

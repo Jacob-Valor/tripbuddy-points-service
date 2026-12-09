@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { loadConfig } from "../config";
-import { AUDIENCE, backendAuth } from "./backend-client";
+import { backendAuth } from "./backend-client";
 import { ApiError } from "./errors";
 
 type Call = { url: string; init?: RequestInit };
@@ -41,15 +41,8 @@ describe("backendAuth", () => {
 
   test("refresh sends the refresh token", async () => {
     await backendAuth.refresh("r1");
+    expect(sent().url).toBe("https://backend.test/api/v1/auth/refresh");
     expect(sent().body).toEqual({ refresh_token: "r1" });
-    expect(sent().url).toEndWith("/api/v1/auth/refresh");
-  });
-
-  test("staffToken asks for the dashboard audience with the backend token as bearer", async () => {
-    await backendAuth.staffToken("backend-access");
-    const s = sent();
-    expect(s.body).toEqual({ audience: AUDIENCE });
-    expect(s.headers.Authorization).toBe("Bearer backend-access");
   });
 
   test("a wrong password surfaces as an ApiError with the backend's code", async () => {

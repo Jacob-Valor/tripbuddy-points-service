@@ -23,7 +23,12 @@ function devRuntimeConfig(): Plugin {
 }
 
 // The staff API is same-origin in production (ingress path); locally it is cmd/admin on :8081.
-const adminProxy = { "/api/v1/admin": process.env.ADMIN_URL ?? "http://localhost:8081" };
+// Identity's staff session paths are forwarded by cmd/dashboard in production; locally they go to
+// IDENTITY_URL. The e2e run answers them, and the backend sign-in, in the browser (web/e2e/fixtures).
+const proxy = {
+  "/api/v1/admin": process.env.ADMIN_URL ?? "http://localhost:8081",
+  "/api/v1/auth/staff": process.env.IDENTITY_URL ?? "http://localhost:8080",
+};
 
 export default defineConfig({
   plugins: [
@@ -35,6 +40,6 @@ export default defineConfig({
     devRuntimeConfig(),
   ],
   build: { target: "es2024", sourcemap: false, assetsDir: "assets" },
-  server: { port: 5173, proxy: adminProxy },
-  preview: { proxy: adminProxy },
+  server: { port: 5173, proxy },
+  preview: { proxy },
 });

@@ -1,5 +1,6 @@
 import { Outlet, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { StepUpDialog } from "../features/auth/components/StepUpDialog";
 import { useAuth } from "../features/auth/SessionProvider";
 import { cn } from "../lib/cn";
 import { useI18n } from "../lib/i18n";
@@ -117,6 +118,7 @@ export function AppShell() {
           </main>
         </div>
       </div>
+      <StepUpDialog />
     </div>
   );
 }

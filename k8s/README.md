@@ -8,7 +8,7 @@ TechStack draft 13 §6 and §8.2.
 |---|---|---|
 | `points-api` | Deployment, prod 2 / uat 1, `/api` | `points_app`, `DB_MAX_CONNS=4`; HS256 (`JWT_SECRET`) until app tokens move to EdDSA (T4) |
 | `points-admin` | Deployment, 1, `/admin` | `points_admin`, `DB_MAX_CONNS=2`, `JWKS_URL` = backend in-cluster JWKS, `JWT_ISSUER`, `STAFF_REQUIRE_TOTP` (off until before 1a) |
-| `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` |
+| `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` (`BACKEND_URL` for the staff sign-in); forwards identity's four staff session paths (`/api/v1/auth/staff/…`, reached through the `points-staff` `/` rule) to `IDENTITY_URL` |
 | `points-monitor` | Deployment, 1, `Recreate`, `/monitor` | Telegram + Telbiz secrets |
 | `points-reconcile` | CronJob 03:00 Asia/Vientiane daily | `ops/reconcile.md`; also run after each deploy |
 | `points-retention` | CronJob 04:00 Asia/Vientiane daily | `points_app`; nulls inbound payloads older than `INBOUND_PAYLOAD_RETENTION` (2160h), deletes expired request nonces; `ops/retention.md` |
@@ -27,7 +27,7 @@ account token (checked: the dashboard, `/report` and `/reconcile` run with `--re
 
 1. Decisions: **T3** (deploy path), **T13** (points Postgres: managed or in-cluster, PITR), **T14**
    (registry: these files use DOCR `registry.digitalocean.com/paperplane/…` like the backend), **D2**
-   (staff network), **T4** (backend JWKS and `/auth/staff-token`).
+   (staff network), **T4** (identity JWKS for `JWKS_URL`), **ID26** (staff sign in at `BACKEND_URL`, then open identity's staff session through `IDENTITY_URL`, intent 0040).
 2. Create the namespaces, the `docr-pull` secret in each, the database and its four roles.
 3. Seal `points-secrets` (keys listed in `sealed-secrets.yaml`) with `kubeseal --controller-namespace
    kube-system --namespace <ns>`; values from the points 1Password item. Shared values

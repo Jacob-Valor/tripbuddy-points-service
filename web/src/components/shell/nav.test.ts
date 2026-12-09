@@ -3,11 +3,13 @@ import type { Session } from "../../features/auth/session";
 import { groupOf, visibleNav } from "./nav";
 
 const as = (permissions: string[]): Session => ({
-  staffToken: "t",
-  staffExpiresAt: 0,
-  backendAccess: "a",
-  backendRefresh: "r",
+  accessToken: "t",
+  expiresAt: 0,
+  refreshToken: "r",
+  backendAccess: "b",
+  backendRefresh: "br",
   subject: "staff-a",
+  appUser: "",
   permissions,
 });
 const paths = (s: Session | null) => visibleNav(s).flatMap((g) => g.items.map((i) => i.to));

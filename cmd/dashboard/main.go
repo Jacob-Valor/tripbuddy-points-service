@@ -1,5 +1,6 @@
 // Command dashboard serves the points dashboard: the React app built into web/dist and embedded
-// at compile time (web/embed.go). It talks to no database and holds no secrets.
+// at compile time (web/embed.go), and forwards its staff session calls to identity. It talks to no
+// database and holds no secrets.
 package main
 
 import (
@@ -35,7 +36,8 @@ func main() {
 func dist() (fs.FS, error) { return fs.Sub(web.Dist, "dist") }
 
 func newServer(cfg config.Dashboard, files fs.FS) (*http.Server, error) {
-	h, err := dashboard.NewHandler(files, dashboard.RuntimeConfig{BackendURL: cfg.BackendURL, Environment: cfg.Environment, RunbookURL: cfg.RunbookURL})
+	rc := dashboard.RuntimeConfig{BackendURL: cfg.BackendURL, Environment: cfg.Environment, RunbookURL: cfg.RunbookURL}
+	h, err := dashboard.NewHandler(files, rc, cfg.IdentityURL)
 	if err != nil {
 		return nil, err
 	}

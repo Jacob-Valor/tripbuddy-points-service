@@ -81,7 +81,7 @@ services:
         condition: service_completed_successfully
 
   # Dev-only JWKS: serves docker/.test-keys/jwks.json (made by scripts/test-keys.sh, `make up`) in
-  # place of the backend's /.well-known/jwks.json. busybox nc, one request at a time; never deployed.
+  # place of identity's /.well-known/jwks.json. busybox nc, one request at a time; never deployed.
   jwks:
     image: *pg-image
     entrypoint: ["sh", "-c"]

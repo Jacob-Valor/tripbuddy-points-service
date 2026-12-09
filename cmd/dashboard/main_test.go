@@ -16,7 +16,7 @@ import (
 )
 
 func TestNewServerServesBuiltApp(t *testing.T) {
-	cfg := config.Dashboard{BackendURL: "https://api.tripbuddy.la", Environment: "dev", Port: 0}
+	cfg := config.Dashboard{BackendURL: "https://api.tripbuddy.la", IdentityURL: "https://identity.tripbuddy.la", Environment: "dev", Port: 0}
 	files := fstest.MapFS{"index.html": {Data: []byte("<title>Points</title>")}}
 	srv, err := newServer(cfg, files)
 	if err != nil {
@@ -44,7 +44,7 @@ func TestEmbeddedDistLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := newServer(config.Dashboard{BackendURL: "http://localhost:8000"}, files)
+	srv, err := newServer(config.Dashboard{BackendURL: "http://localhost:8000", IdentityURL: "http://localhost:8080"}, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRunServesUntilCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Dashboard{BackendURL: "http://localhost:8000", Environment: "dev", Port: ln.Addr().(*net.TCPAddr).Port, ShutdownTimeout: time.Second}
+	cfg := config.Dashboard{BackendURL: "http://localhost:8000", IdentityURL: "http://localhost:8080", Environment: "dev", Port: ln.Addr().(*net.TCPAddr).Port, ShutdownTimeout: time.Second}
 	_ = ln.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())

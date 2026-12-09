@@ -1,36 +1,27 @@
-import { AUDIENCE } from "../../lib/api/backend-client";
 import type { components } from "../../lib/api/generated/admin";
 
-// Staff session: a short-lived points-dashboard token from tripbuddy-backend (T4; its `expires_in`
-// says how long), renewed a minute before it ends with the backend access token (refreshed through
-// /auth/refresh when needed). Kept in sessionStorage: closing the tab signs out. The server checks
-// every token; claims read here only drive the screens.
+// Staff session (ID26): the tripbuddy-backend sign-in, which identity checks on every staff call,
+// and identity's 15-minute staff pass (`expires_in` says how long) with its single-use refresh
+// token, renewed a minute before the pass ends until identity's 12-hour session cap (staff-pass.ts
+// makes and renews it). Kept in sessionStorage: closing the tab signs out. The server checks every
+// token; claims read here only drive the screens.
 const REFRESH_MARGIN_MS = 60_000;
 
 export type Permission = components["schemas"]["Permission"];
 
 export type Session = {
-  staffToken: string;
-  staffExpiresAt: number; // epoch ms
+  accessToken: string; // identity's staff pass, the staff API's bearer
+  expiresAt: number; // epoch ms
+  refreshToken: string; // identity's staff refresh token
   backendAccess: string;
   backendRefresh: string;
-  subject: string;
+  subject: string; // the backend user id, which is also the staff member's wallet user_id
+  appUser: string; // claim app_sub when a pass carries one, else ""
   permissions: string[];
 };
 
-export type Claims = { sub: string; bp: string[] };
-
-export function claimsOf(token: string): Claims {
-  const part = token.split(".")[1];
-  if (!part) throw new Error("not a JWT");
-  const raw = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
-  const aud = typeof raw.aud === "string" ? [raw.aud] : Array.isArray(raw.aud) ? (raw.aud as string[]) : [];
-  if (!aud.includes(AUDIENCE)) throw new Error(`token is not for ${AUDIENCE}`);
-  return { sub: String(raw.sub ?? ""), bp: Array.isArray(raw.bp) ? (raw.bp as string[]) : [] };
-}
-
 export function refreshDelay(s: Session, now: number): number {
-  return Math.max(0, s.staffExpiresAt - REFRESH_MARGIN_MS - now);
+  return Math.max(0, s.expiresAt - REFRESH_MARGIN_MS - now);
 }
 
 export function can(s: Session | null, perm: Permission): boolean {
@@ -44,7 +35,7 @@ export function loadSession(): Session | null {
   if (!raw) return null;
   try {
     const s = JSON.parse(raw) as Session;
-    return s.staffExpiresAt > Date.now() ? s : null;
+    return s.expiresAt > Date.now() ? s : null;
   } catch {
     return null;
   }
