@@ -84,6 +84,11 @@ PR B (`feature/funder-accounts-shadow`, stacked on A), as built:
   producers exist (today only post earns and staff adjustments write entries); the DB does not
   refuse `:` in `funder_accounts.user_id` (keys are not stored as text, and a CHECK there could fail
   A's write).
+- Departures / follow-ups: the old-wallet import (`Migrator.Apply`, PR #37) wrote its entry
+  without the shadow, so with the switch on an already-shadowed user ended with funder accounts
+  below the wallet (reconcile exit 1). It now calls `applyShadow` with the balance before its
+  entry, after the wallet update, like `ApplyAdjustment`; proof `TestWalletImportMovesFunderShadow`,
+  `TestWalletImportShadowOffWritesNothing`.
 - Not taken: a separate shadow transaction (could commit A without shadow; drift with no record);
   stamping `rule_version` on `point_entries` (step 3); savepoints around the shadow (hides real
   bugs); per-entry lock rows (one `spendable_after` per day keeps the table small).

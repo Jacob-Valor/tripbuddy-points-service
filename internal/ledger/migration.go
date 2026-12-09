@@ -270,17 +270,17 @@ func (m *Migrator) Check(ctx context.Context, ms []WalletMigration) (MigrationCh
 }
 
 // Apply writes one user's migration in one transaction (money rule 4): wallet lock, earn entry,
-// opening creator row, record, wallet update, funder accounts (shadow switch on). false, nil: the user was already migrated with the
+// opening creator row, record, wallet update. false, nil: the user was already migrated with the
 // same values (by an earlier or a concurrent run) and nothing was written.
 func (m *Migrator) Apply(ctx context.Context, w WalletMigration) (bool, error) {
 	if err := CheckMigration(w.OldWallet, w.NewPoints, w.CreatorLAKCarried, w.Shortfall); err != nil {
 		return false, err
 	}
 	err := m.repo.InMigrationTx(ctx, func(tx MigrationTx) error {
-		var wallet Wallet
+		var before Wallet
 		if w.NewPoints > 0 {
 			var err error
-			if wallet, err = tx.LockWallet(ctx, w.UserID); err != nil {
+			if before, err = tx.LockWallet(ctx, w.UserID); err != nil {
 				return err
 			}
 		}
@@ -289,12 +289,13 @@ func (m *Migrator) Apply(ctx context.Context, w WalletMigration) (bool, error) {
 		}
 		now := m.now().UTC() // after the lock: see applyPost
 		rec := MigrationRecord{WalletMigration: w, MigratedAt: now}
-		entry := NewEntry{
-			UserID: w.UserID, Type: TypeEarn, Category: CategoryAdmin, Amount: int(w.NewPoints),
-			RuleKey: MigrationRuleKey(w.UserID), ActionDay: earn.LaoDay(now), FundedBy: FundedTripbuddy,
-			Reason: ReasonMigration, SourceType: SourceMigration, SourceID: w.UserID, CreatedAt: now,
-		}
+		var entry NewEntry
 		if w.NewPoints > 0 {
+			entry = NewEntry{
+				UserID: w.UserID, Type: TypeEarn, Category: CategoryAdmin, Amount: int(w.NewPoints),
+				RuleKey: MigrationRuleKey(w.UserID), ActionDay: earn.LaoDay(now), FundedBy: FundedTripbuddy,
+				Reason: ReasonMigration, SourceType: SourceMigration, SourceID: w.UserID, CreatedAt: now,
+			}
 			e, inserted, err := tx.InsertEntry(ctx, entry)
 			if err != nil {
 				return err
@@ -328,9 +329,8 @@ func (m *Migrator) Apply(ctx context.Context, w WalletMigration) (bool, error) {
 		if err := tx.ApplyToWallet(ctx, w.UserID, int(w.NewPoints), activityAt(TypeEarn, int(w.NewPoints), now)); err != nil {
 			return err
 		}
-		// Like every other wallet write: an import run with the shadow on must keep the user's funder
-		// accounts equal to the wallet, or cmd/reconcile pages a money bug that is not one.
-		return applyShadow(ctx, tx, wallet.Balance, entry, rec.EntryID)
+		// Like every other write (intent 0028): with the shadow on, funder accounts keep up with A.
+		return applyShadow(ctx, tx, before.Balance, entry, rec.EntryID)
 	})
 	if errors.Is(err, errAlreadyMigrated) {
 		return false, nil
