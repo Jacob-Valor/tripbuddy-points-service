@@ -91,7 +91,8 @@ product owner accepts intent, spec and plan together with the code in this PR.
 - **5-day deadline.** New P2 `review_spotcheck_late` on `written_at` + 5 days; needs
   `v_review_queue.written_at`, added in migration 00060 (the intent named only 00051 and 00052; it
   follows account lifecycle 00054-00056, the voucher views 00057 and vendor payable 00058-00059
-  below this branch).
+  below this branch). The message names the unlock from `monitor.Settings.ReviewLock`
+  (= `earn.DefaultReview.Lock`), not a hard-coded default.
 - **Dashboard.** The Reviews table leads with the due time and an "Overdue" mark, the sheet shows
   the due time and its rule (`rev.dueAt`, `rev.overdue`, `rev.dueRule.*`, English and Lao). The
   route was already lazy (`index.tsx` + `index.lazy.tsx`); the new code stays in its chunk (first
@@ -100,8 +101,9 @@ product owner accepts intent, spec and plan together with the code in this PR.
   rows in `docs/must-test.md`.
 - Tests: `internal/ledger/review_due_test.go` (`TestReviewDue`, `TestReviewsSortedByDue`),
   `TestReviewQueueSortedByDueOnPostgres` (`ledger/pgrepo`), `TestEvaluateReviewDue`,
-  `TestReviewDueCutoffs` (`monitor`), `TestReviewDueMetrics` (`monitor/pgrepo`, the view change on
-  Postgres), `TestReviewQueueRoutes` asserts `due_at` / `overdue`, `dueRule` in `status.test.ts`.
+  `TestReviewDueCutoffs`, `TestReviewSpotCheckLateNamesTheLock` (`monitor`), `TestReviewDueMetrics`
+  (`monitor/pgrepo`, the view change on Postgres), `TestReviewQueueRoutes` asserts `due_at` /
+  `overdue`, `dueRule` in `status.test.ts`.
 
 ## Order of work
 1. Migrations, grants, queries, `make sqlc`.
