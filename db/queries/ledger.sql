@@ -715,7 +715,7 @@ SELECT id, split, changed_at FROM test_group_changes WHERE running ORDER BY id D
 SELECT pg_advisory_xact_lock(43004300);
 
 -- name: StaffUserState :one
--- The staff user status view (intent 0046): the four per-user states the signed user events keep,
+-- The staff user status view (intent 0057): the four per-user states the signed user events keep,
 -- in one statement. A table with no row for the user leaves its columns null (its version is
 -- never null in a row, so a null version means "no record").
 SELECT s.banned, s.version AS ban_version, s.updated_at AS ban_recorded_at,

@@ -2,7 +2,7 @@ import { type I18nKey, useI18n } from "../../lib/i18n";
 import en from "./locales/en.json";
 import lo from "./locales/lo.json";
 
-// The user status screen's texts (intent 0046) load with its lazy routes, out of the first screen;
+// The user status screen's texts (intent 0057) load with its lazy routes, out of the first screen;
 // the nav label stays in the main dictionaries.
 export type UserStatusKey = keyof typeof en;
 export type UserStatusTranslate = (k: I18nKey | UserStatusKey, vars?: Record<string, string | number>) => string;

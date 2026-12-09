@@ -11,7 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 )
 
-// UserStatuses is what the staff user status route needs from ledger.UserStatuses (intent 0046).
+// UserStatuses is what the staff user status route needs from ledger.UserStatuses (intent 0057).
 type UserStatuses interface {
 	Status(ctx context.Context, userID string) (ledger.UserStatusView, error)
 }

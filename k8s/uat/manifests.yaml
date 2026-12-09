@@ -169,7 +169,7 @@ spec:
         - {name: JWT_ISSUER, value: "https://identity-uat.tripbuddy.co"}
         # Staff MFA (T36, ID13): off through 0a, on before 1a (ops/dashboard.md "Sign-in strength").
         - {name: STAFF_REQUIRE_TOTP, value: "false"}
-        # The user status screen's forfeit due date (intent 0046): keep equal to points-deletion's.
+        # The user status screen's forfeit due date (intent 0057): keep equal to points-deletion's.
         - {name: DELETION_GRACE_DAYS, value: "30"}
         ports:
           - containerPort: 8081

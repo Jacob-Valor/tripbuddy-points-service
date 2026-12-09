@@ -16,7 +16,7 @@ import (
 var _ ledger.UserStatusRepo = (*Repo)(nil)
 
 // UserRecord reads the user's event states, test group assignment, the latest test group change
-// and the wallet in one read-only snapshot (intent 0046), so the sections never disagree.
+// and the wallet in one read-only snapshot (intent 0057), so the sections never disagree.
 func (r *Repo) UserRecord(ctx context.Context, userID string, now time.Time) (ledger.UserRecord, error) {
 	var rec ledger.UserRecord
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}

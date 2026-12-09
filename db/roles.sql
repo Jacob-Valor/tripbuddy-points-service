@@ -147,7 +147,7 @@ GRANT SELECT ON test_group_members TO points_admin;
 -- it reads ages and deletions and, like the event path, may assign a first-seen user to a run.
 GRANT SELECT ON user_ages, account_deletions TO points_admin;
 GRANT INSERT ON test_group_members TO points_admin;
--- Staff user status (intent 0046): read the per-user states the signed user events keep; only
+-- Staff user status (intent 0057): read the per-user states the signed user events keep; only
 -- points_app writes them (from the events), so staff can see a ban but never set one here.
 GRANT SELECT ON user_status, earn_eligibility, user_ages, account_deletions TO points_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;

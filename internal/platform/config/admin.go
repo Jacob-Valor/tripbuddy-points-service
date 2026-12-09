@@ -32,7 +32,7 @@ type Admin struct {
 	StaffReadsPerMinute  int `env:"STAFF_READS_PER_MINUTE" envDefault:"120"`
 
 	// DeletionGraceDays is cmd/deletion's grace, read here only to show staff the forfeit due date
-	// (intent 0046); set it to the job's value.
+	// (intent 0057); set it to the job's value.
 	DeletionGraceDays int `env:"DELETION_GRACE_DAYS" envDefault:"30"`
 }
 

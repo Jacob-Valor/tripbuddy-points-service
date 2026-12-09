@@ -164,7 +164,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `bp.read` in the token's bp claim. Read only (intent 0046): everything points holds that stops a user earning or spending, read in one snapshot. Each section is null when points has no row for it ("no record"). Ban, eligibility, deletion and age are what points last received from the backend's signed user events; ban and unban are done in the backend admin (proposal: contracts/http/backend-ban.proposal.md). The age flags are for `lao_date` (Asia/Vientiane); no birth date is ever returned. */
+        /** @description Needs `bp.read` in the token's bp claim. Read only (intent 0057): everything points holds that stops a user earning or spending, read in one snapshot. Each section is null when points has no row for it ("no record"). Ban, eligibility, deletion and age are what points last received from the backend's signed user events; ban and unban are done in the backend admin (proposal: contracts/http/backend-ban.proposal.md). The age flags are for `lao_date` (Asia/Vientiane); no birth date is ever returned. */
         get: operations["getUserStatusStaff"];
         put?: never;
         post?: never;

@@ -40,4 +40,4 @@ Status: built. Accepted by: <name>, <date>.
 ## Proof
 `make check`; `make cover-check`; web `bun install --frozen-lockfile && bun run typecheck && bun run
 lint && bun test && bun run types-diff && bun run build && bun run budget`. Named tests:
-`docs/must-test.md` "Staff user status (intent 0046)".
+`docs/must-test.md` "Staff user status (intent 0057)".

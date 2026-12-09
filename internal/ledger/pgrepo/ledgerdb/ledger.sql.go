@@ -2584,7 +2584,7 @@ type StaffUserStateRow struct {
 	AgeRecordedAt       pgtype.Timestamptz
 }
 
-// The staff user status view (intent 0046): the four per-user states the signed user events keep,
+// The staff user status view (intent 0057): the four per-user states the signed user events keep,
 // in one statement. A table with no row for the user leaves its columns null (its version is
 // never null in a row, so a null version means "no record").
 func (q *Queries) StaffUserState(ctx context.Context, userID string) (StaffUserStateRow, error) {

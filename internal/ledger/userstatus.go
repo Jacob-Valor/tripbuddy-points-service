@@ -8,7 +8,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// The staff user status view (intent 0046): one read of everything points holds that stops a user
+// The staff user status view (intent 0057): one read of everything points holds that stops a user
 // earning or spending. Points does not own users or bans: the ban, eligibility, deletion and age
 // come from the backend's signed user events, so this is what points last received, never a way to
 // change it (bans are made in the backend admin).
@@ -40,7 +40,7 @@ type EligibilityRecord struct {
 	RecordedAt time.Time
 }
 
-// DeletionRecord is the account_deletions row (intent 0042).
+// DeletionRecord is the account_deletions row (intent 0053).
 type DeletionRecord struct {
 	Pending     bool
 	RequestedAt *time.Time // nil when not pending
@@ -48,7 +48,7 @@ type DeletionRecord struct {
 	RecordedAt  time.Time
 }
 
-// AgeRecord is the user_ages row (intent 0041); Age.Known is false when the dates are null.
+// AgeRecord is the user_ages row (intent 0052); Age.Known is false when the dates are null.
 type AgeRecord struct {
 	Age        earn.Age
 	Version    int64

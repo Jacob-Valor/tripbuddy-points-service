@@ -125,7 +125,7 @@ Staff API (`cmd/admin`, `make run-admin`) reads its own set (`internal/platform/
 | `STAFF_WRITES_PER_MINUTE` | no | `10` [proposal] | writes (POST/PUT/DELETE) per staff user per minute, sustained (≥ 1) |
 | `STAFF_WRITE_BURST` | no | `5` [proposal] | writes a staff user may send at once (≥ 1) |
 | `STAFF_READS_PER_MINUTE` | no | `120` [proposal] | reads per staff user per minute, all at once if need be (≥ 1) |
-| `DELETION_GRACE_DAYS` | no | `30` | only shown: the user status screen's forfeit due date (intent 0046); give it `cmd/deletion`'s value (1..365) |
+| `DELETION_GRACE_DAYS` | no | `30` | only shown: the user status screen's forfeit due date (intent 0057); give it `cmd/deletion`'s value (1..365) |
 | `PORT`, `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` | no | `8081`, `5`, `info`, `10s` | as above |
 
 The staff limits are keyed by the token's `sub` and kept in each pod's memory: with 2 replicas a

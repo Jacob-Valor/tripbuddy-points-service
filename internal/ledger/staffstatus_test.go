@@ -20,7 +20,7 @@ func (r recordRepo) UserRecord(context.Context, string, time.Time) (ledger.UserR
 	return r.rec, r.err
 }
 
-// TestUserStatusTestGroup (intent 0046): the membership says withheld exactly when the earn rule
+// TestUserStatusTestGroup (intent 0057): the membership says withheld exactly when the earn rule
 // would refuse test_group for an assigned user.
 func TestUserStatusTestGroup(t *testing.T) {
 	now := time.Date(2026, 12, 9, 3, 0, 0, 0, time.UTC)

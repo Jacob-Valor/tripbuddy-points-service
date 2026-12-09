@@ -1,6 +1,6 @@
 # Proposal: staff ban, timed ban and unban in tripbuddy-backend
 
-Status: **proposal, not built anywhere** (intent 0046). Owner: backend lead; to confirm with the tech
+Status: **proposal, not built anywhere** (intent 0057). Owner: backend lead; to confirm with the tech
 lead. Nothing in this repo calls these routes: the points dashboard shows the ban state read only
 (`GET /api/v1/admin/users/{user_id}/status`) and tells staff to ban and unban in the backend admin
 until the backend serves this contract. When it does, the dashboard adds the actions through

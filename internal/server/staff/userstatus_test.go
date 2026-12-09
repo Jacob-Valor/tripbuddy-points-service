@@ -40,7 +40,7 @@ func statusData(t *testing.T, h http.Handler, token, userID string) (int, map[st
 	return status, data
 }
 
-// TestUserStatusRoute (intent 0046): bp.read only; 404 when points holds nothing of the user; each
+// TestUserStatusRoute (intent 0057): bp.read only; 404 when points holds nothing of the user; each
 // absent section is null; a store error is the store's status.
 func TestUserStatusRoute(t *testing.T) {
 	requested := now.Add(-48 * time.Hour)

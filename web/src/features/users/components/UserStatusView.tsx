@@ -34,7 +34,7 @@ function Fields({ rows }: { rows: [string, ReactNode][] }) {
 
 const mono = (v: ReactNode) => <span className="mono">{v}</span>;
 
-// Read only (intent 0046): bans live in the backend; this shows what points last received.
+// Read only (intent 0057): bans live in the backend; this shows what points last received.
 export function UserStatusView({ s }: { s: UserStatus }) {
   const { t } = useUserStatusI18n();
   const none = <p className="m-0 text-sm text-muted">{t("userStatus.noRecord")}</p>;

@@ -11,7 +11,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
-// TestStaffUserStatus (intent 0046): as points_admin (the grants of db/roles.sql), the staff view
+// TestStaffUserStatus (intent 0057): as points_admin (the grants of db/roles.sql), the staff view
 // reads every seeded row of one user in one snapshot, and only that user's; a user with a single
 // row gets nulls elsewhere; a user with none is NOT_FOUND.
 func TestStaffUserStatus(t *testing.T) {
