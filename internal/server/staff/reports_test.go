@@ -79,3 +79,47 @@ func TestReportList(t *testing.T) {
 		t.Errorf("row = %v", row)
 	}
 }
+
+// statementMoves is the sponsor statement store: October's S_cola numbers.
+type statementMoves struct{}
+
+func (statementMoves) SponsorMoves(context.Context, string, time.Time, time.Time) (report.StatementMoves, error) {
+	return report.StatementMoves{HeldAtStart: 30, HeldAtEnd: 11, Given: 27, Returned: 4, Redeemed: 20, Expired: 25, TakenBack: 5}, nil
+}
+
+// The sponsor statement needs bp.report, a sponsor id and a finished Lao month (now is 24 Nov).
+func TestSponsorStatementRoute(t *testing.T) {
+	const path = "/api/v1/admin/sponsors/s_cola/statement?month=2026-10"
+	if status, env := call(t, newRouter(&fake{}), http.MethodGet, path, "reader", ""); status != http.StatusForbidden {
+		t.Fatalf("as reader: %d %v", status, env)
+	}
+	status, env := call(t, newRouter(&fake{}), http.MethodGet, path, "full", "")
+	if status != http.StatusOK {
+		t.Fatalf("%d %v", status, env)
+	}
+	want := map[string]any{"sponsor_id": "s_cola", "month": "2026-10", "from": "2026-09-30T17:00:00Z", "to": "2026-10-31T17:00:00Z",
+		"opening_held": float64(30), "given": float64(27), "returned": float64(4), "redeemed": float64(20), "expired": float64(25),
+		"taken_back": float64(5), "closing_held": float64(11)}
+	data := env["data"].(map[string]any)
+	for k, v := range want {
+		if data[k] != v {
+			t.Errorf("%s = %v, want %v", k, data[k], v)
+		}
+	}
+	// An escaped id is the same sponsor: chi passes the raw segment, the handler unescapes it.
+	if status, env := call(t, newRouter(&fake{}), http.MethodGet, "/api/v1/admin/sponsors/s%5Fcola/statement?month=2026-10", "full", ""); status != http.StatusOK ||
+		env["data"].(map[string]any)["sponsor_id"] != "s_cola" {
+		t.Errorf("escaped id: %d %v", status, env)
+	}
+	for p, code := range map[string]string{
+		"/api/v1/admin/sponsors/s_cola/statement?month=2026-11":   "MONTH_NOT_FINISHED",
+		"/api/v1/admin/sponsors/s_cola/statement?month=2026-1":    "VALIDATION_ERROR",
+		"/api/v1/admin/sponsors/s_cola/statement":                 "VALIDATION_ERROR",
+		"/api/v1/admin/sponsors/s%3Acola/statement?month=2026-10": "VALIDATION_ERROR",
+	} {
+		status, env := call(t, newRouter(&fake{}), http.MethodGet, p, "full", "")
+		if got := env["error"].(map[string]any)["code"]; status != http.StatusUnprocessableEntity || got != code {
+			t.Errorf("%s: %d %v, want 422 %s", p, status, got, code)
+		}
+	}
+}

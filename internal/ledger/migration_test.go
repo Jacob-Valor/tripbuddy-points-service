@@ -193,8 +193,13 @@ func newMemMigrations() *memMigrations {
 func (m *memMigrations) InMigrationTx(_ context.Context, fn func(ledger.MigrationTx) error) error {
 	entries, wallets := slices.Clone(m.entries), maps.Clone(m.wallets)
 	records, creators := maps.Clone(m.records), maps.Clone(m.creators)
+	funders, gaps := map[string][]ledger.FunderBalance{}, slices.Clone(m.gaps)
+	for u, accts := range m.funders {
+		funders[u] = slices.Clone(accts)
+	}
 	if err := fn(m); err != nil {
 		m.entries, m.wallets, m.records, m.creators = entries, wallets, records, creators
+		m.funders, m.gaps = funders, gaps
 		return err
 	}
 	return nil
@@ -302,6 +307,38 @@ func TestMigratorApply(t *testing.T) {
 	}
 	if len(repo.entries) != 1 || repo.wallets["u1"].Balance != 700 || len(repo.creators) != 1 {
 		t.Errorf("re-runs wrote: entries %d wallet %+v creators %v", len(repo.entries), repo.wallets["u1"], repo.creators)
+	}
+}
+
+// With the shadow on, the import moves the funder accounts like every other wallet write: a user
+// whose accounts already exist gets the migrated points there too, so they still add up to the wallet.
+func TestMigratorApplyMovesFunderAccounts(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemMigrations()
+	repo.shadow = true
+	opened := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	repo.wallets["u1"] = ledger.Wallet{UserID: "u1", Balance: 40}
+	repo.funders["u1"] = []ledger.FunderBalance{{Funder: ledger.FundedTripbuddy, LaoDay: opened, Balance: 40}}
+	mig := ledger.NewMigrator(repo, func() time.Time { return migratedAt })
+
+	if ok, err := mig.Apply(ctx, planned(t, ledger.OldWallet{UserID: "u1", OldBalance: 100, CreatorPoints: 30, CreatorLAK: 2500})); !ok || err != nil {
+		t.Fatalf("apply = %v, %v", ok, err)
+	}
+	sum := 0
+	for _, b := range repo.funders["u1"] {
+		sum += b.Balance
+	}
+	if wal := repo.wallets["u1"]; wal.Balance != 740 || sum != wal.Balance || len(repo.gaps) != 0 {
+		t.Fatalf("wallet %d, funder accounts %+v (sum %d), gaps %+v", wal.Balance, repo.funders["u1"], sum, repo.gaps)
+	}
+
+	// A failing shadow write rolls the whole user back: no entry, no record, no wallet change.
+	repo.failOn = "CreditFunder"
+	if _, err := mig.Apply(ctx, planned(t, ledger.OldWallet{UserID: "u2", OldBalance: 10})); err == nil {
+		t.Fatal("apply with a failing shadow write succeeded")
+	}
+	if _, ok := repo.records["u2"]; ok || repo.wallets["u2"].Balance != 0 || len(repo.entries) != 1 {
+		t.Fatalf("rolled-back user written: records %v, wallet %+v, entries %d", repo.records, repo.wallets["u2"], len(repo.entries))
 	}
 }
 
@@ -427,6 +464,24 @@ func TestMigratorCheck(t *testing.T) {
 		!strings.HasPrefix(problems["a"], "stored: (b)") || problems["b"] != ledger.ErrMigrationMismatch.Error() ||
 		problems["c"] != "migrated, but not in this file" || !strings.HasPrefix(problems["d"], "computed: (a)") {
 		t.Errorf("check = %+v", got)
+	}
+
+	// A stored user whose file values fail the computed check is reported once, not also as
+	// missing from the file.
+	cWrong := c
+	cWrong.CreatorLAKCarried++
+	got, err = mig.Check(ctx, []ledger.WalletMigration{a, b, cWrong})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cFailures []string
+	for _, f := range got.Failures {
+		if f.UserID == "c" {
+			cFailures = append(cFailures, f.Problem)
+		}
+	}
+	if len(cFailures) != 1 || !strings.HasPrefix(cFailures[0], "computed: (b)") {
+		t.Errorf("c reported %q, want one computed failure", cFailures)
 	}
 
 	repo.failOn = "WalletMigrations"

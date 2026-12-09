@@ -241,12 +241,13 @@ func (m *Migrator) Check(ctx context.Context, ms []WalletMigration) (MigrationCh
 		c.Failures = append(c.Failures, MigrationFailure{UserID: userID, Problem: fmt.Sprintf(format, args...)})
 	}
 	for _, w := range ms {
+		// Taken off first: a user in the file is never also reported as missing from it.
+		s, ok := stored[w.UserID]
+		delete(stored, w.UserID)
 		if err := CheckMigration(w.OldWallet, w.NewPoints, w.CreatorLAKCarried, w.Shortfall); err != nil {
 			fail(w.UserID, "computed: %v", err)
 			continue
 		}
-		s, ok := stored[w.UserID]
-		delete(stored, w.UserID)
 		switch {
 		case !ok:
 			c.Pending = append(c.Pending, w)

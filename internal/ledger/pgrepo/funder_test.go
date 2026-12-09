@@ -2,6 +2,7 @@ package pgrepo_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -11,12 +12,16 @@ import (
 )
 
 // shadowOn turns the database's ledger.funder_shadow on for the test and off again after it (the
-// package's tests run one at a time on the shared database).
+// package's tests run one at a time on the shared database). Like the runbook it clears
+// funder_accounts first: 00022 refuses turning the switch on over accounts from an earlier period.
 func shadowOn(t *testing.T) {
 	t.Helper()
 	set := func(off bool) error {
 		_, err := pool.Exec(context.Background(), `UPDATE kill_switches SET off = $1 WHERE key = $2`, off, ledger.ShadowSwitchKey)
 		return err
+	}
+	if _, err := pool.Exec(context.Background(), `DELETE FROM funder_accounts`); err != nil {
+		t.Fatal(err)
 	}
 	if err := set(false); err != nil {
 		t.Fatal(err)
@@ -99,6 +104,9 @@ func TestFunderShadowOffWritesNothing(t *testing.T) {
 	}
 	if rows := funderRows(t, u); len(rows) != 0 {
 		t.Fatalf("switch off wrote funder accounts: %+v", rows)
+	}
+	if rows := moveRows(t, u); len(rows) != 0 {
+		t.Fatalf("switch off wrote entry moves: %+v", rows)
 	}
 }
 
@@ -275,6 +283,62 @@ func TestFunderShadowOpeningIsNotLockedBySameDayEarn(t *testing.T) {
 	}
 }
 
+// TestFunderAdapterRefusesBadWrites: the funder adapter's refusals each fail the whole write
+// transaction instead of writing something wrong: a debit of an account that does not exist, a
+// debit below 0 (the balance CHECK), and amounts that do not fit an integer column.
+func TestFunderAdapterRefusesBadWrites(t *testing.T) {
+	requireDB(t)
+	ctx := context.Background()
+	u := user(t)
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	inTx := func(fn func(tx ledger.Tx) error) error {
+		return pgrepo.New(pool).InTx(ctx, fn)
+	}
+	if err := inTx(func(tx ledger.Tx) error {
+		return tx.CreditFunder(ctx, u, ledger.FunderBalance{Funder: ledger.FundedTripbuddy, LaoDay: day, Balance: 5})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tooBig := math.MaxInt32 + 1
+	for name, write := range map[string]func(tx ledger.Tx) error{
+		"debit of a missing account": func(tx ledger.Tx) error {
+			return tx.DebitFunder(ctx, u, ledger.Draw{Funder: "sponsor:s_none", LaoDay: day, Amount: 1})
+		},
+		"debit below 0": func(tx ledger.Tx) error {
+			return tx.DebitFunder(ctx, u, ledger.Draw{Funder: ledger.FundedTripbuddy, LaoDay: day, Amount: 6})
+		},
+		"debit over int4": func(tx ledger.Tx) error {
+			return tx.DebitFunder(ctx, u, ledger.Draw{Funder: ledger.FundedTripbuddy, LaoDay: day, Amount: tooBig})
+		},
+		"credit over int4": func(tx ledger.Tx) error {
+			return tx.CreditFunder(ctx, u, ledger.FunderBalance{Funder: ledger.FundedTripbuddy, LaoDay: day, Balance: tooBig})
+		},
+		"gap over int4": func(tx ledger.Tx) error {
+			return tx.InsertShadowGap(ctx, ledger.ShadowGap{EntryID: 1, UserID: u, Reason: ledger.GapShort, Missing: tooBig})
+		},
+		"write-off over int4": func(tx ledger.Tx) error {
+			return tx.InsertWriteOff(ctx, ledger.WriteOff{UserID: u, Source: u + ":take_back:1", Amount: tooBig, Reason: "Take-back"})
+		},
+	} {
+		// A credit to another day's account first proves the refusal rolls back the transaction it is in.
+		err := inTx(func(tx ledger.Tx) error {
+			if err := tx.CreditFunder(ctx, u, ledger.FunderBalance{Funder: ledger.FundedTripbuddy, LaoDay: day.AddDate(0, 0, 1), Balance: 100}); err != nil {
+				return err
+			}
+			return write(tx)
+		})
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if rows := funderRows(t, u); len(rows) != 1 || rows[0].balance != 5 {
+			t.Errorf("%s: funder accounts %+v, want the 5 points only", name, rows)
+		}
+	}
+	if n := countRows(t, `SELECT count(*) FROM fraud_write_offs WHERE user_id = $1`, u); n != 0 {
+		t.Errorf("write-offs written: %d", n)
+	}
+}
+
 // funderSum is the user's funder accounts total and wallet balance.
 func funderSum(t *testing.T, userID string) (funders, wallet int) {
 	t.Helper()
@@ -310,6 +374,9 @@ func TestWalletImportMovesFunderShadow(t *testing.T) {
 	if m := funderMismatch(t, u); m != nil {
 		t.Fatalf("reconcile: %+v", *m)
 	}
+	if m := moveMismatches(t, u); len(m) != 0 {
+		t.Fatalf("funder accounts disagree with their moves: %+v", m)
+	}
 	day := earn.LaoDay(migratedAt).Format(time.DateOnly)
 	var imported int
 	for _, r := range funderRows(t, u) {
@@ -332,5 +399,8 @@ func TestWalletImportShadowOffWritesNothing(t *testing.T) {
 	}
 	if rows := funderRows(t, u); len(rows) != 0 {
 		t.Fatalf("switch off wrote funder accounts: %+v", rows)
+	}
+	if rows := moveRows(t, u); len(rows) != 0 {
+		t.Fatalf("switch off wrote entry moves: %+v", rows)
 	}
 }

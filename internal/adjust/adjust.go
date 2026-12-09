@@ -4,6 +4,7 @@ package adjust
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -130,6 +131,10 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 	switch {
 	case n.UserID == "" || n.RequestedBy == "":
 		return Request{}, apperr.Validation("user and requester are required")
+	// Same bounds as the import's user_id (ledger.PlanMigration): a pasted id with a stray space or a
+	// whole paragraph would otherwise open a wallet nobody owns.
+	case len(n.UserID) > ledger.MaxIDLen || strings.TrimSpace(n.UserID) != n.UserID:
+		return Request{}, apperr.Validation(fmt.Sprintf("user_id must be 1-%d bytes with no surrounding spaces", ledger.MaxIDLen))
 	case n.Amount == 0:
 		return Request{}, apperr.Validation("amount must not be 0")
 	case n.Amount > MaxAmount || n.Amount < -MaxAmount:

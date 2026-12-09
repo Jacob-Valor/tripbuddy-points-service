@@ -207,6 +207,30 @@ LEFT JOIN wallets w ON w.user_id = f.user_id
 WHERE f.total <> COALESCE(w.balance, 0) OR f.negatives > 0
 ORDER BY f.user_id;
 
+-- name: InsertEntryMove :exec
+-- One funder-account move of a ledger entry, written with it while the shadow is on (00023).
+INSERT INTO entry_moves (entry_id, seq, from_account, to_account, funder, amount, rule_version, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.narg(rule_version)::smallint, $7);
+
+-- name: MoveMismatches :many
+-- User funder accounts (user, funder; Lao days together) whose balance is not moves in minus moves
+-- out. The user is the entry's; the user side of a move is the one starting with 'user:' (00023).
+WITH moved AS (
+    SELECT e.user_id, m.funder,
+           sum(CASE WHEN m.to_account LIKE 'user:%' THEN m.amount ELSE -m.amount END) AS net
+    FROM entry_moves m
+    JOIN point_entries e ON e.id = m.entry_id
+    GROUP BY e.user_id, m.funder
+), held AS (
+    SELECT user_id, funder, sum(balance) AS balance FROM funder_accounts GROUP BY user_id, funder
+)
+SELECT COALESCE(h.user_id, m.user_id)::text AS user_id, COALESCE(h.funder, m.funder)::text AS funder,
+       COALESCE(h.balance, 0)::int AS account_balance, COALESCE(m.net, 0)::int AS moves_net
+FROM held h
+FULL JOIN moved m ON m.user_id = h.user_id AND m.funder = h.funder
+WHERE COALESCE(h.balance, 0) <> COALESCE(m.net, 0)
+ORDER BY 1, 2;
+
 -- name: FunderShadowGaps :many
 SELECT entry_id, user_id, reason, missing
 FROM funder_shadow_gaps

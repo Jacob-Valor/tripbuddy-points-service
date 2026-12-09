@@ -46,7 +46,8 @@ var (
 	ErrInsufficient = errors.New("not enough spendable points: the balance cannot go below 0")
 )
 
-func (v RuleVersion) valid() bool { return v == SponsorFirst || v == OldestDayFirst }
+// Valid reports whether v is a known spend rule (1 or 2, the entry_moves.rule_version CHECK).
+func (v RuleVersion) Valid() bool { return v == SponsorFirst || v == OldestDayFirst }
 
 // Order returns the accounts in v's spend order (a sorted copy; the input is not changed).
 func (v RuleVersion) Order(accts []FunderBalance) []FunderBalance {
@@ -78,7 +79,7 @@ func (v RuleVersion) Order(accts []FunderBalance) []FunderBalance {
 // Spend picks the accounts that pay a spend of amount at at, in v's order, from spendable points
 // only. All or nothing: less spendable than amount is ErrInsufficient (M2, M10).
 func (v RuleVersion) Spend(accts []FunderBalance, amount int, at time.Time) ([]Draw, error) {
-	if !v.valid() {
+	if !v.Valid() {
 		return nil, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	if amount <= 0 {
@@ -95,7 +96,7 @@ func (v RuleVersion) Spend(accts []FunderBalance, amount int, at time.Time) ([]D
 // points included. It clamps at what exists: short is the part no account holds, which the caller
 // records (A writes it to fraud_write_offs) and never takes below 0.
 func (v RuleVersion) Take(accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
-	if !v.valid() {
+	if !v.Valid() {
 		return nil, 0, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	if amount <= 0 {
@@ -108,7 +109,7 @@ func (v RuleVersion) Take(accts []FunderBalance, amount int) (draws []Draw, shor
 // TakeFirst is Take with funder's accounts (oldest day first) before all others: a reversal,
 // take-back or staff debit of points one funder paid comes back from that funder first.
 func (v RuleVersion) TakeFirst(funder string, accts []FunderBalance, amount int) (draws []Draw, short int, err error) {
-	if !v.valid() {
+	if !v.Valid() {
 		return nil, 0, fmt.Errorf("%w: %d", ErrRuleVersion, v)
 	}
 	if amount <= 0 {
@@ -150,6 +151,12 @@ func draw(ordered []FunderBalance, amount int, usable func(FunderBalance) bool) 
 // DrawMoves turns draws into the move set user:{id}:{funder} → to, one move per funder in draw
 // order (the days of one funder add up into one move), validated.
 func DrawMoves(userID string, draws []Draw, to Account) ([]Move, error) {
+	return drawMoves(func(funder string) (Account, error) { return UserAccount(userID, funder) }, draws, to)
+}
+
+// drawMoves is DrawMoves with the user account built by account: the shadow passes one that never
+// refuses a user id (userAccount), the rest of the move set is checked the same way.
+func drawMoves(account func(funder string) (Account, error), draws []Draw, to Account) ([]Move, error) {
 	var moves []Move
 	at := map[string]int{}
 	for _, d := range draws {
@@ -157,7 +164,7 @@ func DrawMoves(userID string, draws []Draw, to Account) ([]Move, error) {
 			moves[i].Amount += d.Amount
 			continue
 		}
-		from, err := UserAccount(userID, d.Funder)
+		from, err := account(d.Funder)
 		if err != nil {
 			return nil, err
 		}

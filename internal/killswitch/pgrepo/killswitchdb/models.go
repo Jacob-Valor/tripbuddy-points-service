@@ -104,6 +104,17 @@ type EarnEligibility struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type EntryMove struct {
+	EntryID     int64
+	Seq         int16
+	FromAccount string
+	ToAccount   string
+	Funder      string
+	Amount      int32
+	RuleVersion pgtype.Int2
+	CreatedAt   pgtype.Timestamptz
+}
+
 type FraudWriteOff struct {
 	ID         int64
 	UserID     string

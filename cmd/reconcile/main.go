@@ -12,7 +12,6 @@ import (
 	"os"
 	"time"
 
-	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
@@ -67,20 +66,9 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	}
 	defer pool.Close()
 	repo := pgrepo.New(pool)
-	// Read first: a switch turned on during the run is checked from the next run on.
-	shadow, err := ledger.ShadowOn(ctx, killswitchpg.New(pool))
-	if err != nil {
-		return fmt.Errorf("reconcile: %w", err)
-	}
 	// Every check runs even when an earlier one failed, so one run reports all of them; any failure
-	// still exits 1.
-	errs := []error{reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo)}
-	if shadow {
-		errs = append(errs, reconcileFunders(ctx, log, repo))
-	} else {
-		log.Info("reconcile funder accounts skipped: switch " + ledger.ShadowSwitchKey + " is off")
-	}
-	return errors.Join(errs...)
+	// still exits 1. ReconcileFunders reads the shadow switch in its own snapshot.
+	return errors.Join(reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo), reconcileFunders(ctx, log, repo))
 }
 
 func reconcileWallets(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) error {
@@ -106,17 +94,26 @@ func reconcileFunders(ctx context.Context, log *slog.Logger, repo *pgrepo.Repo) 
 	if err != nil {
 		return fmt.Errorf("reconcile funder accounts: %w", err)
 	}
+	if sum.Skipped {
+		log.Info("reconcile funder accounts skipped: switch " + ledger.ShadowSwitchKey + " is off")
+		return nil
+	}
 	for _, m := range sum.Mismatches {
 		log.Warn("funder accounts mismatch", slog.String("user_id", m.UserID), slog.Int("wallet_balance", m.WalletBalance),
 			slog.Int("funder_balance", m.FunderBalance), slog.Int("negative_accounts", m.NegativeAccounts))
+	}
+	for _, m := range sum.MoveMismatches {
+		log.Warn("funder account moves mismatch", slog.String("user_id", m.UserID), slog.String("funder", m.Funder),
+			slog.Int("account_balance", m.AccountBalance), slog.Int("moves_net", m.MovesNet))
 	}
 	for _, g := range sum.Gaps {
 		log.Warn("funder shadow gap", slog.Int64("entry_id", g.EntryID), slog.String("user_id", g.UserID),
 			slog.String("reason", g.Reason), slog.Int("missing", g.Missing))
 	}
-	log.Info("reconcile funder accounts", slog.Int("mismatched_users", len(sum.Mismatches)), slog.Int("gaps", len(sum.Gaps)))
+	log.Info("reconcile funder accounts", slog.Int("mismatched_users", len(sum.Mismatches)),
+		slog.Int("mismatched_move_accounts", len(sum.MoveMismatches)), slog.Int("gaps", len(sum.Gaps)))
 	if !sum.OK() {
-		return fmt.Errorf("%w: %d users", errFunderMismatch, len(sum.Mismatches))
+		return fmt.Errorf("%w: %d users against the wallet, %d accounts against their moves", errFunderMismatch, len(sum.Mismatches), len(sum.MoveMismatches))
 	}
 	return nil
 }

@@ -208,6 +208,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/sponsors/{id}/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.report` in the token's bp claim. A finished Lao month only: served from 15 minutes after its end (Asia/Vientiane midnight), so no late write can still change it. */
+        get: operations["getSponsorStatement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/issues": {
         parameters: {
             query?: never;
@@ -474,6 +491,35 @@ export interface components {
             /** Format: date-time */
             created_at?: string;
             created_by?: string;
+        };
+        /** @description One sponsor's points in users' accounts for a Lao month, from the funder-account moves (intent 0033). closing_held = opening_held + given + returned - redeemed - expired - taken_back. Shadow numbers while ledger.funder_shadow runs; exact from the day the shadow went on. */
+        SponsorStatement: {
+            sponsor_id: string;
+            month: string;
+            /**
+             * Format: date-time
+             * @description Start of the Lao month (Asia/Vientiane midnight) as a UTC instant, included
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Start of the next Lao month as a UTC instant, excluded
+             */
+            to: string;
+            /** @description The sponsor's points users held at from */
+            opening_held: number;
+            /** @description Moved from the sponsor's account into users (sponsor earns) */
+            given: number;
+            /** @description Moved back into users from an end account (refunds, lifted take-backs) */
+            returned: number;
+            /** @description Spent by users (end:redeemed) */
+            redeemed: number;
+            /** @description Expired (end:expired) */
+            expired: number;
+            /** @description Taken back for fraud or by a staff debit (end:taken_back); not refunded to the sponsor */
+            taken_back: number;
+            /** @description The sponsor's points users held at to */
+            closing_held: number;
         };
         /**
          * @description issue: new points into a budget or sponsor account; refund: unused points out of a sponsor account (LAK back); reserve_topup: budget:reserve into a category budget; reclass: one category budget into another budget.
@@ -1091,6 +1137,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description REASON_REQUIRED, VALIDATION_ERROR */
             422: {
                 headers: {
@@ -1328,6 +1383,70 @@ export interface operations {
                 };
             };
             /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSponsorStatement: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK (a sponsor with no moves is all zeros) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["SponsorStatement"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (sponsor id or month), MONTH_NOT_FINISHED (the month has not ended in Lao time, or ended less than 15 minutes ago) */
             422: {
                 headers: {
                     [name: string]: unknown;
