@@ -269,15 +269,15 @@ func TestTestGroupVocabularyMatchesTheMigration(t *testing.T) {
 	}
 }
 
-// Vendor payable kinds, statuses and limits (00037-00038) are the Go ones (intent 0026).
+// Vendor payable kinds, statuses and limits (00038-00039) are the Go ones (intent 0026).
 func TestVendorPayableVocabularyMatchesTheMigrations(t *testing.T) {
-	sql := migration(t, "00037_vendor_payable.sql")
+	sql := migration(t, "00038_vendor_payable.sql")
 	reqs := after(t, sql, "CREATE TABLE vendor_payment_requests")
 	sameSet(t, "vendor_payment_requests.kind", payable.Kinds, sqlList(t, reqs, "kind"))
 	sameSet(t, "vendor_payment_requests.status", payable.Statuses, sqlList(t, reqs, "status"))
 	sameSet(t, "vendor_payable_entries.kind", payable.EntryKinds, sqlList(t, after(t, sql, "CREATE TABLE vendor_payable_entries"), "kind"))
 	sameSet(t, "vendor_disputes.status", payable.DisputeStatuses,
-		sqlList(t, after(t, migration(t, "00038_vendor_disputes.sql"), "CREATE TABLE vendor_disputes"), "status"))
+		sqlList(t, after(t, migration(t, "00039_vendor_disputes.sql"), "CREATE TABLE vendor_disputes"), "status"))
 	for _, want := range []string{
 		"amount_lak <= " + strconv.Itoa(payable.MaxAmountLAK),
 		"BETWEEN 1 AND " + strconv.Itoa(payable.MaxBankReference),
@@ -285,7 +285,7 @@ func TestVendorPayableVocabularyMatchesTheMigrations(t *testing.T) {
 		">= " + strconv.Itoa(audit.MinReasonLen),
 	} {
 		if !strings.Contains(sql, want) {
-			t.Errorf("00037 does not contain %q", want)
+			t.Errorf("00038 does not contain %q", want)
 		}
 	}
 }

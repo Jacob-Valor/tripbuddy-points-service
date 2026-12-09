@@ -4,10 +4,10 @@ Status: built on `feature/vendor-payable` (vendor half only). Accepted by: <prod
 ## Files that change
 As built:
 - `intent/0026-party-accounts/{spec,plan}.md`.
-- `db/migrations/00037_vendor_payable.sql`: vendor kind and `vendor_lak` CHECK on `point_accounts`;
+- `db/migrations/00038_vendor_payable.sql`: vendor kind and `vendor_lak` CHECK on `point_accounts`;
   `vendor_payment_requests` (CHECKs, guard and no-truncate triggers); `vendor_payable_entries`
   (shape CHECK, unique keys, append-only triggers). Down reverses it.
-- `db/migrations/00038_vendor_disputes.sql`: `vendor_disputes`, one open dispute per voucher, guard.
+- `db/migrations/00039_vendor_disputes.sql`: `vendor_disputes`, one open dispute per voucher, guard.
 - `db/queries/payable.sql` (new sqlc package `payabledb`, `sqlc.yaml`); `db/queries/report.sql`
   `ReportVendorPayables`; `db/roles.sql` grants (`points_app`, `points_admin`, `points_report`).
 - `internal/payable/payable.go` (rules, ports, `Service`: `RequestPayment`, `Approve`, `Reject`,
