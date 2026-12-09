@@ -151,7 +151,7 @@ GRANT SELECT, INSERT, UPDATE ON reward_snapshots, vendor_staff TO points_app;
 GRANT SELECT, INSERT ON vouchers, voucher_scans, creator_earnings TO points_app;
 GRANT UPDATE (status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at)
     ON vouchers TO points_app;
--- Voucher spend (00029, intent 0034): an issue appends its request row; a refund that pays down an
+-- Voucher spend (00050, intent 0034): an issue appends its request row; a refund that pays down an
 -- open write-off appends its recovery. Both append-only.
 GRANT SELECT, INSERT ON voucher_issue_requests, write_off_recoveries TO points_app;
 -- points_admin refunds a refused voucher by hand (Spec §4.3), closes a vendor's open vouchers and

@@ -37,7 +37,7 @@ review of this PR or names the change; each is one constant, one check or one li
    - **Assumed, to confirm (product owner):** the vendor limit counts at issue, rolling 30 × 24 h,
      cancelled/expired vouchers do not count.
    - **Assumed, to confirm (product owner + Legal):** `min_age` is not checked here; the backend's
-     catalogue filter (Spec §2.1, §3.3) and the age check of intent 0041 hold it.
+     catalogue filter (Spec §2.1, §3.3) and the age check of intent 0052 hold it.
    - **Assumed, to confirm (product owner):** `vendor_split` and sponsor rewards are accepted as
      snapshots and issued like Tripbuddy ones; 1a catalogue sends Tripbuddy 100 % only.
 3. **Redeem** (`POST /api/v1/buddy-points/vouchers/redeem`, staff's user token; body `scan_id`
@@ -81,7 +81,7 @@ review of this PR or names the change; each is one constant, one check or one li
 - **Lock order** (every voucher write): wallet → reward or voucher. Cancel and expiry read the
   voucher's owner unlocked, lock the wallet, then lock and re-check the voucher, so no two paths
   take the locks in the other order.
-- **Migration 00029:** `voucher_issue_requests` (request id → voucher, body hash),
+- **Migration 00050:** `voucher_issue_requests` (request id → voucher, body hash),
   `write_off_recoveries`, index `vouchers_user_vendor_idx`; append-only triggers on both tables.
   00014 is unchanged; its triggers still hold every voucher write (issue only against its own
   spend entry, close once, redeem only with its own scan).

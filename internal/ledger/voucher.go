@@ -10,7 +10,7 @@ import (
 
 // Vouchers (intent 0034, Spec §2.1–§2.2, §4.1, §4.3, §5.2, B.3): a user turns spendable points into
 // a voucher, a vendor's staff redeem it once online, and points come back when it is cancelled,
-// expires or the vendor closes. The tables are migrations 00014 and 00029.
+// expires or the vendor closes. The tables are migrations 00014 and 00050.
 
 // Voucher statuses and cancel reasons (the vouchers CHECKs).
 const (

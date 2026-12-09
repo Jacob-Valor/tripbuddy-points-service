@@ -2063,7 +2063,7 @@ type UpsertRewardSnapshotParams struct {
 	HiddenFrom        pgtype.Timestamptz
 }
 
-// Vouchers (intent 0034, Spec §2.1–§2.2, migrations 00014 and 00029).
+// Vouchers (intent 0034, Spec §2.1–§2.2, migrations 00014 and 00050).
 // Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when stale.
 func (q *Queries) UpsertRewardSnapshot(ctx context.Context, arg UpsertRewardSnapshotParams) (int64, error) {
 	result, err := q.db.Exec(ctx, upsertRewardSnapshot,

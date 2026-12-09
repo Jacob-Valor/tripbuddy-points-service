@@ -402,7 +402,7 @@ SELECT entry_id, account_id, missing FROM end_slice_gaps
 WHERE created_at >= sqlc.arg(since)::timestamptz
 ORDER BY entry_id;
 
--- Vouchers (intent 0034, Spec §2.1–§2.2, migrations 00014 and 00029).
+-- Vouchers (intent 0034, Spec §2.1–§2.2, migrations 00014 and 00050).
 
 -- name: UpsertRewardSnapshot :execrows
 -- Version guard (T37): 1 row when inserted or replaced by a higher version, 0 when stale.

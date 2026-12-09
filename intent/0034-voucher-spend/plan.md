@@ -2,7 +2,7 @@
 Status: draft. Accepted by: <tech lead>, <date>.
 
 ## Files that change
-- `db/migrations/00029_voucher_spend.sql`: `voucher_issue_requests`, `write_off_recoveries`,
+- `db/migrations/00050_voucher_spend.sql`: `voucher_issue_requests`, `write_off_recoveries`,
   `vouchers_user_vendor_idx`, append-only triggers. `db/roles.sql`: grants (`points_app`
   SELECT/INSERT on both; `points_admin` on recoveries).
 - `db/queries/ledger.sql` (+ generated `ledgerdb`; every sqlc `models.go` gains the two tables):

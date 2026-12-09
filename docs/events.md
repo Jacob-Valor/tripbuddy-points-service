@@ -494,7 +494,7 @@ get a voucher there (403 `OWN_VENUE`, Spec §4.1). Schema:
 `vendor_id`. The vendor closed suddenly (Spec §5.2): in the event's transaction every `issued`
 voucher of the vendor is cancelled (`cancel_reason` `vendor_closed`) and refunded at once,
 **spendable at once** (Spec §2.2 step 3); outcome `vouchers_refunded`. A refund first pays down an
-open fraud write-off (`write_off_recoveries`, migration 00029). A redelivery is a duplicate; a
+open fraud write-off (`write_off_recoveries`, migration 00050). A redelivery is a duplicate; a
 second `vendor.closed` with another `event_id` finds nothing open. The backend also sends the
 vendor's rewards again with `hidden_from` so nothing new is issued. A vendor leaving **with notice**
 is not this event. Schema: `contracts/events/vendor.closed.v1.schema.json`.
