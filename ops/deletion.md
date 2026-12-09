@@ -27,7 +27,9 @@ line: `apply`, `cutoff` (requests before it are due), `due_users`, `due_points`,
 **Open vouchers (intent 0058).** In the same transaction, before the forfeit, every `issued`
 voucher of the user is cancelled (`cancel_reason` `user_deleted`) and refunded, spendable at once,
 so the forfeit takes those points too and nothing stays redeemable. A user whose points are all in
-vouchers (balance 0) is therefore still a candidate. A dry run cancels nothing.
+vouchers (balance 0) is therefore still a candidate. A dry run cancels nothing; its `due_points`
+adds the points in open vouchers to the balances (an upper bound: a refund pays down an open fraud
+write-off first, so the applied run may forfeit less).
 
 ## Command (deployed image)
 

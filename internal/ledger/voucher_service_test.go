@@ -572,6 +572,11 @@ func TestDeletionCancelsOpenVouchers(t *testing.T) {
 	asked := deletionNow.Add(-grace - time.Minute)
 	requestDeletion(f.m, "a", asked, 1)
 	requestDeletion(f.m, "b", asked, 1)
+	// The dry run counts the points in open vouchers: the applied run refunds and forfeits them.
+	dry, err := deleter(f.m).Run(context.Background(), ledger.DeletionOptions{Grace: grace, MaxUsers: 10})
+	if err != nil || dry.Due != 2 || dry.DuePoints != 1500 || dry.VouchersCancelled != 0 {
+		t.Fatalf("dry run = %+v, %v", dry, err)
+	}
 	run, err := deleter(f.m).Run(context.Background(), ledger.DeletionOptions{Grace: grace, MaxUsers: 10, Apply: true})
 	if err != nil {
 		t.Fatal(err)

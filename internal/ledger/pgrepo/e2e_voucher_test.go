@@ -561,6 +561,23 @@ func TestVoucherDeletionForfeit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The candidate read carries the points in open vouchers (a dry run's due_points).
+	due, err := pgrepo.New(pool).DeletionsDue(ctx, time.Now().Add(-30*24*time.Hour), "", 10_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]int{some: {700 - v1.CostPoints, v1.CostPoints}, all: {0, v2.CostPoints}}
+	for _, c := range due {
+		if w, ok := want[c.UserID]; ok {
+			if c.Balance != w[0] || c.OpenVoucherPoints != w[1] {
+				t.Errorf("due %+v, want balance %d, open voucher points %d", c, w[0], w[1])
+			}
+			delete(want, c.UserID)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("not due: %v", want)
+	}
 	run, err := ledger.NewDeleter(pgrepo.New(pool), nil).Run(ctx, ledger.DeletionOptions{Grace: 30 * 24 * time.Hour, MaxUsers: 10_000, Apply: true})
 	if err != nil || run.VouchersCancelled < 2 {
 		t.Fatalf("run = %+v, %v", run, err)

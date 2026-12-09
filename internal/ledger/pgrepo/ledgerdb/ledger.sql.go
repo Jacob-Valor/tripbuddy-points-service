@@ -593,11 +593,14 @@ func (q *Queries) DebitFunderAccount(ctx context.Context, arg DebitFunderAccount
 }
 
 const deletionsDue = `-- name: DeletionsDue :many
-SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance
+SELECT d.user_id, d.requested_at::timestamptz AS requested_at, d.version, w.balance,
+  o.points::int AS open_voucher_points
 FROM account_deletions d
 JOIN wallets w ON w.user_id = d.user_id
+CROSS JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(v.cost_points), 0) AS points FROM vouchers v
+  WHERE v.user_id = d.user_id AND v.status = 'issued') o
 WHERE d.pending AND d.requested_at < $1::timestamptz
-  AND (w.balance > 0 OR EXISTS (SELECT 1 FROM vouchers v WHERE v.user_id = d.user_id AND v.status = 'issued'))
+  AND (w.balance > 0 OR o.n > 0)
   AND d.user_id > $2::text
 ORDER BY d.user_id
 LIMIT $3::int
@@ -610,15 +613,16 @@ type DeletionsDueParams struct {
 }
 
 type DeletionsDueRow struct {
-	UserID      string
-	RequestedAt pgtype.Timestamptz
-	Version     int64
-	Balance     int32
+	UserID            string
+	RequestedAt       pgtype.Timestamptz
+	Version           int64
+	Balance           int32
+	OpenVoucherPoints int32
 }
 
 // Pending deletions whose grace ended before the cutoff and whose wallet still holds points or who
-// still hold an open voucher (its refund is forfeited with the rest, intent 0034), by user_id after
-// the keyset; cmd/deletion re-checks each under the wallet lock.
+// still hold an open voucher (its refund is forfeited with the rest, intent 0034), with the points
+// in those vouchers, by user_id after the keyset; cmd/deletion re-checks each under the wallet lock.
 func (q *Queries) DeletionsDue(ctx context.Context, arg DeletionsDueParams) ([]DeletionsDueRow, error) {
 	rows, err := q.db.Query(ctx, deletionsDue, arg.Before, arg.AfterUser, arg.RowLimit)
 	if err != nil {
@@ -633,6 +637,7 @@ func (q *Queries) DeletionsDue(ctx context.Context, arg DeletionsDueParams) ([]D
 			&i.RequestedAt,
 			&i.Version,
 			&i.Balance,
+			&i.OpenVoucherPoints,
 		); err != nil {
 			return nil, err
 		}

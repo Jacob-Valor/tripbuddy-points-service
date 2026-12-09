@@ -35,19 +35,23 @@ func DeletionRuleKey(userID string, version int64, seq int) string {
 // now. The voucher work (cancel open vouchers after the grace, Spec §3.2) uses the same cutoff.
 func DeletionCutoff(now time.Time, grace time.Duration) time.Time { return now.Add(-grace) }
 
-// DeletionDue is a pending deletion whose grace has ended and whose wallet holds points.
+// DeletionDue is a pending deletion whose grace has ended and whose wallet holds points or who
+// holds an open voucher.
 type DeletionDue struct {
 	UserID      string
 	RequestedAt time.Time
 	Version     int64
 	Balance     int
+	// OpenVoucherPoints is the cost of the user's open vouchers: an applied run refunds them just
+	// before the forfeit, so they are forfeited too (less any open write-off the refund pays down).
+	OpenVoucherPoints int
 }
 
 // DeletionRepo is the storage port of the deletion job; internal/ledger/pgrepo implements it.
 type DeletionRepo interface {
 	Repo
 	// DeletionsDue lists up to limit pending deletions requested before before whose wallet balance
-	// is > 0, with user_id > afterUser, by user_id. One statement, no lock.
+	// is > 0 or who hold an open voucher, with user_id > afterUser, by user_id. One statement, no lock.
 	DeletionsDue(ctx context.Context, before time.Time, afterUser string, limit int) ([]DeletionDue, error)
 	InDeletionTx(ctx context.Context, fn func(DeletionTx) error) error
 }
@@ -66,7 +70,8 @@ type DeletionOptions struct {
 	Apply    bool          // false = dry run
 }
 
-// DeletionRun is the run's summary, as ExpiryRun.
+// DeletionRun is the run's summary, as ExpiryRun. DuePoints counts the balances and the points in
+// open vouchers (refunded, then forfeited): at most what an applied run forfeits.
 type DeletionRun struct {
 	Cutoff          time.Time
 	Due             int
@@ -120,7 +125,7 @@ func (d *Deleter) Run(ctx context.Context, o DeletionOptions) (DeletionRun, erro
 			seen++
 			after = c.UserID
 			run.Due++
-			run.DuePoints += int64(c.Balance)
+			run.DuePoints += int64(c.Balance) + int64(c.OpenVoucherPoints)
 			if !o.Apply {
 				continue
 			}
