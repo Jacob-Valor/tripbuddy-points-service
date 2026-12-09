@@ -33,11 +33,6 @@ describe("visibleNav", () => {
     expect(paths(as(["bp.read", "bp.report"]))).toContain("/reports");
   });
 
-  test("creator cash (closes and holds) appears with bp.report", () => {
-    expect(paths(as(["bp.read", "bp.report"]))).toContain("/creator-cash");
-    expect(paths(as(["bp.read"]))).not.toContain("/creator-cash");
-  });
-
   test("a group with no visible page is dropped", () => {
     expect(visibleNav(as(["bp.report"])).map((g) => g.key)).toEqual(["points", "funds"]);
   });
