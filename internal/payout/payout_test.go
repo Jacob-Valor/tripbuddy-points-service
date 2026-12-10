@@ -42,6 +42,7 @@ func TestDecideRules(t *testing.T) {
 		"monthly below the minimum":       {KindMonthly, with(ready, func(f *Facts) { f.OwedLAK, f.OldestUnpaid = 99_999, new(jan.AddDate(0, -4, 0)) }), account, ReasonBelowMinimum, nil},
 		"below the minimum, no account":   {KindMonthly, with(ready, func(f *Facts) { f.OwedLAK = 50_000 }), nil, ReasonBelowMinimum, nil},
 		"no verified account":             {KindMonthly, ready, nil, ReasonNoBankAccount, nil},
+		"separators, fewer than 4 digits": {KindMonthly, ready, &Account{Bank: "BCEL", AccountNumber: "1-2-3"}, ReasonNoBankAccount, nil},
 		"account number without 4 digits": {KindMonthly, ready, &Account{Bank: "BCEL", AccountNumber: "123"}, ReasonNoBankAccount, nil},
 		"paid":                            {KindMonthly, ready, account, "", &Line{GrossLAK: 150_000, NetLAK: 150_000}},
 		"exactly the minimum":             {KindMonthly, with(ready, func(f *Facts) { f.OwedLAK = 100_000 }), account, "", &Line{GrossLAK: 100_000, NetLAK: 100_000}},
@@ -94,6 +95,24 @@ func TestOwedMigratedCashRule(t *testing.T) {
 	} {
 		if got := settings.Owed(tc.f, tc.now); got != tc.want {
 			t.Errorf("%s: Owed = %d, want %d", name, got, tc.want)
+		}
+	}
+}
+
+// TestAccountLast4: the line stores the last 4 digits of identity's number; separators are not
+// digits, and a number with fewer than 4 digits has no last 4 (no_bank_account).
+func TestAccountLast4(t *testing.T) {
+	for number, want := range map[string]string{
+		"0101000123456789": "6789",
+		"0100-1234-5":      "2345",
+		"0100 1234 5678":   "5678",
+		"1234":             "1234",
+		"12-3":             "",
+		"123":              "",
+		"":                 "",
+	} {
+		if got := (Account{AccountNumber: number}).last4(); got != want {
+			t.Errorf("last4(%q) = %q, want %q", number, got, want)
 		}
 	}
 }
