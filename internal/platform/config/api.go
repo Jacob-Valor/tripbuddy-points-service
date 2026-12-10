@@ -39,6 +39,8 @@ type Config struct {
 	// default until the backend has sent user.age_changed for every user, or refuse (outcome
 	// age_unknown, Spec §3.3) after that switch-over (ops/age-check.md).
 	AgeUnknown string `env:"EARN_AGE_UNKNOWN" envDefault:"allow"`
+	// CreatorRates price creator.views_qualified (intent 0042 req. 11).
+	CreatorRates CreatorRates
 }
 
 // RefuseUnknownAge is EARN_AGE_UNKNOWN=refuse.

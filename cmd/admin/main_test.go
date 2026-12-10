@@ -90,7 +90,8 @@ func testAdminConfig(dsn, jwksURL string) config.Admin {
 	return config.Admin{DatabaseURL: dsn, DBMaxConns: 2, JWKSURL: jwksURL,
 		JWKS:              config.JWKS{Issuer: testIssuer, StaleIfError: 24 * time.Hour},
 		ApprovalThreshold: 1000, StaffRequireTOTP: true, StepUpMaxAge: 5 * time.Minute, ShutdownTimeout: 2 * time.Second,
-		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120}
+		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120,
+		CreatorRates: config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000}}
 }
 
 func do(t *testing.T, base, method, path, token, body string) (int, map[string]any) {

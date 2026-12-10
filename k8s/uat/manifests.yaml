@@ -794,6 +794,69 @@ spec:
               capabilities:
                 drop: [ALL]
 ---
+# Creator cash month close (intent 0042 req. 13, ops/creator-close.md): the previous Lao month, 02:00
+# Lao time on the 15th. Suspended until Finance sets budget X (open question 1) as
+# CREATOR_MONTHLY_BUDGET_LAK in points-secrets; the key is required, so the pod cannot start without it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-creator-close
+  labels: {app: points-creator-close, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  suspend: true
+  schedule: "0 2 15 * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 86400
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-creator-close, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-creator-close
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/creatorclose"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            - name: CREATOR_MONTHLY_BUDGET_LAK
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: CREATOR_MONTHLY_BUDGET_LAK
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
 # One Job per release, as the schema owner. ttlSecondsAfterFinished removes it so the next release
 # can create it again (Jobs are immutable). Never `migrate down` in uat (TechStack §8.1).
 apiVersion: batch/v1

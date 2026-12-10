@@ -1,5 +1,5 @@
 # Plan: Staff ban actions on User status (from spec.md 2026-12-09)
-Status: built. Accepted by: <name>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - Go: `internal/auth/staff_guard.go` (`PermBan`, used by no route);

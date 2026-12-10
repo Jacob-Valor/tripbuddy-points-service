@@ -1,5 +1,5 @@
 # Plan: Vouchers meet the account lifecycle (from spec.md 2026-12-09)
-Status: draft. Accepted by: <tech lead>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 Branch `feature/voucher-lifecycle` sits on `feature/voucher-staff` in the Step 1a merge chain
 (account-lifecycle is below it, so no merge of it any more). It merges after voucher-staff and is

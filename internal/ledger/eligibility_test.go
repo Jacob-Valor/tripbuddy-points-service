@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
@@ -238,7 +239,9 @@ func TestEventOutcomeEnumMatchesConstants(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := slices.Sorted(slices.Values(doc.Components.Schemas["EventResult"].Properties["outcome"].Enum))
-	want := slices.Sorted(slices.Values([]string{
+	// creator.views_qualified's outcomes (intent 0042) share already_processed, paused, user_banned,
+	// not_eligible and outside_window with the points ones.
+	want := slices.Sorted(slices.Values(slices.Concat(creatorcash.Outcomes, []string{
 		earn.OutcomeAwarded, earn.OutcomePhoneUnverified, earn.OutcomeNoPlaceTag, earn.OutcomeNoNewMedia,
 		earn.OutcomeCaptionTooShort, earn.OutcomeDailyPostLimit, earn.OutcomeDailyCapReached,
 		earn.OutcomeAlreadyProcessed, earn.OutcomePaused, earn.OutcomeUserBanned, earn.OutcomeNotEligible,
@@ -248,7 +251,8 @@ func TestEventOutcomeEnumMatchesConstants(t *testing.T) {
 		earn.OutcomeOwnVenue, earn.OutcomePlaceReviewLimit, earn.OutcomeDailyReviewLimit, earn.OutcomeHeldForReview,
 		earn.OutcomeNotCounted, earn.OutcomeStaleDay,
 		earn.OutcomeDeletionPending, earn.OutcomeUnderAge, earn.OutcomeAgeUnknown, earn.OutcomeTestGroup,
-	}))
+	})))
+	want = slices.Compact(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("EventResult.outcome enum %v, constants %v", got, want)
 	}

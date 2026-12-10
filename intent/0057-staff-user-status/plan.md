@@ -1,5 +1,5 @@
 # Plan: Staff user status (from spec.md 2026-12-09)
-Status: built. Accepted by: <name>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - `db/queries/ledger.sql` (`StaffUserState`); `make sqlc`. `db/roles.sql`: no new grant
