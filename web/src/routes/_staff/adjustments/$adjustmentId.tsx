@@ -13,6 +13,7 @@ import { expiresAt } from "../../../features/adjustments/status";
 import { useSettings } from "../../../features/auth/me";
 import { formatVientiane } from "../../../lib/dates";
 import { useI18n } from "../../../lib/i18n";
+import { formatLAK } from "../../../lib/money";
 
 export const Route = createFileRoute("/_staff/adjustments/$adjustmentId")({ component: AdjustmentDetail });
 
@@ -42,11 +43,20 @@ function AdjustmentDetail() {
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
               <Card className="grid gap-5">
                 <div className="grid gap-1">
-                  <span className="text-sm text-muted">{t("common.points")}</span>
-                  <span className="flex flex-wrap items-baseline gap-x-3">
-                    <Points value={a.amount} signed className="text-3xl font-bold" />
-                    <Lak points={a.amount} className="text-base text-muted" />
-                  </span>
+                  {a.target === "creator_cash" ? (
+                    <>
+                      <span className="mono text-sm text-muted">creator_cash · {a.creator_kind}</span>
+                      <span className="num text-3xl font-bold">{formatLAK(a.amount)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-sm text-muted">{t("common.points")}</span>
+                      <span className="flex flex-wrap items-baseline gap-x-3">
+                        <Points value={a.amount} signed className="text-3xl font-bold" />
+                        <Lak points={a.amount} className="text-base text-muted" />
+                      </span>
+                    </>
+                  )}
                   {a.needs_approval && <span className="text-sm font-semibold text-orange">{t("adj.needsSecond")}</span>}
                 </div>
                 <dl className="m-0 grid gap-x-6 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
@@ -62,6 +72,15 @@ function AdjustmentDetail() {
                   <Fact k={t("ks.reason")}>{a.reason}</Fact>
                   <Fact k={t("adj.secondPerson")}>{a.needs_approval ? t("adj.yes") : t("adj.no")}</Fact>
                   <Fact k={t("adj.entry")}>{a.entry_id ? <span className="mono">#{a.entry_id}</span> : "—"}</Fact>
+                  {a.target === "creator_cash" && (
+                    <Fact k="creator_cash">
+                      <Link to="/creators/$userId" params={{ userId: a.user_id }} className="mono underline underline-offset-4">
+                        {a.creator_entry_id ? `#${a.creator_entry_id}` : a.user_id}
+                        {a.dispute_id ? ` · dispute ${a.dispute_id.slice(0, 8)}` : ""}
+                        {a.hold_id !== undefined ? ` · hold #${a.hold_id}` : ""}
+                      </Link>
+                    </Fact>
+                  )}
                 </dl>
               </Card>
               <Card className="grid gap-3">
