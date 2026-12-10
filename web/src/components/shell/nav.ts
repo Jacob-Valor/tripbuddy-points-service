@@ -46,6 +46,7 @@ const NAV: NavGroup[] = [
       { to: "/reviews", key: "nav.reviews", icon: "reviews", perm: "bp.read", goto: "v" },
       { to: "/wallets", key: "nav.wallets", icon: "wallets", perm: "bp.read", goto: "w" },
       { to: "/creators", key: "nav.creators", icon: "creators", perm: "bp.read", goto: "e" },
+      { to: "/founding-creators", key: "nav.foundingCreators", icon: "creators", perm: "bp.read", goto: "n" },
       { to: "/users", key: "nav.userStatus", icon: "users", perm: "bp.read", goto: "u" },
       { to: "/vouchers", key: "nav.vouchers", icon: "vouchers", perm: "bp.read", goto: "h" },
       { to: "/rewards", key: "nav.rewards", icon: "rewards", perm: "bp.read", goto: "d" },

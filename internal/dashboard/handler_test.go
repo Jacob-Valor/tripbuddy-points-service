@@ -99,7 +99,7 @@ func TestConfigJSONFromEnv(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["backend_url"] != "https://api.tripbuddy.la" || got["environment"] != "uat" || got["runbook_url"] != "https://runbook.example/monitor" || len(got) != 3 {
+	if got["backend_url"] != "https://api.tripbuddy.la" || got["environment"] != "uat" || got["runbook_url"] != "https://runbook.example/monitor" || got["identity_invite_url"] != "" || len(got) != 4 {
 		t.Errorf("config = %v", got)
 	}
 	if res.Header().Get("Cache-Control") != "no-store" {

@@ -59,7 +59,7 @@ for (const lang of ["en", "lo"] as const) {
     );
     await page
       .locator("#sidebar")
-      .getByRole("link", { name: lang === "en" ? "Creators" : "ຄຣີເອເຕີ" })
+      .getByRole("link", { name: lang === "en" ? "Creators" : "ຄຣີເອເຕີ", exact: true })
       .click();
     await Promise.all([closes, holds]);
     await expect(page.getByRole("heading", { level: 2, name: lang === "en" ? /^Creator cash$/ : /^ເງິນຄຣີເອເຕີ$/ })).toBeVisible();
