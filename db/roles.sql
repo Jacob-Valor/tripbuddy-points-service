@@ -254,3 +254,10 @@ GRANT UPDATE (kind, ends_at, review_due_at, event_id, released_by, released_at, 
 GRANT SELECT ON creator_payout_lines, v_payout_batch_mismatch TO points_app;
 GRANT SELECT ON creator_payout_batches, creator_payout_lines, creator_payout_exports, creator_payout_holds
     TO points_report;
+
+-- Founding Creator guarantee (00068, intent 0044). points_app is cmd/guarantee: it appends one line
+-- per creator and month, never changes one. points_admin approves or excludes a pending line; the
+-- guard trigger lets only those columns move, once. No DELETE anywhere.
+GRANT SELECT, INSERT ON guarantee_lines TO points_app;
+GRANT SELECT, UPDATE (outcome, entry_id, decided_by, decided_at, reason) ON guarantee_lines TO points_admin;
+GRANT SELECT ON guarantee_lines TO points_report;

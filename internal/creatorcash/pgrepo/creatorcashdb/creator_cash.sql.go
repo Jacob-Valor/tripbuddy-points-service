@@ -151,6 +151,35 @@ func (q *Queries) Estimate(ctx context.Context, arg EstimateParams) (int64, erro
 	return estimate_lak, err
 }
 
+const foundingCandidates = `-- name: FoundingCandidates :many
+SELECT user_id FROM creator_eligibility
+WHERE effective_on <= $1 AND founding_from IS NOT NULL
+GROUP BY user_id
+ORDER BY user_id COLLATE "C"
+`
+
+// Every user with a founding window in some snapshot effective by day, in the creators lock order;
+// creatorcash.Founding.IsGuaranteeMonth then keeps those whose window in force covers the month.
+func (q *Queries) FoundingCandidates(ctx context.Context, day pgtype.Date) ([]string, error) {
+	rows, err := q.db.Query(ctx, foundingCandidates, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getMonthClose = `-- name: GetMonthClose :one
 SELECT period_month, budget_lak, cap_lak, reel_rate_lak::text AS reel_rate_lak, reel_floor_lak::text AS reel_floor_lak,
     photo_rate_lak::text AS photo_rate_lak, photo_floor_lak::text AS photo_floor_lak, floor_ratio_num, floor_ratio_den,
@@ -291,9 +320,63 @@ func (q *Queries) GetViewCount(ctx context.Context, arg GetViewCountParams) (int
 	return quantity, err
 }
 
+const guaranteeEarned = `-- name: GuaranteeEarned :one
+SELECT (COALESCE((SELECT l.final_lak FROM creator_month_lines l
+        WHERE l.period_month = $1::date AND l.user_id = $2::text), 0)
+    + COALESCE((SELECT sum(e.amount_lak) FROM creator_budget_holds h
+        JOIN creator_earnings e ON e.user_id = h.user_id AND e.kind = 'hold_release' AND e.idempotency_key = 'hold_release:' || h.id::text
+        WHERE h.period_month = $1::date AND h.user_id = $2::text), 0))::bigint AS earned_lak
+`
+
+type GuaranteeEarnedParams struct {
+	PeriodMonth pgtype.Date
+	UserID      string
+}
+
+// Earned for the guarantee (intent 0044 req. 8): F of the month's line (0 without one) plus the
+// hold_release rows already written for the creator's hold of that month.
+func (q *Queries) GuaranteeEarned(ctx context.Context, arg GuaranteeEarnedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, guaranteeEarned, arg.PeriodMonth, arg.UserID)
+	var earned_lak int64
+	err := row.Scan(&earned_lak)
+	return earned_lak, err
+}
+
+const guaranteePosts = `-- name: GuaranteePosts :one
+SELECT count(*)::bigint AS posts
+FROM creator_posts p
+WHERE p.user_id = $1 AND p.posted_at >= $2 AND p.posted_at < $3
+  AND EXISTS (
+    SELECT 1 FROM creator_post_days d
+    JOIN LATERAL (
+        SELECT c.quantity FROM creator_view_counts c
+        WHERE c.post_id = d.post_id AND c.earn_day = d.earn_day
+        ORDER BY c.revision DESC LIMIT 1
+    ) v ON true
+    WHERE d.post_id = p.post_id AND d.outcome = 'counted' AND v.quantity > 0
+  )
+`
+
+type GuaranteePostsParams struct {
+	UserID string
+	FromAt pgtype.Timestamptz
+	ToAt   pgtype.Timestamptz
+}
+
+// Eligible posts of the month (intent 0044 req. 7): posted on one of its Lao days, with a counted
+// day whose highest revision's quantity is > 0.
+func (q *Queries) GuaranteePosts(ctx context.Context, arg GuaranteePostsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, guaranteePosts, arg.UserID, arg.FromAt, arg.ToAt)
+	var posts int64
+	err := row.Scan(&posts)
+	return posts, err
+}
+
 const guaranteeTopup = `-- name: GuaranteeTopup :one
-SELECT COALESCE(sum(amount_lak), 0)::bigint AS topup_lak
-FROM creator_earnings WHERE user_id = $1 AND kind = 'guarantee_topup' AND period_month = $2
+SELECT COALESCE((SELECT sum(amount_lak) FROM creator_earnings
+        WHERE user_id = $1::text AND kind = 'guarantee_topup' AND period_month = $2::date), 0)::bigint AS topup_lak,
+    EXISTS (SELECT 1 FROM guarantee_lines
+        WHERE user_id = $1::text AND period_month = $2::date AND outcome = 'pending') AS pending
 `
 
 type GuaranteeTopupParams struct {
@@ -301,12 +384,18 @@ type GuaranteeTopupParams struct {
 	PeriodMonth pgtype.Date
 }
 
-// The creator's approved Founding Creator top-up T for month M (0044 writes it; 0 when none).
-func (q *Queries) GuaranteeTopup(ctx context.Context, arg GuaranteeTopupParams) (int64, error) {
+type GuaranteeTopupRow struct {
+	TopupLak int64
+	Pending  bool
+}
+
+// The creator's approved Founding Creator top-up T for month M (0 when none), and whether M's
+// guarantee line still waits for a decision (intent 0044 req. 13).
+func (q *Queries) GuaranteeTopup(ctx context.Context, arg GuaranteeTopupParams) (GuaranteeTopupRow, error) {
 	row := q.db.QueryRow(ctx, guaranteeTopup, arg.UserID, arg.PeriodMonth)
-	var topup_lak int64
-	err := row.Scan(&topup_lak)
-	return topup_lak, err
+	var i GuaranteeTopupRow
+	err := row.Scan(&i.TopupLak, &i.Pending)
+	return i, err
 }
 
 const insertCorrectionEarning = `-- name: InsertCorrectionEarning :one
@@ -341,6 +430,41 @@ func (q *Queries) InsertCorrectionEarning(ctx context.Context, arg InsertCorrect
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertGuaranteeLine = `-- name: InsertGuaranteeLine :execrows
+INSERT INTO guarantee_lines (user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (user_id, period_month) DO NOTHING
+`
+
+type InsertGuaranteeLineParams struct {
+	UserID       string
+	PeriodMonth  pgtype.Date
+	Posts        int32
+	EarnedLak    int64
+	GuaranteeLak int64
+	TopupLak     pgtype.Int8
+	Outcome      string
+	CreatedAt    pgtype.Timestamptz
+}
+
+// A re-run of cmd/guarantee inserts nothing for a line an earlier run wrote.
+func (q *Queries) InsertGuaranteeLine(ctx context.Context, arg InsertGuaranteeLineParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertGuaranteeLine,
+		arg.UserID,
+		arg.PeriodMonth,
+		arg.Posts,
+		arg.EarnedLak,
+		arg.GuaranteeLak,
+		arg.TopupLak,
+		arg.Outcome,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertHold = `-- name: InsertHold :exec

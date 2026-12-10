@@ -66,6 +66,19 @@ func (t Tx) InForce(ctx context.Context, userID string, day time.Time) (*creator
 	return &s, nil
 }
 
+// Snapshots is every version effective by day, lowest first (creator.InForce picks per day).
+func (t Tx) Snapshots(ctx context.Context, userID string, day time.Time) ([]creator.Snapshot, error) {
+	rows, err := t.q.SnapshotsUpTo(ctx, creatordb.SnapshotsUpToParams{UserID: userID, Day: date(day)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]creator.Snapshot, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, snapshot(row))
+	}
+	return out, nil
+}
+
 // Events is the ledger's CreatorEvents port bound to one event transaction.
 type Events struct {
 	tx        Tx
