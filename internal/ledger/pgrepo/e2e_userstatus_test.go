@@ -273,3 +273,39 @@ func TestHTTPBanHoldsFollowUserEvents(t *testing.T) {
 		t.Errorf("hold for a user with no creator cash: %q", got)
 	}
 }
+
+// TestHTTPUnknownBanKindStillBans: a user.banned whose kind points does not know, or whose kind is
+// null, is answered 200 and bans the user, and a creator's cash is held as ban_unknown with a review
+// date (spec req. 15, owner 2026-12-10). until on a kind other than timed is ignored.
+func TestHTTPUnknownBanKindStillBans(t *testing.T) {
+	requireDB(t)
+	h := router(appPool(t))
+	u := user(t)
+	at := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
+		VALUES ($1, 'migration', 50000, 'migration:' || $1, 'old wallet cash', 'system', now())`, u); err != nil {
+		t.Fatal(err)
+	}
+	due := "due=" + at.AddDate(0, 0, e2eBanHoldDays).Format("2006-01-02T15:04:05")
+	until := at.Add(30 * 24 * time.Hour).Format(time.RFC3339)
+	w, _ := do(t, h, signedBan(u+":b1", u, 1, fmt.Sprintf(`,"kind":"suspended","until":%q`, until), at))
+	if w.Code != http.StatusOK {
+		t.Fatalf("kind suspended = %d %s, want 200", w.Code, w.Body)
+	}
+	if s, ok := userStatus(t, u); !ok || !s.banned || s.version != 1 {
+		t.Fatalf("user_status = %+v (%v), want banned at v1", s, ok)
+	}
+	if got, want := payoutHolds(t, u), []string{"ban_unknown " + u + ":b1 ends=- " + due + " open -"}; !slices.Equal(got, want) {
+		t.Fatalf("holds\n%q\nwant\n%q", got, want)
+	}
+	if res := eventResult(t, h, signedPost(u, u+":e1", "p1", at)); res.Outcome != earn.OutcomeUserBanned {
+		t.Errorf("post while banned = %+v, want user_banned", res)
+	}
+
+	if res := eventResult(t, h, signedBan(u+":b2", u, 2, `,"kind":null,"until":null`, at)); res.Outcome != ledger.OutcomeApplied {
+		t.Fatalf("kind null = %+v", res)
+	}
+	if got, want := payoutHolds(t, u), []string{"ban_unknown " + u + ":b2 ends=- " + due + " open -"}; !slices.Equal(got, want) {
+		t.Errorf("holds after kind null\n%q\nwant\n%q", got, want)
+	}
+}

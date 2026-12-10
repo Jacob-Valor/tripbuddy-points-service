@@ -273,8 +273,8 @@ Schema: `contracts/events/user.banned.v1.schema.json`.
 
 | Field | Rule |
 |---|---|
-| `kind` | optional: `cheating` or `timed`; anything else is 422. No kind is held like `cheating` |
-| `until` | RFC 3339 with offset, after `occurred_at`: required when `kind` is `timed`, absent or `null` otherwise (422). Points stores it on the hold; the backend still ends the ban with `user.unbanned` |
+| `kind` | optional: `cheating` or `timed`, may be `null`. Not a closed list (spec req. 15, the safe side; owner 2026-12-10): absent, `null` or any other value is 200 and bans the user like any ban, and a creator's cash is held as `ban_unknown`, like `cheating` |
+| `until` | RFC 3339 with offset (or `null`): required when `kind` is `timed`, and then after `occurred_at` (otherwise 422, the ban is not applied). With any other kind it is ignored and the kind kept. Points stores it on a timed ban's hold; the backend still ends the ban with `user.unbanned` |
 
 ### `user.unbanned` — live
 
@@ -306,8 +306,9 @@ Effect (T4, before 1a):
   applies to events processed after it commits.
 - **Creator payout holds (intent 0043, built):** an applied `user.banned` of a user with a
   `creators` row or creator cash opens a hold in `creator_payout_holds` in the same transaction
-  (`ban_cheating`, `ban_timed` with `ends_at` = `until`, or `ban_unknown` with no kind; cheating and
-  unknown get `review_due_at` = `occurred_at` + `CREATOR_BAN_HOLD_DAYS` [90]), with the event's
+  (`ban_cheating`, `ban_timed` with `ends_at` = `until`, or `ban_unknown` for no kind, a `null` or
+  an unknown kind; cheating and unknown get `review_due_at` = `occurred_at` +
+  `CREATOR_BAN_HOLD_DAYS` [90]), with the event's
   `event_id`. A newer ban while that hold is open moves it to the new kind, end, review date and
   `event_id`; an applied `user.unbanned` releases it (`released_by` = `system`). A
   `stale_version` event never touches a hold, so a late, older ban cannot reopen one after a newer

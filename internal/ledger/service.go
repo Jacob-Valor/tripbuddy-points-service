@@ -58,23 +58,32 @@ type BanEvent struct {
 	Until *time.Time `json:"until,omitempty"`
 }
 
-// Ban kinds of user.banned. No kind is a ban whose reason points was not told.
+// Ban kinds of user.banned. No kind, null or a kind points does not know is a ban whose reason
+// points was not told.
 const (
 	BanCheating = "cheating"
 	BanTimed    = "timed"
 )
 
-// check validates the optional fields against the ban's occurred_at.
-func (b BanEvent) check(occurredAt time.Time) error {
-	switch {
-	case b.Kind != "" && b.Kind != BanCheating && b.Kind != BanTimed:
-		return apperr.Validation("data.kind must be cheating or timed")
-	case (b.Kind == BanTimed) != (b.Until != nil):
-		return apperr.Validation("data.until is required for a timed ban and only for one")
-	case b.Until != nil && !b.Until.After(occurredAt):
-		return apperr.Validation("data.until must be after occurred_at")
+// normalized validates a timed ban's until against occurred_at and returns the ban the hold port
+// gets. Any other kind still bans (spec req. 15, the safe side, owner 2026-12-10): an unknown kind
+// becomes no kind, and until is dropped.
+func (b BanEvent) normalized(occurredAt time.Time) (BanEvent, error) {
+	switch b.Kind {
+	case BanTimed:
+		if b.Until == nil {
+			return b, apperr.Validation("data.until is required for a timed ban")
+		}
+		if !b.Until.After(occurredAt) {
+			return b, apperr.Validation("data.until must be after occurred_at")
+		}
+		return b, nil
+	case BanCheating:
+	default:
+		b.Kind = ""
 	}
-	return nil
+	b.Until = nil
+	return b, nil
 }
 
 // EarningEvent is the data of user.earning_changed (identity, intent 0018). Version is identity's
@@ -263,7 +272,8 @@ func (s *Service) prepareUserStatus(_ context.Context, ev Event) (applyFn, error
 	if b.Version <= 0 {
 		return nil, apperr.Validation("data.version must be > 0")
 	}
-	if err := b.check(ev.OccurredAt); err != nil {
+	b, err := b.normalized(ev.OccurredAt)
+	if err != nil {
 		return nil, err
 	}
 	return func(ctx context.Context, tx Tx) (EventResult, error) { return s.applyUserStatus(ctx, tx, ev, b) }, nil

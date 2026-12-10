@@ -24,7 +24,7 @@ func TestUpstreamPostCreatedVectors(t *testing.T) {
 // The user event and post.deleted vectors (contracts/events) must be accepted or refused exactly as
 // they say.
 func TestUserEventVectors(t *testing.T) {
-	runVectors(t, "../../contracts/events/vectors/user.*.json", 24)
+	runVectors(t, "../../contracts/events/vectors/user.*.json", 26)
 }
 
 func TestPostDeletedVectors(t *testing.T) {
