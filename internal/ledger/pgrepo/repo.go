@@ -20,6 +20,7 @@ type Repo struct {
 	pool     *pgxpool.Pool
 	q        *ledgerdb.Queries
 	creators CreatorsIn
+	cash     CreatorCashIn
 }
 
 // CreatorsIn binds the creator module's event port to the event transaction (cmd/api wires
@@ -30,6 +31,17 @@ type CreatorsIn func(pgx.Tx) ledger.CreatorEvents
 func (r *Repo) WithCreators(f CreatorsIn) *Repo {
 	c := *r
 	c.creators = f
+	return &c
+}
+
+// CreatorCashIn binds the creator cash module's event port to the event transaction (cmd/api
+// wires internal/creatorcash/pgrepo; intent 0042).
+type CreatorCashIn func(pgx.Tx) ledger.CreatorCashEvents
+
+// WithCreatorCash returns r handling creator.views_qualified through f.
+func (r *Repo) WithCreatorCash(f CreatorCashIn) *Repo {
+	c := *r
+	c.cash = f
 	return &c
 }
 
@@ -50,7 +62,7 @@ func (r *Repo) PruneInboundPayloads(ctx context.Context, before time.Time, limit
 
 func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(txRepo{q: ledgerdb.New(t), tx: t, creators: r.creators})
+		return fn(txRepo{q: ledgerdb.New(t), tx: t, creators: r.creators, cash: r.cash})
 	}))
 }
 
@@ -102,10 +114,11 @@ type txRepo struct {
 	q        *ledgerdb.Queries
 	tx       pgx.Tx
 	creators CreatorsIn
+	cash     CreatorCashIn
 }
 
 // errNoCreators: a creator event reached a repo that cmd/* did not wire for it.
-var errNoCreators = errors.New("ledger pgrepo: creator events are not wired (Repo.WithCreators)")
+var errNoCreators = errors.New("ledger pgrepo: creator events are not wired (Repo.WithCreators, Repo.WithCreatorCash)")
 
 func (t txRepo) Creators() ledger.CreatorEvents {
 	if t.creators == nil {
@@ -114,10 +127,21 @@ func (t txRepo) Creators() ledger.CreatorEvents {
 	return t.creators(t.tx)
 }
 
+func (t txRepo) CreatorCash() ledger.CreatorCashEvents {
+	if t.cash == nil {
+		return noCreators{}
+	}
+	return t.cash(t.tx)
+}
+
 type noCreators struct{}
 
 func (noCreators) ApplyEligibility(context.Context, string, time.Time, time.Time, []byte) (bool, error) {
 	return false, errNoCreators
+}
+
+func (noCreators) ApplyViews(context.Context, string, time.Time, bool, []byte) (string, int64, error) {
+	return "", 0, errNoCreators
 }
 
 func (t txRepo) InsertInboundEvent(ctx context.Context, e ledger.InboundEvent) (bool, error) {

@@ -88,6 +88,23 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Staff list: version ≥ 1 only, today from the snapshot in force, other fields from the highest version, `basis` filter is `EligibleOn`'s rule, `payout_ready` filter, bad values → 422; detail with history highest first, 404 for no creator | `TestStaffCreatorsList`, `TestStaffCreatorDetail`, `TestNoSnapshotInForce` (integration, `internal/creator/pgrepo`) |
 | `cmd/api` refuses to start without a valid `CREATOR_LAUNCH_DAY` | `TestLoadRejects` (`internal/platform/config`) |
 
+## Creator pay from views (intent 0042)
+
+| Path / rule | Proven by |
+|---|---|
+| Signed `creator.views_qualified` as `points_app`: `creator.earn` seeded off → `paused`; on → `counted`, `amount` 0, `amount_lak` the `post_day` amount, no point entry; replay `duplicate: true`; a revision → `revised`; reused `event_id`, same revision with another count, an `earn_day` not over, a bad payload → 422 with no inbound event; the app month route shows the latest count and the estimate | `TestHTTPCreatorViewsQualified` (integration, `internal/ledger/pgrepo`) |
+| Rule order: `already_processed`, then `month_closed`, then a decided day (`revised` / `stale_revision`, no money), then `paused`, `user_banned`, `not_eligible`, `outside_window`, `counted`; month lock before the creators row; a refused day is never paid by a later revision | `TestApplyRuleOrder`, `TestApplyOutcomes`, `TestDecideOrder` (`internal/creatorcash`), `TestViewsOnPostgres`, `TestMonthClosedOnPostgres` (integration, `internal/creatorcash/pgrepo`) |
+| `post_day` row in the 00014 shape: floor(quantity × rate), rate `numeric(12,4)`, key `post_day:<post>:<day>`, `created_by` `creator.views_qualified`; quantity 0 → decision, no row; day 60 counts, day 61 `outside_window` | `TestViewsOnPostgres`, `TestAmountRoundsDown`, `TestWindow` |
+| A post's `user_id`, `metric` or `posted_at` differing from its first count, or a stored revision with another quantity → 422, nothing stored | `TestApplyRejects`, `TestViewsOnPostgres` |
+| Eligibility decided once per post from 0041's snapshot in force on the Lao posting day; no creators row inserted; a later snapshot never flips the post | `TestEligibilityDecidedOncePerPost` |
+| Rates: defaults, rate ≤ 0, floor above rate, more than 4 decimals per unit, different floor ratios, cap ≤ 0 refused; `cmd/api` refuses to start; `CREATOR_MONTHLY_BUDGET_LAK` required > 0 | `TestNewRatesDefaults`, `TestNewRatesRejects` (`internal/creatorcash`), `TestNewServerRefusesBadCreatorRates` (`cmd/api`), `TestLoadCreatorClose` (`internal/platform/config`) |
+| Close math: per-day floor, cap first, factor max(floor ratio, B ÷ E), hold in proportion, F ≤ B, `month_close` = F − estimate | `TestComputeClose`, `TestCloseAt` (`internal/creatorcash`) |
+| Close on Postgres as `points_app`: lines, `month_close` rows, holds and run row in one transaction; a creator's rows for M sum to F; no line without a counted day; re-run writes nothing; too early writes nothing; a count after the close is `month_closed` | `TestCloseOnPostgres`, `TestCloserRefusesAndIsIdempotent`; `TestCreatorCloseRunsOnceAsPointsApp`, `TestCreatorCloseRefuses` (`cmd/creatorclose`) |
+| Staff reads: closes and close detail (`bp.report`, 404 when not closed), one creator's month with holds (`bp.read`), holds list; bad month or state → 422; a `bp.read` token gets 403 on the `bp.report` routes | `TestCloseOnPostgres` (`staffReads`), `TestCreatorCashReportRoutesNeedReport` (`internal/server/staff`) |
+| The six new tables are append-only (UPDATE, DELETE, TRUNCATE refused); `points_app` cannot update or delete | `TestCreatorCashTablesAppendOnly` |
+| Kinds, metrics, day outcomes, bounds and the seeded-off `creator.earn` match the migrations; the key grammar matches the CHECK | `TestCreatorCashVocabularyMatchesTheMigrations`, `TestKillSwitchKeyGrammarMatchesTheCheck` (`db`) |
+| Schema vectors match the real validation | `TestViewsVectors` (`internal/creatorcash`) |
+
 ## Post deleted take-back (intent 0032, Spec §3.1)
 
 | Path / rule | Proven by |
@@ -246,5 +263,5 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | Phone and device ids: stored when sent, NULL and still paid when absent, > 128 bytes refused | `TestEntryStoresPhoneAndDevice`, `TestEventWithoutDeviceStillPays`, `TestDeviceIDTooLongRejected` (`internal/ledger`), `TestEntryStoresPhoneAndDeviceOnPostgres` (`internal/ledger/pgrepo`) |
 | Phase 1a money tables (00014), before any code writes them: a voucher is issued only against its own spend entry, keeps its copied price and split, closes once (user cancel within 24 h, redeem only with its own redeemed scan and a bill at or above the minimum, one redeemed scan per voucher), is never deleted; wheel prizes cost no points; scans and creator cash are append-only; creator cash sign by kind, post-day amount = quantity × rate, one row per post per day, payouts need a second approver, adjustments a reason; role grants per program | `TestVoucherRules`, `TestCreatorCashRules`, `TestSpendTableGrants` (`db`) |
 
-Not yet built, so no test yet: the spend and creator-cash code (its tables are tested above).
+Not yet built, so no test yet: the spend code (its tables are tested above).
 Each lands with its test when its intent is built.
