@@ -39,8 +39,9 @@ build again to change it. An approved batch is never edited.
 ## 3. Download the file
 
 `GET /payouts/{id}/export.csv` (fresh sign-in). One file per batch: the first download fixes its
-lines, later downloads repeat them. Each download leaves out lines cancelled since (a hold or ban,
-or an account that changed at identity: `bank_changed`) and lines recorded failed. Rows already
+lines, later downloads repeat them, each row with the same `line_no` as in the first file. Each
+download leaves out lines cancelled since (a hold or ban, or an account that changed at identity,
+another bank or other last 4 digits: `bank_changed`) and lines recorded failed. Rows already
 recorded paid carry no account and say "already paid: do not transfer again". Transfer `net_lak` of
 each row to its account, with `transfer_note` as the bank reference text.
 

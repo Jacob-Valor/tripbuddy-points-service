@@ -12,11 +12,12 @@ var (
 	lineC       = Line{UserID: "c", GrossLAK: 30_000, NetLAK: 30_000, Bank: "BCEL", AccountLast4: "4321", Status: LineCancelled}
 )
 
+// TestWriteCSV: each row carries its line_no from the first file (row 2 of it failed since).
 func TestWriteCSV(t *testing.T) {
-	raw := writeCSV(exportBatch, []fileRow{{line: lineA, acct: account}, {line: lineB}})
+	raw := writeCSV(exportBatch, []fileRow{{no: 1, line: lineA, acct: account}, {no: 3, line: lineB}})
 	want := "batch_id,period_month,line_no,user_id,bank,account_name,account_number,gross_lak,withholding_lak,net_lak,transfer_note\n" +
 		"0b6a3c2e-1111-4222-8333-944455556666,2027-01,1,a,BCEL,Noy,0101000123456789,150000,0,150000,TripBuddy creator 2027-01 0b6a3c2e\n" +
-		"0b6a3c2e-1111-4222-8333-944455556666,2027-01,2,b,LDB,,,120000,0,120000,already paid: do not transfer again\n"
+		"0b6a3c2e-1111-4222-8333-944455556666,2027-01,3,b,LDB,,,120000,0,120000,already paid: do not transfer again\n"
 	if string(raw) != want {
 		t.Errorf("file =\n%s\nwant\n%s", raw, want)
 	}
@@ -29,7 +30,7 @@ func TestWriteCSV(t *testing.T) {
 // row of no line, a repeated row or a total that misses the approved one is not a match.
 func TestCheckFile(t *testing.T) {
 	lines := []Line{lineA, lineB, lineC}
-	good := writeCSV(exportBatch, []fileRow{{line: lineA, acct: account}, {line: lineB}})
+	good := writeCSV(exportBatch, []fileRow{{no: 1, line: lineA, acct: account}, {no: 2, line: lineB}})
 	for name, tc := range map[string]struct {
 		raw      []byte
 		approved int64

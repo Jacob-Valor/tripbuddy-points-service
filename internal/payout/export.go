@@ -46,9 +46,11 @@ func (b Batch) fileName() string {
 
 func shortID(id string) string { return id[:min(8, len(id))] }
 
-// fileRow is one line in the file; acct is identity's account for an open line, nil for a line
-// already recorded paid (no account is written for it).
+// fileRow is one line in the file: no is its line_no, its place in the batch's first file; acct is
+// identity's account for an open line, nil for a line already recorded paid (no account is written
+// for it).
 type fileRow struct {
+	no   int
 	line Line
 	acct *Account
 }
@@ -59,14 +61,14 @@ func writeCSV(b Batch, rows []fileRow) []byte {
 	w := csv.NewWriter(&buf)
 	_ = w.Write(exportHeader)
 	note := fmt.Sprintf("TripBuddy creator %s %s", b.Month, shortID(b.ID))
-	for i, r := range rows {
+	for _, r := range rows {
 		name, number, n := "", "", note
 		if r.acct != nil {
 			name, number = r.acct.AccountName, r.acct.AccountNumber
 		} else {
 			n = AlreadyPaidNote
 		}
-		_ = w.Write([]string{b.ID, b.Month, strconv.Itoa(i + 1), r.line.UserID, r.line.Bank, name, number,
+		_ = w.Write([]string{b.ID, b.Month, strconv.Itoa(r.no), r.line.UserID, r.line.Bank, name, number,
 			strconv.FormatInt(r.line.GrossLAK, 10), strconv.FormatInt(r.line.WithholdingLAK, 10), strconv.FormatInt(r.line.NetLAK, 10), n})
 	}
 	w.Flush()

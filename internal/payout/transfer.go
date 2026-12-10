@@ -80,13 +80,21 @@ func (s *Service) Export(ctx context.Context, id, actor string) (File, error) {
 		first := !slices.ContainsFunc(lines, func(l Line) bool { return l.ExportID != nil })
 		var rows []fileRow
 		var fresh []string
+		no := 0
 		for _, l := range lines {
-			switch {
-			case l.Status == LineOpen && (first || l.ExportID != nil):
-				rows = append(rows, fileRow{line: l, acct: acct(accounts, l.UserID)})
+			// The first file's lines are the open ones now, later ones those with an export_id;
+			// line_no is the row's place in the first file, kept by every later download.
+			inFirst := l.ExportID != nil || (first && l.Status == LineOpen)
+			if !inFirst {
+				continue
+			}
+			no++
+			switch l.Status {
+			case LineOpen:
+				rows = append(rows, fileRow{no: no, line: l, acct: acct(accounts, l.UserID)})
 				fresh = append(fresh, l.UserID)
-			case l.Status == LinePaid:
-				rows = append(rows, fileRow{line: l})
+			case LinePaid:
+				rows = append(rows, fileRow{no: no, line: l})
 			}
 		}
 		raw := writeCSV(b, rows)
@@ -116,8 +124,8 @@ func (s *Service) Export(ctx context.Context, id, actor string) (File, error) {
 }
 
 // dropHeldAndChanged cancels the open lines of held or banned creators (hold) and of creators
-// whose verified account is gone or ends in other digits (bank_changed); it returns the lines as
-// they are now.
+// whose verified account is gone, at another bank or ends in other digits (bank_changed); it
+// returns the lines as they are now.
 func (s *Service) dropHeldAndChanged(ctx context.Context, tx Tx, batchID string, lines []Line, accounts map[string]Account, actor string, now time.Time) ([]Line, error) {
 	var open []string
 	for _, l := range lines {
@@ -132,7 +140,7 @@ func (s *Service) dropHeldAndChanged(ctx context.Context, tx Tx, batchID string,
 	var changed []string
 	for _, l := range lines {
 		a, ok := accounts[l.UserID]
-		if l.Status == LineOpen && !slices.Contains(held, l.UserID) && (!ok || a.last4() != l.AccountLast4) {
+		if l.Status == LineOpen && !slices.Contains(held, l.UserID) && (!ok || a.Bank != l.Bank || a.last4() != l.AccountLast4) {
 			changed = append(changed, l.UserID)
 		}
 	}
