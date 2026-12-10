@@ -102,14 +102,12 @@ product owner accepts intent, spec and plan together with the code in this PR.
   none meets Spec §4.4 "no duplicate found"; the path would be dead code (spec req. 11). Assumed, to
   confirm (product owner).
 - **5-day deadline.** New P2 `review_spotcheck_late` on `written_at` + 5 days; needs
-  `v_review_queue.written_at`, added in migration 00063 (the intent named only 00052 and 00053; it
-  follows account lifecycle 00057-00059, the voucher views 00060 and vendor payable 00061-00062
-  below this branch). The message names the unlock from `monitor.Settings.ReviewLock`
-  (= `earn.DefaultReview.Lock`), not a hard-coded default.
+  `v_review_queue.written_at`, added in migration 00063. The message names the unlock from
+  `monitor.Settings.ReviewLock` (= `earn.DefaultReview.Lock`), not a hard-coded default.
 - **Dashboard.** The Reviews table leads with the due time and an "Overdue" mark, the sheet shows
   the due time and its rule (`rev.dueAt`, `rev.overdue`, `rev.dueRule.*`, English and Lao). The
-  route was already lazy (`index.tsx` + `index.lazy.tsx`); the new code stays in its chunk (first
-  screen unchanged at 148.7 KB of 150 KB).
+  route was already lazy (`index.tsx` + `index.lazy.tsx`); the new code stays in its chunk. The
+  first-screen budget passes: `bun run budget` reports 135.5 KB of 150 KB on develop (eac4760).
 - Runbooks `ops/monitor.md review_escalated`, `review_spotcheck_late`; bands in `ops/bands.yaml`;
   rows in `docs/must-test.md`.
 - Tests: `internal/ledger/review_due_test.go` (`TestReviewDue`, `TestReviewsSortedByDue`),
