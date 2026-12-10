@@ -1,0 +1,128 @@
+-- Creator pay from views (intent 0042). Only internal/creatorcash/pgrepo runs these; it inserts the
+-- creator_earnings kinds the creatorcash module owns (here: post_day, month_close).
+
+-- name: LockMonthShared :exec
+-- A count for Lao month M (req. 17): shared, so counts run in parallel; the close takes it exclusive.
+SELECT pg_advisory_xact_lock_shared(@lock_class::int, @month_key::int);
+
+-- name: LockMonthExclusive :exec
+SELECT pg_advisory_xact_lock(@lock_class::int, @month_key::int);
+
+-- name: MonthClosed :one
+SELECT EXISTS (SELECT 1 FROM creator_month_closes WHERE period_month = @period_month) AS closed;
+
+-- name: GetPost :one
+SELECT post_id, user_id, metric, posted_at, eligible, eligibility_basis, eligibility_version
+FROM creator_posts WHERE post_id = @post_id;
+
+-- name: InsertPost :exec
+INSERT INTO creator_posts (post_id, user_id, metric, posted_at, eligible, eligibility_basis, eligibility_version, event_id, created_at)
+VALUES (@post_id, @user_id, @metric, @posted_at, @eligible, @eligibility_basis, sqlc.narg(eligibility_version), @event_id, @created_at);
+
+-- name: GetViewCount :one
+SELECT quantity FROM creator_view_counts WHERE post_id = @post_id AND earn_day = @earn_day AND revision = @revision;
+
+-- name: MaxRevision :one
+SELECT COALESCE(max(revision), 0)::int AS revision FROM creator_view_counts WHERE post_id = @post_id AND earn_day = @earn_day;
+
+-- name: InsertViewCount :exec
+INSERT INTO creator_view_counts (post_id, earn_day, revision, quantity, event_id, created_at)
+VALUES (@post_id, @earn_day, @revision, @quantity, @event_id, @created_at);
+
+-- name: DayDecided :one
+SELECT EXISTS (SELECT 1 FROM creator_post_days WHERE post_id = @post_id AND earn_day = @earn_day) AS decided;
+
+-- name: InsertPostDay :exec
+INSERT INTO creator_post_days (post_id, earn_day, user_id, outcome, rate_lak, entry_id, event_id, created_at)
+VALUES (@post_id, @earn_day, @user_id, @outcome, (@rate_lak::text)::numeric, sqlc.narg(entry_id), @event_id, @created_at);
+
+-- name: InsertPostDayEarning :one
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, post_id, earn_day, metric, quantity, rate_lak, created_by, created_at)
+VALUES (@user_id, 'post_day', @amount_lak, @idempotency_key, @post_id, @earn_day, @metric, @quantity, (@rate_lak::text)::numeric,
+    'creator.views_qualified', @created_at)
+RETURNING id;
+
+-- name: UserBanned :one
+SELECT EXISTS (SELECT 1 FROM user_status WHERE user_id = @user_id AND banned) AS banned;
+
+-- name: CountedDays :many
+-- Every counted day of the month with its highest revision's quantity and the day's stored rate
+-- (req. 14), creators in user_id byte order (the close's lock order).
+SELECT d.user_id, v.quantity, d.rate_lak::text AS rate_lak
+FROM creator_post_days d
+JOIN LATERAL (
+    SELECT c.quantity FROM creator_view_counts c
+    WHERE c.post_id = d.post_id AND c.earn_day = d.earn_day
+    ORDER BY c.revision DESC LIMIT 1
+) v ON true
+WHERE d.outcome = 'counted' AND d.earn_day >= @first_day AND d.earn_day < @next_first_day
+ORDER BY d.user_id COLLATE "C", d.post_id, d.earn_day;
+
+-- name: Estimate :one
+-- The creator's post_day rows with earn_day in the month: the estimate (req. 12).
+SELECT COALESCE(sum(amount_lak), 0)::bigint AS estimate_lak
+FROM creator_earnings
+WHERE user_id = @user_id AND kind = 'post_day' AND earn_day >= @first_day AND earn_day < @next_first_day;
+
+-- name: InsertMonthCloseEarning :one
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, created_by, created_at)
+VALUES (@user_id, 'month_close', @amount_lak, @idempotency_key, @period_month, 'creatorclose', @created_at)
+RETURNING id;
+
+-- name: InsertMonthLine :exec
+INSERT INTO creator_month_lines (period_month, user_id, full_lak, capped_lak, cut_lak, held_lak, final_lak, estimate_lak,
+    month_close_entry_id, created_at)
+VALUES (@period_month, @user_id, @full_lak, @capped_lak, @cut_lak, @held_lak, @final_lak, @estimate_lak, @month_close_entry_id, @created_at);
+
+-- name: InsertHold :exec
+INSERT INTO creator_budget_holds (period_month, user_id, amount_lak, created_at)
+VALUES (@period_month, @user_id, @amount_lak, @created_at);
+
+-- name: InsertMonthClose :exec
+INSERT INTO creator_month_closes (period_month, budget_lak, cap_lak, reel_rate_lak, reel_floor_lak, photo_rate_lak, photo_floor_lak,
+    floor_ratio_num, floor_ratio_den, full_lak, capped_lak, cut_lak, held_lak, final_lak, factor_num, factor_den, started_at, finished_at)
+VALUES (@period_month, @budget_lak, @cap_lak, (@reel_rate_lak::text)::numeric, (@reel_floor_lak::text)::numeric,
+    (@photo_rate_lak::text)::numeric, (@photo_floor_lak::text)::numeric, @floor_ratio_num, @floor_ratio_den,
+    @full_lak, @capped_lak, @cut_lak, @held_lak, @final_lak, @factor_num, @factor_den, @started_at, @finished_at);
+
+-- name: CreatorDays :many
+-- One creator's decided days of a month: the latest count, the decision and the post_day amount.
+SELECT d.post_id, d.earn_day, p.metric, v.quantity, v.revision, d.outcome, COALESCE(e.amount_lak, 0)::bigint AS amount_lak
+FROM creator_post_days d
+JOIN creator_posts p ON p.post_id = d.post_id
+JOIN LATERAL (
+    SELECT c.quantity, c.revision FROM creator_view_counts c
+    WHERE c.post_id = d.post_id AND c.earn_day = d.earn_day
+    ORDER BY c.revision DESC LIMIT 1
+) v ON true
+LEFT JOIN creator_earnings e ON e.id = d.entry_id
+WHERE d.user_id = @user_id AND d.earn_day >= @first_day AND d.earn_day < @next_first_day
+ORDER BY d.earn_day, d.post_id;
+
+-- name: GetMonthClose :one
+SELECT period_month, budget_lak, cap_lak, reel_rate_lak::text AS reel_rate_lak, reel_floor_lak::text AS reel_floor_lak,
+    photo_rate_lak::text AS photo_rate_lak, photo_floor_lak::text AS photo_floor_lak, floor_ratio_num, floor_ratio_den,
+    full_lak, capped_lak, cut_lak, held_lak, final_lak, factor_num, factor_den, started_at, finished_at
+FROM creator_month_closes WHERE period_month = @period_month;
+
+-- name: ListMonthCloses :many
+SELECT period_month, budget_lak, cap_lak, reel_rate_lak::text AS reel_rate_lak, reel_floor_lak::text AS reel_floor_lak,
+    photo_rate_lak::text AS photo_rate_lak, photo_floor_lak::text AS photo_floor_lak, floor_ratio_num, floor_ratio_den,
+    full_lak, capped_lak, cut_lak, held_lak, final_lak, factor_num, factor_den, started_at, finished_at
+FROM creator_month_closes ORDER BY period_month DESC;
+
+-- name: MonthLines :many
+SELECT period_month, user_id, full_lak, capped_lak, cut_lak, held_lak, final_lak, estimate_lak, month_close_entry_id
+FROM creator_month_lines WHERE period_month = @period_month ORDER BY user_id COLLATE "C";
+
+-- name: GetMonthLine :one
+SELECT period_month, user_id, full_lak, capped_lak, cut_lak, held_lak, final_lak, estimate_lak, month_close_entry_id
+FROM creator_month_lines WHERE period_month = @period_month AND user_id = @user_id;
+
+-- name: ListHolds :many
+-- Holds, newest month first; user_id narrows to one creator. Every hold is open until 0045 adds
+-- the request that decides it.
+SELECT id, period_month, user_id, amount_lak, created_at
+FROM creator_budget_holds
+WHERE sqlc.narg(user_id)::text IS NULL OR user_id = sqlc.narg(user_id)::text
+ORDER BY period_month DESC, user_id COLLATE "C";

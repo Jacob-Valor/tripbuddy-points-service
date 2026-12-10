@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/creator"
 	creatorpg "github.com/paperplanehq/tripbuddy-points-service/internal/creator/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
+	creatorcashpg "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	issuepg "github.com/paperplanehq/tripbuddy-points-service/internal/issue/pgrepo"
@@ -56,6 +59,11 @@ func main() {
 
 // newServer connects as points_admin and wires the staff API; the caller closes the pool.
 func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.Server, *pgxpool.Pool, error) {
+	// The one rates check (intent 0042 req. 11): the staff views cap estimates with these rates.
+	rates, err := creatorcash.NewRates(creatorcash.RateSettings(cfg.CreatorRates))
+	if err != nil {
+		return nil, nil, fmt.Errorf("config: %w", err)
+	}
 	pool, err := pgutil.Connect(ctx, cfg.DatabaseURL, pgutil.API(cfg.DBMaxConns))
 	if err != nil {
 		return nil, nil, err
@@ -90,6 +98,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Reviews:      review.NewService(led, reviewpg.New(pool, led), nil),
 		Farming:      report.NewFarming(reportpg.New(pool), report.FarmingDefault, nil),
 		Payables:     payable.NewService(payablepg.New(pool), repo, nil),
+		CreatorCash:  creatorcash.NewMonths(creatorcashpg.New(pool), rates),
 		Limits:       limits,
 		Ping:         pool.Ping,
 		Log:          log,

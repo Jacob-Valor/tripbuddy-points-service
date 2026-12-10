@@ -1,0 +1,16 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "9a4e2c71-5b3d-4f8e-a1c6-7d2b8e0f3a95",
+    "type": "creator.views_qualified",
+    "occurred_at": "2027-01-05T17:30:00Z",
+    "data": {
+      "post_id": "p_123",
+      "user_id": "u_42",
+      "metric": "reel_views_40s",
+      "quantity": 412,
+      "earn_day": "2027-01-05",
+      "revision": 1
+    }
+  }
+}

@@ -74,7 +74,12 @@ write-intent.
 
 ### Review queue (staff API, `cmd/admin`)
 7. Queue = reviews with status `flagged` (kind `flagged`) plus approved, sampled, not yet checked
-   ones (kind `spot_check`), oldest `queued_at` first.
+   ones (kind `spot_check`), earliest **due** first (then `review_id`). Each item has a due time
+   (Spec §4.4; `earn.ReviewSettings`): flagged → `queued_at` + [48 h] (`FlaggedDueAfter`; past it
+   the item is escalated, req. 10); spot-check → `written_at` + [5 days] (`SpotCheckDueAfter`, so a
+   rejection still hits points locked until written_at + 7 days). Every review in a response carries
+   `overdue` (true when the response time is strictly after the due time) and, while queued,
+   `due_at`.
    - `GET /api/v1/admin/reviews?kind=flagged|spot_check&limit=1..200` (`bp.read`): the queue.
    - `GET /api/v1/admin/reviews/{id}` (`bp.read`): one review, any status; 404 `REVIEW_NOT_FOUND`.
    - Both decisions need `bp.adjust` and a fresh sign-in (step-up: `auth_time` within
@@ -97,13 +102,36 @@ write-intent.
      token `sub`, reason, before/after, after with `actor_app_user` when the pass names one) in
      the same transaction as the review row and the entry.
 8. Dashboard screen "Reviews" (`web/src/features/reviews`): queue with kind filter, approve /
-   reject with a reason; English and Lao strings.
+   reject with a reason; English and Lao strings. The table leads with the due time and an
+   "Overdue" mark; the detail sheet shows the due time and the rule that set it. The route is
+   lazy-loaded (only its search check is on the first screen).
 
 ### Monitor
 9. P2 rule `review_queue_old`: the oldest queue item's `queued_at` is more than [36 h] ago (Spec
    §6, Appendix A "review queue 36 h"); one alert, resolves when the queue is younger. Read only
    through the view `v_review_queue` (migration 00053). Playbook `ops/monitor.md
-   review_queue_old`; band in `ops/bands.yaml`.
+   review_queue_old`; band in `ops/bands.yaml`. It stays as the early warning before req. 10.
+10. P2 rule `review_escalated`: at least one flagged item was queued more than [48 h] ago (Spec §4.4
+    "If items wait > 48 h … the rest are escalated"); the message gives how many and the oldest
+    age; resolves when none is. P2 rule `review_spotcheck_late`: at least one spot-check item is
+    undecided more than [5 days] after its review was written (Spec §4.4 "within [5] days of
+    writing"; points unlock at 7 days, so it leaves 2 days); same shape. Both read
+    `v_review_queue`, which gains `written_at` in migration 00063 (`CREATE OR REPLACE VIEW`, columns
+    added at the end, grant kept). The thresholds are `monitor.Settings.ReviewEscalateAfter` /
+    `ReviewSpotCheckLateAfter`, defaulting to the same `earn.DefaultReview` values the staff list's
+    `overdue` uses, so the alert and the dashboard never disagree. Separate rules, not an extension
+    of `review_queue_old`: different items (flagged only vs spot-check only), different clocks
+    (`queued_at` vs `written_at`), different fixes (escalate to the senior moderator vs decide before
+    the unlock), and each resolves on its own; one fingerprint would hide an escalation behind the
+    36 h warning. Playbooks `ops/monitor.md review_escalated` and `review_spotcheck_late`; bands in
+    `ops/bands.yaml`.
+11. Automatic approval of low-risk items after [48 h] (Spec §4.4: low-risk = "no duplicate found,
+    account > 30 days old, no past flags") is **not built**: a review enters the flagged queue only
+    when the automatic check found a duplicate (`duplicate_text` or `photo_reused`; status
+    `flagged` is set in exactly one place, `ledger.applyReview`, and only with a non-empty flag
+    list), so no flagged item can meet "no duplicate found" and the path would never run.
+    Spot-check items are already approved and paid; they have no auto-approval. Every flagged item
+    past [48 h] is therefore escalated (req. 10). Assumed, to confirm (product owner).
 
 ## Design
 - Migration 00052: `reviews` (PK `review_id`; user, place, vendor, `written_at`, `action_day`,
@@ -118,7 +146,9 @@ write-intent.
   `user_status`, `earn_eligibility`, INSERT on `fraud_write_offs` and `budget_draws` (a staff
   approval books an earn that, with the shadow on, draws a budget slice; a rejection may write
   off).
-- Code: `earn` (`ReviewCreated`, `DecideReview`, `SpotCheck`, rule keys, settings, `RuleReview`);
+- Migration 00063: `v_review_queue` gains `written_at` (req. 10).
+- Code: `earn` (`ReviewCreated`, `DecideReview`, `SpotCheck`, rule keys, settings incl.
+  `FlaggedDueAfter` / `SpotCheckDueAfter`, `RuleReview`); `ledger.Review.Due` / `WithDue`;
   `ledger` (`review.go`, `review_deleted.go`, `review_decide.go`; `DecideReview` for staff;
   reads `Reviews`, `Review`; port methods; queries in `db/queries/ledger.sql`); new module
   `review` (staff service: validation, audit; `handler/` routes; `pgrepo/` the staff transaction
@@ -155,8 +185,14 @@ write-intent.
 - Review earning seeded off (migration 00054) **[proposal]**: the conservative default for a new
   earn rule; turning it on is the product owner's call (`ops/kill-switches.md`).
 - Visited is the backend's boolean: assumed, to confirm (backend lead).
-- Spec §4.4 auto-approval of low-risk items after 48 h: not built (every flagged item had a
-  duplicate, so none is low-risk; spot-check items are already paid) (product owner).
+- Spec §4.4 auto-approval of low-risk items after 48 h: not built (req. 11: every flagged item had a
+  duplicate, so none is low-risk; spot-check items are already paid; all flagged items past 48 h
+  are escalated): assumed, to confirm (product owner).
+- Due times: flagged from `queued_at` (when the check flagged it, which is receipt), spot-check
+  from `written_at` (the spec's "within 5 days of writing"); a late-arriving review may therefore be
+  due, or overdue, as soon as it is sampled: assumed, to confirm (product owner).
+- The escalation is a P2 alert to on-call (working hours) naming the count; who it escalates to
+  (senior moderator, then PM) is in the runbook, not in code: assumed, to confirm (product owner).
 - A rejected or deleted review keeps its daily and place slot: assumed, to confirm (product owner).
 - Reel `kind` added to the pinned upstream `post.created` proposal (core.ref commit=pending): the
   backend adopts it (backend lead).
