@@ -74,12 +74,12 @@ func (a accounts) PayoutAccount(_ context.Context, user string) (payout.Account,
 	return payout.Account{Bank: "BCEL", AccountName: "Creator " + user, AccountNumber: "0100001234" + "5678"}, true, nil
 }
 
-// numbers is identity with the account number each listed user has, as identity formats it.
-type numbers map[string]string
+// identity answers each listed user's verified account as it is now.
+type identity map[string]payout.Account
 
-func (n numbers) PayoutAccount(_ context.Context, user string) (payout.Account, bool, error) {
-	number, ok := n[user]
-	return payout.Account{Bank: "BCEL", AccountName: "Creator " + user, AccountNumber: number}, ok, nil
+func (i identity) PayoutAccount(_ context.Context, user string) (payout.Account, bool, error) {
+	a, ok := i[user]
+	return a, ok, nil
 }
 
 type switches struct{ off *atomic.Bool }
@@ -141,8 +141,10 @@ func ban(t *testing.T, u string) {
 	exec(t, `INSERT INTO user_status (user_id, banned, version, event_id, updated_at) VALUES ($1, true, 1, 'ev-' || $1, now())`, u)
 }
 
+func newRepo() *pgrepo.Repo { return pgrepo.New(admin) }
+
 func newService(c *clock, ids payout.Accounts, off *atomic.Bool) *payout.Service {
-	return payout.NewService(pgrepo.New(admin), ids, switches{off}, settings, c.now)
+	return payout.NewService(newRepo(), ids, switches{off}, settings, c.now)
 }
 
 func code(err error) string {
@@ -453,7 +455,8 @@ func TestSeparatedAccountNumberOnPostgres(t *testing.T) {
 		creator(t, u, &readyAt)
 		migration(t, u, 100_000)
 	}
-	s := newService(&clock{t: time.Date(2027, 12, 21, 2, 0, 0, 0, time.UTC)}, numbers{dashed: "0100-1234-5", short: "12-3"}, nil)
+	s := newService(&clock{t: time.Date(2027, 12, 21, 2, 0, 0, 0, time.UTC)},
+		identity{dashed: {Bank: "BCEL", AccountNumber: "0100-1234-5"}, short: {Bank: "BCEL", AccountNumber: "12-3"}}, nil)
 	cand, err := s.Candidates(ctx, payout.KindMonthly, "2027-11")
 	if err != nil {
 		t.Fatal(err)

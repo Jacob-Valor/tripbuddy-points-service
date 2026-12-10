@@ -3,6 +3,7 @@ package staff_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
@@ -43,6 +44,21 @@ func (f *payoutsFake) Get(_ context.Context, id string) (payout.Batch, error) {
 
 func (f *payoutsFake) List(context.Context, payout.Filter) ([]payout.Batch, error) { return nil, nil }
 
+func (f *payoutsFake) Export(_ context.Context, id, actor string) (payout.File, error) {
+	f.id, f.actor = id, actor
+	return payout.File{Name: "payout-2027-01-b1.csv", Body: []byte("batch_id\n")}, nil
+}
+
+func (f *payoutsFake) RecordPaid(_ context.Context, p payout.Paid) (payout.Line, error) {
+	f.id, f.actor, f.reason = p.BatchID+"/"+p.UserID, p.Actor, p.ConfirmReason
+	return payout.Line{BatchID: p.BatchID, UserID: p.UserID, Status: payout.LinePaid}, nil
+}
+
+func (f *payoutsFake) RecordFailed(_ context.Context, batchID, userID, reason, actor string) (payout.Line, error) {
+	f.id, f.actor, f.reason = batchID+"/"+userID, actor, reason
+	return payout.Line{BatchID: batchID, UserID: userID, Status: payout.LineFailed}, nil
+}
+
 // A payout clerk (bp.payout without bp.approve) builds but cannot decide; a points approver without
 // bp.payout can do neither (intent 0043 req. 18).
 func TestPayoutRoutesNeedPayoutAndApprove(t *testing.T) {
@@ -65,9 +81,26 @@ func TestPayoutRoutesNeedPayoutAndApprove(t *testing.T) {
 		{"points-approver", http.MethodPost, "/api/v1/admin/payouts/b-1/approve", `{"expected_total_lak":1}`, http.StatusForbidden},
 		{"points-approver", http.MethodGet, "/api/v1/admin/payouts", "", http.StatusForbidden},
 		{"approver", http.MethodPost, "/api/v1/admin/payouts/b-1/approve", `{"expected_total_lak":1}`, http.StatusOK},
+		{"clerk", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1"}`, http.StatusOK},
+		{"clerk", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/failed", `{"reason":"account closed"}`, http.StatusOK},
+		{"clerk", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1","confirm_reason":"landed after all"}`, http.StatusForbidden},
+		{"approver", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1","confirm_reason":"landed after all"}`, http.StatusOK},
+		{"stale", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1","confirm_reason":"landed after all"}`, http.StatusForbidden},
+		{"stale", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1"}`, http.StatusOK},
 	} {
-		if status, env := call(t, h, tc.method, tc.path, tc.token, tc.body); status != tc.want {
+		// A fresh router each time: one token's write burst would refuse the later cases.
+		if status, env := call(t, newRouter(&fake{}), tc.method, tc.path, tc.token, tc.body); status != tc.want {
 			t.Errorf("%s %s %s: %d %v", tc.token, tc.method, tc.path, status, env)
+		}
+	}
+	for token, want := range map[string]int{"stale": http.StatusForbidden, "clerk": http.StatusOK} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/payouts/b-1/export.csv", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != want || (want == http.StatusOK && (res.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
+			res.Header().Get("Cache-Control") != "no-store" || res.Body.String() != "batch_id\n")) {
+			t.Errorf("%s export: %d %v %q", token, res.Code, res.Header(), res.Body.String())
 		}
 	}
 }

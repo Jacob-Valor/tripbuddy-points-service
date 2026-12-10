@@ -1,6 +1,6 @@
 // Package handler is the creator payout's staff routes (cmd/admin, behind auth.StaffGuard): the
-// candidates of a batch, build, approve, reject or withdraw, and the batch reads. The actor of every
-// write is the staff token's subject.
+// candidates of a batch, build, approve, reject or withdraw, the export file, the transfer records
+// and the batch reads. The actor of every write is the staff token's subject.
 package handler
 
 import (
@@ -25,10 +25,14 @@ type Payouts interface {
 	Reject(ctx context.Context, id, actor, reason string) (payout.Batch, error)
 	Get(ctx context.Context, id string) (payout.Batch, error)
 	List(ctx context.Context, f payout.Filter) ([]payout.Batch, error)
+	Export(ctx context.Context, id, actor string) (payout.File, error)
+	RecordPaid(ctx context.Context, p payout.Paid) (payout.Line, error)
+	RecordFailed(ctx context.Context, batchID, userID, reason, actor string) (payout.Line, error)
 }
 
 type Staff struct {
 	Payouts Payouts
+	Guard   *auth.StaffGuard // the confirmed record's bp.approve and fresh sign-in
 	Log     *slog.Logger
 }
 
@@ -132,4 +136,65 @@ func (h Staff) Reject(w http.ResponseWriter, r *http.Request) {
 		msg = "Payout batch withdrawn"
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, got, msg)
+}
+
+// Export sends the batch's CSV file; the file holds bank account numbers, so it is never cached.
+func (h Staff) Export(w http.ResponseWriter, r *http.Request) {
+	f, err := h.Payouts.Export(r.Context(), chi.URLParam(r, "id"), auth.Staff(r.Context()).Subject)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	hd := w.Header()
+	hd.Set("Content-Type", "text/csv; charset=utf-8")
+	hd.Set("Content-Disposition", `attachment; filename="`+f.Name+`"`)
+	hd.Set("Content-Length", strconv.Itoa(len(f.Body)))
+	hd.Set("Cache-Control", "no-store")
+	hd.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(f.Body) //nolint:gosec // G705: a text/csv attachment, nosniff; written by payout.writeCSV
+}
+
+type paidBody struct {
+	BankReference string `json:"bank_reference"`
+	ConfirmReason string `json:"confirm_reason"`
+}
+
+// Paid records a transfer. With confirm_reason it is the confirmed record of a transfer already
+// made, which also needs bp.approve and a fresh sign-in.
+func (h Staff) Paid(w http.ResponseWriter, r *http.Request) {
+	var b paidBody
+	if !httpx.Decode(w, r, h.Log, &b) {
+		return
+	}
+	if b.ConfirmReason != "" {
+		if !auth.Staff(r.Context()).Has(auth.PermApprove) {
+			httpx.Fail(w, r, h.Log, apperr.New(apperr.Forbidden, "FORBIDDEN", "You do not have permission for this action"))
+			return
+		}
+		if err := h.Guard.FreshAuth(r); err != nil {
+			httpx.Fail(w, r, h.Log, err)
+			return
+		}
+	}
+	got, err := h.Payouts.RecordPaid(r.Context(), payout.Paid{BatchID: chi.URLParam(r, "id"), UserID: chi.URLParam(r, "user_id"),
+		BankReference: b.BankReference, ConfirmReason: b.ConfirmReason, Actor: auth.Staff(r.Context()).Subject})
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, got, "Transfer recorded")
+}
+
+func (h Staff) Failed(w http.ResponseWriter, r *http.Request) {
+	var b reasonBody
+	if !httpx.Decode(w, r, h.Log, &b) {
+		return
+	}
+	got, err := h.Payouts.RecordFailed(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "user_id"), b.Reason, auth.Staff(r.Context()).Subject)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, got, "Transfer recorded as failed")
 }

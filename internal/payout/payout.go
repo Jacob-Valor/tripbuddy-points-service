@@ -59,6 +59,40 @@ var (
 	CancelCauses = []string{CauseBatchNotApproved, CauseHold, CauseBankChanged, CauseSuperseded}
 )
 
+// lineMove is one allowed line transition. causes are the cancel causes a move to cancelled may
+// carry, or those a cancelled line must carry to move on.
+type lineMove struct {
+	from, to string
+	causes   []string
+}
+
+// lineMoves is the line transition table; the guard trigger of migration 00066 allows the same.
+var lineMoves = []lineMove{
+	{LineOpen, LinePaid, nil},
+	{LineOpen, LineFailed, nil},
+	{LineOpen, LineCancelled, CancelCauses},
+	{LineFailed, LinePaid, nil},
+	{LineCancelled, LinePaid, []string{CauseHold, CauseBankChanged}},
+}
+
+// lineCan says whether l may move to to (with cause when to is cancelled).
+func lineCan(l Line, to, cause string) bool {
+	for _, m := range lineMoves {
+		if m.from != l.Status || m.to != to {
+			continue
+		}
+		switch {
+		case to == LineCancelled:
+			return slices.Contains(m.causes, cause)
+		case l.Status == LineCancelled:
+			return l.CancelCause != nil && slices.Contains(m.causes, *l.CancelCause)
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // Reasons a creator is left out of a batch, in the order the build checks them (rules).
 const (
 	ReasonNotPayoutReady      = "not_payout_ready"
@@ -229,11 +263,12 @@ type Batch struct {
 	ClosedAt         *time.Time `json:"closed_at"`
 	ExpiresAt        *time.Time `json:"expires_at"` // pending only
 	Lines            []Line     `json:"lines,omitempty"`
+	Exports          []Export   `json:"exports,omitempty"`
 }
 
-// header is the batch without its lines (audit snapshots).
+// header is the batch without its lines and exports (audit snapshots).
 func (b Batch) header() Batch {
-	b.Lines = nil
+	b.Lines, b.Exports = nil, nil
 	return b
 }
 

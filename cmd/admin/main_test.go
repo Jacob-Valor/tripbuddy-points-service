@@ -471,7 +471,8 @@ func identityServer(t *testing.T, accounts ...string) *httptest.Server {
 }
 
 // Through the real router, service, identity client and database (intent 0043): a payout clerk
-// builds the monthly batch, the clerk cannot approve it, a second person with bp.approve does.
+// builds the monthly batch, the clerk cannot approve it, a second person with bp.approve does; the
+// clerk downloads the file and records the transfer, which pays the creator's owed cash to 0.
 func TestPayoutBatchEndToEnd(t *testing.T) {
 	key := newStaffKey(t)
 	owner := ownerDB(t)
@@ -533,5 +534,29 @@ func TestPayoutBatchEndToEnd(t *testing.T) {
 	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts?status=approved", clerk, "")
 	if list, _ := env["data"].([]any); status != http.StatusOK || len(list) != 1 {
 		t.Fatalf("list: %d %v", status, env)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/admin/payouts/"+id+"/export.csv", nil)
+	req.Header.Set("Authorization", "Bearer "+clerk)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(file), ",c-paid,BCEL,Noy,010000987654,180000,0,180000,") {
+		t.Fatalf("export: %d %s", res.StatusCode, file)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/"+id+"/lines/c-paid/paid", clerk, `{"bank_reference":"BCEL-FT-001"}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["status"] != "paid" {
+		t.Fatalf("record: %d %v", status, env)
+	}
+	var owed int64
+	if err := seed.QueryRow(`SELECT sum(amount_lak) FROM creator_earnings WHERE user_id = 'c-paid'`).Scan(&owed); err != nil || owed != 0 {
+		t.Fatalf("owed after the payout row: %d %v", owed, err)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/"+id, clerk, "")
+	if b, _ := env["data"].(map[string]any); status != http.StatusOK || b["status"] != "closed" || len(b["exports"].([]any)) != 1 {
+		t.Fatalf("closed batch: %d %v", status, env)
 	}
 }

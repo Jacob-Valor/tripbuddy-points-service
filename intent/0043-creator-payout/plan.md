@@ -1,5 +1,5 @@
 # Plan: creator payout batch, second approver, export and transfer record (from spec.md 2026-12-09)
-Status: part a built (PR #109); parts b, c and d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
+Status: part a built (PR #109), part b built (stacked on a); parts c and d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
 merging each PR. Built after 0041, 0042 and 0045 (all on `develop`); 0044 and 0046 are not built.
 
 ## Data shapes
@@ -29,7 +29,7 @@ part b, its first user (record and export). Creator, amounts and batch never cha
 | `open` | `failed` | | failed record |
 | `open` | `cancelled` | `batch_not_approved` | reject, withdraw, expiry |
 | `open` | `cancelled` | `hold` | build, approve, export or record meets an open hold or a ban |
-| `open` | `cancelled` | `bank_changed` | export: identity's last 4 digits differ |
+| `open` | `cancelled` | `bank_changed` | export: identity's bank or last 4 digits differ from the line's |
 | `open` | `cancelled` | `superseded` | record of an older line under the supersede rule |
 | `failed` | `paid` | | confirmed record |
 | `cancelled` (`hold`, `bank_changed`, with `export_id`) | `paid` | | confirmed record |
@@ -157,6 +157,14 @@ decided.
 17. Identity's answer is the shared JSON envelope with the spec's fields in `data`
     (`{"data": {bank, account_name, account_number, verified_at}}`), as every other service
     answers (identity lead).
+18. A row already recorded paid is written in later downloads with no account name or number and
+    the note "already paid: do not transfer again", so nobody can transfer it from the file.
+19. An open line whose verified account is gone at identity (404) is cancelled `bank_changed` at
+    export, like one at another bank or whose last 4 digits differ.
+20. The failed record needs no export: a line never sent can still be marked failed.
+21. The plain record of a held or banned creator answers `CREATOR_HELD` and writes nothing; the
+    line is cancelled by the next export, or recorded by the confirmed record.
+22. Export rows are listed by `exported_at`; the batch read shows them oldest first.
 
 ## Departures from the spec
 - Batch expiry is the constant 72 h (`payout.BatchTTL`, shown in `/me`), as adjustments, the issue
@@ -164,6 +172,9 @@ decided.
 - No `user_status.deleted_at` and no `user.deleted` (proposal 6).
 - Spec req. 4 rule 6(a) counts "the oldest row since the creator's last `payout` row"; the product
   owner decided on 2026-12-10 (proposal 5) that `migration` and `to_points` rows do not count.
+- Spec req. 10's bank check cancels a line when the last 4 digits differ; the export also cancels
+  it (`bank_changed`) when identity's bank differs from the line's, since the approver approved a
+  bank and its last 4 digits together (review of PR #111).
 - `payout.all` also gates vendor payments (intent 0026 shipped first with this key); spec req. 17
   says vendor payouts get their own key when they ship. They shipped on `payout.all`, and changing
   their key is outside this intent.
@@ -193,14 +204,28 @@ decided.
   digits is `no_bank_account` instead of failing the build on the `account_last4` CHECK; both
   candidate queries order by `user_id COLLATE "C"`; proposal 5 decided (above).
 
+## Built in part b
+- `Service.Export` (`GET /payouts/{id}/export.csv`, `bp.payout` + step-up): reads identity's
+  accounts for the open lines before it locks the batch row; under the lock it cancels the open
+  lines of held or banned creators (`hold`) and of missing accounts or accounts at another bank or
+  with other last 4 digits (`bank_changed`), writes the CSV (`writeCSV`), checks the bytes
+  (`checkFile`: per-row amounts, no repeated or unknown row, file gross + lines left out =
+  approved total), stores the export row and, on the first matched file, ties its lines to it
+  (`export_id`). A mismatch commits the row and answers `EXPORT_TOTAL_MISMATCH`.
+- `line_no` is a row's place in the batch's first file (its order among the lines with an
+  `export_id`), so a re-download that leaves out a failed or cancelled line keeps every other
+  row's number.
+- `Service.RecordPaid` (plain, and confirmed with `confirm_reason`: the handler asks `bp.approve`
+  and a fresh sign-in) and `RecordFailed`: creators row, then the line's batch and the batch of the
+  creator's open line elsewhere in id order; `payout.lineMoves` decides every move; the supersede
+  rule; the `payout` row (`payout:<batch>:<user>`, −gross, approval and batch = the batch id).
+- Monitor rule `payout_total_mismatch` (P1, one alert per batch and problem) on
+  `v_payout_batch_mismatch`; `ops/monitor.md` runbook, `ops/bands.yaml`; `ops/payout.md` (Finance).
+
 ## Still to build
-- Part b: export (`GET /payouts/{id}/export.csv`, step-up, bank re-check, total check from the
-  bytes, `creator_payout_exports` row on every download), record paid / confirmed / failed with the
-  supersede rule and the `payout` row, `payout.lineMoves`, monitor rule `payout_total_mismatch`
-  (P1) on `v_payout_batch_mismatch`, `ops/monitor.md`, `ops/bands.yaml`, `ops/payout.md`.
 - Part c: `ledger.BanHolds` port and its factory from `cmd/api`, the `user.banned` fields
   (proposal 7), `CREATOR_BAN_HOLD_DAYS`, staff holds routes and the "waiting for the identity
-  check" list, the record's `CREATOR_HELD`.
+  check" list.
 - Part d: dashboard screens; `AGENTS.md` endpoints and env (needs `SDLC_TASK=config`).
 
 ## Risks
@@ -226,12 +251,21 @@ decided.
   (also the one-open-line index: a second `open` line is 23505) (`internal/payout/pgrepo`);
   `TestPayoutBatchEndToEnd` (`cmd/admin`, HTTP, signed identity);
   `TestEveryTableHasRuntimeGrants` (`internal/ledger/pgrepo`).
+- Part b, unit: `TestWriteCSV`, `TestCheckFile`, `TestLineMoves` (`internal/payout`);
+  `TestPayoutTotalMismatch`, `TestBandsMatchRules`, `TestRulesListsEveryRule`,
+  `TestEveryRuleHasPlaybook` (`internal/monitor`); the record and export cases of
+  `TestPayoutRoutesNeedPayoutAndApprove` (`internal/server/staff`).
+- Part b, integration: `TestExportAndRecordOnPostgres` (also another bank with the same last 4
+  digits), `TestLineNumbersStayOnPostgres`, `TestMismatchViewOnPostgres`
+  (`internal/payout/pgrepo`); `TestPayoutBatchEndToEnd` now downloads the file and records the
+  transfer over HTTP (owed goes to 0).
 - Each new test was seen failing against a mutated build (rule order, carry month, deadline
   boundary, UTC build day, no hold cancel at approve, no reject cancel, no close, no extra
   candidates, Owed filters, the batch guard, the route permission, the config bound, the signature,
   a 404 read as an error, a missing status in Go). The review-fix tests failed before their fix:
   `last4` taking the last 4 characters, the carry clock counting `migration` and `to_points` rows,
-  and the one-open-line index dropped from the migration.
+  the one-open-line index dropped from the migration, the bank re-check on the last 4 digits only,
+  and `line_no` counted over the rows written this time.
 - Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s);
   `docker compose -f docker/compose.yaml --env-file <docker/.env.example, placeholders filled>
   config`; plan-sync.

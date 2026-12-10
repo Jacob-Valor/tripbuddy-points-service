@@ -11,6 +11,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const batchExports = `-- name: BatchExports :many
+SELECT id, batch_id, format, row_count, file_gross_lak, file_net_lak, file_sha256, matched, exported_by, exported_at FROM creator_payout_exports WHERE batch_id = $1 ORDER BY exported_at, id
+`
+
+func (q *Queries) BatchExports(ctx context.Context, batchID pgtype.UUID) ([]CreatorPayoutExport, error) {
+	rows, err := q.db.Query(ctx, batchExports, batchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CreatorPayoutExport
+	for rows.Next() {
+		var i CreatorPayoutExport
+		if err := rows.Scan(
+			&i.ID,
+			&i.BatchID,
+			&i.Format,
+			&i.RowCount,
+			&i.FileGrossLak,
+			&i.FileNetLak,
+			&i.FileSha256,
+			&i.Matched,
+			&i.ExportedBy,
+			&i.ExportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const batchLines = `-- name: BatchLines :many
 SELECT batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late, released_hold_id, status, cancel_cause, export_id, payout_entry_id, bank_reference, failed_reason, confirm_reason, recorded_by, recorded_at FROM creator_payout_lines WHERE batch_id = $1 ORDER BY user_id
 `
@@ -290,6 +325,43 @@ func (q *Queries) GetBatch(ctx context.Context, id pgtype.UUID) (CreatorPayoutBa
 	return i, err
 }
 
+const getLine = `-- name: GetLine :one
+SELECT batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late, released_hold_id, status, cancel_cause, export_id, payout_entry_id, bank_reference, failed_reason, confirm_reason, recorded_by, recorded_at FROM creator_payout_lines WHERE batch_id = $1 AND user_id = $2
+`
+
+type GetLineParams struct {
+	BatchID pgtype.UUID
+	UserID  string
+}
+
+func (q *Queries) GetLine(ctx context.Context, arg GetLineParams) (CreatorPayoutLine, error) {
+	row := q.db.QueryRow(ctx, getLine, arg.BatchID, arg.UserID)
+	var i CreatorPayoutLine
+	err := row.Scan(
+		&i.BatchID,
+		&i.UserID,
+		&i.GrossLak,
+		&i.WithholdingLak,
+		&i.NetLak,
+		&i.Bank,
+		&i.AccountLast4,
+		&i.PaidAnyway,
+		&i.Deletion,
+		&i.Late,
+		&i.ReleasedHoldID,
+		&i.Status,
+		&i.CancelCause,
+		&i.ExportID,
+		&i.PayoutEntryID,
+		&i.BankReference,
+		&i.FailedReason,
+		&i.ConfirmReason,
+		&i.RecordedBy,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
 const heldUsers = `-- name: HeldUsers :many
 SELECT u::text FROM unnest($1::text[]) AS u
 WHERE EXISTS (SELECT FROM user_status s WHERE s.user_id = u AND s.banned)
@@ -360,6 +432,52 @@ func (q *Queries) InsertBatch(ctx context.Context, arg InsertBatchParams) (Creat
 	return i, err
 }
 
+const insertExport = `-- name: InsertExport :one
+INSERT INTO creator_payout_exports (batch_id, format, row_count, file_gross_lak, file_net_lak, file_sha256, matched, exported_by, exported_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, batch_id, format, row_count, file_gross_lak, file_net_lak, file_sha256, matched, exported_by, exported_at
+`
+
+type InsertExportParams struct {
+	BatchID      pgtype.UUID
+	Format       string
+	RowCount     int32
+	FileGrossLak int64
+	FileNetLak   int64
+	FileSha256   string
+	Matched      bool
+	ExportedBy   string
+	ExportedAt   pgtype.Timestamptz
+}
+
+func (q *Queries) InsertExport(ctx context.Context, arg InsertExportParams) (CreatorPayoutExport, error) {
+	row := q.db.QueryRow(ctx, insertExport,
+		arg.BatchID,
+		arg.Format,
+		arg.RowCount,
+		arg.FileGrossLak,
+		arg.FileNetLak,
+		arg.FileSha256,
+		arg.Matched,
+		arg.ExportedBy,
+		arg.ExportedAt,
+	)
+	var i CreatorPayoutExport
+	err := row.Scan(
+		&i.ID,
+		&i.BatchID,
+		&i.Format,
+		&i.RowCount,
+		&i.FileGrossLak,
+		&i.FileNetLak,
+		&i.FileSha256,
+		&i.Matched,
+		&i.ExportedBy,
+		&i.ExportedAt,
+	)
+	return i, err
+}
+
 const insertLine = `-- name: InsertLine :one
 INSERT INTO creator_payout_lines (
     batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late,
@@ -423,6 +541,37 @@ func (q *Queries) InsertLine(ctx context.Context, arg InsertLineParams) (Creator
 		&i.RecordedAt,
 	)
 	return i, err
+}
+
+const insertPayout = `-- name: InsertPayout :one
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, payout_batch_id, bank_reference, approval_id, created_by, created_at)
+VALUES ($1, 'payout', $2, 'payout:' || $3::text || ':' || $1, $3::text, $4, $3::text,
+        $5, $6)
+RETURNING id
+`
+
+type InsertPayoutParams struct {
+	UserID        string
+	AmountLak     int64
+	BatchID       string
+	BankReference pgtype.Text
+	CreatedBy     string
+	CreatedAt     pgtype.Timestamptz
+}
+
+// The payout row of one line (00014): −gross, the batch as payout_batch_id and approval_id.
+func (q *Queries) InsertPayout(ctx context.Context, arg InsertPayoutParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertPayout,
+		arg.UserID,
+		arg.AmountLak,
+		arg.BatchID,
+		arg.BankReference,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listBatches = `-- name: ListBatches :many
@@ -571,6 +720,38 @@ func (q *Queries) OpenDisputes(ctx context.Context, month pgtype.Date) (int32, e
 	return column_1, err
 }
 
+const openLine = `-- name: OpenLine :one
+SELECT batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late, released_hold_id, status, cancel_cause, export_id, payout_entry_id, bank_reference, failed_reason, confirm_reason, recorded_by, recorded_at FROM creator_payout_lines WHERE user_id = $1 AND status = 'open'
+`
+
+func (q *Queries) OpenLine(ctx context.Context, userID string) (CreatorPayoutLine, error) {
+	row := q.db.QueryRow(ctx, openLine, userID)
+	var i CreatorPayoutLine
+	err := row.Scan(
+		&i.BatchID,
+		&i.UserID,
+		&i.GrossLak,
+		&i.WithholdingLak,
+		&i.NetLak,
+		&i.Bank,
+		&i.AccountLast4,
+		&i.PaidAnyway,
+		&i.Deletion,
+		&i.Late,
+		&i.ReleasedHoldID,
+		&i.Status,
+		&i.CancelCause,
+		&i.ExportID,
+		&i.PayoutEntryID,
+		&i.BankReference,
+		&i.FailedReason,
+		&i.ConfirmReason,
+		&i.RecordedBy,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
 const payoutFacts = `-- name: PayoutFacts :many
 WITH ids AS (
     SELECT unnest($3::text[]) AS user_id
@@ -678,4 +859,80 @@ func (q *Queries) PayoutFacts(ctx context.Context, arg PayoutFactsParams) ([]Pay
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordLine = `-- name: RecordLine :one
+UPDATE creator_payout_lines
+SET status = $1, cancel_cause = $2, payout_entry_id = $3, bank_reference = $4,
+    failed_reason = $5, confirm_reason = $6, recorded_by = $7, recorded_at = $8
+WHERE batch_id = $9 AND user_id = $10
+RETURNING batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late, released_hold_id, status, cancel_cause, export_id, payout_entry_id, bank_reference, failed_reason, confirm_reason, recorded_by, recorded_at
+`
+
+type RecordLineParams struct {
+	Status        string
+	CancelCause   pgtype.Text
+	PayoutEntryID pgtype.Int8
+	BankReference pgtype.Text
+	FailedReason  pgtype.Text
+	ConfirmReason pgtype.Text
+	RecordedBy    pgtype.Text
+	RecordedAt    pgtype.Timestamptz
+	BatchID       pgtype.UUID
+	UserID        string
+}
+
+func (q *Queries) RecordLine(ctx context.Context, arg RecordLineParams) (CreatorPayoutLine, error) {
+	row := q.db.QueryRow(ctx, recordLine,
+		arg.Status,
+		arg.CancelCause,
+		arg.PayoutEntryID,
+		arg.BankReference,
+		arg.FailedReason,
+		arg.ConfirmReason,
+		arg.RecordedBy,
+		arg.RecordedAt,
+		arg.BatchID,
+		arg.UserID,
+	)
+	var i CreatorPayoutLine
+	err := row.Scan(
+		&i.BatchID,
+		&i.UserID,
+		&i.GrossLak,
+		&i.WithholdingLak,
+		&i.NetLak,
+		&i.Bank,
+		&i.AccountLast4,
+		&i.PaidAnyway,
+		&i.Deletion,
+		&i.Late,
+		&i.ReleasedHoldID,
+		&i.Status,
+		&i.CancelCause,
+		&i.ExportID,
+		&i.PayoutEntryID,
+		&i.BankReference,
+		&i.FailedReason,
+		&i.ConfirmReason,
+		&i.RecordedBy,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
+const setExportID = `-- name: SetExportID :exec
+UPDATE creator_payout_lines SET export_id = $1
+WHERE batch_id = $2 AND status = 'open' AND export_id IS NULL AND user_id = ANY($3::text[])
+`
+
+type SetExportIDParams struct {
+	ExportID pgtype.UUID
+	BatchID  pgtype.UUID
+	Users    []string
+}
+
+func (q *Queries) SetExportID(ctx context.Context, arg SetExportIDParams) error {
+	_, err := q.db.Exec(ctx, setExportID, arg.ExportID, arg.BatchID, arg.Users)
+	return err
 }

@@ -54,8 +54,15 @@ func (r *Repo) Get(ctx context.Context, id string) (payout.Batch, bool, error) {
 		if err != nil {
 			return err
 		}
+		exports, err := q.BatchExports(ctx, uid)
+		if err != nil {
+			return err
+		}
 		out, found = toBatch(b), true
 		out.Lines = toLines(lines)
+		for _, e := range exports {
+			out.Exports = append(out.Exports, toExport(e))
+		}
 		return nil
 	})
 	return out, found, pgutil.Busy(ctx, err)
@@ -244,6 +251,74 @@ func (t tx) ExpireStale(ctx context.Context, cutoff time.Time, reason string) ([
 		out = append(out, toBatch(b))
 	}
 	return out, nil
+}
+
+func (t tx) Line(ctx context.Context, batchID, userID string) (payout.Line, bool, error) {
+	uid, ok := parseID(batchID)
+	if !ok {
+		return payout.Line{}, false, nil
+	}
+	return oneLine(t.q.GetLine(ctx, payoutdb.GetLineParams{BatchID: uid, UserID: userID}))
+}
+
+func (t tx) OpenLine(ctx context.Context, userID string) (payout.Line, bool, error) {
+	return oneLine(t.q.OpenLine(ctx, userID))
+}
+
+func oneLine(l payoutdb.CreatorPayoutLine, err error) (payout.Line, bool, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return payout.Line{}, false, nil
+	}
+	if err != nil {
+		return payout.Line{}, false, err
+	}
+	return toLine(l), true, nil
+}
+
+func (t tx) InsertExport(ctx context.Context, e payout.Export) (payout.Export, error) {
+	uid, _ := parseID(e.BatchID)
+	row, err := t.q.InsertExport(ctx, payoutdb.InsertExportParams{BatchID: uid, Format: e.Format, RowCount: int32(e.RowCount), //nolint:gosec // one row per creator
+		FileGrossLak: e.FileGrossLAK, FileNetLak: e.FileNetLAK, FileSha256: e.FileSHA256, Matched: e.Matched, ExportedBy: e.ExportedBy,
+		ExportedAt: ts(e.ExportedAt)})
+	if err != nil {
+		return payout.Export{}, err
+	}
+	return toExport(row), nil
+}
+
+func (t tx) SetExportID(ctx context.Context, batchID string, users []string, exportID string) error {
+	bid, _ := parseID(batchID)
+	eid, _ := parseID(exportID)
+	return t.q.SetExportID(ctx, payoutdb.SetExportIDParams{BatchID: bid, ExportID: eid, Users: users})
+}
+
+func (t tx) InsertPayout(ctx context.Context, l payout.Line, bankReference, actor string, at time.Time) (int64, error) {
+	return t.q.InsertPayout(ctx, payoutdb.InsertPayoutParams{UserID: l.UserID, AmountLak: -l.GrossLAK, BatchID: l.BatchID,
+		BankReference: pgtype.Text{String: bankReference, Valid: true}, CreatedBy: actor, CreatedAt: ts(at)})
+}
+
+func (t tx) RecordLine(ctx context.Context, l payout.Line) (payout.Line, error) {
+	bid, _ := parseID(l.BatchID)
+	p := payoutdb.RecordLineParams{BatchID: bid, UserID: l.UserID, Status: l.Status, CancelCause: text(l.CancelCause),
+		BankReference: text(l.BankReference), FailedReason: text(l.FailedReason), ConfirmReason: text(l.ConfirmReason),
+		RecordedBy: text(l.RecordedBy)}
+	if l.PayoutEntryID != nil {
+		p.PayoutEntryID = pgtype.Int8{Int64: *l.PayoutEntryID, Valid: true}
+	}
+	if l.RecordedAt != nil {
+		p.RecordedAt = ts(*l.RecordedAt)
+	}
+	row, err := t.q.RecordLine(ctx, p)
+	if err != nil {
+		return payout.Line{}, err
+	}
+	return toLine(row), nil
+}
+
+func toExport(e payoutdb.CreatorPayoutExport) payout.Export {
+	return payout.Export{ID: e.ID.String(), BatchID: e.BatchID.String(), Format: e.Format, RowCount: int(e.RowCount),
+		FileGrossLAK: e.FileGrossLak, FileNetLAK: e.FileNetLak, FileSHA256: e.FileSha256, Matched: e.Matched,
+		ExportedBy: e.ExportedBy, ExportedAt: e.ExportedAt.Time.UTC()}
 }
 
 func toBatch(b payoutdb.CreatorPayoutBatch) payout.Batch {
