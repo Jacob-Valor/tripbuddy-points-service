@@ -31,6 +31,9 @@ const (
 	RuleUnapprovedAdminChange = "unapproved_admin_change"
 	RuleAdminAdjustDayHigh    = "admin_adjust_day_high"
 	RuleReviewQueueOld        = "review_queue_old"
+	RuleVendorSpike           = "vendor_spike"
+	RuleVendorDayHigh         = "vendor_day_high"
+	RuleVoucherUserDayHigh    = "voucher_user_day_high"
 )
 
 // Settings holds the bracketed values of spec requirement 6 and the timing of 5, 8 and 9.
@@ -81,6 +84,8 @@ type Settings struct {
 	// review_queue_old: the oldest review queue item (flagged or spot-check, v_review_queue) has
 	// waited more than ReviewQueueMaxAge (Spec §6 P2, Appendix A "review queue 36 h"; intent 0050).
 	ReviewQueueMaxAge time.Duration
+	// Voucher rules (intent 0055, Spec §6): see vouchers.go.
+	VoucherSettings
 
 	// An open alert of an External rule not re-sent for ExternalStaleAfter resolves (3× the
 	// [10 min] re-send interval the reporting service keeps while the rule fires), so a sender that
@@ -88,7 +93,7 @@ type Settings struct {
 	ExternalStaleAfter time.Duration
 }
 
-// Default is spec 0002; the admin rules' values are spec 0023 (Spec App. A).
+// Default is spec 0002; the admin rules' values are spec 0023, the voucher rules' spec 0055 (Spec App. A).
 var Default = Settings{
 	Interval:           5 * time.Minute,
 	AckTimeout:         15 * time.Minute,
@@ -113,6 +118,7 @@ var Default = Settings{
 	AdminLookbackDays:  7,
 	ReviewQueueMaxAge:  36 * time.Hour,
 	ExternalStaleAfter: 30 * time.Minute,
+	VoucherSettings:    DefaultVoucher,
 }
 
 // Window is the half-open time range [From, To).
@@ -174,6 +180,8 @@ type Metrics struct {
 	ReviewQueueOldest time.Time
 	// ReviewQueuePending counts the pending review queue items.
 	ReviewQueuePending int
+	// Voucher rules' counts (vouchers.go).
+	VoucherMetrics
 }
 
 // AdminEntry is one admin-initiated ledger entry (v_admin_entries).
@@ -219,6 +227,9 @@ var Rules = []Rule{
 	{RuleEventsStalled, "§4.3 events_stalled"},
 	{RuleUnapprovedAdminChange, "ops/monitor.md unapproved_admin_change"},
 	{RuleAdminAdjustDayHigh, "ops/monitor.md admin_adjust_day_high"},
+	{RuleVendorSpike, "§4.7 vendor_spike"},
+	{RuleVendorDayHigh, "ops/monitor.md vendor_day_high"},
+	{RuleVoucherUserDayHigh, "ops/monitor.md voucher_user_day_high"},
 	{RuleDeadLetter, "§4.6 dead_letter"},
 	{RuleReviewQueueOld, "ops/monitor.md review_queue_old"},
 }
@@ -321,6 +332,7 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 		add(RuleReviewQueueOld, P2, "", fmt.Sprintf("The oldest review queue item has waited %s (more than %d h); %d items pending.",
 			now.Sub(m.ReviewQueueOldest).Truncate(time.Minute), int(s.ReviewQueueMaxAge.Hours()), m.ReviewQueuePending), "")
 	}
+	s.evaluateVouchers(now, m.VoucherMetrics, add)
 
 	if h := now.In(earn.Lao).Hour(); h < s.StallFromHour || h >= s.StallToHour {
 		r.Skipped[RuleEventsStalled] = true

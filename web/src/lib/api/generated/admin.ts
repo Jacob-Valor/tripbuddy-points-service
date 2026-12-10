@@ -517,6 +517,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reports/farming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.report` in the token's bp claim. Weekly farming report (Spec D.8, intent 0055): users with at least min_redemptions [4] redeemed vouchers in the window_days [60] Lao days before the report Monday and at least min_share_percent [50%] of them at one vendor, one row per such (user, vendor), ordered by share then redemptions, descending. Read-only; staff review it every Monday and add confirmed links to the vendor's staff list by hand (Spec §4.1). */
+        get: operations["getFarmingReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/creator-cash/closes": {
         parameters: {
             query?: never;
@@ -1186,6 +1203,51 @@ export interface components {
             age: components["schemas"]["UserStatusAge"];
             test_group: components["schemas"]["UserStatusTestGroup"];
             wallet: components["schemas"]["UserStatusWallet"];
+        };
+        /** @description Another user who wrote a ledger entry with the same verified phone id or install (device) id as the row's user (point_entries.phone_id, device_id; empty where the backend sent neither). */
+        FarmingLink: {
+            user_id: string;
+            same_phone: boolean;
+            same_device: boolean;
+            /** @description The linked user is on the active staff list of the row's vendor */
+            vendor_staff: boolean;
+        };
+        FarmingRow: {
+            user_id: string;
+            vendor_id: string;
+            /** @description The user's vouchers redeemed at this vendor in the window */
+            redemptions: number;
+            /** @description The user's vouchers redeemed at any vendor in the window */
+            user_redemptions: number;
+            /** @description redemptions / user_redemptions in tenths of a percent, rounded half up (750 = 75.0%) */
+            share_permille: number;
+            /** @description The user is on this vendor's active staff list */
+            on_staff_list: boolean;
+            /** @description At most 20, those on this vendor's staff list first */
+            linked_accounts: components["schemas"]["FarmingLink"][];
+            /** @description All linked accounts, also those beyond the 20 listed */
+            linked_total: number;
+        };
+        FarmingReport: {
+            /**
+             * Format: date
+             * @description The report Monday (Lao date)
+             */
+            week: string;
+            /**
+             * Format: date-time
+             * @description Start of the window (Lao midnight window_days before week) as a UTC instant, included
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Start of the report Monday (Lao midnight) as a UTC instant, excluded
+             */
+            to: string;
+            window_days: number;
+            min_redemptions: number;
+            min_share_percent: number;
+            rows: components["schemas"]["FarmingRow"][];
         };
         CreatorCashDay: {
             post_id: string;
@@ -3715,6 +3777,69 @@ export interface operations {
                 };
             };
             /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getFarmingReport: {
+        parameters: {
+            query?: {
+                /** @description The report Monday as a Lao date; omitted: the latest Monday on or before today's Lao date */
+                week?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK (rows empty when nobody matches) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["FarmingReport"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (week is not a YYYY-MM-DD Monday), WEEK_NOT_STARTED (that Monday has not started in Lao time) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
             429: {
                 headers: {
                     /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */

@@ -184,7 +184,8 @@ func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handl
 		Wallets: f, TestGroups: &f.testGroups, KillSwitches: switches{f},
 		UserStatuses: ledger.NewUserStatuses(&f.records, earn.Default.TestGroup, 30*24*time.Hour, clock), Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
 		Statements: report.NewStatements(statementMoves{}, clock), Reviews: f.reviewsOrNew(),
-		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Farming: report.NewFarming(farmingStore{}, report.FarmingDefault, clock),
+		Ping:    func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
 

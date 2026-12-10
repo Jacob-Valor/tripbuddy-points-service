@@ -1,0 +1,22 @@
+{
+  "farming.help": "Every Monday: users with at least {min} redeemed vouchers in the {days} Lao days before the Monday and at least {share}% of them at one vendor (Spec D.8). Add confirmed staff or family links to the vendor's staff list.",
+  "farming.week": "Week (Monday)",
+  "farming.show": "Show",
+  "farming.invalid": "Pick a Monday.",
+  "farming.window": "Redemptions from {from} to {to} (Vientiane time).",
+  "farming.user": "User",
+  "farming.vendor": "Vendor",
+  "farming.redemptions": "At this vendor",
+  "farming.total": "All vendors",
+  "farming.share": "Share",
+  "farming.staff": "Staff list",
+  "farming.onStaff": "On staff list",
+  "farming.linked": "Linked accounts",
+  "farming.none": "None",
+  "farming.more": "+{n} more",
+  "farming.byPhone": "same phone",
+  "farming.byDevice": "same device",
+  "farming.vendorStaff": "vendor staff",
+  "farming.empty": "Nobody matches this week.",
+  "farming.linkNote": "Linked accounts come from the phone and device ids in the ledger; they are empty where the app did not send them."
+}

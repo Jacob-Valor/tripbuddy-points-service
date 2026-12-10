@@ -1,6 +1,5 @@
 -- The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
--- v_review_queue in 00053),
--- plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+-- v_review_queue in 00053, v_voucher_issues and v_voucher_redemptions in 00060), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
 -- Earn points created in [from_at, to_at).
@@ -46,6 +45,34 @@ ORDER BY entry_id;
 -- The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0050).
 SELECT min(queued_at)::timestamptz AS oldest_queued_at, count(*)::int AS pending
 FROM v_review_queue;
+-- name: MonitorVendorRedemptions :many
+-- Redemptions per vendor received in [from_at, to_at) (vendor_spike, vendor_day_high).
+SELECT vendor_id, count(*)::bigint AS redemptions
+FROM v_voucher_redemptions
+WHERE received_at >= sqlc.arg(from_at)::timestamptz AND received_at < sqlc.arg(to_at)::timestamptz
+GROUP BY vendor_id
+ORDER BY vendor_id;
+
+-- name: MonitorVendorRedemptionsFor :many
+-- The same, only for the given vendors: the history the current window is compared with.
+SELECT vendor_id, count(*)::bigint AS redemptions
+FROM v_voucher_redemptions
+WHERE vendor_id = ANY (sqlc.arg(vendor_ids)::text[])
+  AND received_at >= sqlc.arg(from_at)::timestamptz AND received_at < sqlc.arg(to_at)::timestamptz
+GROUP BY vendor_id
+ORDER BY vendor_id;
+
+-- name: MonitorVoucherUserDays :many
+-- (user, Lao day of issue) pairs with more than more_than vouchers issued since since (a Lao
+-- midnight), any status (voucher_user_day_high).
+SELECT user_id,
+       (issued_at AT TIME ZONE 'Asia/Vientiane')::date AS issue_day,
+       count(*)::bigint                                AS issued
+FROM v_voucher_issues
+WHERE issued_at >= sqlc.arg(since)::timestamptz
+GROUP BY user_id, issue_day
+HAVING count(*) > sqlc.arg(more_than)::bigint
+ORDER BY user_id, issue_day;
 
 -- name: InsertMonitorAlert :one
 -- No row when an alert with this fingerprint is already open.

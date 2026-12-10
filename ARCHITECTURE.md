@@ -14,7 +14,7 @@ JWKS.
 - Shape: module-first
 - Issuer (sign-in service): not live yet: app tokens are HS256 from tripbuddy-backend until `JWKS_URL`
   is set; staff tokens are EdDSA from the identity JWKS · This service's audience name: `points-dashboard` (staff)
-- Adoption level: L1 (boundaries checked by `internal/arch_test.go`, see departures) · Last checked: 2026-12-01
+- Adoption level: L1 (boundaries checked by `internal/arch_test.go`, see departures) · Last checked: 2026-12-09
 
 ## Folder map
 
@@ -57,8 +57,8 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | `review` | Staff review queue (intent 0050): list, approve, reject with a reason and an audit row; staff routes | none (the ledger owns `reviews`; this module owns who decides and the audit row) | `ledger`, `audit` |
 | `creatorcash` | Creator pay from qualified views (intent 0042): `creator.views_qualified` (`Validate`, the rule order `Views.Apply`, `Decide`, the 60-day window), the rates and their one config check (`NewRates`), the month close math (`Compute`: cap, budget factor, hold) and `Closer` (`cmd/creatorclose`), the read views (`Months`); app route `GET /api/v1/creator-cash/months/{month}` and staff creator-cash routes. Its event reaches it through the ledger's `CreatorCashEvents` port, wired in `cmd/api`; `pgrepo` writes only the `post_day` and `month_close` kinds of `creator_earnings` and locks the month (advisory) before the `creators` row (`creator/pgrepo.LockCreator`) | `creator_posts`, `creator_post_days`, `creator_view_counts`, `creator_month_closes`, `creator_month_lines`, `creator_budget_holds`; appends to `creator_earnings` | `creator` (adapter only), `earn` |
 | `audit` | Audit entry and its checks | `audit_log` | none |
-| `monitor` | Alert rules, lifecycle, messages (`notify`); alerts other services report (`Ingest`); staff alerts route, signed internal alerts route | `monitor_alerts`, `monitor_state` | `earn` |
-| `report` | Spec D.9 monthly report; staff list and CSV routes; sponsor statements from the funder-account moves (intent 0033) and their staff route | `report_runs`; views `v_points_given_monthly`, `v_end_totals_monthly`, `v_sponsor_statement_monthly`, `v_wallet_picture` (ledger picture for Finance and the dashboard, intent 0027) | `earn` |
+| `monitor` | Alert rules, lifecycle, messages (`notify`); alerts other services report (`Ingest`); voucher rules `vendor_spike`, `vendor_day_high`, `voucher_user_day_high` (intent 0055); staff alerts route, signed internal alerts route | `monitor_alerts`, `monitor_state`; reads views `v_voucher_issues`, `v_voucher_redemptions` (00060) | `earn` |
+| `report` | Spec D.9 monthly report; staff list and CSV routes; sponsor statements from the funder-account moves (intent 0033) and their staff route; weekly farming report (Spec D.8, intent 0055) and its staff route | `report_runs`; views `v_points_given_monthly`, `v_end_totals_monthly`, `v_sponsor_statement_monthly`, `v_wallet_picture` (ledger picture for Finance and the dashboard, intent 0027) | `earn` |
 | `auth` (shared) | Single-use nonces for signed calls | `request_nonces` | none |
 
 ## One request, traced
@@ -93,7 +93,8 @@ web/                      points dashboard (React); embedded only into cmd/dashb
 | Query | Modules | Why it is not a call to the owner |
 |---|---|---|
 | `db/queries/report.sql` reads `point_entries`, `wallets`, `fraud_write_offs`, `entry_moves` (read-only) | report → ledger | One consistent month-end snapshot in one statement; the report must not change the ledger |
-| `db/queries/monitor.sql` reads the `v_*` views (read-only) | monitor → ledger (and adjust through `v_admin_entries`) | Views are the published read model (migrations 00006, 00018); a test fails if the monitor names a table |
+| `db/queries/monitor.sql` reads the `v_*` views (read-only) | monitor → ledger (and adjust through `v_admin_entries`, vouchers through `v_voucher_issues` and `v_voucher_redemptions`) | Views are the published read model (migrations 00006, 00018, 00060); a test fails if the monitor names a table |
+| `db/queries/report.sql` `FarmingPairs`, `FarmingLinkedAccounts` read `vouchers`, `vendor_staff` and `point_entries.phone_id` / `device_id` (read-only, as `points_admin`) | report → vouchers (no owner yet), ledger | One read-only staff report (Spec D.8) over one snapshot; moves to the voucher module's read port when that module lands |
 | `adjust/pgrepo` writes the ledger entry inside the staff transaction via `ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment` | adjust → ledger | One staff action is one transaction: request, audit row and ledger entry commit together; the ledger's own code writes its tables |
 | `review/pgrepo` runs `ledger.Service.DecideReview` inside the staff transaction via `ledger/pgrepo.WithTx`, next to the audit row | review → ledger | Same reason as adjust: review row, entry and audit row commit together; the ledger's own code writes `reviews` and `point_entries` |
 | `db/queries/ledger.sql` appends the opening `creator_earnings` row (`kind = 'migration'`) and reads those rows back for the Spec B.0 checks | ledger → creator cash (no owner yet) | Spec B.0 step 4 needs entry, wallet, creator row and record in one transaction; moves to the creator-cash module's port when that module lands |

@@ -92,3 +92,23 @@ docker run --rm -e REPORT_DATABASE_URL="postgres://points_report:<password>@<hos
 docker compose -f docker/compose.yaml run --rm --no-deps report            # previous month
 docker compose -f docker/compose.yaml run --rm --no-deps -e REPORT_MONTH=2026-11 report
 ```
+
+## Weekly farming report (Spec D.8)
+
+Every Monday staff open dashboard → **Farming** (`GET /api/v1/admin/reports/farming[?week=YYYY-MM-DD]`,
+permission `bp.report`, intent 0055) and review the users it lists (Spec §4.1, §6). Nothing is
+stored or sent: the staff API (`points_admin`) reads `vouchers`, `vendor_staff` and the
+`phone_id` / `device_id` of `point_entries` when the page asks.
+
+| What | Value |
+|---|---|
+| Week | a Monday (Lao date); default the latest Monday on or before today. A Monday that has not started in Laos is refused (422 `WEEK_NOT_STARTED`), any other day 422 `VALIDATION_ERROR` |
+| Window | the [60] Lao days before that Monday, by `received_at` of the redeemed voucher |
+| Listed | users with ≥ [4] redeemed vouchers in the window and ≥ [50%] of them at one vendor: one row per such vendor (a 50/50 user appears twice) |
+| Each row | redemptions at the vendor, the user's total, share (‰), whether the user is on that vendor's active staff list, and up to 20 linked accounts (same `phone_id` or `device_id` in the ledger), those on the vendor's staff list first |
+
+What to do with a row: confirmed staff or family links are added to the vendor's staff list by
+hand in tripbuddy-backend (Spec §4.1, MVP); a linked account already on the vendor's staff list is
+the strongest sign. Repeated rows for one vendor, or a `vendor_spike` / `vendor_day_high` alert
+for it: follow Playbooks §4.7 (`ops/monitor.md`). Automatic review starts with the vendor split (1b).
+Linked accounts only show where tripbuddy-backend sent `phone_id` / `device_id` with its events.

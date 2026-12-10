@@ -2,10 +2,12 @@ package config_test
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 )
 
@@ -127,6 +129,46 @@ func TestMonitorApprovalThresholdMatchesAdmin(t *testing.T) {
 	t.Setenv("ADJUST_APPROVAL_THRESHOLD", "0")
 	if _, err := config.LoadMonitor(); err == nil || !strings.Contains(err.Error(), "ADJUST_APPROVAL_THRESHOLD must be at least 1") {
 		t.Errorf("threshold 0: %v", err)
+	}
+}
+
+// TestMonitorVoucherBands: the voucher rule bands (intent 0055) default to monitor.DefaultVoucher,
+// can be set without a release, and each must be at least 1.
+func TestMonitorVoucherBands(t *testing.T) {
+	unsetMonitorEnv(t)
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("MONITOR_SINK", "log")
+	names := []string{"MONITOR_VENDOR_SPIKE_FACTOR", "MONITOR_VENDOR_SPIKE_MIN", "MONITOR_VENDOR_DAY_FACTOR",
+		"MONITOR_VENDOR_DAY_MIN", "MONITOR_VOUCHER_USER_DAY_MAX"}
+	for _, k := range names {
+		t.Setenv(k, "")
+		os.Unsetenv(k) //nolint:errcheck // t.Setenv restores it
+	}
+	cfg, err := config.LoadMonitor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Settings().VoucherSettings; got != monitor.DefaultVoucher {
+		t.Errorf("defaults = %+v, want %+v", got, monitor.DefaultVoucher)
+	}
+	for i, k := range names {
+		t.Setenv(k, strconv.Itoa(10+i))
+	}
+	cfg, err = config.LoadMonitor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := cfg.Settings().VoucherSettings; v.VendorSpikeFactor != 10 || v.VendorSpikeMin != 11 || v.VendorDayFactor != 12 ||
+		v.VendorDayMin != 13 || v.VoucherUserDayMax != 14 || v.VendorSpikeHistoryDays != monitor.DefaultVoucher.VendorSpikeHistoryDays {
+		t.Errorf("set from env: %+v", v)
+	}
+	for _, k := range names {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, "0")
+			if _, err := config.LoadMonitor(); err == nil || !strings.Contains(err.Error(), k+" must be at least 1") {
+				t.Errorf("%s=0: %v", k, err)
+			}
+		})
 	}
 }
 

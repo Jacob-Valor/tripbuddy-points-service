@@ -1,5 +1,5 @@
 // Package handler is the report's staff routes (cmd/admin, behind auth.StaffGuard): stored monthly
-// runs (cmd/report makes them) and sponsor statements.
+// runs (cmd/report makes them), sponsor statements and the weekly farming report.
 package handler
 
 import (
@@ -28,10 +28,74 @@ type Statements interface {
 	Sponsor(ctx context.Context, sid string, month time.Time) (report.Statement, error)
 }
 
+// Farming builds the weekly farming report (report.Farming, intent 0055).
+type Farming interface {
+	Week(ctx context.Context, week time.Time) (report.FarmingReport, error)
+}
+
 type Staff struct {
 	Reports    Reports
 	Statements Statements
+	Farming    Farming
 	Log        *slog.Logger
+}
+
+type farmingLinkView struct {
+	UserID      string `json:"user_id"`
+	SamePhone   bool   `json:"same_phone"`
+	SameDevice  bool   `json:"same_device"`
+	VendorStaff bool   `json:"vendor_staff"`
+}
+
+type farmingRowView struct {
+	UserID          string            `json:"user_id"`
+	VendorID        string            `json:"vendor_id"`
+	Redemptions     int64             `json:"redemptions"`
+	UserRedemptions int64             `json:"user_redemptions"`
+	SharePermille   int64             `json:"share_permille"`
+	OnStaffList     bool              `json:"on_staff_list"`
+	LinkedAccounts  []farmingLinkView `json:"linked_accounts"`
+	LinkedTotal     int               `json:"linked_total"`
+}
+
+type farmingView struct {
+	Week            string           `json:"week"`
+	From            time.Time        `json:"from"`
+	To              time.Time        `json:"to"`
+	WindowDays      int              `json:"window_days"`
+	MinRedemptions  int64            `json:"min_redemptions"`
+	MinSharePercent int64            `json:"min_share_percent"`
+	Rows            []farmingRowView `json:"rows"`
+}
+
+// FarmingReport is the weekly farming report (Spec D.8) for ?week=YYYY-MM-DD, a Monday (Lao date);
+// without it, the latest Monday.
+func (h Staff) FarmingReport(w http.ResponseWriter, r *http.Request) {
+	var week time.Time
+	if raw := r.URL.Query().Get("week"); raw != "" {
+		var err error
+		if week, err = time.Parse(time.DateOnly, raw); err != nil {
+			httpx.Fail(w, r, h.Log, apperr.Validation("week must be a Monday (YYYY-MM-DD)"))
+			return
+		}
+	}
+	rep, err := h.Farming.Week(r.Context(), week)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	out := farmingView{Week: rep.Week.Format(time.DateOnly), From: rep.From.UTC(), To: rep.To.UTC(), WindowDays: rep.Settings.WindowDays,
+		MinRedemptions: rep.Settings.MinRedemptions, MinSharePercent: rep.Settings.MinSharePercent, Rows: make([]farmingRowView, 0, len(rep.Rows))}
+	for _, row := range rep.Rows {
+		links := make([]farmingLinkView, 0, len(row.Linked))
+		for _, l := range row.Linked {
+			links = append(links, farmingLinkView{UserID: l.UserID, SamePhone: l.SamePhone, SameDevice: l.SameDevice, VendorStaff: l.VendorStaff})
+		}
+		out.Rows = append(out.Rows, farmingRowView{UserID: row.UserID, VendorID: row.VendorID, Redemptions: row.Redemptions,
+			UserRedemptions: row.UserRedemptions, SharePermille: row.SharePermille, OnStaffList: row.OnStaffList,
+			LinkedAccounts: links, LinkedTotal: row.LinkedTotal})
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, out, "Farming report retrieved successfully")
 }
 
 type statementView struct {
