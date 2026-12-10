@@ -20,7 +20,7 @@ Status: draft. Skills applied: ledger-money-rules, write-intent (repo, as files)
 6. Users with points or activity before their first sight in a run are never assigned.
 
 ## Design
-- Migration `00055_deletion_test_group.sql`: `test_group_changes` (running, split, reason,
+- Migration `00058_deletion_test_group.sql`: `test_group_changes` (running, split, reason,
   changed_by, changed_at; CHECKs), `test_group_members` (user_id PK, run_id FK, in_test, bucket,
   split_bp, assigned_at; CHECK `in_test = (bucket < split_bp)`), append-only triggers. Grants:
   `points_app` reads changes and inserts members; `points_admin` inserts changes, reads members.
