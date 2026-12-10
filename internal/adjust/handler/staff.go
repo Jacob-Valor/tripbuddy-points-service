@@ -25,6 +25,11 @@ type Adjustments interface {
 	Reject(ctx context.Context, id, approver, reason string) (adjust.Request, error)
 	Get(ctx context.Context, id string) (adjust.Request, error)
 	List(ctx context.Context, f adjust.Filter) ([]adjust.Request, error)
+	OpenDispute(ctx context.Context, n adjust.NewDispute) (adjust.Dispute, error)
+	AnswerDispute(ctx context.Context, id, actor string) (adjust.Dispute, error)
+	NoChange(ctx context.Context, id, actor, reason string) (adjust.Dispute, error)
+	Disputes(ctx context.Context, f adjust.DisputeFilter) ([]adjust.Dispute, error)
+	DisputeDetail(ctx context.Context, id string) (adjust.DisputeDetail, error)
 }
 
 type Staff struct {
@@ -34,16 +39,11 @@ type Staff struct {
 
 func (h Staff) List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	var limit int
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			httpx.Fail(w, r, h.Log, apperr.Validation("limit must be a whole number"))
-			return
-		}
-		limit = n
+	limit, ok := h.limit(w, r)
+	if !ok {
+		return
 	}
-	list, err := h.Adjustments.List(r.Context(), adjust.Filter{Status: q.Get("status"), UserID: q.Get("user_id"), Limit: limit})
+	list, err := h.Adjustments.List(r.Context(), adjust.Filter{Status: q.Get("status"), UserID: q.Get("user_id"), Target: q.Get("target"), Limit: limit})
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return
@@ -64,9 +64,13 @@ func (h Staff) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 type createBody struct {
-	UserID string `json:"user_id"`
-	Amount int    `json:"amount"`
-	Reason string `json:"reason"`
+	UserID      string `json:"user_id"`
+	Amount      int    `json:"amount"`
+	Reason      string `json:"reason"`
+	Target      string `json:"target"`
+	CreatorKind string `json:"creator_kind"`
+	DisputeID   string `json:"dispute_id"`
+	HoldID      *int64 `json:"hold_id"`
 }
 
 func (h Staff) Create(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +80,7 @@ func (h Staff) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	staff := auth.Staff(r.Context())
 	a, err := h.Adjustments.Request(r.Context(), adjust.NewRequest{UserID: b.UserID, Amount: b.Amount, Reason: b.Reason,
-		RequestedBy: staff.Subject, RequesterAppUser: staff.AppUser})
+		RequestedBy: staff.Subject, RequesterAppUser: staff.AppUser, Target: b.Target, CreatorKind: b.CreatorKind, DisputeID: b.DisputeID, HoldID: b.HoldID})
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return
@@ -86,9 +90,7 @@ func (h Staff) Create(w http.ResponseWriter, r *http.Request) {
 
 // Approve takes no input; an empty body and {} are the same, anything else is refused.
 func (h Staff) Approve(w http.ResponseWriter, r *http.Request) {
-	var b struct{}
-	if err := httpx.DecodeJSON(w, r, &b); err != nil && !errors.Is(err, io.EOF) {
-		httpx.Fail(w, r, h.Log, httpx.ErrBadBody)
+	if !emptyBody(w, r, h) {
 		return
 	}
 	staff := auth.Staff(r.Context())
@@ -120,4 +122,28 @@ func (h Staff) Reject(w http.ResponseWriter, r *http.Request) {
 		msg = "Adjustment withdrawn"
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, a, msg)
+}
+
+// limit reads the optional ?limit= of a list route.
+func (h Staff) limit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	v := r.URL.Query().Get("limit")
+	if v == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, apperr.Validation("limit must be a whole number"))
+		return 0, false
+	}
+	return n, true
+}
+
+// emptyBody accepts no body or {}; anything else is refused.
+func emptyBody(w http.ResponseWriter, r *http.Request, h Staff) bool {
+	var b struct{}
+	if err := httpx.DecodeJSON(w, r, &b); err != nil && !errors.Is(err, io.EOF) {
+		httpx.Fail(w, r, h.Log, httpx.ErrBadBody)
+		return false
+	}
+	return true
 }

@@ -27,7 +27,7 @@ Locally: `docker compose -f docker/compose.yaml run --rm --no-deps --entrypoint 
 | What | Value |
 |---|---|
 | When | daily [03:00] Lao time (20:00 UTC), and after every deploy |
-| Runs as | `points_app` (`DATABASE_URL`; SELECT on `v_wallet_ledger_mismatch` is all it needs) |
+| Runs as | `points_app` (`DATABASE_URL`; SELECT on `v_wallet_ledger_mismatch`, `v_account_mismatch`, `v_end_account_mismatch`, `v_creator_cash_unapproved` and the funder tables, all granted in `db/roles.sql`) |
 | On exit 1 | P1 page: Telegram on-call group, SMS after 15 min (Spec §6, `docs/spec-source.md`), and a new `intent.md`. Playbook: Playbooks §4.4 (the `reconcile failed` line logs `"playbook":"§4.4 reconcile exit 1"`) |
 | Owner | backend on-call (rota in Spec §6) |
 
@@ -148,3 +148,38 @@ below 0. It logs one `reconcile vendor payable` line (owed total, redeemed share
 count) and on any failure exits 1 `vendor payable disagrees with the redeemed vouchers`. A stale
 unposted voucher means `cmd/payables` is not running (run it, it is safe); anything else is a money
 bug: no vendor is paid until it is explained.
+
+### Creator cash (intent 0045)
+
+Every run (switch on or off) also reads the view `v_creator_cash_unapproved` (migration 00032):
+every manual `creator_earnings` row (`adjustment`, `fraud_deduction`, `hold_release`) with no
+approved, two-person creator cash request behind it. A row logs `creator cash row without an
+approved request` (entry_id, user_id, kind, amount_lak) and exits 1 `creator cash rows without an
+approved request`. A row means one of:
+
+- a row written by hand (SQL, a script) instead of through the staff API, so `approval_id` names no
+  request, or a request of another user, kind or amount;
+- an approval that should not have passed: the request is not `approved`, not `creator_cash`, or
+  was decided by its own requester;
+- a `hold_release` whose amount is outside 1..H (H = the request's amount): the guarantee netting
+  wrote more than the hold or a 0 row.
+
+What to check:
+
+1. The row's `approval_id` and `created_by`: `SELECT * FROM adjustment_requests WHERE id::text =
+   '<approval_id>'` (schema owner or `points_admin`). No request, or one that does not match, means
+   the write did not come through `adjust`: find who wrote it (`created_by`, deploy log, database
+   log).
+2. The audit rows for that request (`creator_dispute.*`, `adjustment.*`): who requested, who decided.
+3. Creator cash is paid out from these rows: tell Finance before the next payout so the creator is
+   not paid an unapproved amount.
+
+What to do: never update or delete the row (`creator_earnings` is append-only, a trigger refuses
+it). Correct it with a creator cash request through the staff API (`/adjustments`,
+`target = creator_cash`, the opposite amount, a reason naming the entry id), approved by a second
+person. The wrong row stays, so this check keeps failing for it: record the entry id and the
+correcting request in the incident and in `docs/lessons.md`.
+
+Grant: reconcile needs `GRANT SELECT ON v_creator_cash_unapproved TO points_app` (`db/roles.sql`,
+applied by `go run ./cmd/migrate roles`); without it reconcile exits 1 with a permission error.
+Run `roles` after deploying 00032 and before the next reconcile.
