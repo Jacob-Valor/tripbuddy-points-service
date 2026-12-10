@@ -1,5 +1,5 @@
 # Plan: Founding Creator list page, Part 1 only (from spec.md 2026-12-10)
-Status: draft. Accepted by: <name>, <date>.
+Status: built (Part 1). Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 Scope: spec Part 1 (requirements 1–2), the dashboard page **Founding Creators**. Part 2 (the
 guarantee: `guarantee_lines`, `cmd/guarantee`, the approve/exclude routes, `guarantee_topup`, the

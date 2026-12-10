@@ -24,4 +24,13 @@ func TestLoadDashboard(t *testing.T) {
 			}
 		})
 	}
+	// The invite URL is rendered as an <a href>, so a script scheme must never reach the browser.
+	for _, v := range []string{"javascript:alert(1)", "data:text/html,x"} {
+		t.Run("IDENTITY_INVITE_URL="+v, func(t *testing.T) {
+			t.Setenv("IDENTITY_INVITE_URL", v)
+			if _, err := config.LoadDashboard(); err == nil {
+				t.Errorf("IDENTITY_INVITE_URL=%q accepted", v)
+			}
+		})
+	}
 }

@@ -27,6 +27,7 @@ test("with identity's invite URL, Invite opens it in a new tab", async () => {
   const html = await render(<InviteButton url="https://identity.tripbuddy.la/staff/founding-invites" />);
   expect(html).toContain('href="https://identity.tripbuddy.la/staff/founding-invites"');
   expect(html).toContain('target="_blank"');
+  expect(html).toContain('rel="noopener noreferrer"');
   expect(html).not.toMatch(/<button|disabled=""|not available yet/);
 });
 

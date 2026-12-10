@@ -89,6 +89,7 @@ undo, set it back to `"false"` (no data changes either way).
 ## Release
 
 Image `tripbuddy-points-dashboard` (target `dashboard`) with the app embedded; config only from env
-(`BACKEND_URL`, `IDENTITY_URL`, `ENVIRONMENT`, `RUNBOOK_URL`). Headers (CSP, HSTS, framing) and the
-identity forwarding are tested in
+(`BACKEND_URL`, `IDENTITY_URL`, `ENVIRONMENT`, `RUNBOOK_URL`, and optional `IDENTITY_INVITE_URL`:
+identity's Founding Creator invite page, intent 0044, an absolute `http`/`https` URL; unset today,
+so **Invite** shows disabled). Headers (CSP, HSTS, framing) and the identity forwarding are tested in
 `internal/dashboard`; the end-to-end run (`web/e2e`) uses the compose stack in CI.
