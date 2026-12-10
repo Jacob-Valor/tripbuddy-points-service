@@ -158,14 +158,14 @@ outbox (`docs/events.md`).
   issues[/{id}[/approve|/reject]], accounts[/{id}], campaigns[/{id}[/end]], kill-switches[/{key}],
   wallets/{user_id}, users/{user_id}/status, vouchers[/{id}|/by-code/{code}], rewards,
   vendors/{id}/staff, voucher-refunds[/{id}[/approve|/reject]], alerts, reports[/farming],
-  reports/{YYYY-MM}.csv, sponsors/{id}/statement, creators[/{user_id}] (eligibility and the
-  Founding window; the dashboard's Founding Creators page, intent 0044), reviews[/{id}[/approve|
+  reports/{YYYY-MM}.csv, sponsors/{id}/statement, creators[/{user_id}], reviews[/{id}[/approve|
   /reject]], test-group, vendors[/{id}/statement[.csv]], vendor-payments[/{id}[/approve|/reject]],
   vendor-disputes[/{id}/close], creator-cash/{closes[/{month}],creators/{user_id},holds},
   payouts[/candidates|/{id}[/approve|/reject|/export.csv|/lines/{user_id}/{paid,failed}]],
-  payouts/holds[/{id}/release]}`. Intent 0022: a request still pending 72 h after it was made
-  expires (`decided_by = system`; approve/reject → 409 `ADJUSTMENT_EXPIRED`); reject by its own
-  requester is a withdrawal (status `withdrawn`, T23 option (a)).
+  payouts/holds[/{id}/release]}`; `creators` carries each creator's Founding window, which the
+  dashboard's Founding Creators page lists (intent 0044). Intent 0022: a request still pending 72 h
+  after it was made expires (`decided_by = system`; approve/reject → 409 `ADJUSTMENT_EXPIRED`);
+  reject by its own requester is a withdrawal (status `withdrawn`, T23 option (a)).
   EdDSA staff token only (`iss` = `JWT_ISSUER`, `kid` `YYYY-MM-<n>`, 30 s leeway, `sid` required;
   `aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
   `bp.approve`, `bp.kill_switch`, `bp.report`, `bp.payout` (every `payouts` route; approve and
@@ -205,7 +205,7 @@ outbox (`docs/events.md`).
 - Creator cash month close (`cmd/creatorclose`, intent 0042, runbook `ops/creator-close.md`):
   `DATABASE_URL` (role `points_app`), `CREATOR_CLOSE_MONTH=YYYY-MM` (default: previous Lao month;
   refused before 02:00 Lao on the 15th of the next month), `CREATOR_MONTHLY_BUDGET_LAK` (required,
-  > 0), the `CREATOR_*` rates and cap; a month already closed writes nothing.
+  whole LAK > 0), the `CREATOR_*` rates and cap; a month already closed writes nothing.
 - Account deletion forfeit (`cmd/deletion`, intent 0053, runbook `ops/deletion.md`): `DATABASE_URL`
   (role `points_app`), `DELETION_APPLY` (false: dry run), `DELETION_GRACE_DAYS` (30, 1..365),
   `DELETION_MAX_USERS` (5000 per run, > 0).
