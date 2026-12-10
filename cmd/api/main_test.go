@@ -38,6 +38,16 @@ func testConfig(dsn string) config.Config {
 		AdminSecret:     "cmd-api-admin-0123456789abcdef0123456",
 		Port:            0,
 		ShutdownTimeout: 2 * time.Second,
+		CreatorRates:    config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000},
+	}
+}
+
+// TestNewServerRefusesBadCreatorRates: the rates check runs before anything connects (intent 0042 req. 11).
+func TestNewServerRefusesBadCreatorRates(t *testing.T) {
+	cfg := testConfig("postgres://points:points@127.0.0.1:1/points?sslmode=disable")
+	cfg.CreatorRates.PhotoFloor = "0.70" // floor-to-rate ratio differs from the reel one
+	if _, _, err := newServer(context.Background(), cfg, quiet); err == nil || !strings.Contains(err.Error(), "ratio") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

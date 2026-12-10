@@ -52,6 +52,20 @@ func (t Tx) LockCreator(ctx context.Context, userID string) (Row, bool, error) {
 		PayoutReadyFirstAt: optTime(c.PayoutReadyFirstAt), UpdatedAt: c.UpdatedAt.Time}, true, nil
 }
 
+// InForce is the snapshot in force on day (the highest version with effective_on <= day), the one
+// creator.EligibleOn decides on; nil when there is none (intent 0042 req. 7).
+func (t Tx) InForce(ctx context.Context, userID string, day time.Time) (*creator.Snapshot, error) {
+	e, err := t.q.SnapshotInForce(ctx, creatordb.SnapshotInForceParams{UserID: userID, Day: date(day)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := snapshot(e)
+	return &s, nil
+}
+
 // Events is the ledger's CreatorEvents port bound to one event transaction.
 type Events struct {
 	tx        Tx

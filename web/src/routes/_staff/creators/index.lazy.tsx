@@ -1,8 +1,10 @@
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { PageHeader } from "../../../components/PageHeader";
 import { QueryState } from "../../../components/QueryState";
+import { RequirePermission } from "../../../components/RequirePermission";
 import { Segmented } from "../../../components/ui/segmented";
 import { Skeleton } from "../../../components/ui/skeleton";
+import { CreatorCashCloses } from "../../../features/creator-cash/components/CreatorCashCloses";
 import { useCreators } from "../../../features/creators/api";
 import { CreatorTable } from "../../../features/creators/components/CreatorTable";
 import { useCreatorsI18n as useI18n } from "../../../features/creators/i18n";
@@ -42,6 +44,9 @@ function Creators() {
       <QueryState query={list} skeleton={<Skeleton className="h-96 w-full rounded-card" />}>
         {(rows) => <CreatorTable rows={rows} />}
       </QueryState>
+      <RequirePermission perm="bp.report">
+        <CreatorCashCloses />
+      </RequirePermission>
     </>
   );
 }

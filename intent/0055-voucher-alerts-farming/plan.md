@@ -1,5 +1,5 @@
 # Plan: Voucher fraud alerts and the weekly farming report (from spec.md 2026-12-09)
-Status: built. Accepted by: <name>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - `db/migrations/00060_voucher_monitor_views.sql` (views `v_voucher_issues`, `v_voucher_redemptions`;

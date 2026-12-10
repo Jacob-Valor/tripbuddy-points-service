@@ -18,6 +18,7 @@ TechStack draft 13 §6 and §8.2.
 | `points-deletion` | CronJob 04:45 Asia/Vientiane daily, **UAT only** | `points_app`; dry run (`DELETION_APPLY=false`) until intent 0053 is accepted; `DELETION_GRACE_DAYS` 30, `DELETION_MAX_USERS` 5000; `ops/deletion.md` |
 | `points-report` | CronJob 02:00 Asia/Vientiane on the 1st | `points_report`; `ops/report.md` |
 | `points-close` | CronJob 02:30 Asia/Vientiane on the 1st, **uat only** until the lead adds it to prod after UAT runs a close | `points_report`; `ops/close.md` |
+| `points-creator-close` | CronJob 02:00 Asia/Vientiane on the 15th, **UAT only, `suspend: true`** until Finance sets budget X | `points_app`; needs `CREATOR_MONTHLY_BUDGET_LAK` in `points-secrets` (required, no default); closes the previous Lao month of creator cash; `ops/creator-close.md` |
 | `points-migrate` | Job per release: `/migrate up` (init) then `/migrate roles` | `points_owner`; removed 10 min after it finishes |
 | `points-public` | Ingress `points[-uat].tripbuddy.co`, only `/api/v1/buddy-points`, 20 rps/IP | cert-manager `letsencrypt-tripbuddy` |
 | `points-staff` | Ingress `points-admin[-uat].tripbuddy.co`: `/api/v1/admin` → admin, `/` → dashboard, 5 rps | **allow-list fails closed (`127.0.0.1/32`) until D2** sets office/VPN ranges or a zero-trust proxy; behind it `cmd/admin` limits each staff user per pod (`STAFF_*`, README) |
