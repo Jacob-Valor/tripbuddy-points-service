@@ -1,5 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { Button, buttonClass } from "../../../components/ui/button";
+import { GuaranteeLifetime, useGuaranteeColumns } from "../../guarantee/components/FoundingGuarantee";
+import type { Summary } from "../../guarantee/guarantee";
 import type { Creator } from "../api";
 import { FOUNDING_CAP, inviteHref } from "../founding";
 import { useCreatorsI18n as useI18n } from "../i18n";
@@ -35,15 +37,30 @@ export function FoundingCount({ n }: { n: number }) {
   return <p className="num text-lg font-semibold">{t("founding.count", { n, cap: FOUNDING_CAP })}</p>;
 }
 
-export function FoundingCreators({ rows, inviteUrl }: { rows: Creator[]; inviteUrl: string | undefined }) {
+// guarantee: intent 0044 req. 3's summary; its columns and totals are shown once it has loaded.
+export function FoundingCreators({
+  rows,
+  inviteUrl,
+  guarantee,
+}: {
+  rows: Creator[];
+  inviteUrl: string | undefined;
+  guarantee?: Summary;
+}) {
   const { t } = useI18n();
+  const columns = useGuaranteeColumns(guarantee);
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <FoundingCount n={rows.length} />
         <InviteButton url={inviteUrl} />
       </div>
-      {rows.length === 0 ? <p className="text-muted">{t("founding.empty")}</p> : <CreatorTable rows={rows} />}
+      {guarantee && <GuaranteeLifetime s={guarantee} />}
+      {rows.length === 0 ? (
+        <p className="text-muted">{t("founding.empty")}</p>
+      ) : (
+        <CreatorTable rows={rows} extra={guarantee ? columns : []} />
+      )}
     </>
   );
 }
