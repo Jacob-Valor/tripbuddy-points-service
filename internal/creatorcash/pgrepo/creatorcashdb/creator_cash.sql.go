@@ -291,6 +291,58 @@ func (q *Queries) GetViewCount(ctx context.Context, arg GetViewCountParams) (int
 	return quantity, err
 }
 
+const guaranteeTopup = `-- name: GuaranteeTopup :one
+SELECT COALESCE(sum(amount_lak), 0)::bigint AS topup_lak
+FROM creator_earnings WHERE user_id = $1 AND kind = 'guarantee_topup' AND period_month = $2
+`
+
+type GuaranteeTopupParams struct {
+	UserID      string
+	PeriodMonth pgtype.Date
+}
+
+// The creator's approved Founding Creator top-up T for month M (0044 writes it; 0 when none).
+func (q *Queries) GuaranteeTopup(ctx context.Context, arg GuaranteeTopupParams) (int64, error) {
+	row := q.db.QueryRow(ctx, guaranteeTopup, arg.UserID, arg.PeriodMonth)
+	var topup_lak int64
+	err := row.Scan(&topup_lak)
+	return topup_lak, err
+}
+
+const insertCorrectionEarning = `-- name: InsertCorrectionEarning :one
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id
+`
+
+type InsertCorrectionEarningParams struct {
+	UserID         string
+	Kind           string
+	AmountLak      int64
+	IdempotencyKey string
+	ApprovalID     pgtype.Text
+	Reason         pgtype.Text
+	CreatedBy      string
+	CreatedAt      pgtype.Timestamptz
+}
+
+// An approved creator cash request's row (intent 0045): adjustment, fraud_deduction or hold_release.
+func (q *Queries) InsertCorrectionEarning(ctx context.Context, arg InsertCorrectionEarningParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertCorrectionEarning,
+		arg.UserID,
+		arg.Kind,
+		arg.AmountLak,
+		arg.IdempotencyKey,
+		arg.ApprovalID,
+		arg.Reason,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertHold = `-- name: InsertHold :exec
 INSERT INTO creator_budget_holds (period_month, user_id, amount_lak, created_at)
 VALUES ($1, $2, $3, $4)
@@ -553,29 +605,54 @@ func (q *Queries) InsertViewCount(ctx context.Context, arg InsertViewCountParams
 }
 
 const listHolds = `-- name: ListHolds :many
-SELECT id, period_month, user_id, amount_lak, created_at
-FROM creator_budget_holds
-WHERE $1::text IS NULL OR user_id = $1::text
-ORDER BY period_month DESC, user_id COLLATE "C"
+SELECT h.id, h.period_month, h.user_id, h.amount_lak, h.created_at,
+    r.id AS request_id, COALESCE(r.status, '')::text AS request_status, COALESCE(r.creator_kind, '')::text AS request_kind
+FROM creator_budget_holds h
+LEFT JOIN LATERAL (
+    SELECT a.id, a.status, a.creator_kind FROM adjustment_requests a
+    WHERE a.hold_id = h.id AND (a.status = 'approved' OR (a.status = 'pending' AND a.requested_at > $1::timestamptz))
+    LIMIT 1
+) r ON true
+WHERE $2::text IS NULL OR h.user_id = $2::text
+ORDER BY h.period_month DESC, h.user_id COLLATE "C"
 `
 
-// Holds, newest month first; user_id narrows to one creator. Every hold is open until 0045 adds
-// the request that decides it.
-func (q *Queries) ListHolds(ctx context.Context, userID pgtype.Text) ([]CreatorBudgetHold, error) {
-	rows, err := q.db.Query(ctx, listHolds, userID)
+type ListHoldsParams struct {
+	StaleBefore pgtype.Timestamptz
+	UserID      pgtype.Text
+}
+
+type ListHoldsRow struct {
+	ID            int64
+	PeriodMonth   pgtype.Date
+	UserID        string
+	AmountLak     int64
+	CreatedAt     pgtype.Timestamptz
+	RequestID     pgtype.UUID
+	RequestStatus string
+	RequestKind   string
+}
+
+// Holds, newest month first; user_id narrows to one creator. A hold's request (intent 0045) is its
+// approved one, else its pending one still inside the 72 h expiry (requested after stale_before).
+func (q *Queries) ListHolds(ctx context.Context, arg ListHoldsParams) ([]ListHoldsRow, error) {
+	rows, err := q.db.Query(ctx, listHolds, arg.StaleBefore, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []CreatorBudgetHold
+	var items []ListHoldsRow
 	for rows.Next() {
-		var i CreatorBudgetHold
+		var i ListHoldsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.PeriodMonth,
 			&i.UserID,
 			&i.AmountLak,
 			&i.CreatedAt,
+			&i.RequestID,
+			&i.RequestStatus,
+			&i.RequestKind,
 		); err != nil {
 			return nil, err
 		}
@@ -749,6 +826,42 @@ func (q *Queries) MonthLines(ctx context.Context, periodMonth pgtype.Date) ([]Mo
 			&i.FinalLak,
 			&i.EstimateLak,
 			&i.MonthCloseEntryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unapprovedCreatorCash = `-- name: UnapprovedCreatorCash :many
+SELECT entry_id, user_id, kind, amount_lak FROM v_creator_cash_unapproved ORDER BY entry_id
+`
+
+type UnapprovedCreatorCashRow struct {
+	EntryID   int64
+	UserID    string
+	Kind      string
+	AmountLak int64
+}
+
+func (q *Queries) UnapprovedCreatorCash(ctx context.Context) ([]UnapprovedCreatorCashRow, error) {
+	rows, err := q.db.Query(ctx, unapprovedCreatorCash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnapprovedCreatorCashRow
+	for rows.Next() {
+		var i UnapprovedCreatorCashRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.UserID,
+			&i.Kind,
+			&i.AmountLak,
 		); err != nil {
 			return nil, err
 		}

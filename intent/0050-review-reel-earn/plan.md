@@ -94,6 +94,11 @@ product owner accepts intent, spec and plan together with the code in this PR.
 6. Monitor rule, view query, runbook and band.
 7. Contracts, `make openapi`, docs, dashboard.
 
+## Left to the follow-up PR (#89, feature/review-due)
+The spec on develop also asks for due and overdue times (req. 7), their display on the dashboard
+(req. 8), and the `review_escalated` and `review_spotcheck_late` monitor rules with migration
+00063 (req. 10). This PR does not build them; #89 does.
+
 ## Risks
 - Money: an approval pays outside the event path. It runs under the same wallet lock and
   `PriorPosting`, re-checks ban, eligibility and the day's room, and the review row lock orders
