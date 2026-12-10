@@ -62,8 +62,8 @@ write), or `go run ./cmd/deletion`.
 - **Open vouchers** are cancelled after the grace too (Spec §3.2); that belongs to the voucher
   spend (another 1a branch). It should use the same cutoff (`ledger.DeletionCutoff`) and run in this
   job's per-user transaction or its own job; see intent 0053 `plan.md`.
-- **Creator earnings** of a deleted creator are paid if ≥ [20,000 LAK] (Spec §3.2): creator cash
-  module, not built.
+- **Creator earnings** of a deleted creator are paid if ≥ [20,000 LAK] (Spec §3.2): the creator
+  cash module exists (`internal/creatorcash`); only its payout on deletion is not built yet.
 - **Anonymising** the ledger rows (Spec §7, "Deleted accounts") is `user.deleted`, still planned.
 
 ## When it fails
