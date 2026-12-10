@@ -13,21 +13,22 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
 )
 
-// cashWorld is the creator cash and dispute side of world: holds, disputes, creator_earnings rows
-// and the lock log.
+// cashWorld is the creator cash and dispute side of world: holds, disputes, creator_earnings rows,
+// the rows reconcile lists as unapproved (id → user_id) and the lock log.
 type cashWorld struct {
-	holds    map[int64]adjust.Hold
-	disputes map[string]adjust.Dispute
-	cash     []creatorcash.Correction
-	amounts  []int64
-	topups   map[string]int64
-	pending  bool // a guarantee line is pending
-	locks    []string
-	dseq     int
+	holds      map[int64]adjust.Hold
+	disputes   map[string]adjust.Dispute
+	cash       []creatorcash.Correction
+	amounts    []int64
+	topups     map[string]int64
+	pending    bool // a guarantee line is pending
+	unapproved map[int64]string
+	locks      []string
+	dseq       int
 }
 
 func newCashWorld() cashWorld {
-	return cashWorld{holds: map[int64]adjust.Hold{}, disputes: map[string]adjust.Dispute{}, topups: map[string]int64{}}
+	return cashWorld{holds: map[int64]adjust.Hold{}, disputes: map[string]adjust.Dispute{}, topups: map[string]int64{}, unapproved: map[int64]string{}}
 }
 
 func (c cashWorld) clone() cashWorld {
@@ -65,6 +66,19 @@ func (w *world) LockCreator(_ context.Context, userID string, _ time.Time) error
 
 func (w *world) WriteCash(ctx context.Context, c creatorcash.Correction) (*int64, error) {
 	return creatorcash.ApplyCorrection(ctx, cashTx{w}, c)
+}
+
+// NeedsCorrection is v_creator_cash_unapproved: a row stays listed until an approved request corrects it.
+func (w *world) NeedsCorrection(_ context.Context, entryID int64, userID string) (bool, error) {
+	if w.unapproved[entryID] != userID {
+		return false, nil
+	}
+	for _, r := range w.requests {
+		if r.Status == adjust.StatusApproved && r.CorrectsEntryID != nil && *r.CorrectsEntryID == entryID {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 type cashTx struct{ w *world }
@@ -189,14 +203,37 @@ func TestCreatorCashRequestChecks(t *testing.T) {
 			n.HoldID, n.DisputeID = new(int64(1)), "d-1"
 			return n
 		}(), "VALIDATION_ERROR"},
+		"wallet naming an entry": {adjust.NewRequest{UserID: "c1", Amount: 1, Reason: "views were miscounted", RequestedBy: "a", CorrectsEntryID: new(int64(7))}, "VALIDATION_ERROR"},
+		"release naming an entry": {func() adjust.NewRequest {
+			n := cashReq(adjust.CashHoldRelease, 0)
+			n.HoldID, n.CorrectsEntryID = new(int64(1)), new(int64(7))
+			return n
+		}(), "VALIDATION_ERROR"},
+		"entry reconcile does not list": {func() adjust.NewRequest {
+			n := cashReq(adjust.CashAdjustment, 5)
+			n.CorrectsEntryID = new(int64(8))
+			return n
+		}(), "VALIDATION_ERROR"},
+		"another creator's entry": {func() adjust.NewRequest {
+			n := cashReq(adjust.CashAdjustment, 5)
+			n.CorrectsEntryID = new(int64(9))
+			return n
+		}(), "VALIDATION_ERROR"},
 		"unknown dispute":         {func() adjust.NewRequest { n := cashReq(adjust.CashAdjustment, 5); n.DisputeID = "d-9"; return n }(), "NOT_FOUND"},
 		"unknown hold":            {func() adjust.NewRequest { n := cashReq(adjust.CashHoldRelease, 0); n.HoldID = new(int64(9)); return n }(), "VALIDATION_ERROR"},
 		"two million is allowed":  {cashReq(adjust.CashAdjustment, adjust.MaxCreatorAmount), ""},
 		"fraud negative is fine":  {cashReq(adjust.CashFraudDeduction, -adjust.MaxCreatorAmount), ""},
 		"one LAK still waits too": {cashReq(adjust.CashAdjustment, 1), ""},
+		"fraud correcting a listed row": {func() adjust.NewRequest {
+			n := cashReq(adjust.CashFraudDeduction, -5)
+			n.CorrectsEntryID = new(int64(7))
+			return n
+		}(), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld()
+			w.unapproved[7], w.unapproved[9] = "c1", "c2"
+			w.holds[1] = adjust.Hold{ID: 1, UserID: "c1", AmountLAK: 10}
 			r, err := newSvc(w).Request(context.Background(), c.n)
 			if c.want != "" {
 				if code(err) != c.want {

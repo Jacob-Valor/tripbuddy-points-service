@@ -64,13 +64,14 @@ func (h Staff) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 type createBody struct {
-	UserID      string `json:"user_id"`
-	Amount      int    `json:"amount"`
-	Reason      string `json:"reason"`
-	Target      string `json:"target"`
-	CreatorKind string `json:"creator_kind"`
-	DisputeID   string `json:"dispute_id"`
-	HoldID      *int64 `json:"hold_id"`
+	UserID          string `json:"user_id"`
+	Amount          int    `json:"amount"`
+	Reason          string `json:"reason"`
+	Target          string `json:"target"`
+	CreatorKind     string `json:"creator_kind"`
+	DisputeID       string `json:"dispute_id"`
+	HoldID          *int64 `json:"hold_id"`
+	CorrectsEntryID *int64 `json:"corrects_entry_id"`
 }
 
 func (h Staff) Create(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +81,8 @@ func (h Staff) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	staff := auth.Staff(r.Context())
 	a, err := h.Adjustments.Request(r.Context(), adjust.NewRequest{UserID: b.UserID, Amount: b.Amount, Reason: b.Reason,
-		RequestedBy: staff.Subject, RequesterAppUser: staff.AppUser, Target: b.Target, CreatorKind: b.CreatorKind, DisputeID: b.DisputeID, HoldID: b.HoldID})
+		RequestedBy: staff.Subject, RequesterAppUser: staff.AppUser, Target: b.Target, CreatorKind: b.CreatorKind, DisputeID: b.DisputeID, HoldID: b.HoldID,
+		CorrectsEntryID: b.CorrectsEntryID})
 	if err != nil {
 		httpx.Fail(w, r, h.Log, err)
 		return

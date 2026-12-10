@@ -57,12 +57,17 @@ type CashTx interface {
 	LockCreator(ctx context.Context, userID string, now time.Time) error
 	// WriteCash runs creatorcash.ApplyCorrection in this transaction: the row's id, nil for none.
 	WriteCash(ctx context.Context, c creatorcash.Correction) (*int64, error)
+	// NeedsCorrection is true while v_creator_cash_unapproved lists creator_earnings row entryID of
+	// userID: no approved request wrote it and no approved correction names it yet.
+	NeedsCorrection(ctx context.Context, entryID int64, userID string) (bool, error)
 }
 
 var (
 	errHoldDecided       = apperr.New(apperr.Conflict, "HOLD_DECIDED", "this hold was already released or cancelled")
 	errHoldPending       = apperr.New(apperr.Conflict, "HOLD_PENDING", "this hold already has a request waiting for approval")
 	errCorrectionPending = apperr.New(apperr.Conflict, "CORRECTION_PENDING", "this dispute already has a correction waiting for approval")
+	errEntryCorrected    = apperr.New(apperr.Conflict, "ENTRY_CORRECTED", "another approved request already corrected this creator cash row")
+	errNotCorrectable    = apperr.Validation("corrects_entry_id must name a creator cash row of this user_id that reconcile lists as unapproved")
 )
 
 // checkCash validates a creator cash request before any transaction (req. 9). Amounts of hold kinds
@@ -88,6 +93,8 @@ func checkCash(n NewRequest) error {
 			return apperr.Validation("hold_id is required to release or cancel a hold")
 		case n.DisputeID != "":
 			return apperr.Validation("dispute_id is only for an adjustment")
+		case n.CorrectsEntryID != nil:
+			return apperr.Validation("corrects_entry_id is only for adjustment and fraud_deduction")
 		}
 	default:
 		return apperr.Validation("creator_kind must be adjustment, fraud_deduction, hold_release or cancel_hold")
@@ -108,7 +115,8 @@ func (s *Service) requestCash(ctx context.Context, n NewRequest) (Request, error
 	var out Request
 	err := s.repo.InTx(ctx, func(tx Tx) error {
 		r := Request{UserID: n.UserID, Amount: n.Amount, Reason: strings.TrimSpace(n.Reason), RequestedBy: n.RequestedBy, RequestedAt: now,
-			NeedsApproval: true, Status: StatusPending, Target: TargetCreatorCash, CreatorKind: n.CreatorKind, HoldID: n.HoldID}
+			NeedsApproval: true, Status: StatusPending, Target: TargetCreatorCash, CreatorKind: n.CreatorKind, HoldID: n.HoldID,
+			CorrectsEntryID: n.CorrectsEntryID}
 		var d Dispute
 		if n.DisputeID != "" {
 			var err error
@@ -120,6 +128,14 @@ func (s *Service) requestCash(ctx context.Context, n NewRequest) (Request, error
 			}
 			if err := noPendingCorrection(ctx, tx, d); err != nil {
 				return err
+			}
+		}
+		if n.CorrectsEntryID != nil {
+			switch listed, err := tx.NeedsCorrection(ctx, *n.CorrectsEntryID, n.UserID); {
+			case err != nil:
+				return err
+			case !listed:
+				return errNotCorrectable
 			}
 		}
 		if n.HoldID != nil {
@@ -173,7 +189,17 @@ func checkHold(ctx context.Context, tx Tx, holdID int64, userID string, amount i
 
 // approveCash is req. 10 after the creators lock and the request checks: the linked dispute, the
 // creator_earnings row (none for cancel_hold), the decision, the dispute's correction and the audit.
+// A correction names a row of its own user, so the creators lock also serialises two corrections
+// of one row: the second sees the first approved and is refused.
 func approveCash(ctx context.Context, tx Tx, r Request, approver, approverAppUser string, now time.Time) (Request, error) {
+	if r.CorrectsEntryID != nil {
+		switch listed, err := tx.NeedsCorrection(ctx, *r.CorrectsEntryID, r.UserID); {
+		case err != nil:
+			return Request{}, err
+		case !listed:
+			return Request{}, errEntryCorrected
+		}
+	}
 	d, linked, err := tx.LockDisputeByRequest(ctx, r.ID)
 	if err != nil {
 		return Request{}, err

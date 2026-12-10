@@ -30,22 +30,23 @@ type AccountSlice struct {
 }
 
 type AdjustmentRequest struct {
-	ID             pgtype.UUID
-	UserID         string
-	Amount         int32
-	Reason         string
-	RequestedBy    string
-	RequestedAt    pgtype.Timestamptz
-	NeedsApproval  bool
-	Status         string
-	DecidedBy      pgtype.Text
-	DecidedAt      pgtype.Timestamptz
-	DecisionReason pgtype.Text
-	EntryID        pgtype.Int8
-	Target         string
-	CreatorKind    pgtype.Text
-	HoldID         pgtype.Int8
-	CreatorEntryID pgtype.Int8
+	ID              pgtype.UUID
+	UserID          string
+	Amount          int32
+	Reason          string
+	RequestedBy     string
+	RequestedAt     pgtype.Timestamptz
+	NeedsApproval   bool
+	Status          string
+	DecidedBy       pgtype.Text
+	DecidedAt       pgtype.Timestamptz
+	DecisionReason  pgtype.Text
+	EntryID         pgtype.Int8
+	Target          string
+	CreatorKind     pgtype.Text
+	HoldID          pgtype.Int8
+	CreatorEntryID  pgtype.Int8
+	CorrectsEntryID pgtype.Int8
 }
 
 type AuditLog struct {

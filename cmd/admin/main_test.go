@@ -414,6 +414,40 @@ func TestCreatorDisputeEndToEnd(t *testing.T) {
 		env["error"].(map[string]any)["code"] != "DISPUTE_CLOSED" {
 		t.Fatalf("no change on a corrected dispute: %d %v", status, env)
 	}
+
+	// Corrections of a creator cash row written around the staff API (migration 00065). A wallet
+	// entry is not a creator cash row reconcile lists, so naming it is refused. staff-c has its own
+	// write budget (STAFF_WRITE_BURST).
+	c := key.token(t, "staff-c", 0, "bp.read", "bp.adjust")
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", c, `{"user_id":"c-e2e","amount":5,"reason":"event prize"}`)
+	if status != http.StatusCreated || env["data"].(map[string]any)["entry_id"] == nil {
+		t.Fatalf("wallet adjustment: %d %v", status, env)
+	}
+	walletEntry := strconv.Itoa(int(env["data"].(map[string]any)["entry_id"].(float64)))
+	fix := func(entry string) (int, map[string]any) {
+		return do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", c,
+			`{"user_id":"c-e2e","amount":-9000,"reason":"reverses the row written by hand","target":"creator_cash","creator_kind":"fraud_deduction","corrects_entry_id":`+entry+`}`)
+	}
+	if status, env := fix(walletEntry); status != http.StatusUnprocessableEntity || env["error"].(map[string]any)["code"] != "VALIDATION_ERROR" {
+		t.Fatalf("correction naming a wallet entry: %d %v", status, env)
+	}
+	var bad int64
+	if err := pool.QueryRow(context.Background(), `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+		VALUES ('c-e2e', 'adjustment', 9000, 'adjustment:hand', 'hand', 'written by hand', 'someone', now()) RETURNING id`).Scan(&bad); err != nil {
+		t.Fatal(err)
+	}
+	status, env = fix(strconv.FormatInt(bad, 10))
+	if status != http.StatusCreated || env["data"].(map[string]any)["corrects_entry_id"] != float64(bad) {
+		t.Fatalf("correction: %d %v", status, env)
+	}
+	req = env["data"].(map[string]any)["id"].(string)
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+req+"/approve", b, `{}`)
+	if data, _ := env["data"].(map[string]any); status != http.StatusOK || data["status"] != "approved" || data["corrects_entry_id"] != float64(bad) {
+		t.Fatalf("approve the correction: %d %v", status, env)
+	}
+	if status, env := fix(strconv.FormatInt(bad, 10)); status != http.StatusUnprocessableEntity {
+		t.Fatalf("correction of a corrected row: %d %v", status, env)
+	}
 }
 
 // identityServer is identity's payout-account lookup: it checks the signature with

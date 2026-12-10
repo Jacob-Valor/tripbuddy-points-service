@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
@@ -194,13 +196,152 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
 		t.Fatalf("awarded decision without its slice draw: err = %v, want errAccountMismatch", err)
 	}
+}
 
-	// Creator cash (intent 0045): a manual row no approved two-person request wrote fails the run.
-	exec(`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
-	      VALUES ('c1', 'adjustment', 5000, 'adjustment:hand', 'hand', 'written by hand', 'someone', now())`)
-	if err := run(ctx, quiet, nil); !errors.Is(err, errUnapprovedCreatorCash) {
-		t.Fatalf("creator cash row without a request: err = %v, want errUnapprovedCreatorCash", err)
+// TestReconcileCreatorCash (intent 0045, migration 00065): a manual creator cash row no approved
+// two-person request wrote fails every run until a second person approves a correction naming it;
+// a pending or expired correction leaves it failing, and a second approved correction is refused.
+// Corrections forged straight into the tables clear nothing: one filed under another creator, and
+// one its requester approved (refused by CHECKs, and by the view alone once those are relaxed).
+func TestReconcileCreatorCash(t *testing.T) {
+	ownerURL := testpg.ScratchDB(t, "reconcile_creator_cash")
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", ownerURL)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = conn.Close() }()
+	m, err := db.NewMigrator(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApplyRoles(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string) error {
+		_, err := conn.ExecContext(ctx, q)
+		return err
+	}
+	must := func(q string) {
+		t.Helper()
+		if err := exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	must(`ALTER ROLE points_app PASSWORD 'points_app'`)
+	t.Setenv("DATABASE_URL", testpg.WithUser(ownerURL, "points_app", "points_app"))
+
+	// handRow writes a manual c1 row no request wrote, as a forger with table access would.
+	handRow := func(approvalID string) {
+		t.Helper()
+		must(`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+		      VALUES ('c1', 'adjustment', 5000, 'adjustment:` + approvalID + `', '` + approvalID + `', 'written by hand', 'someone', now())`)
+	}
+	// failing asserts reconcile exits 1 on creator cash and the view lists exactly want
+	// ("user kind amount approval_id", by entry id).
+	failing := func(step string, want ...string) {
+		t.Helper()
+		if err := run(ctx, quiet, nil); !errors.Is(err, errUnapprovedCreatorCash) {
+			t.Fatalf("%s: err = %v, want errUnapprovedCreatorCash", step, err)
+		}
+		rows, err := conn.QueryContext(ctx, `SELECT format('%s %s %s %s', user_id, kind, amount_lak, approval_id)
+		      FROM v_creator_cash_unapproved ORDER BY entry_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var got []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, s)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: v_creator_cash_unapproved = %q, want %q", step, got, want)
+		}
+	}
+
+	handRow("hand")
+	failing("creator cash row without a request", "c1 adjustment 5000 hand")
+
+	// request inserts staff_a's pending correction, filed under user, of the c1 row with approvalID.
+	request := func(id, user, approvalID string) {
+		t.Helper()
+		must(`INSERT INTO adjustment_requests (id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, target, creator_kind, corrects_entry_id)
+		      VALUES ('` + id + `', '` + user + `', -5000, 'reverses the row written by hand', 'staff_a', now(), true, 'pending', 'creator_cash', 'fraud_deduction',
+		      (SELECT id FROM creator_earnings WHERE idempotency_key = 'adjustment:` + approvalID + `'))`)
+	}
+	// approve writes the correction's own row for user and decides it as decider, as adjust does,
+	// in the one implicit transaction of a multi-statement query.
+	approve := func(id, user, decider string) error {
+		return exec(`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+		      VALUES ('` + user + `', 'fraud_deduction', -5000, 'fraud_deduction:` + id + `', '` + id + `', 'reverses the row written by hand', '` + decider + `', now());
+		      UPDATE adjustment_requests SET status = 'approved', decided_by = '` + decider + `', decided_at = now(),
+		          creator_entry_id = (SELECT id FROM creator_earnings WHERE idempotency_key = 'fraud_deduction:` + id + `')
+		      WHERE id = '` + id + `'`)
+	}
+	const pending, expired, approved, again = "00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000a2",
+		"00000000-0000-0000-0000-0000000000a3", "00000000-0000-0000-0000-0000000000a4"
+	request(pending, "c1", "hand")
+	failing("pending correction", "c1 adjustment 5000 hand")
+	request(expired, "c1", "hand")
+	must(`UPDATE adjustment_requests SET status = 'expired', decided_by = 'system', decided_at = now(), decision_reason = 'not decided within 72 h'
+	      WHERE id = '` + expired + `'`)
+	failing("expired correction", "c1 adjustment 5000 hand")
+	request(approved, "c1", "hand")
+	if err := approve(approved, "c1", "staff_b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, quiet, nil); err != nil {
+		t.Fatalf("approved correction: %v", err)
+	}
+	request(again, "c1", "hand")
+	if err := approve(again, "c1", "staff_b"); err == nil || !strings.Contains(err.Error(), "adjustment_requests_corrects_entry_idx") {
+		t.Fatalf("second approved correction of the row: err = %v, want the unique index to refuse it", err)
+	}
+
+	// A two-person correction filed under c2, with c2's own row, names c1's row: c2's row is
+	// approved, c1's stays listed.
+	const otherCreator, samePerson, selfApproved = "00000000-0000-0000-0000-0000000000b1", "00000000-0000-0000-0000-0000000000b2",
+		"00000000-0000-0000-0000-0000000000b3"
+	handRow("other-creator")
+	request(otherCreator, "c2", "other-creator")
+	if err := approve(otherCreator, "c2", "staff_b"); err != nil {
+		t.Fatal(err)
+	}
+	failing("approved correction under another creator", "c1 adjustment 5000 other-creator")
+
+	// Its requester cannot approve a correction: adjustment_second_person refuses it, and a creator
+	// cash request cannot drop needs_approval to escape that CHECK. Withdrawing it is all they can do.
+	handRow("same-person")
+	request(samePerson, "c1", "same-person")
+	if err := approve(samePerson, "c1", "staff_a"); err == nil || !strings.Contains(err.Error(), "adjustment_second_person") {
+		t.Fatalf("correction approved by its requester: err = %v, want adjustment_second_person to refuse it", err)
+	}
+	if err := exec(`UPDATE adjustment_requests SET needs_approval = false WHERE id = '` + samePerson + `'`); err == nil ||
+		!strings.Contains(err.Error(), "adjustment_creator_needs_approval") {
+		t.Fatalf("creator cash correction without approval: err = %v, want adjustment_creator_needs_approval to refuse it", err)
+	}
+	must(`UPDATE adjustment_requests SET status = 'withdrawn', decided_by = 'staff_a', decided_at = now() WHERE id = '` + samePerson + `'`)
+	failing("correction withdrawn by its requester", "c1 adjustment 5000 other-creator", "c1 adjustment 5000 same-person")
+
+	// The view does not lean on that CHECK (00018: T23 may relax it): without it, a self-approved
+	// correction clears nothing and its own row is listed too.
+	must(`ALTER TABLE adjustment_requests DROP CONSTRAINT adjustment_second_person`)
+	request(selfApproved, "c1", "same-person")
+	if err := approve(selfApproved, "c1", "staff_a"); err != nil {
+		t.Fatal(err)
+	}
+	failing("correction approved by its requester", "c1 adjustment 5000 other-creator", "c1 adjustment 5000 same-person",
+		"c1 fraud_deduction -5000 "+selfApproved)
 }
 
 // TestReconcileVendors (intent 0026): a redeemed voucher with no owed line long after its redeem
