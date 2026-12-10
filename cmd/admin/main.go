@@ -109,6 +109,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Farming:      report.NewFarming(reportpg.New(pool), report.FarmingDefault, nil),
 		Payables:     payable.NewService(payablepg.New(pool), repo, nil),
 		CreatorCash:  creatorcash.NewMonths(creatorcashpg.New(pool), rates),
+		Guarantees:   creatorcash.NewGuaranteeReview(creatorcashpg.NewGuaranteeReview(pool), repo, nil),
 		Payouts:      payout.NewService(payoutpg.New(pool), accounts, repo, payoutSettings, nil),
 		Limits:       limits,
 		Ping:         pool.Ping,

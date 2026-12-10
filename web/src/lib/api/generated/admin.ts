@@ -1152,6 +1152,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/guarantee/creators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. Every creator whose highest eligibility snapshot has a founding window, or who has a guarantee line (intent 0044 req. 3): the window, its guarantee months (the first 6 full Lao months), each month with its line outcome (null before the line exists) and any other month with a line, the approved count; the totals over the guarantee's whole life against 10 creators. */
+        get: operations["listGuaranteeCreators"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/guarantee/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. One Lao month's guarantee lines (intent 0044 req. 12): the state of kill switch creator.guarantee, every line, and the approved and pending totals against 10 lines and 1,500,000 LAK. */
+        get: operations["getGuaranteeMonth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/guarantee/{month}/lines/{user_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.approve` and a fresh sign-in; no body. A pending line becomes approved and its creator_earnings row guarantee_topup:<user_id>:<YYYY-MM> (topup_lak, owed like any other row, joins the next payout batch) and audit row guarantee.approved are written in one transaction (intent 0044 req. 9, 11). A retry of an approved line answers 409 and writes nothing. */
+        post: operations["approveGuaranteeLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/guarantee/{month}/lines/{user_id}/exclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.approve` and a fresh sign-in. A pending line becomes excluded with the reason; nothing is owed; audit row guarantee.excluded (intent 0044 req. 10). */
+        post: operations["excludeGuaranteeLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2383,6 +2451,66 @@ export interface components {
         PayoutHeldList: {
             holds: components["schemas"]["PayoutHold"][];
             waiting: components["schemas"]["PayoutWaiting"];
+        };
+        /**
+         * @description The first that applies when cmd/guarantee computes the line; only pending moves, once, to approved or excluded.
+         * @enum {string}
+         */
+        GuaranteeOutcome: "guarantee_off" | "not_eligible" | "too_few_posts" | "earned_enough" | "pending" | "approved" | "excluded";
+        GuaranteeLine: {
+            user_id: string;
+            month: string;
+            /** @description Eligible posts of the month */
+            posts: number;
+            /** @description F of the month's close line plus the hold_release rows of its hold */
+            earned_lak: number;
+            guarantee_lak: number;
+            /** @description guarantee_lak - earned_lak (> 0) when pending, approved or excluded; null otherwise */
+            topup_lak: number | null;
+            outcome: components["schemas"]["GuaranteeOutcome"];
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** @description The exclusion reason */
+            reason: string | null;
+            /** @description The guarantee_topup creator_earnings row, when approved */
+            entry_id: number | null;
+        };
+        GuaranteeMonth: {
+            month: string;
+            /** @description Kill switch creator.guarantee is on now */
+            switch_on: boolean;
+            lines: components["schemas"]["GuaranteeLine"][];
+            totals: {
+                approved_count: number;
+                approved_lak: number;
+                pending_count: number;
+                pending_lak: number;
+                max_approved_lines: number;
+                month_cap_lak: number;
+            };
+        };
+        GuaranteeSummary: {
+            creators: components["schemas"]["GuaranteeCreator"][];
+            /** @description Creators with an approved top-up, ever */
+            approved_creators: number;
+            max_creators: number;
+            /** @description Approved top-ups, ever */
+            approved_lak: number;
+        };
+        GuaranteeCreator: {
+            user_id: string;
+            /** Format: date */
+            founding_from: string | null;
+            /** Format: date */
+            founding_until: string | null;
+            guarantee_months: string[];
+            months: {
+                month: string;
+                outcome: components["schemas"]["GuaranteeOutcome"] | null;
+                topup_lak: number | null;
+            }[];
+            approved_count: number;
         };
     };
     responses: never;
@@ -7973,6 +8101,334 @@ export interface operations {
             };
         };
     };
+    listGuaranteeCreators: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["GuaranteeSummary"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getGuaranteeMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["GuaranteeMonth"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND: the month has no guarantee line (cmd/guarantee has not run, or no Founding Creator had it as a guarantee month) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (month is not YYYY-MM) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approveGuaranteeLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+                /** @description The creator's user_id, path-escaped */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["GuaranteeLine"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (needs bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED, SELF_ADJUSTMENT (the line is the caller's own: sub or app_sub) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND (no such line) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description GUARANTEE_LINE_DECIDED (not pending), GUARANTEE_OFF (kill switch creator.guarantee is off), GUARANTEE_LIMIT (more than 10 approved lines or 1,500,000 LAK in the month, more than 6 approved top-ups for the creator, or more than 10 creators ever) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (month is not YYYY-MM) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    excludeGuaranteeLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+                /** @description The creator's user_id, path-escaped */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["GuaranteeLine"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (needs bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED, SELF_ADJUSTMENT (the line is the caller's own: sub or app_sub) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND (no such line) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description GUARANTEE_LINE_DECIDED (not pending) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED (under 5 characters), VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
 }
 type FlattenedDeepRequired<T> = {
     [K in keyof T]-?: FlattenedDeepRequired<T[K] extends unknown[] | undefined | null ? Extract<T[K], unknown[]>[number] : T[K]>;
@@ -8023,3 +8479,4 @@ export const payoutLeftOutReasonValues: ReadonlyArray<FlattenedDeepRequired<comp
 export const payoutExportFormatValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutExport"]["format"]> = ["csv"];
 export const payoutHoldKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutHoldKind"]> = ["ban_cheating", "ban_timed", "ban_unknown", "fraud_review"];
 export const payoutHoldOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutHoldOutcome"]> = ["released", "cancelled"];
+export const guaranteeOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["GuaranteeOutcome"]> = ["guarantee_off", "not_eligible", "too_few_posts", "earned_enough", "pending", "approved", "excluded"];

@@ -91,6 +91,7 @@ type fake struct {
 	refusals                                             refusalsFake
 	desk                                                 deskFake
 	payouts                                              payoutsFake
+	guarantees                                           guaranteesFake
 }
 
 func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
@@ -191,7 +192,7 @@ func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handl
 		UserStatuses: ledger.NewUserStatuses(&f.records, earn.Default.TestGroup, 30*24*time.Hour, clock), Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
 		Statements: report.NewStatements(statementMoves{}, clock), Reviews: f.reviewsOrNew(),
 		Farming:  report.NewFarming(farmingStore{}, report.FarmingDefault, clock),
-		Payables: &f.payables, Payouts: &f.payouts,
+		Payables: &f.payables, Payouts: &f.payouts, Guarantees: &f.guarantees,
 		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
