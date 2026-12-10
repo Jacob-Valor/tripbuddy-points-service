@@ -8,6 +8,7 @@ import { QueryState } from "../../../components/QueryState";
 import { Card } from "../../../components/ui/card";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { CreatorCashSection } from "../../../features/creator-cash/components/CreatorCashSection";
+import { CreatorDisputes } from "../../../features/creator-disputes/components/CreatorDisputes";
 import { type CreatorDetail, useCreator } from "../../../features/creators/api";
 import { BasisPill, PayoutPill, TargetLine } from "../../../features/creators/components/CreatorTable";
 import { foundingWindow } from "../../../features/creators/creators";
@@ -100,6 +101,7 @@ function CreatorPage() {
             <h2 className="m-0 text-lg font-semibold">{t("creators.history")}</h2>
             <DataTable label={t("creators.history")} columns={history} data={c.history} />
             <CreatorCashSection userId={c.user_id} />
+            <CreatorDisputes userId={c.user_id} />
           </>
         )}
       </QueryState>

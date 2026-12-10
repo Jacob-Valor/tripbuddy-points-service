@@ -16,6 +16,7 @@ import (
 	"os"
 	"time"
 
+	creatorcashpg "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
@@ -63,6 +64,10 @@ var errEndMismatch = errors.New("end accounts disagree with their moves")
 // vouchers or the approved payments (intent 0026).
 var errVendorMismatch = errors.New("vendor payable disagrees with the redeemed vouchers")
 
+// errUnapprovedCreatorCash makes reconcile exit 1 when a manual creator cash row has no approved,
+// two-person creator cash request behind it (intent 0045, v_creator_cash_unapproved).
+var errUnapprovedCreatorCash = errors.New("creator cash rows without an approved request")
+
 // gapWindow is how far back shadow gaps are logged: one nightly run's worth.
 const gapWindow = 24 * time.Hour
 
@@ -83,7 +88,8 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	// Every check runs even when an earlier one failed, so one run reports all of them; any failure
 	// still exits 1. ReconcileFunders reads the shadow switch in its own snapshot.
 	return errors.Join(reconcileWallets(ctx, log, repo), reconcileAccounts(ctx, log, repo),
-		reconcileEndAccounts(ctx, log, repo), reconcileFunders(ctx, log, repo), reconcileVendors(ctx, log, payablepg.New(pool)))
+		reconcileEndAccounts(ctx, log, repo), reconcileFunders(ctx, log, repo), reconcileVendors(ctx, log, payablepg.New(pool)),
+		reconcileCreatorCash(ctx, log, creatorcashpg.New(pool)))
 }
 
 // reconcileVendors: sum of owed lines = sum of redeemed vouchers' shares (less the ones redeemed
@@ -100,6 +106,22 @@ func reconcileVendors(ctx context.Context, log *slog.Logger, c payable.Checker) 
 	if !sum.OK() {
 		return fmt.Errorf("%w: %d stale unposted vouchers, %d owed lines, %d payments, %d negative vendors", errVendorMismatch,
 			sum.StaleUnposted, sum.OwedMismatches, sum.PaymentMismatches, sum.NegativeVendors)
+	}
+	return nil
+}
+
+func reconcileCreatorCash(ctx context.Context, log *slog.Logger, repo *creatorcashpg.Repo) error {
+	rows, err := repo.Unapproved(ctx)
+	if err != nil {
+		return fmt.Errorf("reconcile creator cash: %w", err)
+	}
+	for _, u := range rows {
+		log.Warn("creator cash row without an approved request", slog.Int64("entry_id", u.EntryID), slog.String("user_id", u.UserID),
+			slog.String("kind", u.Kind), slog.Int64("amount_lak", u.AmountLAK))
+	}
+	log.Info("reconcile creator cash", slog.Int("unapproved_rows", len(rows)))
+	if len(rows) > 0 {
+		return fmt.Errorf("%w: %d rows", errUnapprovedCreatorCash, len(rows))
 	}
 	return nil
 }
