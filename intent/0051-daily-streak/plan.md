@@ -1,5 +1,5 @@
 # Plan: Daily streak, Day 7 bonus and free freeze (from spec.md 2026-12-09)
-Status: built (`feature/streak`). Accepted by: <product owner>, <tech lead>, <date>; the product
+Status: built (`feature/streak`). Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR; the product
 owner accepts intent, spec and plan together with the code in this PR.
 
 ## Files that change
