@@ -1,5 +1,5 @@
 # Plan: creator statement disputes and creator cash requests, step 0b (from spec.md 2026-12-09)
-Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0042 (PR #79).
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR. Stacked on intent 0042 (PR #79).
 
 ## Files that change
 - `db/migrations/00032_creator_disputes.sql`: `adjustment_requests` gains `target`, `creator_kind`,
