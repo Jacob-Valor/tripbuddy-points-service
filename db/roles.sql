@@ -233,3 +233,5 @@ GRANT SELECT, INSERT ON creator_disputes TO points_admin;
 GRANT UPDATE (answered_by, answered_at, status, adjustment_request_id, resolved_by, resolved_at, decision_reason, pay_by)
     ON creator_disputes TO points_admin;
 GRANT SELECT ON v_creator_cash_unapproved TO points_app;
+-- points_admin reads it to accept a correction only for a row it lists (00065).
+GRANT SELECT ON v_creator_cash_unapproved TO points_admin;

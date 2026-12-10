@@ -8,7 +8,7 @@ import { formatLAK } from "../../../lib/money";
 import { useSettings } from "../../auth/me";
 import { useCan } from "../../auth/SessionProvider";
 import { type CreatorDisputeDetail, useAnswerDispute, useCashRequest, useNoChange } from "../api";
-import { parseLak } from "../disputes";
+import { parseEntryId, parseLak } from "../disputes";
 import { useDisputesI18n as useI18n } from "../i18n";
 
 // Req. 15: Mark answered, No change and Propose correction, for bp.adjust on an open dispute. The
@@ -23,6 +23,7 @@ export function DisputeActions({ d }: { d: CreatorDisputeDetail }) {
   const [closing, setClosing] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [amount, setAmount] = useState("");
+  const [entry, setEntry] = useState("");
   if (!mayAdjust || d.status !== "open") return null;
   const pending = d.request?.status === "pending";
   const summary = (
@@ -86,12 +87,17 @@ export function DisputeActions({ d }: { d: CreatorDisputeDetail }) {
               {t("disp.amountLak")}
               <Input inputMode="numeric" className="num" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </Label>
+            <Label>
+              {t("disp.correctsEntry")}
+              <Input inputMode="numeric" className="mono" value={entry} onChange={(e) => setEntry(e.target.value)} />
+            </Label>
             <p className="m-0 text-sm text-muted">{t("disp.creatorReads")}</p>
           </>
         }
         checkExtra={() => {
           const n = parseLak(amount);
-          return n === null || n === 0 || Math.abs(n) > max ? t("disp.badAmount", { max: formatLAK(max) }) : null;
+          if (n === null || n === 0 || Math.abs(n) > max) return t("disp.badAmount", { max: formatLAK(max) });
+          return parseEntryId(entry) === null ? t("disp.badEntry") : null;
         }}
         onConfirm={async (reason) => {
           await propose.mutateAsync({
@@ -100,8 +106,10 @@ export function DisputeActions({ d }: { d: CreatorDisputeDetail }) {
             reason,
             creator_kind: "adjustment",
             dispute_id: d.id,
+            corrects_entry_id: parseEntryId(entry) ?? undefined,
           });
           setAmount("");
+          setEntry("");
           toast.success(t("disp.proposed"));
         }}
       />

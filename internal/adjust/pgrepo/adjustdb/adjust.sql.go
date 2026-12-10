@@ -181,7 +181,7 @@ const decideAdjustment = `-- name: DecideAdjustment :one
 UPDATE adjustment_requests
 SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, entry_id = $6, creator_entry_id = $7
 WHERE id = $1 AND status = 'pending'
-RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id, corrects_entry_id
 `
 
 type DecideAdjustmentParams struct {
@@ -222,6 +222,7 @@ func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentPara
 		&i.CreatorKind,
 		&i.HoldID,
 		&i.CreatorEntryID,
+		&i.CorrectsEntryID,
 	)
 	return i, err
 }
@@ -275,7 +276,7 @@ UPDATE adjustment_requests
 SET status = 'expired', decided_by = 'system', decided_at = requested_at + $1::interval,
     decision_reason = $2::text
 WHERE status = 'pending' AND requested_at <= $3::timestamptz
-RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id, corrects_entry_id
 `
 
 type ExpireAdjustmentsParams struct {
@@ -312,6 +313,7 @@ func (q *Queries) ExpireAdjustments(ctx context.Context, arg ExpireAdjustmentsPa
 			&i.CreatorKind,
 			&i.HoldID,
 			&i.CreatorEntryID,
+			&i.CorrectsEntryID,
 		); err != nil {
 			return nil, err
 		}
@@ -373,7 +375,7 @@ func (q *Queries) ExpireVoucherRefusals(ctx context.Context, arg ExpireVoucherRe
 }
 
 const getAdjustment = `-- name: GetAdjustment :one
-SELECT a.id, a.user_id, a.amount, a.reason, a.requested_by, a.requested_at, a.needs_approval, a.status, a.decided_by, a.decided_at, a.decision_reason, a.entry_id, a.target, a.creator_kind, a.hold_id, a.creator_entry_id, d.id AS dispute_id
+SELECT a.id, a.user_id, a.amount, a.reason, a.requested_by, a.requested_at, a.needs_approval, a.status, a.decided_by, a.decided_at, a.decision_reason, a.entry_id, a.target, a.creator_kind, a.hold_id, a.creator_entry_id, a.corrects_entry_id, d.id AS dispute_id
 FROM adjustment_requests a
 LEFT JOIN creator_disputes d ON d.adjustment_request_id = a.id
 WHERE a.id = $1
@@ -405,6 +407,7 @@ func (q *Queries) GetAdjustment(ctx context.Context, id pgtype.UUID) (GetAdjustm
 		&i.AdjustmentRequest.CreatorKind,
 		&i.AdjustmentRequest.HoldID,
 		&i.AdjustmentRequest.CreatorEntryID,
+		&i.AdjustmentRequest.CorrectsEntryID,
 		&i.DisputeID,
 	)
 	return i, err
@@ -509,21 +512,22 @@ func (q *Queries) HoldRequestStatus(ctx context.Context, holdID pgtype.Int8) (st
 }
 
 const insertAdjustment = `-- name: InsertAdjustment :one
-INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status, target, creator_kind, hold_id)
-VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9)
-RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id
+INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status, target, creator_kind, hold_id, corrects_entry_id)
+VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10)
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id, corrects_entry_id
 `
 
 type InsertAdjustmentParams struct {
-	UserID        string
-	Amount        int32
-	Reason        string
-	RequestedBy   string
-	RequestedAt   pgtype.Timestamptz
-	NeedsApproval bool
-	Target        string
-	CreatorKind   pgtype.Text
-	HoldID        pgtype.Int8
+	UserID          string
+	Amount          int32
+	Reason          string
+	RequestedBy     string
+	RequestedAt     pgtype.Timestamptz
+	NeedsApproval   bool
+	Target          string
+	CreatorKind     pgtype.Text
+	HoldID          pgtype.Int8
+	CorrectsEntryID pgtype.Int8
 }
 
 func (q *Queries) InsertAdjustment(ctx context.Context, arg InsertAdjustmentParams) (AdjustmentRequest, error) {
@@ -537,6 +541,7 @@ func (q *Queries) InsertAdjustment(ctx context.Context, arg InsertAdjustmentPara
 		arg.Target,
 		arg.CreatorKind,
 		arg.HoldID,
+		arg.CorrectsEntryID,
 	)
 	var i AdjustmentRequest
 	err := row.Scan(
@@ -556,6 +561,7 @@ func (q *Queries) InsertAdjustment(ctx context.Context, arg InsertAdjustmentPara
 		&i.CreatorKind,
 		&i.HoldID,
 		&i.CreatorEntryID,
+		&i.CorrectsEntryID,
 	)
 	return i, err
 }
@@ -677,7 +683,7 @@ func (q *Queries) LinkDispute(ctx context.Context, arg LinkDisputeParams) error 
 }
 
 const listAdjustments = `-- name: ListAdjustments :many
-SELECT a.id, a.user_id, a.amount, a.reason, a.requested_by, a.requested_at, a.needs_approval, a.status, a.decided_by, a.decided_at, a.decision_reason, a.entry_id, a.target, a.creator_kind, a.hold_id, a.creator_entry_id, d.id AS dispute_id
+SELECT a.id, a.user_id, a.amount, a.reason, a.requested_by, a.requested_at, a.needs_approval, a.status, a.decided_by, a.decided_at, a.decision_reason, a.entry_id, a.target, a.creator_kind, a.hold_id, a.creator_entry_id, a.corrects_entry_id, d.id AS dispute_id
 FROM adjustment_requests a
 LEFT JOIN creator_disputes d ON d.adjustment_request_id = a.id
 WHERE ($1::text IS NULL OR a.status = $1)
@@ -730,6 +736,7 @@ func (q *Queries) ListAdjustments(ctx context.Context, arg ListAdjustmentsParams
 			&i.AdjustmentRequest.CreatorKind,
 			&i.AdjustmentRequest.HoldID,
 			&i.AdjustmentRequest.CreatorEntryID,
+			&i.AdjustmentRequest.CorrectsEntryID,
 			&i.DisputeID,
 		); err != nil {
 			return nil, err
@@ -876,7 +883,7 @@ func (q *Queries) LockAdjustKey(ctx context.Context, key string) error {
 }
 
 const lockAdjustment = `-- name: LockAdjustment :one
-SELECT id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id FROM adjustment_requests WHERE id = $1 FOR UPDATE
+SELECT id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id, corrects_entry_id FROM adjustment_requests WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAdjustment(ctx context.Context, id pgtype.UUID) (AdjustmentRequest, error) {
@@ -899,6 +906,7 @@ func (q *Queries) LockAdjustment(ctx context.Context, id pgtype.UUID) (Adjustmen
 		&i.CreatorKind,
 		&i.HoldID,
 		&i.CreatorEntryID,
+		&i.CorrectsEntryID,
 	)
 	return i, err
 }
@@ -984,6 +992,24 @@ func (q *Queries) LockVoucherRefusal(ctx context.Context, id pgtype.UUID) (Vouch
 		&i.RefundEntryID,
 	)
 	return i, err
+}
+
+const needsCorrection = `-- name: NeedsCorrection :one
+SELECT EXISTS (SELECT 1 FROM v_creator_cash_unapproved WHERE entry_id = $1 AND user_id = $2) AS listed
+`
+
+type NeedsCorrectionParams struct {
+	EntryID int64
+	UserID  string
+}
+
+// The reconcile view still lists this creator cash row of this user: no approved request wrote it
+// and none corrected it (00065).
+func (q *Queries) NeedsCorrection(ctx context.Context, arg NeedsCorrectionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, needsCorrection, arg.EntryID, arg.UserID)
+	var listed bool
+	err := row.Scan(&listed)
+	return listed, err
 }
 
 const subjectAudit = `-- name: SubjectAudit :many

@@ -151,11 +151,11 @@ bug: no vendor is paid until it is explained.
 
 ### Creator cash (intent 0045)
 
-Every run (switch on or off) also reads the view `v_creator_cash_unapproved` (migration 00032):
-every manual `creator_earnings` row (`adjustment`, `fraud_deduction`, `hold_release`) with no
-approved, two-person creator cash request behind it. A row logs `creator cash row without an
-approved request` (entry_id, user_id, kind, amount_lak) and exits 1 `creator cash rows without an
-approved request`. A row means one of:
+Every run (switch on or off) also reads the view `v_creator_cash_unapproved` (migrations 00032,
+00065): every manual `creator_earnings` row (`adjustment`, `fraud_deduction`, `hold_release`) with no
+approved, two-person creator cash request behind it and no approved correction naming it. A row
+logs `creator cash row without an approved request` (entry_id, user_id, kind, amount_lak) and exits
+1 `creator cash rows without an approved request`. A row means one of:
 
 - a row written by hand (SQL, a script) instead of through the staff API, so `approval_id` names no
   request, or a request of another user, kind or amount;
@@ -175,11 +175,26 @@ What to check:
    not paid an unapproved amount.
 
 What to do: never update or delete the row (`creator_earnings` is append-only, a trigger refuses
-it). Correct it with a creator cash request through the staff API (`/adjustments`,
-`target = creator_cash`, the opposite amount, a reason naming the entry id), approved by a second
-person. The wrong row stays, so this check keeps failing for it: record the entry id and the
-correcting request in the incident and in `docs/lessons.md`.
+it). Correct it with a creator cash request that names it (migration 00065):
 
-Grant: reconcile needs `GRANT SELECT ON v_creator_cash_unapproved TO points_app` (`db/roles.sql`,
-applied by `go run ./cmd/migrate roles`); without it reconcile exits 1 with a permission error.
-Run `roles` after deploying 00032 and before the next reconcile.
+1. Request through the staff API (`POST /api/v1/admin/adjustments`, `target = creator_cash`,
+   `creator_kind` `adjustment` or `fraud_deduction`, `corrects_entry_id` = the logged `entry_id`,
+   the amount that puts the creator right, usually the row's opposite, and a reason naming the
+   incident). On the dashboard, a dispute's "Propose correction" takes the row number too. The
+   request is refused (422) unless the row is one reconcile lists, for the same `user_id`.
+2. A second person approves it. The approval writes the correction's own `creator_earnings` row,
+   and from then on the view no longer lists the bad row: the next reconcile passes for it.
+3. A pending, rejected, withdrawn or expired correction clears nothing. One row takes one approved
+   correction: approving a second one answers 409 `ENTRY_CORRECTED` and writes nothing (a unique
+   index refuses it as well).
+4. Record the entry id and the correcting request in the incident and, if the cause is new, in
+   `docs/lessons.md`.
+
+The bad row stays and still counts towards what the creator is owed, so the correction's amount
+is what fixes the money; naming the row only tells reconcile that someone decided about it.
+
+Grants: reconcile needs `GRANT SELECT ON v_creator_cash_unapproved TO points_app`, and the staff
+API needs the same grant to `points_admin` to accept `corrects_entry_id` (`db/roles.sql`, applied
+by `go run ./cmd/migrate roles`). Without the first, reconcile exits 1 with a permission error;
+without the second, a request naming a row fails with 500. Run `roles` after deploying 00032 or
+00065 and before the next reconcile.

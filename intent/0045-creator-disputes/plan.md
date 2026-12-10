@@ -77,3 +77,51 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
   `e2e/creator-disputes.spec.ts` (en and lo).
 - Commands: `nix develop -c make check`; CI's coverage run; in `web/` lint, typecheck, test,
   types-diff, build, budget, e2e.
+
+## Follow-up: reconcile clears a corrected row (migration 00065)
+Status: built. Closes "Not done: reconcile cannot clear a corrected row" of #95. Owner default
+design: the bad row stays (append-only); its correction is an approved, two-person creator cash
+request that names it plus that request's own `creator_earnings` row.
+
+Data shape: one nullable column, `adjustment_requests.corrects_entry_id` (FK `creator_earnings`).
+"Needs a correction" is one place, the view `v_creator_cash_unapproved`; the staff API asks it
+(`NeedsCorrection`) instead of repeating its rules.
+
+- `db/migrations/00065_creator_cash_corrections.sql`: the column; CHECK `adjustment_corrects_entry`
+  (only `target = 'creator_cash'` with `creator_kind` `adjustment` or `fraud_deduction`); unique
+  partial index `adjustment_requests_corrects_entry_idx` on `corrects_entry_id WHERE status =
+  'approved'`; the view redefined (`CREATE OR REPLACE`, same columns, grants kept) to drop a row
+  with an approved correction of the same `user_id` decided by someone other than its requester.
+  Down restores the 00032 view.
+- `db/roles.sql`: `points_admin` SELECT on `v_creator_cash_unapproved`.
+- `db/queries/adjust.sql`: `InsertAdjustment` takes `corrects_entry_id`; `NeedsCorrection`.
+- `internal/adjust`: `Request.CorrectsEntryID` (JSON `corrects_entry_id`, so both audit rows carry
+  it), `NewRequest.CorrectsEntryID`, `CashTx.NeedsCorrection`. Request: wallet and hold kinds
+  naming an entry → 422; an entry the view does not list for that `user_id` → 422. Approval checks
+  the view again under the `creators` lock and refuses with 409 `ENTRY_CORRECTED`, nothing written.
+- `internal/adjust/handler/staff.go`: body field `corrects_entry_id`.
+- Contract: request field, `Adjustment.corrects_entry_id`, 422 and 409 texts; `make openapi`;
+  `web` types regenerated.
+- Dashboard: a dispute's "Propose correction" takes an optional row number (en + lo); the
+  adjustment page shows `corrects #<id>` with the contract's words (no first-screen text).
+- `ops/reconcile.md` "Creator cash (intent 0045)": the correction procedure and the new grant.
+- `docs/must-test.md`: one row.
+
+Decisions the brief left open:
+- **[proposal]** Only a row the view lists can be named (not any manual row). The field means
+  "this request settles a reconcile finding", so a row that was already approved, or already
+  corrected, is refused with 422.
+- **[proposal]** Several pending corrections of one row are allowed; the first approved wins and
+  the others answer 409 `ENTRY_CORRECTED` at approval (staff reject them, or they expire).
+- **[proposal]** The correction's amount is free (not forced to the bad row's opposite): the bad
+  row may be wrong in size, not only unapproved.
+- **[proposal]** A creator cash adjustment or fraud deduction with no dispute has no dashboard
+  form today (staff API only, as before), so the dashboard field is on the dispute form only.
+
+Proof: `TestReconcileCreatorCash` (`cmd/reconcile`: bad row → exit 1; pending and expired
+corrections → still 1; approved → 0; a second approved correction refused by the index),
+`TestEntryCorrectionOnPostgres` (rejected and pending leave the row listed, approval clears it,
+both audit rows carry the id, `ENTRY_CORRECTED`, index), `TestCreatorCashRequestChecks` (table
+rows), `TestCreatorDisputeEndToEnd` (`cmd/admin`: a wallet entry id → 422, correction through
+HTTP, a corrected row → 422); `disputes.test.ts` (`parseEntryId`). The `TestReconcile` creator
+cash step moved into `TestReconcileCreatorCash`.
