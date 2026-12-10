@@ -2416,18 +2416,28 @@ const reviewQueue = `-- name: ReviewQueue :many
 SELECT review_id, user_id, place_id, vendor_id, written_at, action_day, stars, text_length, text_sha256, photo_count, video_count, visited, qualified, points, outcome, status, flags, spot_check, spot_checked_at, queued_at, entry_id, paid, taken_back, written_off, decided_by, decided_at, decision_reason, event_id, created_at, updated_at FROM reviews
 WHERE (status = 'flagged' AND $1::text IN ('', 'flagged'))
    OR (status = 'approved' AND spot_check AND spot_checked_at IS NULL AND $1::text IN ('', 'spot_check'))
-ORDER BY queued_at, review_id
-LIMIT $2::int
+ORDER BY CASE WHEN status = 'flagged' THEN queued_at + $2::interval
+              ELSE written_at + $3::interval END,
+         review_id
+LIMIT $4::int
 `
 
 type ReviewQueueParams struct {
-	Kind     string
-	RowLimit int32
+	Kind         string
+	FlaggedDue   pgtype.Interval
+	SpotCheckDue pgtype.Interval
+	RowLimit     int32
 }
 
-// Pending staff items, oldest first: flagged, and sampled approved reviews not yet checked.
+// Pending staff items, earliest due first (ledger.Review.Due): flagged ones are due flagged_due after
+// they were queued, sampled approved reviews not yet checked spot_check_due after they were written.
 func (q *Queries) ReviewQueue(ctx context.Context, arg ReviewQueueParams) ([]Review, error) {
-	rows, err := q.db.Query(ctx, reviewQueue, arg.Kind, arg.RowLimit)
+	rows, err := q.db.Query(ctx, reviewQueue,
+		arg.Kind,
+		arg.FlaggedDue,
+		arg.SpotCheckDue,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

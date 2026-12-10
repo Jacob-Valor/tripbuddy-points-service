@@ -6,10 +6,11 @@ import { QueryState } from "../../../components/QueryState";
 import { Sheet } from "../../../components/ui/dialog";
 import { Skeleton } from "../../../components/ui/skeleton";
 import { formatVientiane } from "../../../lib/dates";
-import { useReview } from "../api";
+import { type Review, useReview } from "../api";
 import { useReviewsI18n as useI18n } from "../i18n";
+import { dueRule } from "../status";
 import { DecisionButtons } from "./DecisionButtons";
-import { QueueBadge, StatusBadge } from "./StatusBadge";
+import { DueAt, QueueBadge, StatusBadge } from "./StatusBadge";
 
 // One review beside the queue. Points never sees the text, photos or videos (only their hashes), so
 // staff read the review itself in the TripBuddy admin by its id, then decide here.
@@ -47,6 +48,7 @@ export function ReviewSheet({ id, onClose }: { id: string | undefined; onClose: 
                 {formatVientiane(r.written_at)} ({r.action_day})
               </Fact>
               {r.queued_at && <Fact k={t("rev.queuedAt")}>{formatVientiane(r.queued_at)}</Fact>}
+              {r.due_at && <DueFact r={r} />}
               <Fact k={t("rev.flags")}>{r.flags.length ? r.flags.map((f) => t(`rev.flag.${f}`)).join(", ") : "—"}</Fact>
               <Fact k={t("rev.stars")}>
                 <span className="num">{r.stars}★</span>
@@ -93,6 +95,18 @@ export function ReviewSheet({ id, onClose }: { id: string | undefined; onClose: 
         )}
       </QueryState>
     </Sheet>
+  );
+}
+
+// When the item is due, overdue or not, and the rule that set the time.
+function DueFact({ r }: { r: Review }) {
+  const { t } = useI18n();
+  const rule = dueRule(r);
+  return (
+    <Fact k={t("rev.dueAt")}>
+      <DueAt r={r} />
+      {rule && <span className="mt-1 block text-sm text-muted">{t(rule)}</span>}
+    </Fact>
   );
 }
 

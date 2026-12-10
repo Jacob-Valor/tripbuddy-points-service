@@ -77,7 +77,7 @@ GRANT SELECT, INSERT ON point_accounts, vendor_payable_entries TO points_app;
 GRANT SELECT ON vendor_payment_requests TO points_app;
 -- Reviews (00052, intent 0050): review.created / review.deleted record and move the review row and
 -- its media hashes in the event transaction; own-venue reads vendor_staff (granted below). The
--- monitor reads the queue only through v_review_queue (00053).
+-- monitor reads the queue only through v_review_queue (00053; written_at since 00063).
 GRANT SELECT, INSERT, UPDATE ON reviews TO points_app;
 GRANT SELECT, INSERT ON review_media TO points_app;
 GRANT SELECT ON v_review_queue TO points_app;

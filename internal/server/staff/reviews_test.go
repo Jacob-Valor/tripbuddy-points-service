@@ -29,7 +29,8 @@ func (f *fake) reviewsOrNew() *review.Service {
 
 func (r *reviewsFake) Reviews(_ context.Context, f ledger.ReviewFilter) ([]ledger.Review, error) {
 	r.filter = f
-	return []ledger.Review{{ReviewID: "r1", UserID: "u1", Status: ledger.ReviewFlagged, Flags: []string{"photo_reused"}, QueuedAt: &now, ActionDay: now}}, r.err
+	return []ledger.Review{{ReviewID: "r1", UserID: "u1", Status: ledger.ReviewFlagged, Flags: []string{"photo_reused"}, QueuedAt: &now, ActionDay: now,
+		DueAt: &now, Overdue: true}}, r.err
 }
 
 func (r *reviewsFake) ReviewByID(_ context.Context, id string) (ledger.Review, error) {
@@ -67,6 +68,7 @@ func TestReviewQueueRoutes(t *testing.T) {
 	if code, env := call(t, h, http.MethodGet, "/api/v1/admin/reviews?kind=flagged&limit=5", "reader", ""); code != http.StatusOK {
 		t.Fatalf("list as reader: %d %v", code, env)
 	} else if items := env["data"].([]any); len(items) != 1 || items[0].(map[string]any)["queue"] != "flagged" ||
+		items[0].(map[string]any)["overdue"] != true || items[0].(map[string]any)["due_at"] == nil ||
 		f.reviews.filter != (ledger.ReviewFilter{Kind: "flagged", Limit: 5}) {
 		t.Errorf("list = %v, filter %+v", env["data"], f.reviews.filter)
 	}

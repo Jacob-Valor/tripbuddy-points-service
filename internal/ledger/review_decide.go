@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
@@ -135,7 +136,14 @@ type ReviewFilter struct {
 	Limit int
 }
 
-// Reviews lists the staff review queue, oldest first.
+// ReviewQueueQuery is what the queue read needs: the filter and the due rule (Review.Due) it sorts by.
+type ReviewQueueQuery struct {
+	Kind                               string
+	Limit                              int
+	FlaggedDueAfter, SpotCheckDueAfter time.Duration
+}
+
+// Reviews lists the staff review queue, earliest due first (Review.Due), with DueAt and Overdue.
 func (s *Service) Reviews(ctx context.Context, f ReviewFilter) ([]Review, error) {
 	if f.Kind != "" && f.Kind != QueueFlagged && f.Kind != QueueSpotCheck {
 		return nil, apperr.Validation("kind must be flagged or spot_check")
@@ -151,11 +159,16 @@ func (s *Service) Reviews(ctx context.Context, f ReviewFilter) ([]Review, error)
 	var out []Review
 	err := s.repo.InSnapshot(ctx, func(r Reader) error {
 		var err error
-		out, err = r.ReviewQueue(ctx, f.Kind, f.Limit)
+		out, err = r.ReviewQueue(ctx, ReviewQueueQuery{Kind: f.Kind, Limit: f.Limit,
+			FlaggedDueAfter: s.settings.Review.FlaggedDueAfter, SpotCheckDueAfter: s.settings.Review.SpotCheckDueAfter})
 		return err
 	})
 	if out == nil {
 		out = []Review{}
+	}
+	now := s.now()
+	for i := range out {
+		out[i] = out[i].WithDue(s.settings.Review, now)
 	}
 	return out, err
 }
@@ -177,5 +190,5 @@ func (s *Service) ReviewByID(ctx context.Context, id string) (Review, error) {
 	if !ok || r.Outcome == DecisionReviewDeleted {
 		return Review{}, apperr.New(apperr.NotFound, CodeReviewNotFound, "Review not found")
 	}
-	return r, nil
+	return r.WithDue(s.settings.Review, s.now()), nil
 }

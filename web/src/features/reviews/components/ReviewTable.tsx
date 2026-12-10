@@ -5,7 +5,7 @@ import { Points } from "../../../components/MoneyCell";
 import { formatVientiane } from "../../../lib/dates";
 import type { Review } from "../api";
 import { useReviewsI18n as useI18n } from "../i18n";
-import { QueueBadge } from "./StatusBadge";
+import { OverduePill, QueueBadge } from "./StatusBadge";
 
 const col = createColumnHelper<typeof features, Review>();
 
@@ -20,17 +20,21 @@ export function ReviewTable({
   onOpen: (id: string) => void;
 }) {
   const { t } = useI18n();
+  // The server sorts by due time, so the due column leads and opens the review.
   const columns = [
-    col.accessor("queued_at", {
-      header: t("rev.queuedAt"),
+    col.accessor("due_at", {
+      header: t("rev.dueAt"),
       cell: (c) => (
-        <button
-          type="button"
-          onClick={() => onOpen(c.row.original.review_id)}
-          className="inline-flex min-h-6 items-center font-semibold whitespace-nowrap hover:underline"
-        >
-          {formatVientiane(c.getValue() ?? c.row.original.written_at)}
-        </button>
+        <span className="inline-flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpen(c.row.original.review_id)}
+            className="inline-flex min-h-6 items-center font-semibold whitespace-nowrap hover:underline"
+          >
+            {formatVientiane(c.getValue() ?? c.row.original.queued_at ?? c.row.original.written_at)}
+          </button>
+          {c.row.original.overdue && <OverduePill />}
+        </span>
       ),
     }),
     col.accessor("queue", {
@@ -39,6 +43,12 @@ export function ReviewTable({
         const q = c.getValue();
         return q ? <QueueBadge queue={q} /> : "—";
       },
+    }),
+    col.accessor("queued_at", {
+      header: t("rev.queuedAt"),
+      cell: (c) => (
+        <span className="whitespace-nowrap text-ink-2">{formatVientiane(c.getValue() ?? c.row.original.written_at)}</span>
+      ),
     }),
     col.accessor("user_id", {
       header: t("adj.user"),

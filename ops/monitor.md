@@ -10,8 +10,8 @@ Only one instance is active: it holds a Postgres advisory lock; a second instanc
 `monitor_state`. `cmd/api` (also `points_app`) writes `monitor_alerts` too, for alerts other
 systems report ([External alerts](#external-alerts-post-internalv1alerts)).
 
-It reads the ledger and vouchers only through read-only views (migrations 00006, 00018, 00053 and
-00060, `SELECT` granted in
+It reads the ledger and vouchers only through read-only views (migrations 00006, 00018, 00053,
+00060 and 00063, `SELECT` granted in
 `db/roles.sql`), so a ledger schema change only has to keep the views stable:
 
 | View | Columns | Used by |
@@ -20,7 +20,7 @@ It reads the ledger and vouchers only through read-only views (migrations 00006,
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
-| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`: the pending staff review queue items (intent 0050) | `review_queue_old` |
+| `v_review_queue` | `review_id`, `kind` (`flagged` or `spot_check`), `queued_at`, `written_at` (00063): the pending staff review queue items (intent 0050) | `review_queue_old`, `review_escalated`, `review_spotcheck_late` |
 | `v_voucher_redemptions` | `voucher_id`, `user_id`, `vendor_id`, `received_at` (`status = 'redeemed'` only; `received_at` is server time of the accepted scan) | `vendor_spike`, `vendor_day_high` |
 | `v_voucher_issues` | `voucher_id`, `user_id`, `vendor_id`, `funded_by`, `issued_at` (every voucher, any status, wheel prizes included) | `voucher_user_day_high` |
 
@@ -42,6 +42,8 @@ are Lao time (Asia/Vientiane, UTC+7).
 | `unapproved_admin_change` | P1 | an admin entry above `ADJUST_APPROVAL_THRESHOLD` [1,000] points (either direction) whose `approval_id` is not a second person's approved request for that entry, created today or in the previous [7] Lao days | ledger entry id (one alert per entry) |
 | `admin_adjust_day_high` | P2 | one admin's applied manual adjustments (as requester, both directions, with or without a second approver) > [3,000] points in a Lao day, today or the previous [7] Lao days | admin id and Lao date (one alert per admin and day) |
 | `review_queue_old` | P2 | the oldest pending review queue item (flagged, or an approved review sampled for the [10%] spot-check) was queued more than [36 h] ago (Spec §6, App. A) | — |
+| `review_escalated` | P2 | a flagged review was queued more than [48 h] ago without a decision (Spec §4.4 "the rest are escalated"); the message counts them | — |
+| `review_spotcheck_late` | P2 | a spot-check item is undecided more than [5 days] after the review was written (Spec §4.4); points unlock at [7 days]; the message counts them | — |
 | `vendor_spike` | P1 | redemptions at one vendor in the last 60 min ≥ [5] **and** > [5×] its hourly average over the previous [7] days (the 168 hours before that hour) | vendor id (one alert per vendor) |
 | `vendor_day_high` | P2 | redemptions at one vendor so far today ≥ [5] **and** > [3×] its daily average over the previous [30] Lao days | vendor id and Lao date (one alert per vendor and day) |
 | `voucher_user_day_high` | P2 | one user issued > [5] vouchers (any status) in a Lao day, today or the previous [7] Lao days | user id and Lao date (one alert per user and day) |
@@ -91,6 +93,8 @@ does not list. A new rule ships with its playbook, or CI stays red.
 | `voucher_user_day_high` | ops/monitor.md voucher_user_day_high |
 | `dead_letter` | §4.6 dead_letter |
 | `review_queue_old` | ops/monitor.md review_queue_old |
+| `review_escalated` | ops/monitor.md review_escalated |
+| `review_spotcheck_late` | ops/monitor.md review_spotcheck_late |
 | `/reconcile` exit 1 (`cmd/reconcile`) | §4.4 reconcile exit 1 |
 
 Kill switch on / off is §4.5. `vendor_spike` follows Playbooks §4.7 (vendor redemption spike);
@@ -164,7 +168,8 @@ Playbooks has no section for this rule yet (Spec §6, App. A: one admin's manual
 
 Playbooks has no section for this rule yet (Spec §6 P2 "oldest review item > [36 h]"; the moderator
 SOP is SLA/SOP §3.2.2). The review check promises a decision within [48 h] (Spec §1.3); this alert
-fires 12 h before that.
+fires 12 h before that, as a warning. Past the due times, `review_escalated` (flagged, [48 h]) and
+`review_spotcheck_late` (spot-check, [5 days] after writing) open as their own alerts.
 
 | Step | What |
 |---|---|
@@ -176,6 +181,42 @@ fires 12 h before that.
 | Switch back | If a switch went off: on again once the wave is over (step-up). The alert resolves when the oldest item is younger than [36 h] |
 | Who to tell | P2 group; the PM if the queue cannot be cleared (SLA/SOP §3.2.2); tech lead if items look like abuse |
 | After | Repeated: the PM reviews moderator staffing (Spec §4.4 "1 reviewer per 300 items a day") |
+
+### review_escalated
+
+Playbooks has no section for this rule yet. Spec §4.4: "If items wait > 48 h, low-risk ones (no
+duplicate found, account > 30 days old, no past flags) are approved automatically; the rest are
+escalated." Every flagged item in 1a was flagged because a duplicate was found (exact text or a
+reused file), so none is low-risk and nothing is approved automatically: every flagged item past
+[48 h] is escalated, and this alert is the escalation. `review_queue_old` warned at [36 h].
+
+| Step | What |
+|---|---|
+| Trigger | At least one flagged review (`v_review_queue` kind `flagged`) was queued more than [48 h] ago (`ReviewEscalateAfter` in `monitor.Settings` = `earn.DefaultReview.FlaggedDueAfter`, the same value the dashboard's "Overdue" uses). One alert; the message gives how many and the oldest age |
+| Impact | The users wait past the promised "up to 48 h" check (Spec §1.3) for points that are not paid yet. No money moves wrongly |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it. Dashboard → Reviews → Flagged: overdue items are first and marked. Or: `SELECT count(*), min(queued_at) FROM v_review_queue WHERE kind = 'flagged' AND queued_at < now() - interval '48 hours';` |
+| Diagnose | As `review_queue_old`: moderators absent or overloaded, a spam wave of one `text_sha256`, or approvals refused with `EARN_PAUSED` while a switch is off |
+| Fix | The senior moderator (backup: the PM) decides the overdue items, oldest due first. A spam wave: reject the copies with one reason. Switch off on purpose: decide whether to wait or reject, and tell support what users are told |
+| Switch back | None of its own. The alert resolves when no flagged item is older than [48 h] |
+| Who to tell | P2 group; the PM (SLA/SOP §3.2.2 escalation); support if users ask about missing review points |
+| After | Repeated: the PM reviews moderator staffing. If auto-approval is wanted, the product owner first names a flag that is not a found duplicate (see intent 0050 spec) |
+
+### review_spotcheck_late
+
+Playbooks has no section for this rule yet. Spec §4.4: staff spot-check [10%] of approved reviews
+"within [5] days of writing, so a rejection still hits locked points". Points unlock [7 days] after
+writing (Spec B.1), so this alert leaves [2 days].
+
+| Step | What |
+|---|---|
+| Trigger | At least one spot-check item (`v_review_queue` kind `spot_check`: an approved, paid review sampled and not yet checked) was written more than [5 days] ago (`ReviewSpotCheckLateAfter` in `monitor.Settings` = `earn.DefaultReview.SpotCheckDueAfter`; reads `written_at`, migration 00063). One alert; the message gives how many and the oldest age |
+| Impact | Once [7 days] pass the points are spendable: a later rejection still takes them back, but what was spent is written off (`fraud_write_offs`), a loss instead of a clean take-back |
+| First steps (within 1 h, working hours) | Reply in the P2 group that you have it. Dashboard → Reviews → Spot-check: overdue items are first and marked. Or: `SELECT review_id, written_at FROM v_review_queue WHERE kind = 'spot_check' AND written_at < now() - interval '5 days' ORDER BY written_at;` |
+| Diagnose | Moderators working only the flagged tab? Late `review.created` events (written long before they arrived, so already near the due time when queued: compare `written_at` with `queued_at`)? |
+| Fix | The moderator on duty decides the late spot-checks first, before their [7]-day unlock. Nothing to switch: they are already paid |
+| Switch back | None. The alert resolves when no spot-check item is older than [5 days] after writing |
+| Who to tell | P2 group; the PM if items will pass [7 days] undecided; finance if a rejection after unlock wrote points off |
+| After | Repeated: the PM reviews moderator staffing or the [10%] sample size (`SpotCheckPercent`) |
 ### vendor_spike: queries for §4.7
 
 Playbooks §4.7 is the playbook (Spec §6 P1 "vendor spike alert"). What it needs from this service:

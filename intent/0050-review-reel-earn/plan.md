@@ -9,6 +9,8 @@ product owner accepts intent, spec and plan together with the code in this PR.
   staff decision) and `review_media` (user, file hash, review).
 - `db/migrations/00053_review_queue_view.sql` (new): `v_review_queue(review_id, kind,
   queued_at)`, the monitor's only way to the queue.
+- `db/migrations/00063_review_queue_written_at.sql` (new): `v_review_queue` gains `written_at`
+  (`CREATE OR REPLACE VIEW`, grant kept) for `review_spotcheck_late`.
 - `db/migrations/00054_review_switch_off.sql` (new, review fix): seeds `earn.rule.review` off with
   its `kill_switch_changes` row (precedent 00028); a row set before it is turned off too. No
   `KeyPattern` change: the key already matches `earn.rule.<name>`. **[proposal]**
@@ -52,8 +54,11 @@ product owner accepts intent, spec and plan together with the code in this PR.
 - `internal/server/staff/router.go`: `GET /reviews`, `GET /reviews/{id}` (`bp.read`), `POST
   /reviews/{id}/approve|reject` (`bp.adjust` + `StepUp` **[proposal]**); `cmd/admin/main.go`
   wires it.
-- `internal/monitor/rules.go`: `review_queue_old` (P2, `ReviewQueueMaxAge` 36 h), metrics;
-  `pgrepo/repo.go` reads them.
+- `internal/monitor/rules.go`: `review_queue_old` (P2, `ReviewQueueMaxAge` 36 h),
+  `review_escalated` (P2, `ReviewEscalateAfter` = `earn.DefaultReview.FlaggedDueAfter` 48 h),
+  `review_spotcheck_late` (P2, `ReviewSpotCheckLateAfter` = `SpotCheckDueAfter` 5 days), the
+  cutoffs `ReviewEscalatedBefore` / `ReviewSpotCheckLateBefore`, metrics; `pgrepo/repo.go` reads
+  them (`MonitorReviewQueue` takes both cutoffs).
 - `internal/arch_test.go`: `review` is a domain with an adapter; edges review → ledger, audit,
   earn only; nothing imports `review` but `cmd/admin` and the staff router.
 - Contracts: `contracts/events/review.{created,deleted}.v1.schema.json` + 7 vectors;
@@ -85,6 +90,34 @@ product owner accepts intent, spec and plan together with the code in this PR.
   `bands_test.go`, `pgrepo/review_test.go`; `db/vocabulary_test.go`;
   `web/src/features/reviews/status.test.ts` (`ownReview`).
 
+## What the code does differently (follow-up commits: queue due times, 48 h rule, 5-day deadline)
+- **Due times.** `earn.ReviewSettings` gains `FlaggedDueAfter` [48 h] and `SpotCheckDueAfter`
+  [5 days]; `ledger.Review.Due` / `WithDue` compute `due_at` and `overdue` (strictly after) when a
+  review is read, never stored. `ReviewQueue` (sql) now sorts by the same due expression, with the
+  two durations passed as interval parameters (`ledger.ReviewQueueQuery`), instead of by
+  `queued_at`. Contract: `Review.due_at` (optional) and `overdue` (required);
+  `docs/openapi.json` and `web/src/lib/api/generated/admin.ts` regenerated.
+- **48 h rule.** New P2 `review_escalated` instead of extending `review_queue_old` (spec req. 10
+  says why). No auto-approval: every flagged item was flagged because a duplicate was found, so
+  none meets Spec §4.4 "no duplicate found"; the path would be dead code (spec req. 11). Assumed, to
+  confirm (product owner).
+- **5-day deadline.** New P2 `review_spotcheck_late` on `written_at` + 5 days; needs
+  `v_review_queue.written_at`, added in migration 00063 (the intent named only 00052 and 00053; it
+  follows account lifecycle 00057-00059, the voucher views 00060 and vendor payable 00061-00062
+  below this branch). The message names the unlock from `monitor.Settings.ReviewLock`
+  (= `earn.DefaultReview.Lock`), not a hard-coded default.
+- **Dashboard.** The Reviews table leads with the due time and an "Overdue" mark, the sheet shows
+  the due time and its rule (`rev.dueAt`, `rev.overdue`, `rev.dueRule.*`, English and Lao). The
+  route was already lazy (`index.tsx` + `index.lazy.tsx`); the new code stays in its chunk (first
+  screen unchanged at 148.7 KB of 150 KB).
+- Runbooks `ops/monitor.md review_escalated`, `review_spotcheck_late`; bands in `ops/bands.yaml`;
+  rows in `docs/must-test.md`.
+- Tests: `internal/ledger/review_due_test.go` (`TestReviewDue`, `TestReviewsSortedByDue`),
+  `TestReviewQueueSortedByDueOnPostgres` (`ledger/pgrepo`), `TestEvaluateReviewDue`,
+  `TestReviewDueCutoffs`, `TestReviewSpotCheckLateNamesTheLock` (`monitor`), `TestReviewDueMetrics`
+  (`monitor/pgrepo`, the view change on Postgres), `TestReviewQueueRoutes` asserts `due_at` /
+  `overdue`, `dueRule` in `status.test.ts`.
+
 ## Order of work
 1. Migrations, grants, queries, `make sqlc`.
 2. `earn` rules and table test.
@@ -95,9 +128,10 @@ product owner accepts intent, spec and plan together with the code in this PR.
 7. Contracts, `make openapi`, docs, dashboard.
 
 ## Left to the follow-up PR (#89, feature/review-due)
-The spec on develop also asks for due and overdue times (req. 7), their display on the dashboard
-(req. 8), and the `review_escalated` and `review_spotcheck_late` monitor rules with migration
-00063 (req. 10). This PR does not build them; #89 does.
+#83 built the review earn without the spec's due and overdue times (req. 7), their display on the
+dashboard (req. 8), and the `review_escalated` and `review_spotcheck_late` monitor rules with
+migration 00063 (req. 10). This branch is #89 and builds them: see "What the code does
+differently" above.
 
 ## Risks
 - Money: an approval pays outside the event path. It runs under the same wallet lock and

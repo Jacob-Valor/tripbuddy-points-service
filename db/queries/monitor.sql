@@ -1,5 +1,6 @@
 -- The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
--- v_review_queue in 00053, v_voucher_issues and v_voucher_redemptions in 00060), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+-- v_review_queue in 00053, written_at since 00063, v_voucher_issues and v_voucher_redemptions in
+-- 00060), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
 -- Earn points created in [from_at, to_at).
@@ -42,8 +43,15 @@ WHERE created_at >= sqlc.arg(since)::timestamptz
 ORDER BY entry_id;
 
 -- name: MonitorReviewQueue :one
--- The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0050).
-SELECT min(queued_at)::timestamptz AS oldest_queued_at, count(*)::int AS pending
+-- The oldest pending review queue item (NULL when the queue is empty) and how many wait (intent 0050);
+-- the oldest flagged item and how many were queued before escalate_before (review_escalated); the
+-- oldest-written spot-check item and how many were written before spot_check_late_before
+-- (review_spotcheck_late).
+SELECT min(queued_at)::timestamptz AS oldest_queued_at, count(*)::int AS pending,
+       min(queued_at) FILTER (WHERE kind = 'flagged')::timestamptz AS oldest_flagged_at,
+       (count(*) FILTER (WHERE kind = 'flagged' AND queued_at < sqlc.arg(escalate_before)::timestamptz))::int AS escalated,
+       min(written_at) FILTER (WHERE kind = 'spot_check')::timestamptz AS oldest_spot_check_written_at,
+       (count(*) FILTER (WHERE kind = 'spot_check' AND written_at < sqlc.arg(spot_check_late_before)::timestamptz))::int AS spot_check_late
 FROM v_review_queue;
 -- name: MonitorVendorRedemptions :many
 -- Redemptions per vendor received in [from_at, to_at) (vendor_spike, vendor_day_high).

@@ -107,6 +107,8 @@ func TestRulesListsEveryRule(t *testing.T) {
 		ReviewQueueOldest: monday10.Add(-40 * time.Hour), ReviewQueuePending: 3,
 		VoucherMetrics: VoucherMetrics{VendorSpikeCount: map[string]int64{"v": 50}, VendorToday: map[string]int64{"v": 50},
 			UserDays: []VoucherUserDay{{UserID: "u", Day: date(2026, 11, 23), Issued: 9}}},
+		ReviewFlaggedOldest: monday10.Add(-50 * time.Hour), ReviewEscalated: 1,
+		ReviewSpotCheckOldest: monday10.AddDate(0, 0, -6), ReviewSpotCheckLate: 1,
 	}
 	var raised []string
 	for _, b := range Default.Evaluate(monday10, all).Breaches {
@@ -172,6 +174,9 @@ func bandThresholds(s Settings) map[string]string {
 			s.VendorDayMin, s.VendorDayFactor, s.VendorDayHistoryDays),
 		RuleVoucherUserDayHigh: fmt.Sprintf("> %d vouchers issued to one user in a Lao day, read over today and the previous %d Lao days",
 			s.VoucherUserDayMax, s.VoucherLookbackDays),
+		RuleReviewEscalated: fmt.Sprintf("a flagged review waited more than %d h since it was queued", int(s.ReviewEscalateAfter.Hours())),
+		RuleReviewSpotCheckLate: fmt.Sprintf("a spot-check item undecided more than %d days after the review was written",
+			int(s.ReviewSpotCheckLateAfter.Hours()/24)),
 		// Detected by tripbuddy-backend (Spec §6 P1, Appendix A "P1 dead-letter age"), not a Settings value.
 		RuleDeadLetter: "any item dead-lettered more than 1 h ago",
 	}
