@@ -26,6 +26,8 @@ type Ledger interface {
 	Wallet(ctx context.Context, userID string) (ledger.WalletView, error)
 	Feed(ctx context.Context, after int64, limit int) ([]ledger.FeedItem, error)
 	UserEntries(ctx context.Context, userID string, before int64, limit int) ([]ledger.FeedEntry, error)
+	Streak(ctx context.Context, userID string) (ledger.StreakView, error)
+	StreakReminders(ctx context.Context, after string, limit int) (ledger.ReminderPage, error)
 }
 
 // Vouchers is the app's voucher routes (ledger.Vouchers, intent 0034).
@@ -88,6 +90,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Post("/api/v1/buddy-points/vouchers/redeem", user.PostRedeem)
 		})
 	}
+	r.With(auth.RequireUser(d.Tokens)).Get("/api/v1/buddy-points/streak", ledgerRoutes.GetStreak)
 	r.With(auth.RequireUser(d.Tokens)).Get("/api/v1/creator-cash/months/{month}", creatorcashhttp.Public{Months: d.CreatorCash, Log: d.Log}.Month)
 
 	events := auth.NewVerifier(callerEvents, d.EventsSecret, d.Nonces, d.Now)
@@ -99,6 +102,7 @@ func NewRouter(d Deps) http.Handler {
 	}{
 		{http.MethodPost, "/internal/v1/events", events, ledgerRoutes.PostEvent},
 		{http.MethodGet, "/internal/v1/feed", events, ledgerRoutes.GetFeed},
+		{http.MethodGet, "/internal/v1/streak-reminders", events, ledgerRoutes.GetStreakReminders},
 		{http.MethodGet, "/internal/v1/kill-switches", admin, switchRoutes.List},
 		{http.MethodPut, "/internal/v1/kill-switches/{key}", admin, switchRoutes.Put},
 		{http.MethodPost, "/internal/v1/alerts", admin, alertRoutes.Post},

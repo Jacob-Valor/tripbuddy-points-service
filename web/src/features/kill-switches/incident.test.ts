@@ -13,3 +13,7 @@ test("a switch staff turned off counts; one that is meant to start off does not"
 test("review earning, seeded off until the product owner accepts intent 0050, is not an incident", () => {
   expect(isOffIncident({ key: "earn.rule.review", off: true })).toBe(false);
 });
+
+test("the daily streak, seeded off until the product owner accepts intent 0051, is not an incident", () => {
+  expect(isOffIncident({ key: "earn.rule.streak", off: true })).toBe(false);
+});

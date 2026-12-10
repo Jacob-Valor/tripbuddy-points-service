@@ -1421,6 +1421,48 @@ func (q *Queries) InsertReviewMedia(ctx context.Context, arg InsertReviewMediaPa
 	return err
 }
 
+const insertStreakDay = `-- name: InsertStreakDay :exec
+INSERT INTO streak_days (user_id, version, lao_day, kind, outcome, streak_day, freeze_used, bought_freezes, day7, points,
+    entry_id, bonus_entry_id, event_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+`
+
+type InsertStreakDayParams struct {
+	UserID        string
+	Version       int32
+	LaoDay        pgtype.Date
+	Kind          string
+	Outcome       string
+	StreakDay     pgtype.Int4
+	FreezeUsed    pgtype.Text
+	BoughtFreezes int16
+	Day7          bool
+	Points        int32
+	EntryID       pgtype.Int8
+	BonusEntryID  pgtype.Int8
+	EventID       string
+}
+
+// The caller holds the user's wallet lock; the primary key and the one-per-day key are the backstop.
+func (q *Queries) InsertStreakDay(ctx context.Context, arg InsertStreakDayParams) error {
+	_, err := q.db.Exec(ctx, insertStreakDay,
+		arg.UserID,
+		arg.Version,
+		arg.LaoDay,
+		arg.Kind,
+		arg.Outcome,
+		arg.StreakDay,
+		arg.FreezeUsed,
+		arg.BoughtFreezes,
+		arg.Day7,
+		arg.Points,
+		arg.EntryID,
+		arg.BonusEntryID,
+		arg.EventID,
+	)
+	return err
+}
+
 const insertVoucher = `-- name: InsertVoucher :one
 INSERT INTO vouchers (id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak,
     funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status)
@@ -2303,6 +2345,121 @@ func (q *Queries) ShadowSwitchOn(ctx context.Context, key string) (bool, error) 
 	var on bool
 	err := row.Scan(&on)
 	return on, err
+}
+
+const streakReminderCandidates = `-- name: StreakReminderCandidates :many
+SELECT s.user_id::text AS user_id, s.lao_day::date AS lao_day, s.streak_day::int AS streak_day,
+    s.bought_freezes::int AS bought_freezes,
+    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = s.user_id AND f.freeze_used = 'free')::date AS last_free_freeze,
+    (SELECT min(r.lao_day) FROM streak_days r WHERE r.user_id = s.user_id AND r.kind = 'refused'
+     AND r.lao_day > s.lao_day)::date AS first_refused
+FROM (
+    SELECT DISTINCT ON (d.user_id) d.user_id, d.lao_day, d.streak_day, d.bought_freezes
+    FROM streak_days d
+    WHERE d.kind IN ('counted', 'saved') AND d.lao_day >= $1::date AND d.lao_day < $2::date
+      AND d.user_id > $3::text
+    ORDER BY d.user_id, d.lao_day DESC
+) s
+WHERE NOT EXISTS (SELECT 1 FROM streak_days t WHERE t.user_id = s.user_id AND t.lao_day >= $2::date)
+ORDER BY s.user_id
+LIMIT $4::int
+`
+
+type StreakReminderCandidatesParams struct {
+	Since    pgtype.Date
+	Day      pgtype.Date
+	After    string
+	RowLimit int32
+}
+
+type StreakReminderCandidatesRow struct {
+	UserID         string
+	LaoDay         pgtype.Date
+	StreakDay      int32
+	BoughtFreezes  int32
+	LastFreeFreeze pgtype.Date
+	FirstRefused   pgtype.Date
+}
+
+// 8 PM push (Spec §1.1): users whose latest streak day falls in [since, day) and who have no row on
+// day or later, in user order after the cursor. The service projects each run onto day (freezes)
+// and keeps the runs of 2+ days.
+func (q *Queries) StreakReminderCandidates(ctx context.Context, arg StreakReminderCandidatesParams) ([]StreakReminderCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, streakReminderCandidates,
+		arg.Since,
+		arg.Day,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StreakReminderCandidatesRow
+	for rows.Next() {
+		var i StreakReminderCandidatesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.LaoDay,
+			&i.StreakDay,
+			&i.BoughtFreezes,
+			&i.LastFreeFreeze,
+			&i.FirstRefused,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const streakState = `-- name: StreakState :one
+
+SELECT
+    COALESCE((SELECT max(a.version) FROM streak_days a WHERE a.user_id = $1::text), 0)::int AS version,
+    (SELECT max(a.lao_day) FROM streak_days a WHERE a.user_id = $1::text)::date AS last_decided_day,
+    (SELECT max(f.lao_day) FROM streak_days f WHERE f.user_id = $1::text AND f.freeze_used = 'free')::date AS last_free_freeze,
+    (SELECT d.lao_day FROM streak_days d WHERE d.user_id = $1::text AND d.kind IN ('counted', 'saved')
+     ORDER BY d.lao_day DESC LIMIT 1)::date AS last_day,
+    COALESCE((SELECT d.streak_day FROM streak_days d WHERE d.user_id = $1::text AND d.kind IN ('counted', 'saved')
+     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS streak_day,
+    COALESCE((SELECT d.bought_freezes FROM streak_days d WHERE d.user_id = $1::text AND d.kind IN ('counted', 'saved')
+     ORDER BY d.lao_day DESC LIMIT 1), 0)::int AS bought_freezes,
+    (SELECT min(r.lao_day) FROM streak_days r WHERE r.user_id = $1::text AND r.kind = 'refused'
+     AND r.lao_day > COALESCE((SELECT max(c.lao_day) FROM streak_days c WHERE c.user_id = $1::text
+     AND c.kind IN ('counted', 'saved')), '-infinity'::date))::date AS first_refused
+`
+
+type StreakStateRow struct {
+	Version        int32
+	LastDecidedDay pgtype.Date
+	LastFreeFreeze pgtype.Date
+	LastDay        pgtype.Date
+	StreakDay      int32
+	BoughtFreezes  int32
+	FirstRefused   pgtype.Date
+}
+
+// Daily streak (intent 0051): one append-only streak_days row per user and decided Lao day.
+// The user's latest streak day (counted or saved; NULLs when none), the last free freeze, the
+// earliest refused day after the latest streak day (no freeze can save it), and the latest decided
+// day of any kind with the user's highest version (0 when none).
+func (q *Queries) StreakState(ctx context.Context, userID string) (StreakStateRow, error) {
+	row := q.db.QueryRow(ctx, streakState, userID)
+	var i StreakStateRow
+	err := row.Scan(
+		&i.Version,
+		&i.LastDecidedDay,
+		&i.LastFreeFreeze,
+		&i.LastDay,
+		&i.StreakDay,
+		&i.BoughtFreezes,
+		&i.FirstRefused,
+	)
+	return i, err
 }
 
 const sumCountingEarnOnDay = `-- name: SumCountingEarnOnDay :one

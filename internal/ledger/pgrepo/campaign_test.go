@@ -17,7 +17,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
-// ruleOn turns a rule seeded off (earn.rule.sponsor_activity by 00028, earn.rule.review by 00054)
+// ruleOn turns a rule seeded off (earn.rule.sponsor_activity by 00028, earn.rule.review by 00054,
+// earn.rule.streak by 00056)
 // on for the test and off again after it, as the migration left it.
 func ruleOn(t *testing.T, rule string) {
 	t.Helper()

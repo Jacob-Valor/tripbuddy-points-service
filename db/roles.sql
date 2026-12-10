@@ -73,6 +73,9 @@ GRANT SELECT ON v_end_account_mismatch TO points_app;
 GRANT SELECT, INSERT, UPDATE ON reviews TO points_app;
 GRANT SELECT, INSERT ON review_media TO points_app;
 GRANT SELECT ON v_review_queue TO points_app;
+-- Daily streak (00055, intent 0051): a counted open appends its day and saved days (append-only);
+-- the app's streak read and the backend's 8 PM reminder list read them.
+GRANT SELECT, INSERT ON streak_days TO points_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_app;
 
 -- points_admin is the staff API's role (cmd/admin, ADMIN_DATABASE_URL; intents 0006-0007). It posts

@@ -81,6 +81,11 @@ type EventResult struct {
 	ActionDay string `json:"action_day,omitempty"`
 	// WrittenOff is the part of a take-back the balance no longer held, recorded in fraud_write_offs.
 	WrittenOff int `json:"written_off,omitempty"`
+	// app.opened (intent 0051): the run length on the day, the missed days a freeze saved first,
+	// and whether the day completed a 7-day cycle.
+	StreakDay   int  `json:"streak_day,omitempty"`
+	FreezesUsed int  `json:"freezes_used,omitempty"`
+	Day7        bool `json:"day7,omitempty"`
 	// AmountLAK is creator.views_qualified's post_day amount in LAK (0 when no row was written);
 	// absent for every other type. Creator cash is never points.
 	AmountLAK *int64 `json:"amount_lak,omitempty"`
@@ -128,6 +133,7 @@ var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (app
 	EventCreatorEligibilityChanged: (*Service).prepareCreatorEligibility,
 	EventReviewCreated:             (*Service).prepareReview,
 	EventReviewDeleted:             (*Service).prepareReviewDeleted,
+	EventAppOpened:                 (*Service).prepareAppOpened,
 	EventCreatorViewsQualified:     (*Service).prepareCreatorViews,
 }
 

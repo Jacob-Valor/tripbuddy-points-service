@@ -249,6 +249,7 @@ func TestEventOutcomeEnumMatchesConstants(t *testing.T) {
 		ledger.OutcomeTakenBack, ledger.OutcomeNotEarned, ledger.OutcomeUnlocked,
 		earn.OutcomeCampaignEnded, earn.OutcomeOutsideWindow, earn.OutcomeDailyQuotaReached, earn.OutcomeSponsorEmpty,
 		earn.OutcomeOwnVenue, earn.OutcomePlaceReviewLimit, earn.OutcomeDailyReviewLimit, earn.OutcomeHeldForReview,
+		earn.OutcomeNotCounted, earn.OutcomeStaleDay,
 	})))
 	want = slices.Compact(want)
 	if !slices.Equal(got, want) {

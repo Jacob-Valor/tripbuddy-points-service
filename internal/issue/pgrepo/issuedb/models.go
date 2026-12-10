@@ -471,6 +471,23 @@ type RewardSnapshot struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type StreakDay struct {
+	UserID        string
+	Version       int32
+	LaoDay        pgtype.Date
+	Kind          string
+	Outcome       string
+	StreakDay     pgtype.Int4
+	FreezeUsed    pgtype.Text
+	BoughtFreezes int16
+	Day7          bool
+	Points        int32
+	EntryID       pgtype.Int8
+	BonusEntryID  pgtype.Int8
+	EventID       string
+	CreatedAt     pgtype.Timestamptz
+}
+
 type UserStatus struct {
 	UserID    string
 	Banned    bool

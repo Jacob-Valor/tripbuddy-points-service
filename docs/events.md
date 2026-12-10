@@ -137,6 +137,9 @@ For `review.created` it is `awarded`, `held_for_review`, `already_processed`, `p
 `user_banned`, `not_eligible`, `phone_unverified`, `own_venue`, `place_review_limit`,
 `daily_review_limit` or `daily_cap_reached`; for `review.deleted` `taken_back`, `not_earned`,
 `unlocked` or `already_processed` (§6).
+For `app.opened` it is `awarded`, `daily_cap_reached`, `already_processed`, `stale_day`,
+`not_counted`, `paused`, `user_banned`, `not_eligible` or `phone_unverified` (§6), with
+`streak_day`, `freezes_used` and `day7` when the day counted.
 For `creator.views_qualified` it is `already_processed`, `month_closed`, `revised`,
 `stale_revision`, `paused`, `user_banned`, `not_eligible`, `outside_window` or `counted` (§6), with
 `amount` 0 (no points move), no `rule_key`, `entry_id` or `action_day`, and `amount_lak`: the
@@ -176,6 +179,9 @@ Two layers, both inside the one write transaction:
    same `post_id` under a new event id (e.g. after an edit) earns nothing, whether the first
    decision qualified or not; it gets `already_processed`. A post is taken back once
    (`post:p_123:take_back:u_42:1`): a later `post.deleted` for it gets `already_processed`.
+   A user's Lao day is decided once by `app.opened` (`streak_days`, one row per user and day;
+   `streak:2026-12-01:earn:u_42:1` and, on Day 7, `…:2`): every later open that day gets
+   `already_processed`.
 
 User events (`user.banned`, `user.unbanned`, `user.earning_changed`, `creator.eligibility_changed`)
 have no `rule_key`; instead the per-user **`version`** (T37) orders them: `user_status`,
@@ -653,6 +659,58 @@ flagged review leaves the queue; an unknown review is recorded as deleted so its
 `review.created` earns nothing); **`already_processed`** when deleted or rejected before. A ban or
 kill switch does not stop it.
 
+### `app.opened` — live (points side; the tripbuddy-backend producer is still to build)
+
+Daily streak (Spec §1.1, Appendix A "Earn · Daily", intent 0051). Sent through the outbox when the
+backend receives an app session of a signed-in user. The app reports the session once it has been
+in the foreground for [3 s] (or when it ends); background refresh, push delivery and offline opens
+are not sessions and are not sent. Schema: `contracts/events/app.opened.v1.schema.json`.
+
+```json
+{
+  "event_id": "5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+  "type": "app.opened",
+  "occurred_at": "2026-12-01T01:15:00Z",
+  "data": {
+    "user_id": "u_42",
+    "foreground_seconds": 12,
+    "phone_verified": true,
+    "phone_id": "ph_9",
+    "device_id": "inst_77"
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `user_id` | required, non-empty; same value as the JWT `sub` |
+| `foreground_seconds` | required integer ≥ 0; under [3] → `not_counted`, nothing decided |
+| `phone_verified` | required boolean; `false` → `phone_unverified`, nothing decided (no streak before verification) |
+| `phone_id`, `device_id` | optional, 1–128 bytes; stored on the entries as for `post.created` |
+| `occurred_at` | when the **backend** received the session (the server's day, not the phone's); same [5 min] / [7 days] window; its Lao day is the streak day |
+
+Checks, in order (one transaction under the wallet lock):
+
+1. **`not_counted`**: under [3 s] in the foreground. Nothing stored but the event.
+2. **`already_processed`**: the user's Lao day was already decided (`streak_days`).
+   **`stale_day`**: a later day was already decided (a late delivery); streak days are decided in
+   day order, so it changes nothing.
+3. **`paused`** (`earn.rule.streak` or `earn.category.daily` off), then **`user_banned`**, then
+   **`not_eligible`**, then **`phone_unverified`**: the answer follows the post order. A banned or
+   not-eligible user's day is stored as `refused` (no streak day, never paid later); an unverified
+   phone decides nothing (an open after verification the same day counts); a paused day of an
+   otherwise qualifying user **counts for the streak** with 0 points and is never paid later.
+4. Missed days since the last streak day are saved first, oldest first: the free freeze of the
+   missed day's ISO week (Monday–Sunday, Lao dates) when it is unused, then a bought freeze (max
+   [2] held; bought from Phase 1b, so none yet). A saved day is a streak day with no points. If a
+   missed day cannot be saved, no freeze is used and the run restarts at Day 1.
+5. **`awarded`** / **`daily_cap_reached`**: the day pays [5] (`rule_key`
+   `streak:{lao date}:earn:{user_id}:1`, reason `Streak`), and when the run reaches a multiple of
+   [7] another [20] (`…:2`, reason `StreakDay7`; `day7: true`). Category `daily` (in the [150]/day
+   cap: the bonus takes what room the +5 leaves), `funded_by` `tripbuddy`, not locked, counts as
+   activity. A saved 7th day pays no bonus; the next counted day starts the new cycle. The Day 7 row
+   in `streak_days` (`day7`) is the Lucky Wheel's extra spin (Phase 2, not built).
+
 ### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
 
 - `user.phone_verified` — planned: lets the service keep its own verified flag.
@@ -723,6 +781,21 @@ the empty body (`scripts/feed.sh`). The query is part of the signed target: sign
   the first entry still inside the delay, even when later ids are older.
 - The reader stores `next_after` in the same transaction as what it does with the items, and treats
   `id` as the dedupe key (a crash between the two re-reads the page).
+
+## 8b. Streak reminders (points-service → tripbuddy-backend)
+
+The backend sends the 8:00 PM push "Your {N}-day streak ends at midnight" (Spec §1.1); this service
+only says who is due. `GET /internal/v1/streak-reminders?after=<user_id>&limit=<n>`, signed with
+`EVENTS_SECRET` over the empty body and the query, as the feed.
+
+- Day: today's Lao date on the service clock; call it at 20:00 Lao.
+- Items: users with a run of [2]+ streak days (missed days a freeze would save on the next open
+  count) and no `app.opened` decided today, as `{user_id, streak_days}`, in `user_id` order.
+- `after`: the previous page's `next_after`, empty to start; `limit` 1–500, default 100 (other values
+  → 422 `VALIDATION_ERROR`). `next_after` is the last user the page looked at (it may not be in
+  `items`); `more` is true when the page was full (ask again with `after = next_after`, also after
+  an empty page), false at the end.
+- The user's "streak reminders" push setting lives in the backend: it filters before sending.
 
 ## 9. Alerts (tripbuddy-backend → points-service)
 

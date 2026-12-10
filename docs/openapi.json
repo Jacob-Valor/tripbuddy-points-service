@@ -1343,6 +1343,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "day7": {
+            "description": "app.opened: the day completed a 7-day cycle (+20 bonus entry, rule_key seq 2); absent when false",
+            "type": "boolean"
+          },
           "duplicate": {
             "type": "boolean"
           },
@@ -1351,6 +1355,11 @@
           },
           "event_id": {
             "type": "string"
+          },
+          "freezes_used": {
+            "description": "app.opened: missed days a freeze saved before this day; absent when 0",
+            "minimum": 1,
+            "type": "integer"
           },
           "outcome": {
             "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; review.created: awarded, held_for_review, already_processed, paused, user_banned, not_eligible, phone_unverified, own_venue, place_review_limit, daily_review_limit or daily_cap_reached; review.deleted: taken_back, not_earned, unlocked or already_processed; user events: applied or stale_version; creator.views_qualified: already_processed, month_closed, revised, stale_revision, paused, user_banned, not_eligible, outside_window or counted (amount 0)",
@@ -1379,6 +1388,8 @@
               "place_review_limit",
               "daily_review_limit",
               "held_for_review",
+              "not_counted",
+              "stale_day",
               "month_closed",
               "revised",
               "stale_revision",
@@ -1388,6 +1399,11 @@
           },
           "rule_key": {
             "type": "string"
+          },
+          "streak_day": {
+            "description": "app.opened: the run length on the day (absent when the day was not counted)",
+            "minimum": 1,
+            "type": "integer"
           },
           "type": {
             "type": "string"
@@ -2129,6 +2145,100 @@
           "expired",
           "taken_back",
           "closing_held"
+        ],
+        "type": "object"
+      },
+      "Streak": {
+        "properties": {
+          "bought_freezes": {
+            "description": "Bought freezes held (bought from Phase 1b; 0 until then)",
+            "maximum": 2,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "counted_today": {
+            "type": "boolean"
+          },
+          "cycle_day": {
+            "description": "Day of the 7-day cycle (1-7); 0 with no run",
+            "maximum": 7,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "free_freeze_available": {
+            "description": "This ISO week's free freeze is unused (after any save the next open makes)",
+            "type": "boolean"
+          },
+          "next_open_is_day7": {
+            "description": "Today's open, not yet made, completes a cycle (+20)",
+            "type": "boolean"
+          },
+          "reminder_due": {
+            "description": "A run of 2+ days and no counted open today",
+            "type": "boolean"
+          },
+          "streak_days": {
+            "description": "The live run including saved days; missed days a freeze will save on the next open count, a run no freeze can save is 0 (the next open is Day 1)",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "today": {
+            "description": "Lao date (Asia/Vientiane) the view is for",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "streak_days",
+          "cycle_day",
+          "counted_today",
+          "free_freeze_available",
+          "bought_freezes",
+          "next_open_is_day7",
+          "reminder_due"
+        ],
+        "type": "object"
+      },
+      "StreakReminderPage": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "streak_days": {
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "user_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user_id",
+                "streak_days"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "more": {
+            "description": "The page was full: ask again with after = next_after. false: done (a page can be empty and still have more)",
+            "type": "boolean"
+          },
+          "next_after": {
+            "description": "The last user_id this page looked at (items may skip it); the cursor for the next page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "items",
+          "next_after",
+          "more"
         ],
         "type": "object"
       },
@@ -6724,6 +6834,60 @@
         ]
       }
     },
+    "/api/v1/buddy-points/streak": {
+      "get": {
+        "description": "The signed-in user's daily streak on today's Lao date (intent 0051, Spec §1.1): run length, cycle day, whether today's open counted, freezes, and whether the 8 PM reminder is due.",
+        "operationId": "getStreak",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Streak"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR, AUTH_INVALID_TOKEN_TYPE"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "UserToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/buddy-points/vouchers": {
       "get": {
         "description": "The signed-in user's vouchers, newest first, 50 per page.",
@@ -7390,6 +7554,9 @@
                   },
                   {
                     "$ref": "../contracts/events/review.deleted.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/app.opened.v1.schema.json"
                   }
                 ]
               }
@@ -7687,6 +7854,98 @@
               }
             },
             "description": "SHADOW_ACCOUNTS_STALE: turning ledger.funder_shadow on again while funder_accounts still holds an earlier period's balances (migration 00022); the schema owner clears them first (ops/kill-switches.md)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          }
+        },
+        "security": [
+          {
+            "Signed": []
+          }
+        ]
+      }
+    },
+    "/internal/v1/streak-reminders": {
+      "get": {
+        "description": "docs/events.md §8b. 8 PM streak push list for today's Lao date: users with a run of 2+ days (freezes the next open would use counted) and no counted open today, in user_id order after the cursor. The backend applies the user's push setting.",
+        "operationId": "getStreakReminders",
+        "parameters": [
+          {
+            "description": "Last user_id of the previous page (next_after); empty to start",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Nonce",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StreakReminderPage"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INVALID_SIGNATURE"
           },
           "422": {
             "content": {

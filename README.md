@@ -202,9 +202,11 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created` (post or reel), `post.deleted`, `review.created`, `review.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed`, `campaign.activity_completed` |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created` (post or reel), `post.deleted`, `review.created`, `review.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed`, `campaign.activity_completed`, `app.opened` (daily streak) |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
+| `GET /internal/v1/streak-reminders` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | 8 PM streak push list for today's Lao date `{day, items: [{user_id, streak_days}], next_after, more}`, docs/events.md §8b |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
+| `GET /api/v1/buddy-points/streak` | Bearer JWT | `{today, streak_days, cycle_day, counted_today, free_freeze_available, bought_freezes, next_open_is_day7, reminder_due}` (intent 0051) |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
 | `PUT /internal/v1/kill-switches/{key}` | HMAC with `ADMIN_SECRET` | body `{off, reason (≥ 5 chars), actor_id}`; upserts the switch + audit row; returns the row |
 | `POST /internal/v1/alerts` | HMAC with `ADMIN_SECRET` | backend reports an alert (`dead_letter`) for `cmd/monitor` to deliver; body `{rule, state, subject?, summary}`, docs/events.md §9 |
@@ -236,7 +238,10 @@ off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unl
 `already_processed` ([docs/events.md](docs/events.md) §6). A `review.created` is `awarded`, or
 `held_for_review` when the automatic check finds a duplicate text or a reused file (it waits in the
 staff review queue, `GET /api/v1/admin/reviews`), or refused (`own_venue`, `place_review_limit`,
-`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0050).
+`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0050). An
+`app.opened` (daily streak, intent 0051) answers `awarded` (+5, +20 more on Day 7),
+`daily_cap_reached`, `already_processed` (the Lao day is decided), `stale_day`, `not_counted` (under 3 s), `paused`, `user_banned`, `not_eligible` or
+`phone_unverified`.
 
 ## Monitor
 

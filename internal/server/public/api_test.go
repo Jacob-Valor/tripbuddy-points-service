@@ -68,6 +68,15 @@ func (f *fakeLedger) Ping(context.Context) error { return f.pingErr }
 
 func (f *fakeLedger) Feed(context.Context, int64, int) ([]ledger.FeedItem, error) { return nil, nil }
 
+func (f *fakeLedger) Streak(_ context.Context, userID string) (ledger.StreakView, error) {
+	f.gotUserID = userID
+	return ledger.StreakView{Today: "2026-11-23", StreakDays: 3, CycleDay: 3}, f.walletErr
+}
+
+func (f *fakeLedger) StreakReminders(context.Context, string, int) (ledger.ReminderPage, error) {
+	return ledger.ReminderPage{Day: "2026-11-23", Items: []ledger.StreakReminder{}}, nil
+}
+
 func (f *fakeLedger) List(context.Context) ([]killswitch.Switch, error) {
 	return []killswitch.Switch{{Key: "earn.rule.post", Off: true, Reason: "abuse wave", ChangedBy: "admin-1", ChangedAt: now}}, f.switchErr
 }
