@@ -57,11 +57,12 @@ func NewStaff(repo Repo, loc *time.Location, now func() time.Time) *Staff {
 	return &Staff{repo: repo, loc: loc, now: now}
 }
 
-// Today is the Lao date the staff view judges eligibility on.
+// Today is the Lao date the staff view judges eligibility on. A request reads it once and passes
+// it to List or Get and to its view, so a request across Lao midnight filters and shows one day.
 func (s *Staff) Today() time.Time { return dateOf(s.now().In(s.loc)) }
 
-// List validates f (an unknown basis is *Invalid) and lists creators.
-func (s *Staff) List(ctx context.Context, f Filter) ([]Creator, error) {
+// List validates f (an unknown basis is *Invalid) and lists creators as of day (Today).
+func (s *Staff) List(ctx context.Context, f Filter, day time.Time) ([]Creator, error) {
 	if f.Basis != "" && !slices.Contains(Bases, f.Basis) {
 		return nil, invalid("basis must be one of %v", Bases)
 	}
@@ -71,12 +72,13 @@ func (s *Staff) List(ctx context.Context, f Filter) ([]Creator, error) {
 	case f.Limit > MaxListLimit:
 		f.Limit = MaxListLimit
 	}
-	return s.repo.List(ctx, f, s.Today())
+	return s.repo.List(ctx, f, day)
 }
 
-// Get returns one creator and its history; ok is false when the user was never a creator.
-func (s *Staff) Get(ctx context.Context, userID string) (Creator, []Snapshot, bool, error) {
-	c, ok, err := s.repo.Get(ctx, userID, s.Today())
+// Get returns one creator as of day (Today) and its history; ok is false when the user was never
+// a creator.
+func (s *Staff) Get(ctx context.Context, userID string, day time.Time) (Creator, []Snapshot, bool, error) {
+	c, ok, err := s.repo.Get(ctx, userID, day)
 	if err != nil || !ok {
 		return Creator{}, nil, false, err
 	}
