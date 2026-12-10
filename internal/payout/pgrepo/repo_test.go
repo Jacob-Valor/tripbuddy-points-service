@@ -483,7 +483,7 @@ func TestMigrationRowsDoNotStartTheCarryClock(t *testing.T) {
 	migration(t, migrated, 50_000)
 	migration(t, returned, 80_000)
 	exec(t, `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
-		VALUES ($1, 'to_points', -80000, 'to_points:' || $1, 'returned to points', 'system', '2027-07-01T00:00:00Z')`, returned)
+		VALUES ($1, 'to_points', -80000, 'to_points:' || $1, 'returned to points', 'system', '2027-03-01T00:00:00Z')`, returned)
 	monthClose(t, returned, "2027-09", 50_000)
 	monthClose(t, earner, "2027-04", 30_000) // M − 5: carried six months
 	s := newService(&clock{t: time.Date(2027, 10, 21, 2, 0, 0, 0, time.UTC)}, accounts{migrated: true, returned: true, earner: true}, nil)
