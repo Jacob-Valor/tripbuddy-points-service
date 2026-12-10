@@ -157,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{userID}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. Read only (intent 0057): everything points holds that stops a user earning or spending, read in one snapshot. Each section is null when points has no row for it ("no record"). Ban, eligibility, deletion and age are what points last received from the backend's signed user events; ban and unban are done in the backend admin (proposal: contracts/http/backend-ban.proposal.md). The age flags are for `lao_date` (Asia/Vientiane); no birth date is ever returned. */
+        get: operations["getUserStatusStaff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/alerts": {
         parameters: {
             query?: never;
@@ -1078,6 +1095,98 @@ export interface components {
             /** @description How long a test user earns nothing from assignment [90] */
             length_days: number;
         };
+        /** @enum {string} */
+        EligibilityReason: "vendor_member" | "sponsor_member" | "staff_account" | "none";
+        /** @description user_status (user.banned / user.unbanned); null when no event was ever received (not banned) */
+        UserStatusBan: {
+            banned: boolean;
+            /** @description T37: only a higher version replaces it */
+            version: number;
+            /**
+             * Format: date-time
+             * @description When points stored the event, not when the backend banned
+             */
+            recorded_at: string;
+        } | null;
+        /** @description earn_eligibility (user.earning_changed); null when none received (can earn) */
+        UserStatusEligibility: {
+            can_earn: boolean;
+            reason: components["schemas"]["EligibilityReason"];
+            version: number;
+            /** Format: date-time */
+            recorded_at: string;
+        } | null;
+        /** @description account_deletions (user.deletion_requested / _cancelled); null when none received */
+        UserStatusDeletion: {
+            pending: boolean;
+            /** Format: date-time */
+            requested_at: string | null;
+            /**
+             * Format: date-time
+             * @description requested_at + grace_days; cmd/deletion forfeits at its first daily run after it
+             */
+            forfeit_due_at: string | null;
+            /** @description DELETION_GRACE_DAYS [30] */
+            grace_days: number;
+            version: number;
+            /** Format: date-time */
+            recorded_at: string;
+        } | null;
+        /** @description user_ages (user.age_changed); null when none received. Never a birth date. */
+        UserStatusAge: {
+            /** @description false: no birth date on file (dates and flags null) */
+            known: boolean;
+            /** Format: date */
+            turns_13_on: string | null;
+            /** Format: date */
+            turns_18_on: string | null;
+            /** @description On lao_date: true from turns_13_on itself */
+            is_13_plus: boolean | null;
+            is_18_plus: boolean | null;
+            version: number;
+            /** Format: date-time */
+            recorded_at: string;
+        } | null;
+        /** @description test_group_members; null when never assigned */
+        UserStatusTestGroup: {
+            run_id: number;
+            /** @description false: control group, earns normally */
+            in_test: boolean;
+            /** Format: date-time */
+            assigned_at: string;
+            /**
+             * Format: date-time
+             * @description assigned_at + the test length [90 days]; null for control
+             */
+            withheld_until: string | null;
+            /** @description The user's run is the running one */
+            run_running: boolean;
+            withheld_now: boolean;
+        } | null;
+        /** @description wallets; null when the user has no wallet */
+        UserStatusWallet: {
+            balance: number;
+            locked: number;
+            spendable: number;
+            /** Format: date-time */
+            last_activity_at: string | null;
+        } | null;
+        UserStatus: {
+            user_id: string;
+            /** Format: date-time */
+            as_of: string;
+            /**
+             * Format: date
+             * @description The Lao date (Asia/Vientiane) the age flags are for
+             */
+            lao_date: string;
+            ban: components["schemas"]["UserStatusBan"];
+            earn_eligibility: components["schemas"]["UserStatusEligibility"];
+            deletion: components["schemas"]["UserStatusDeletion"];
+            age: components["schemas"]["UserStatusAge"];
+            test_group: components["schemas"]["UserStatusTestGroup"];
+            wallet: components["schemas"]["UserStatusWallet"];
+        };
         CreatorCashDay: {
             post_id: string;
             /**
@@ -1929,6 +2038,68 @@ export interface operations {
             };
             /** @description VALIDATION_ERROR */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getUserStatusStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["UserStatus"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND (points holds no record of this user: no wallet, no user event state, no test group assignment) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4221,6 +4392,7 @@ export const reviewQueueValues: ReadonlyArray<FlattenedDeepRequired<components>[
 export const reviewStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewStatus"]> = ["refused", "flagged", "approved", "rejected", "deleted"];
 export const reviewFlagValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewFlag"]> = ["duplicate_text", "photo_reused"];
 export const testGroupSplitValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TestGroupSplit"]> = ["standard", "small"];
+export const eligibilityReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EligibilityReason"]> = ["vendor_member", "sponsor_member", "staff_account", "none"];
 export const creatorCashDayMetricValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["metric"]> = ["reel_views_40s", "photo_clicks_10s"];
 export const creatorCashDayOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["outcome"]> = ["paused", "user_banned", "not_eligible", "outside_window", "counted"];
 export const holdStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["HoldState"]> = ["open", "decided"];

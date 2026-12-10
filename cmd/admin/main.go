@@ -77,6 +77,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Writes: ratelimit.Rule{PerMinute: cfg.StaffWritesPerMinute, Burst: cfg.StaffWriteBurst},
 		Reads:  ratelimit.Rule{PerMinute: cfg.StaffReadsPerMinute, Burst: cfg.StaffReadsPerMinute},
 	}
+	grace := time.Duration(cfg.DeletionGraceDays) * 24 * time.Hour
 	handler := staff.NewRouter(staff.Deps{
 		Tokens:       auth.NewKeySet(cfg.JWKSURL, cfg.JWKS.Issuer, cfg.JWKS.StaleIfError, log),
 		Staff:        staff.StaffAuth{RequireTOTP: cfg.StaffRequireTOTP, StepUpMaxAge: cfg.StepUpMaxAge},
@@ -86,6 +87,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Policy:       staff.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
 		Wallets:      led,
 		TestGroups:   ledger.NewTestGroups(ledgerpg.New(pool), earnSettings.TestGroup),
+		UserStatuses: ledger.NewUserStatuses(ledgerpg.New(pool), earnSettings.TestGroup, grace, nil),
 		KillSwitches: switches,
 		Alerts:       monitorpg.New(pool),
 		Reports:      reportpg.New(pool),

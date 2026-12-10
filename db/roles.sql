@@ -147,6 +147,8 @@ GRANT SELECT ON test_group_members TO points_admin;
 -- it reads ages and deletions and, like the event path, may assign a first-seen user to a run.
 GRANT SELECT ON user_ages, account_deletions TO points_admin;
 GRANT INSERT ON test_group_members TO points_admin;
+-- Staff user status (intent 0057) reads user_status, earn_eligibility, user_ages and
+-- account_deletions through the SELECT grants above; only points_app writes them (from the events).
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO points_admin;
 
 -- points_report runs the monthly report job (cmd/report, REPORT_DATABASE_URL; intent 0008). It

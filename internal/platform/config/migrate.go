@@ -132,11 +132,19 @@ func LoadDeletion() (Deletion, error) {
 	if err != nil {
 		return Deletion{}, fmt.Errorf("config: %w", err)
 	}
-	if c.GraceDays < 1 || c.GraceDays > 365 {
-		return Deletion{}, fmt.Errorf("config: DELETION_GRACE_DAYS must be 1..365, got %d", c.GraceDays)
+	if err := checkGraceDays(c.GraceDays); err != nil {
+		return Deletion{}, fmt.Errorf("config: %w", err)
 	}
 	if c.MaxUsers < 1 {
 		return Deletion{}, fmt.Errorf("config: DELETION_MAX_USERS must be > 0, got %d", c.MaxUsers)
 	}
 	return c, nil
+}
+
+// checkGraceDays is the DELETION_GRACE_DAYS range, shared by cmd/deletion and cmd/admin.
+func checkGraceDays(days int) error {
+	if days < 1 || days > 365 {
+		return fmt.Errorf("DELETION_GRACE_DAYS must be 1..365, got %d", days)
+	}
+	return nil
 }
