@@ -1,5 +1,5 @@
 # Plan: Voucher spend (Phase 1a) (from spec.md 2026-12-09)
-Status: draft. Accepted by: <tech lead>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - `db/migrations/00050_voucher_spend.sql`: `voucher_issue_requests`, `write_off_recoveries`,

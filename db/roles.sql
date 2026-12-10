@@ -177,3 +177,13 @@ GRANT SELECT, INSERT ON write_off_recoveries TO points_admin;
 GRANT SELECT, INSERT ON creator_earnings TO points_admin;
 -- points_report reads them for the farming report (D.8), creator cash owed (D.9c) and vendor statements.
 GRANT SELECT ON vouchers, voucher_scans, reward_snapshots, creator_earnings TO points_report;
+
+-- Creator pay from views (00031, intent 0042). points_app appends counts and decisions from
+-- creator.views_qualified and, as cmd/creatorclose, the month close, its lines and the holds; no
+-- role may change a stored row (triggers). points_admin reads them all for the staff routes;
+-- points_report reads the close, its lines and the holds (Finance).
+GRANT SELECT, INSERT ON creator_posts, creator_post_days, creator_view_counts,
+    creator_month_closes, creator_month_lines, creator_budget_holds TO points_app;
+GRANT SELECT ON creator_posts, creator_post_days, creator_view_counts,
+    creator_month_closes, creator_month_lines, creator_budget_holds TO points_admin;
+GRANT SELECT ON creator_month_closes, creator_month_lines, creator_budget_holds TO points_report;

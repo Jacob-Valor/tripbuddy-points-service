@@ -92,6 +92,9 @@ Status: draft. Skills applied: ledger-money-rules (Spec Appendix B, §1.1, Appen
 - Day = Lao date of `occurred_at`, set by the backend when it receives the session; a late delivery
   for a day before a decided one is `stale_day` and cannot save a streak afterwards — assumed, to
   confirm (product owner + backend).
+- A day refused by the account lifecycle (`deletion_pending`, `under_age`, `age_unknown`,
+  `test_group`, intents 0052-0054) is stored as refused like a ban: no points, not a streak day, a
+  missed day for the streak, also while paused — assumed, to confirm (Product).
 - Banned / not-eligible days are stored as refused and count as missed days no freeze can save
   (the day already has its row): the next open is Day 1 — **[proposal]**, the conservative option
   (no freeze spent on a day the user could not earn); to confirm (product owner).

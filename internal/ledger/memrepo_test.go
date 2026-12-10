@@ -39,9 +39,10 @@ type memRepo struct {
 	creators   ledger.CreatorEvents               // the creator port; nil when a test sends no creator event
 	vs         memVouchers                        // voucher rows (memvoucher_test.go)
 	reviews    map[string]ledger.Review
-	media      map[string]string  // user|sha256 → first review id
-	staff      map[string]bool    // vendor|user → active vendor_staff
-	streaks    []ledger.StreakDay // streak_days rows, in insert order
+	media      map[string]string        // user|sha256 → first review id
+	staff      map[string]bool          // vendor|user → active vendor_staff
+	streaks    []ledger.StreakDay       // streak_days rows, in insert order
+	cash       ledger.CreatorCashEvents // the creator cash port; nil when a test sends no count
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -666,3 +667,5 @@ func (m *memRepo) TakeSponsorSlices(_ context.Context, account string, take [led
 }
 
 func (m *memRepo) Creators() ledger.CreatorEvents { return m.creators }
+
+func (m *memRepo) CreatorCash() ledger.CreatorCashEvents { return m.cash }
