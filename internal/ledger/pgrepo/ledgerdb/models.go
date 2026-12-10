@@ -33,6 +33,10 @@ type AdjustmentRequest struct {
 	DecidedAt      pgtype.Timestamptz
 	DecisionReason pgtype.Text
 	EntryID        pgtype.Int8
+	Target         string
+	CreatorKind    pgtype.Text
+	HoldID         pgtype.Int8
+	CreatorEntryID pgtype.Int8
 }
 
 type AuditLog struct {
@@ -103,6 +107,26 @@ type CreatorBudgetHold struct {
 	UserID      string
 	AmountLak   int64
 	CreatedAt   pgtype.Timestamptz
+}
+
+type CreatorDispute struct {
+	ID                  pgtype.UUID
+	UserID              string
+	PeriodMonth         pgtype.Date
+	Channel             string
+	ReceivedAt          pgtype.Timestamptz
+	Summary             string
+	ClaimedLak          pgtype.Int8
+	OpenedBy            string
+	OpenedAt            pgtype.Timestamptz
+	AnsweredBy          pgtype.Text
+	AnsweredAt          pgtype.Timestamptz
+	Status              string
+	AdjustmentRequestID pgtype.UUID
+	ResolvedBy          pgtype.Text
+	ResolvedAt          pgtype.Timestamptz
+	DecisionReason      pgtype.Text
+	PayBy               pgtype.Timestamptz
 }
 
 type CreatorEarning struct {
@@ -473,6 +497,15 @@ type VAdminEntry struct {
 	DecidedBy       pgtype.Text
 	NeedsApproval   bool
 	ApprovalProblem interface{}
+}
+
+type VCreatorCashUnapproved struct {
+	EntryID    int64
+	UserID     string
+	Kind       string
+	AmountLak  int64
+	ApprovalID pgtype.Text
+	CreatedAt  pgtype.Timestamptz
 }
 
 type VEarnEntry struct {

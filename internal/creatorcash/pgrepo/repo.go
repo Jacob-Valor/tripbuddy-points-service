@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -206,3 +207,24 @@ func (s *Store) InTx(ctx context.Context, fn func(creatorcash.CloseTx) error) er
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
 func date(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
+
+var _ creatorcash.CorrectionTx = Tx{}
+
+// GuaranteeTopup reads the month's guarantee_topup row (0044). 0044's pending guarantee lines do not
+// exist yet, so pending is always false until it adds them.
+func (t Tx) GuaranteeTopup(ctx context.Context, userID string, month time.Time) (int64, bool, error) {
+	topup, err := t.q.GuaranteeTopup(ctx, creatorcashdb.GuaranteeTopupParams{UserID: userID, PeriodMonth: date(month)})
+	return topup, false, err
+}
+
+// InsertCorrection appends an approved creator cash request's row (intent 0045), created_by the approver.
+func (t Tx) InsertCorrection(ctx context.Context, c creatorcash.Correction, amount int64, key string) (int64, error) {
+	id, err := t.q.InsertCorrectionEarning(ctx, creatorcashdb.InsertCorrectionEarningParams{UserID: c.UserID, Kind: c.Kind, AmountLak: amount,
+		IdempotencyKey: key, ApprovalID: pgtype.Text{String: c.RequestID, Valid: true}, Reason: pgtype.Text{String: c.Reason, Valid: true},
+		CreatedBy: c.ApprovedBy, CreatedAt: ts(c.At)})
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return 0, creatorcash.ErrKeyTaken
+	}
+	return id, err
+}
