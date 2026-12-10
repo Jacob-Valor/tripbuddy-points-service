@@ -159,7 +159,6 @@ var forbidden = []struct {
 	{"internal/ledger", "internal/creator", "creator events reach the creator module through the ledger's port", ""},
 	{"internal/killswitch", "internal/creator", "kill switches are their own area", ""},
 	{"internal/monitor", "internal/creator", "the monitor is its own area", ""},
-	{"internal/adjust", "internal/creator", "adjustments reach creators from intent 0045", ""},
 	{"internal/audit", "internal/creator", "the audit log records, it knows no area", ""},
 	{"internal/report", "internal/creator", "the report is its own area", ""},
 	{"internal/issue", "internal/creator", "the issue log is its own area", ""},
@@ -169,7 +168,7 @@ var forbidden = []struct {
 	{"internal/dashboard", "internal/creator", "the dashboard server only serves files", ""},
 	{"internal/server/public", "internal/creator", "the public API reaches creators only through the ledger port", ""},
 	// Creator cash (intent 0042) may import creator, earn and audit; its event reaches it through the
-	// ledger's CreatorCashEvents port, wired in cmd/api. Later intents add adjust → creatorcash (0045).
+	// ledger's CreatorCashEvents port, wired in cmd/api. adjust → creatorcash and adjust → creator are intent 0045's edges.
 	{"internal/creatorcash", "internal/ledger", "creator cash reaches the ledger only through its event port", ""},
 	{"internal/creatorcash", "internal/killswitch", "the ledger reads creator.earn before the transaction", ""},
 	{"internal/creatorcash", "internal/monitor", "creator cash is its own area", ""},
@@ -182,7 +181,6 @@ var forbidden = []struct {
 	{"internal/ledger", "internal/creatorcash", "creator.views_qualified reaches creator cash through the ledger's port", ""},
 	{"internal/killswitch", "internal/creatorcash", "kill switches are their own area", ""},
 	{"internal/monitor", "internal/creatorcash", "the monitor is its own area", ""},
-	{"internal/adjust", "internal/creatorcash", "adjustments reach creator cash from intent 0045", ""},
 	{"internal/audit", "internal/creatorcash", "the audit log records, it knows no area", ""},
 	{"internal/report", "internal/creatorcash", "the report is its own area", ""},
 	{"internal/issue", "internal/creatorcash", "the issue log is its own area", ""},
