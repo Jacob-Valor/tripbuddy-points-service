@@ -68,7 +68,7 @@ export function RecordButtons({ batch, line, held }: { batch: Pick<Batch, "id">;
             if (!BANK_REF.test(ref.trim())) return setError(t("pay.bankRefRequired"));
             try {
               await paid.mutateAsync({ id: batch.id, user: line.user_id, bank_reference: ref.trim() });
-              toast.success(t("pay.recorded"));
+              toast.success(t("pay.recorded", { user: line.user_id }));
               setOpen(null);
             } catch (err) {
               setRefusedHeld((h) => heldAfter(h, err));
@@ -116,7 +116,7 @@ export function RecordButtons({ batch, line, held }: { batch: Pick<Batch, "id">;
         checkExtra={() => (BANK_REF.test(ref.trim()) ? null : t("pay.bankRefRequired"))}
         onConfirm={async (reason) => {
           await paid.mutateAsync({ id: batch.id, user: line.user_id, bank_reference: ref.trim(), confirm_reason: reason });
-          toast.success(t("pay.recorded"));
+          toast.success(t("pay.recorded", { user: line.user_id }));
         }}
       />
     </div>

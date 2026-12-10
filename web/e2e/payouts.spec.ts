@@ -171,7 +171,7 @@ test("approved: download the file, record a transfer; an approver confirms a fai
   await rows.filter({ hasText: "u_e2e_pay" }).getByRole("button", { name: "Paid" }).click();
   await page.getByRole("dialog").getByLabel("Bank reference").fill("BCEL-FT-001");
   await page.getByRole("dialog").getByRole("button", { name: "Paid" }).click();
-  await expect(page.getByText("Transfer recorded.")).toBeVisible();
+  await expect(page.getByText("u_e2e_pay: transfer recorded.")).toBeVisible();
   expect(sent[`/api/v1/admin/payouts/${id}/lines/u_e2e_pay/paid`]).toEqual({ bank_reference: "BCEL-FT-001" });
 
   await rows.filter({ hasText: "u_failed" }).getByRole("button", { name: "Confirm transfer already made" }).click();
@@ -179,7 +179,7 @@ test("approved: download the file, record a transfer; an approver confirms a fai
   await confirm.getByLabel("Bank reference").fill("BCEL-FT-002");
   await confirm.getByLabel(/^Reason/).fill("landed after all, bank statement");
   await confirm.getByRole("button", { name: "Confirm transfer already made" }).click();
-  await expect(page.getByText("Transfer recorded.")).toBeVisible();
+  await expect(page.getByText("u_failed: transfer recorded.")).toBeVisible();
   expect(sent[`/api/v1/admin/payouts/${id}/lines/u_failed/paid`]).toEqual({
     bank_reference: "BCEL-FT-002",
     confirm_reason: "landed after all, bank statement",
@@ -227,7 +227,7 @@ test("a plain record refused CREATOR_HELD (banned, hold released): the approver 
   await confirm.getByLabel("Bank reference").fill("BCEL-FT-003");
   await confirm.getByLabel(/^Reason/).fill("transfer left before the ban, bank statement");
   await confirm.getByRole("button", { name: "Confirm transfer already made" }).click();
-  await expect(page.getByText("Transfer recorded.")).toBeVisible();
+  await expect(page.getByText("u_still_banned: transfer recorded.")).toBeVisible();
   expect(bodies).toEqual([
     { bank_reference: "BCEL-FT-003" },
     { bank_reference: "BCEL-FT-003", confirm_reason: "transfer left before the ban, bank statement" },
@@ -320,7 +320,7 @@ test("the payout pages render in Lao without console errors", async ({ page }) =
   await page.locator("#sidebar").getByRole("link", { name: "ການຈ່າຍເງິນຄຣີເອເຕີ" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "ສ້າງຊຸດການຈ່າຍ" })).toBeVisible();
   await page.getByRole("link", { name: "ເປີດ", exact: true }).click();
-  await expect(page.getByText("ລໍຖ້າຄົນທີສອງ")).toBeVisible();
+  await expect(page.getByRole("main").getByText("ລໍຖ້າຄົນທີສອງ")).toBeVisible();
   await page.goto("/payouts/holds");
   await expect(page.getByRole("heading", { level: 2, name: "ລໍຖ້າການກວດສອບຕົວຕົນ" })).toBeVisible();
   expect(errors).toEqual([]);

@@ -81,7 +81,7 @@
   "pay.confirmTitle": "Confirm a transfer that already left the bank",
   "pay.lineSummary": "{user}: {net} to {bank} ····{last4}",
   "pay.bankRefRequired": "Enter the bank reference (1 to 128 characters).",
-  "pay.recorded": "Transfer recorded.",
+  "pay.recorded": "{user}: transfer recorded.",
   "pay.recordedFailed": "Recorded as failed: the amount stays owed.",
   "pay.heldRefused": "This creator is held or still banned, so a plain record is refused. If the money already left the bank, an approver can record it with “Confirm transfer already made” on this line.",
   "pay.holds.title": "Payout holds",
