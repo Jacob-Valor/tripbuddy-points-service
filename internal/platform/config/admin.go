@@ -30,6 +30,9 @@ type Admin struct {
 	StaffWritesPerMinute int `env:"STAFF_WRITES_PER_MINUTE" envDefault:"10"`
 	StaffWriteBurst      int `env:"STAFF_WRITE_BURST" envDefault:"5"`
 	StaffReadsPerMinute  int `env:"STAFF_READS_PER_MINUTE" envDefault:"120"`
+
+	// CreatorRates: the cap caps a creator's estimate before the month closes (intent 0042 req. 12).
+	CreatorRates CreatorRates
 }
 
 func LoadAdmin() (Admin, error) {

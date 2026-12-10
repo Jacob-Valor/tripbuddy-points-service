@@ -95,6 +95,8 @@ type Tx interface {
 	EarnToTakeBack(ctx context.Context, earnKey, takeBackKey string) (e Earned, ok bool, err error)
 	// Creators is the creator module's event port bound to this transaction (intent 0041).
 	Creators() CreatorEvents
+	// CreatorCash is the creator cash module's event port bound to this transaction (intent 0042).
+	CreatorCash() CreatorCashEvents
 }
 
 // CreatorEvents stores creator events in the event transaction; cmd/api wires internal/creator's
@@ -104,6 +106,15 @@ type CreatorEvents interface {
 	// an apperr.Invalid) and stores it; false means its version was already stored or is lower
 	// than the creator's current one (stale_version).
 	ApplyEligibility(ctx context.Context, eventID string, occurredAt, receivedAt time.Time, data []byte) (bool, error)
+}
+
+// CreatorCashEvents stores creator.views_qualified in the event transaction; cmd/api wires
+// internal/creatorcash's adapter, so the ledger imports no creator cash code.
+type CreatorCashEvents interface {
+	// ApplyViews validates one count (an invalid payload is an apperr.Invalid) and decides it;
+	// paused is the creator.earn switch read before the transaction. It returns the outcome and
+	// the post_day amount in LAK (0 when no row was written).
+	ApplyViews(ctx context.Context, eventID string, receivedAt time.Time, paused bool, data []byte) (string, int64, error)
 }
 
 // Earned is an earn entry a take-back may reverse (post.deleted, intent 0032).

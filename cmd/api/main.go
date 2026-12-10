@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/pgnonces"
 	creatorpg "github.com/paperplanehq/tripbuddy-points-service/internal/creator/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
+	creatorcashpg "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
@@ -48,6 +51,11 @@ func main() {
 // newServer connects to Postgres (pool bounded by pgutil.API) and wires the router.
 // The caller closes the returned pool after the server stops.
 func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.Server, *pgxpool.Pool, error) {
+	// The one rates check (intent 0042 req. 11): refused before anything starts.
+	rates, err := creatorcash.NewRates(creatorcash.RateSettings(cfg.CreatorRates))
+	if err != nil {
+		return nil, nil, fmt.Errorf("config: %w", err)
+	}
 	pool, err := pgutil.Connect(ctx, cfg.DatabaseURL, pgutil.API(cfg.DBMaxConns))
 	if err != nil {
 		return nil, nil, err
@@ -58,7 +66,10 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	// creator.eligibility_changed reaches internal/creator through the ledger's port, inside the
 	// event transaction (intent 0041).
 	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, cfg.CreatorLaunchDay, earn.Lao) }
-	ledgerRepo := ledgerpg.New(pool).WithCreators(creators)
+	// creator.views_qualified reaches internal/creatorcash the same way (intent 0042).
+	views := creatorcash.NewViews(rates)
+	cash := func(t pgx.Tx) ledger.CreatorCashEvents { return creatorcashpg.EventsIn(t, views) }
+	ledgerRepo := ledgerpg.New(pool).WithCreators(creators).WithCreatorCash(cash)
 	svc := ledger.NewService(ledgerRepo, repo, earn.Default, nil)
 	vouchers := ledger.NewVouchers(svc, ledgerRepo, repo, ledger.DefaultVoucherSettings, nil, nil)
 	// Reported alerts land in monitor_alerts (points_app may write it); cmd/monitor delivers them.
@@ -66,7 +77,7 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	handler := public.NewRouter(public.Deps{
 		Ledger: svc, Vouchers: vouchers, KillSwitches: switches, Alerts: alerts, Ping: pool.Ping, Log: log,
 		Tokens: tokenVerifier(cfg, log), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
-		Nonces: pgnonces.New(pool),
+		Nonces: pgnonces.New(pool), CreatorCash: creatorcash.NewMonths(creatorcashpg.New(pool), rates),
 	})
 	return serve.Server(cfg.Port, handler), pool, nil
 }
