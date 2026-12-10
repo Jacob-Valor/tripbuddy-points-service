@@ -168,9 +168,10 @@ outbox (`docs/events.md`).
   reject by its own requester is a withdrawal (status `withdrawn`, T23 option (a)).
   EdDSA staff token only (`iss` = `JWT_ISSUER`, `kid` `YYYY-MM-<n>`, 30 s leeway, `sid` required;
   `aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
-  `bp.approve`, `bp.kill_switch`, `bp.report`, `bp.payout` (every `payouts` route; approve and
-  reject also need `bp.approve`, intent 0043, `ops/payout.md`)); actor = `sub`. Staff MFA (intent
-  0016): with `STAFF_REQUIRE_TOTP` (false) every call needs `totp` in `amr` (403 `MFA_REQUIRED`);
+  `bp.approve`, `bp.kill_switch`, `bp.report`, `bp.payout` (every `payouts` route; approve, reject
+  and a confirmed transfer record also need `bp.approve`, intent 0043, `ops/payout.md`)); actor =
+  `sub`. Staff MFA (intent 0016): with `STAFF_REQUIRE_TOTP` (false) every call needs `totp` in `amr`
+  (403 `MFA_REQUIRED`);
   approve, reject, the payout export, a confirmed payout transfer record, starting the test group
   and turning a kill switch on need `auth_time` within `STEP_UP_MAX_AGE` (5m) (403
   `STEP_UP_REQUIRED`); turning one off never does. Per staff user (`sub`, per pod, intent 0021),
@@ -190,7 +191,7 @@ outbox (`docs/events.md`).
   sign-in at tripbuddy-backend), `IDENTITY_URL` (required, where the four identity staff session
   calls are forwarded), `ENVIRONMENT` (`dev`, `uat` or `prod`), `RUNBOOK_URL`,
   `IDENTITY_INVITE_URL` (optional, identity's Founding Creator invite page, intent 0044), `PORT`
-  (8082); all but `IDENTITY_URL` reach the browser as `/config.json`. No database, no secret.
+  (8082); all but `IDENTITY_URL` and `PORT` reach the browser as `/config.json`. No database, no secret.
 - Monthly report (`cmd/report`, intent 0008, runbook `ops/report.md`): `REPORT_DATABASE_URL` (role
   `points_report`), `REPORT_MONTH=YYYY-MM` (default: previous Lao month; unfinished months refused).
 - Inbound payload retention (`cmd/retention`, intents 0014 and 0015, runbook `ops/retention.md`):
