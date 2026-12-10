@@ -336,11 +336,17 @@ are decided.
   hold) (`internal/ledger/pgrepo`); `TestNewServerHoldsABannedCreator` (`cmd/api`, the real
   wiring); `TestPayoutHoldsEndToEnd` (`cmd/admin`, HTTP as `points_admin`: place without step-up,
   `CREATOR_NOT_FOUND`, held and waiting lists, the held creator left out then paid with
-  `released_hold_id`, `DEDUCTION_NOT_APPROVED`, `HOLD_RELEASED`, cancel, audit rows).
+  `released_hold_id`, `DEDUCTION_NOT_APPROVED`, `HOLD_RELEASED`, cancel, audit rows);
+  `TestHTTPUnknownBanKindStillBans` (proposal 7 decision: kind `suspended` with `until` is 200,
+  bans the user, holds as `ban_unknown` with a review date and no end; kind `null` likewise)
+  (`internal/ledger/pgrepo`).
 - Part c fail-before: the port called on a stale event, the upsert without `ON CONFLICT`, cmd/api
-  without `WithBanHolds`, `until` accepted without `timed`, the schema without the fields, the
-  config bounds, the waiting filter, the no-kind mapping, a hold kind missing in Go, the route
-  permissions, and the deduction read without its creator each failed the tests above.
+  without `WithBanHolds`, the schema without the fields, the config bounds, the waiting filter, the
+  no-kind mapping, a hold kind missing in Go, the route permissions, and the deduction read without
+  its creator each failed the tests above (`until` on another kind, once refused, is now ignored).
+  Proposal 7 decision: before it, kind `suspended` answered 422 (`TestHTTPUnknownBanKindStillBans`,
+  `TestBanHoldPortFollowsAppliedEvents`, `TestUserEventVectors`), and the old schema refused the
+  `null` kind, unknown kind and `until`-on-`cheating` vectors (ajv, draft 2020-12).
 - Part d: `bun test` (`payouts.test.ts`: the requester never sees Approve, the action table per
   line, progress, left-out order, flags, file name, release body; `nav.test.ts`: `/payouts` with
   `bp.payout` only; locale key parity); `e2e/payouts.spec.ts` (Playwright against a real cmd/admin
