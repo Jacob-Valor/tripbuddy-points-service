@@ -1,4 +1,4 @@
-# Copy to .github/CODEOWNERS in every paperplanehq repo. The org ruleset requires a code-owner
-# approval on develop/uat/main, so this file decides who can approve. One line per path prefix;
-# the last matching line wins. Add a unit lead for their folder when a unit joins.
-*   @pay-tbd
+# Who owns review for this repo. Jacob-Valor is the only collaborator and holds the product-owner
+# and tech-lead roles. Branch protection here does not require a code-owner review; replace this
+# line with the paperplanehq teams when the repo moves into the org and its ruleset applies.
+*   @Jacob-Valor
