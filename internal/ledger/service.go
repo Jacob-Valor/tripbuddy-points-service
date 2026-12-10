@@ -24,6 +24,11 @@ const (
 	// EventCreatorEligibilityChanged is identity's creator snapshot (intent 0041), stored by
 	// internal/creator through the CreatorEvents port.
 	EventCreatorEligibilityChanged = "creator.eligibility_changed"
+	// EventCreatorViewsQualified is the backend's daily count of a post's qualified views or clicks
+	// (intent 0042), stored by internal/creatorcash through the CreatorCashEvents port.
+	EventCreatorViewsQualified = "creator.views_qualified"
+	// CreatorEarnSwitch stops new creator cash earning (intent 0042 req. 21; creatorcash.SwitchKey).
+	CreatorEarnSwitch = "creator.earn"
 
 	// Outcomes of the user events (user.banned, user.unbanned, user.earning_changed,
 	// user.age_changed, user.deletion_*): applied, or ignored because the stored version is equal or
@@ -82,7 +87,10 @@ type EventResult struct {
 	StreakDay   int  `json:"streak_day,omitempty"`
 	FreezesUsed int  `json:"freezes_used,omitempty"`
 	Day7        bool `json:"day7,omitempty"`
-	Duplicate   bool `json:"duplicate"`
+	// AmountLAK is creator.views_qualified's post_day amount in LAK (0 when no row was written);
+	// absent for every other type. Creator cash is never points.
+	AmountLAK *int64 `json:"amount_lak,omitempty"`
+	Duplicate bool   `json:"duplicate"`
 }
 
 // WalletView is GET /wallet.
@@ -130,6 +138,7 @@ var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (app
 	EventUserAgeChanged:            (*Service).prepareUserAge,
 	EventUserDeletionRequested:     (*Service).prepareAccountDeletion,
 	EventUserDeletionCancelled:     (*Service).prepareAccountDeletion,
+	EventCreatorViewsQualified:     (*Service).prepareCreatorViews,
 }
 
 // HandleEvent applies one inbound event in a single transaction. raw is stored for audit.
@@ -293,6 +302,26 @@ func (s *Service) prepareCreatorEligibility(_ context.Context, ev Event) (applyF
 		if !applied {
 			res.Outcome = OutcomeStaleVersion
 		}
+		return res, s.complete(ctx, tx, res)
+	}, nil
+}
+
+// prepareCreatorViews reads creator.earn before the transaction, as posts read theirs, then hands
+// the data to the creator cash port inside it, after the inbound_events row: the port validates it
+// (422 rolls the transaction back) and decides the count. amount is 0: no points move.
+func (s *Service) prepareCreatorViews(ctx context.Context, ev Event) (applyFn, error) {
+	off, err := s.switches.Off(ctx, CreatorEarnSwitch)
+	if err != nil {
+		return nil, err
+	}
+	paused := len(off) > 0
+	return func(ctx context.Context, tx Tx) (EventResult, error) {
+		res := EventResult{EventID: ev.EventID, Type: ev.Type}
+		outcome, lak, err := tx.CreatorCash().ApplyViews(ctx, ev.EventID, s.now().UTC(), paused, ev.Data)
+		if err != nil {
+			return res, err
+		}
+		res.Outcome, res.AmountLAK = outcome, &lak
 		return res, s.complete(ctx, tx, res)
 	}, nil
 }

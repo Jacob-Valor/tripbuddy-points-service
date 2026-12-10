@@ -1,5 +1,5 @@
 # Plan: Age check for earning and spending (from spec.md 2026-12-09)
-Status: built. Accepted by: <name>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - `db/migrations/00057_user_ages.sql` (new), `db/roles.sql`, `db/queries/ledger.sql`
