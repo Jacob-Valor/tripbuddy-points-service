@@ -1,0 +1,237 @@
+# Plan: creator payout batch, second approver, export and transfer record (from spec.md 2026-12-09)
+Status: part a built (PR #109); parts b, c and d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
+merging each PR. Built after 0041, 0042 and 0045 (all on `develop`); 0044 and 0046 are not built.
+
+## Data shapes
+
+### Batch (`creator_payout_batches.status`): a state machine
+One table of moves, `payout.batchMoves`, used by the service and repeated by the guard trigger.
+
+| From | To | Who | Path |
+|---|---|---|---|
+| (new) | `pending` | requester (`bp.payout`) | build |
+| `pending` | `approved` | a second person (`bp.payout` + `bp.approve`, step-up) | approve |
+| `pending` | `rejected` | a second person | reject |
+| `pending` | `withdrawn` | the requester | reject by its requester |
+| `pending` | `expired` | `system`, `decided_at = requested_at + 72 h` | lazy, before every build and read |
+| `approved` | `closed` | any path that leaves it with no `open` line | build, approve, export, record, supersede |
+
+`rejected`, `withdrawn`, `expired` and `closed` are final. Leaving `pending` for anything but
+`approved` cancels every `open` line in the same transaction (cause `batch_not_approved`).
+
+### Line (`creator_payout_lines.status`, `cancel_cause`): a transition table
+The guard trigger of migration 00066 holds it from part a; the Go table `payout.lineMoves` arrives with
+part b, its first user (record and export). Creator, amounts and batch never change.
+
+| From | To | Cause | Path |
+|---|---|---|---|
+| `open` | `paid` | | record (plain, or confirmed for a held creator) |
+| `open` | `failed` | | failed record |
+| `open` | `cancelled` | `batch_not_approved` | reject, withdraw, expiry |
+| `open` | `cancelled` | `hold` | build, approve, export or record meets an open hold or a ban |
+| `open` | `cancelled` | `bank_changed` | export: identity's last 4 digits differ |
+| `open` | `cancelled` | `superseded` | record of an older line under the supersede rule |
+| `failed` | `paid` | | confirmed record |
+| `cancelled` (`hold`, `bank_changed`, with `export_id`) | `paid` | | confirmed record |
+
+A `superseded` or `batch_not_approved` line never moves again. One `open` line per creator across
+all batches (unique partial index).
+
+### Build decision: an ordered rule table
+`payout.rules` is a list of `(reason, applies(facts))`; the first that applies leaves the creator
+out with that reason, otherwise the creator gets a line. The facts are read once per creator, under
+its `creators` lock in the build (unlocked in the read-only candidates call).
+
+| # | Reason | Applies when |
+|---|---|---|
+| 1 | `not_payout_ready` | no `creators` row, or `payout_ready` false (the only identity gate, Business #22) |
+| 2 | `held` | an open hold, or `user_status.banned`; an `open` line in another batch is cancelled (`hold`) |
+| 3 | `open_line` | an `open` line in another batch |
+| 4 | `nothing_owed` | Owed(M) after the migrated cash rule ≤ 0 |
+| 5 | `deleted_below_minimum` | the deletion is final and Owed(M) < [20,000] |
+| 6 | `below_minimum` | `monthly`, Owed(M) < [100,000], not carried 6 months, and not (deletion final and ≥ [20,000]) |
+| 7 | `no_bank_account` | identity has no verified payout account, or its number has fewer than 4 digits |
+
+Owed(M) leaves out `post_day` rows on or after M+1 and rows whose `period_month` is after M. After
+`creator.Deadline(CREATOR_LAUNCH_DAY)` it also leaves out the `migration` rows of a creator whose
+`payout_ready_first_at` is null or on or after the deadline, unless a `to_points` row exists. The
+carry-over clock (rule 6) reads the oldest row after the last `payout` row, never a `migration` or
+`to_points` row (proposal 5, decided).
+
+### Holds (`creator_payout_holds`)
+Kinds `ban_cheating`, `ban_timed`, `ban_unknown` (written by the ban port in the event
+transaction), `fraud_review` (one staff member). Lifecycle `open` → `released` or `cancelled`
+(`cancelled` names an approved 0045 `fraud_deduction` request). One open ban hold per user; a newer
+ban updates its kind, end and review date. An open hold or `user_status.banned` stops new lines,
+exports and the plain record; never the confirmed record.
+
+## PRs (stack at most two deep)
+
+| PR | Branch | Base | Content |
+|---|---|---|---|
+| a | `feature/creator-payout-a` | `develop` | schema, grants, rules, build, approve, reject, expiry, identity client, staff routes, contract |
+| b | `feature/creator-payout-b` | a | export file and its total check, record paid / failed / confirmed, supersede, monitor rule |
+| c | `feature/creator-payout-c` | `develop` after a merges | holds: ban port and `user.banned` fields, staff holds routes, held list |
+| d | `feature/creator-payout-d` | `develop` after b merges | dashboard screens |
+
+### a. Schema, build and approve
+- `db/migrations/00066_creator_payout.sql`: the four tables of the spec's Design with their CHECKs,
+  indexes and guard triggers, the view `v_payout_batch_mismatch`, and the backfill of a
+  `ban_unknown` hold for every banned user with `creator_earnings` rows. Down drops them.
+- `db/roles.sql`: the spec's grants (`points_admin` builds and records; `points_app` reads lines,
+  writes ban holds, reads the view; `points_report` reads the four tables).
+- `db/queries/payout.sql` → sqlc `payoutdb` (`internal/payout/pgrepo/payoutdb`).
+- `internal/payout` (pure, imports `creator` and `audit`): kinds, statuses, the two move tables,
+  `Settings`, `Owed`, the rule table, `Service` (`Candidates`, `Build`, `Approve`, `Reject`, `List`,
+  `Get`, lazy expiry) and its `Tx` / `Repo` / `Accounts` / `Switches` ports.
+- `internal/payout/pgrepo`: `Repo` and the transaction; locks with `creator/pgrepo.LockCreator`.
+- `internal/payout/handler`: `GET /payouts/candidates`, `POST /payouts`, `GET /payouts`,
+  `GET /payouts/{id}`, `POST /payouts/{id}/approve`, `POST /payouts/{id}/reject`.
+- `internal/clients/identity`: the signed payout-account lookup (spec req. 16).
+- `internal/auth`: `PermPayout` (`bp.payout`) and `SignRequest` (the outgoing HMAC call, the
+  verifier's own MAC).
+- `internal/platform/config/admin.go`: `CREATOR_LAUNCH_DAY`, `IDENTITY_URL`, `IDENTITY_SECRET`,
+  `PAYOUT_MINIMUM_LAK`, `PAYOUT_DELETION_MINIMUM_LAK`, `PAYOUT_CARRY_MONTHS`, `PAYOUT_BUILD_DAY`.
+- `cmd/admin` wiring, `internal/server/staff/router.go` (routes, `/me` settings),
+  `internal/arch_test.go` (`payout` edges), `contracts/http/admin.openapi.json`, `make openapi`,
+  web generated types, `ops/kill-switches.md`, `.env.example`, `docker/compose.yaml`, `k8s`.
+
+### b. Export and record
+- Export: `GET /payouts/{id}/export.csv` (step-up); first export fixes the lines; bank check on
+  `open` rows; total check from the bytes written; `creator_payout_exports` row on every download.
+- Record: `POST /payouts/{id}/lines/{user_id}/paid` (plain and confirmed), `/failed`; the
+  supersede rule; `payout` rows in `creator_earnings`.
+- Monitor rule `payout_total_mismatch` (P1) on the view; `ops/monitor.md`, `ops/bands.yaml`;
+  `ops/payout.md` (finance runbook).
+
+### c. Holds
+- `ledger.BanHolds` port (builtin types), factory `func(pgx.Tx) ledger.BanHolds` from `cmd/api`
+  wrapping `payout/pgrepo`; called only when `applyUserStatus` applied the event.
+- `user.banned` v1 optional fields; `CREATOR_BAN_HOLD_DAYS` in `config.Load`.
+- `GET/POST /payouts/holds`, `POST /payouts/holds/{id}/release`; the "waiting for the identity
+  check" list.
+
+### d. Dashboard
+- `web/src/features/payouts`, route `_staff/payouts`: build, approve, export, record, held list.
+
+## Proposals the spec leaves open, and the default built
+Every item is **[proposal]** until its owner answers; the code follows the default. Item 5 is
+decided.
+
+1. Permissions: `bp.payout` on every route; approve and reject also `bp.approve` and step-up;
+   export step-up; the confirmed record `bp.approve` and step-up (Finance + tech lead).
+2. Decision #16: every batch needs a second person (Finance).
+3. Export: plain CSV of the spec's columns, net paid (Finance).
+4. Tax: `withholding_lak` 0, `net_lak = gross_lak`, `payout` row −gross (Legal + Finance).
+5. **Decided by the product owner (2026-12-10).** Carry-over: the Lao month of the oldest row after
+   the creator's last `payout` row, leaving out `migration` and `to_points` rows: they never start
+   the clock, so a creator owed only migrated cash below the minimum is not paid anyway. Paid
+   anyway once that month is M − 5 or older. A row's month is its `earn_day`, else its
+   `period_month`, else the Lao date of `created_at`.
+6. **Final deletion is intent 0053's**, not a new `user.deleted` event: an `account_deletions` row
+   still `pending` whose `requested_at` + `DELETION_GRACE_DAYS` (30) has passed, the rule
+   `cmd/deletion` forfeits points by. Spec req. 14 says another intent's definition wins; this one
+   exists, so no `user_status.deleted_at` column and no new event (product owner).
+7. Ban kind on `user.banned` (part c): the backend's ban proposal
+   (`contracts/http/backend-ban.proposal.md`) names the fields `kind` (`cheating` | `timed`) and
+   `until`; part c accepts those names instead of the spec's `ban_kind` / `ends_at` unless the
+   backend lead says otherwise (backend lead).
+8. Day 90 of a cheating-ban hold: nothing moves; the held list says "review due" (product owner +
+   Legal).
+9. Identity lookup: `GET /internal/v1/creators/{user_id}/payout-account`, signed with the internal
+   HMAC recipe and `IDENTITY_SECRET`; 404 = no verified account → `no_bank_account`; any other
+   failure refuses the build with 503 `IDENTITY_UNAVAILABLE` (never read as "no account").
+   `IDENTITY_URL` is the one `points-config` already gives the dashboard (identity lead).
+10. Accounts are read before the build transaction for each creator the rules would pay, so no
+    network call holds a `creators` lock; a creator who becomes payable between that read and the
+    locks is left out as `no_bank_account` and joins the next batch.
+11. Alert: refusal at export plus the 5-minute P1 rule (tech lead).
+12. No edit after approval: withdraw or reject and build again (Finance).
+13. Calendar: monthly from the [21st] of M+1 (Lao); extra any day once M is closed (Finance).
+    `PAYOUT_BUILD_DAY` is limited to 1..28, a day every month has.
+14. Extra batch eligibility: "the last line for M is failed" reads lines of `approved` or `closed`
+    batches for M only, so a withdrawn extra batch does not block a retry.
+15. `released_hold_id`: the latest hold released after the creator's last `payout` row.
+16. `payout.all` stays unseeded (no row = on), so vendor payments behave as today; it now also
+    stops creator build, approve and export (spec req. 17). The ops row names both.
+17. Identity's answer is the shared JSON envelope with the spec's fields in `data`
+    (`{"data": {bank, account_name, account_number, verified_at}}`), as every other service
+    answers (identity lead).
+
+## Departures from the spec
+- Batch expiry is the constant 72 h (`payout.BatchTTL`, shown in `/me`), as adjustments, the issue
+  log and vendor payments; no `PAYOUT_BATCH_EXPIRY` setting.
+- No `user_status.deleted_at` and no `user.deleted` (proposal 6).
+- Spec req. 4 rule 6(a) counts "the oldest row since the creator's last `payout` row"; the product
+  owner decided on 2026-12-10 (proposal 5) that `migration` and `to_points` rows do not count.
+- `payout.all` also gates vendor payments (intent 0026 shipped first with this key); spec req. 17
+  says vendor payouts get their own key when they ship. They shipped on `payout.all`, and changing
+  their key is outside this intent.
+
+## Built in part a
+- Migration `00066_creator_payout.sql` holds all four tables, the view and the ban-hold backfill,
+  so parts b and c add code only. It needs 00065 (the parallel reconcile fix) merged first, or
+  that PR renumbers: goose refuses a lower version after a higher one is applied.
+- `internal/payout`: kinds, statuses, `batchMoves`, the rule table (`rules`, `gate`, `decide`),
+  `Settings.Owed`, `Service` (`Candidates`, `Build`, `Approve`, `Reject`, `Get`, `List`, lazy
+  expiry). `Build` reads identity's accounts in an unlocked preview first (proposal 10), then
+  locks the candidates' `creators` rows in `user_id COLLATE "C"` order (the month close's lock
+  order, so the two never deadlock), re-reads the facts and decides.
+- `internal/payout/pgrepo` (`payoutdb`); one `PayoutFacts` query reads Owed(M), the migration sum,
+  `to_points`, the carry-over month, the hold or ban, the open line, the final deletion and the
+  released hold for every candidate at once.
+- `auth.SignRequest` signs outgoing internal calls with the verifier's own MAC;
+  `internal/clients/identity` takes it as a function, so clients still import no `auth`.
+- Staff routes, `/me` payout settings, `bp.payout` (contract enum, dashboard profile label in en and
+  lo), `TestForbiddenEdges` rows for `payout`.
+- Ops and deploy: `ops/kill-switches.md` (`payout.all` row names both), `.env.example`, README env
+  table, `docker/compose.yaml` (`IDENTITY_SECRET` required from `docker/.env`, `IDENTITY_URL`
+  defaults to an unreachable host: every creator is `no_bank_account` locally), CI's compose env,
+  `k8s` (`IDENTITY_SECRET` from `points-secrets`, `CREATOR_LAUNCH_DAY` on `points-admin`).
+- Review fixes (PR #109): `docker/.env.example` names `IDENTITY_SECRET` (compose requires it);
+  `Account.last4` keeps digits only, so `0100-1234-5` stores `2345` and a number with fewer than 4
+  digits is `no_bank_account` instead of failing the build on the `account_last4` CHECK; both
+  candidate queries order by `user_id COLLATE "C"`; proposal 5 decided (above).
+
+## Still to build
+- Part b: export (`GET /payouts/{id}/export.csv`, step-up, bank re-check, total check from the
+  bytes, `creator_payout_exports` row on every download), record paid / confirmed / failed with the
+  supersede rule and the `payout` row, `payout.lineMoves`, monitor rule `payout_total_mismatch`
+  (P1) on `v_payout_batch_mismatch`, `ops/monitor.md`, `ops/bands.yaml`, `ops/payout.md`.
+- Part c: `ledger.BanHolds` port and its factory from `cmd/api`, the `user.banned` fields
+  (proposal 7), `CREATOR_BAN_HOLD_DAYS`, staff holds routes and the "waiting for the identity
+  check" list, the record's `CREATOR_HELD`.
+- Part d: dashboard screens; `AGENTS.md` endpoints and env (needs `SDLC_TASK=config`).
+
+## Risks
+- `cmd/admin` now needs `CREATOR_LAUNCH_DAY` and `IDENTITY_SECRET`: the lead seals
+  `IDENTITY_SECRET` into `points-secrets` before the first UAT deploy (not sealed yet).
+- Until identity serves the payout-account route, every payout-ready creator is left out as
+  `no_bank_account`: nothing is paid, nothing is faked.
+- The build reads every creator with `creator_earnings` rows in one transaction; fine for hundreds
+  of creators [inference], each a `LockCreator` round trip.
+
+## Proof
+- Part a, unit: `TestDecideRules`, `TestAccountLast4`, `TestOwedMigratedCashRule`,
+  `TestBuildOpensOnTheLaoBuildDay` (`internal/payout`); `TestPayoutRoutesNeedPayoutAndApprove`,
+  `TestPayoutRoutesPassTheTokenSubject`,
+  `TestRoutesMatchContract`, `TestEnumsMatchGo`, `TestMeShowsPermissionsAndPolicy`
+  (`internal/server/staff`); `TestLoadAdminDefaults`, `TestLoadAdminRejects`
+  (`internal/platform/config`); `TestPayoutAccountAnswers` (`internal/clients/identity`);
+  `TestPayoutVocabularyMatchesTheMigration` (`db`); `TestForbiddenEdges`.
+- Part a, integration (Postgres): `TestBuildAndApproveOnPostgres`,
+  `TestRejectWithdrawAndExpiryOnPostgres`, `TestHeldCreatorLeavesAnOlderBatch`,
+  `TestExtraBatchOnPostgres`, `TestSeparatedAccountNumberOnPostgres`,
+  `TestMigrationRowsDoNotStartTheCarryClock`, `TestFactsOnPostgres`, `TestPayoutGuardsOnPostgres`
+  (also the one-open-line index: a second `open` line is 23505) (`internal/payout/pgrepo`);
+  `TestPayoutBatchEndToEnd` (`cmd/admin`, HTTP, signed identity);
+  `TestEveryTableHasRuntimeGrants` (`internal/ledger/pgrepo`).
+- Each new test was seen failing against a mutated build (rule order, carry month, deadline
+  boundary, UTC build day, no hold cancel at approve, no reject cancel, no close, no extra
+  candidates, Owed filters, the batch guard, the route permission, the config bound, the signature,
+  a 404 read as an error, a missing status in Go). The review-fix tests failed before their fix:
+  `last4` taking the last 4 characters, the carry clock counting `migration` and `to_points` rows,
+  and the one-open-line index dropped from the migration.
+- Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s);
+  `docker compose -f docker/compose.yaml --env-file <docker/.env.example, placeholders filled>
+  config`; plan-sync.

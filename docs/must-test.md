@@ -280,3 +280,18 @@ Each lands with its test when its intent is built.
 | Withdraw, reject, expiry leave the dispute open; no-change refused while a correction is pending (`CORRECTION_PENDING`) | `TestDisputeAfterWithdrawAndExpiryOnPostgres`, `TestRejectedCorrectionReopensTheDispute` |
 | Hold release / cancel once and whole (`HOLD_PENDING`, `HOLD_DECIDED`); release `hold_release:<hold>` netted by the month's guarantee top-up; cancel writes no row | `TestHoldDecisionsOnPostgres`, `TestHoldRequests` |
 | Lao working-day clock: late, first answer due, resolve due, `pay_by` | `TestDisputeClock` |
+
+## Creator payout (intent 0043)
+
+| Path / rule | Proven by |
+|---|---|
+| Build rule table in order: `not_payout_ready` (the only identity gate), `held`, `open_line`, `nothing_owed`, `deleted_below_minimum`, `below_minimum` (carried 6 months, final deletion ≥ 20,000), `no_bank_account`; line flags | `TestDecideRules`, `TestBuildAndApproveOnPostgres` |
+| Owed(M) leaves out `post_day` rows on or after M+1 and rows dated after M; the carry-over clock starts after the last `payout` row; a deletion is final after `DELETION_GRACE_DAYS` | `TestFactsOnPostgres` |
+| Migrated cash: from `CREATOR_LAUNCH_DAY` + 6 months, a creator not payout-ready before it is not paid the `migration` rows unless a `to_points` row exists | `TestOwedMigratedCashRule` |
+| Monthly from the 21st of M+1 (Lao), one live monthly batch per month; a month must be closed; extra batches only for a paid or failed line of M, without the minimum | `TestBuildOpensOnTheLaoBuildDay`, `TestBuildAndApproveOnPostgres`, `TestExtraBatchOnPostgres` |
+| Approve: `PAYOUTS_PAUSED`, `SAME_APPROVER`, `BATCH_TOTAL_CHANGED`, `ALREADY_DECIDED`; stored approved total; lines of creators banned since the build cancelled (`hold`) | `TestBuildAndApproveOnPostgres`, `TestPayoutBatchEndToEnd` (`cmd/admin`) |
+| Withdraw, reject and lazy 72 h expiry cancel the lines (`batch_not_approved`) and free the month | `TestRejectWithdrawAndExpiryOnPostgres` |
+| A held creator's open line in another batch is cancelled at the next build; an approved batch with no open line closes | `TestHeldCreatorLeavesAnOlderBatch` |
+| Guard triggers and CHECKs: second person, approved total = total, no edits of amounts, no delete; `points_app` reads lines only | `TestPayoutGuardsOnPostgres`, `TestPayoutVocabularyMatchesTheMigration` (`db`) |
+| `bp.payout` on every route; approve and reject also `bp.approve` and step-up | `TestPayoutRoutesNeedPayoutAndApprove`, `TestPayoutRoutesPassTheTokenSubject` |
+| Identity lookup signed with `IDENTITY_SECRET`; only 404 is "no account", any other failure is 503 `IDENTITY_UNAVAILABLE` | `TestPayoutAccountAnswers`, `TestPayoutBatchEndToEnd` |

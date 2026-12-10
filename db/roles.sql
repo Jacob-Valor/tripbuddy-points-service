@@ -235,3 +235,22 @@ GRANT UPDATE (answered_by, answered_at, status, adjustment_request_id, resolved_
 GRANT SELECT ON v_creator_cash_unapproved TO points_app;
 -- points_admin reads it to accept a correction only for a row it lists (00065).
 GRANT SELECT ON v_creator_cash_unapproved TO points_admin;
+
+-- Creator payout (00066, intent 0043). points_admin builds, decides and records batches and their
+-- lines, writes export rows (append-only) and places and releases staff holds; each UPDATE moves
+-- only the columns of an allowed move (guard triggers). points_app writes ban holds in the event
+-- transaction (insert, a newer ban, the unban), reads lines (intent 0046 skips a creator with an
+-- open line) and the monitor's view; nothing on batches or exports. No DELETE anywhere.
+GRANT SELECT, INSERT ON creator_payout_batches, creator_payout_lines, creator_payout_exports, creator_payout_holds
+    TO points_admin;
+GRANT UPDATE (status, decided_by, decided_at, decision_reason, approved_total_lak, closed_at)
+    ON creator_payout_batches TO points_admin;
+GRANT UPDATE (status, cancel_cause, export_id, payout_entry_id, bank_reference, failed_reason, confirm_reason,
+    recorded_by, recorded_at) ON creator_payout_lines TO points_admin;
+GRANT UPDATE (released_by, released_at, release_reason, outcome, request_id) ON creator_payout_holds TO points_admin;
+GRANT SELECT, INSERT ON creator_payout_holds TO points_app;
+GRANT UPDATE (kind, ends_at, review_due_at, event_id, released_by, released_at, release_reason, outcome)
+    ON creator_payout_holds TO points_app;
+GRANT SELECT ON creator_payout_lines, v_payout_batch_mismatch TO points_app;
+GRANT SELECT ON creator_payout_batches, creator_payout_lines, creator_payout_exports, creator_payout_holds
+    TO points_report;

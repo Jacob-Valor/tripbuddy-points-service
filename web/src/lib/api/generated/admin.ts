@@ -980,6 +980,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payouts/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.payout`. What POST /payouts would build now for month and kind, and why each other creator with creator cash is left out. Writes nothing except expiring stale batches. Reads identity's payout account of each creator the rules would pay. */
+        get: operations["payoutCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.payout`. Payout batches, newest first, without lines. Stale pending batches are stored as expired first. */
+        get: operations["listPayoutBatches"];
+        put?: never;
+        /** @description Needs `bp.payout`. Builds a pending batch for a closed creator cash month: one line per creator the rules pay (PayoutLeftOutReason), each decided under the creator's lock; a held creator's open line in another batch is cancelled (cause hold). A second person approves it. Refused while the kill switch payout.all is off. */
+        post: operations["buildPayoutBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.payout`. One batch with its lines (by user_id). Stale pending batches are stored as expired first. */
+        get: operations["getPayoutBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.payout`, `bp.approve` and a fresh sign-in. Never by the requester. expected_total_lak must be the batch total the approver saw; it is stored as the approved total. The open lines of creators held or banned since the build are cancelled (cause hold) in the same transaction. Refusals in this order, each writing nothing: PAYOUTS_PAUSED, SAME_APPROVER, PAYOUT_BATCH_EXPIRED (a batch pending for settings.payout_batch_expiry_hours is stored as expired), ALREADY_DECIDED, NOTHING_TO_PAY (every open line is held), BATCH_TOTAL_CHANGED. */
+        post: operations["approvePayoutBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.payout`, `bp.approve` and a fresh sign-in. A second person rejects a pending batch; its requester withdraws it (status withdrawn). Its open lines are cancelled (cause batch_not_approved). No money moves. */
+        post: operations["rejectPayoutBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1016,7 +1102,7 @@ export interface components {
          * @description A permission in the staff token's bp claim; the route table in internal/server/staff/router.go.
          * @enum {unknown}
          */
-        Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report";
+        Permission: "bp.read" | "bp.adjust" | "bp.approve" | "bp.kill_switch" | "bp.report" | "bp.payout";
         /**
          * @description pending until decided. approved wrote the ledger entry; rejected (by a second person), withdrawn (by its requester) and expired (still pending settings.approval_expiry_hours after requested_at; decided_by `system`, decided_at = requested_at + that time) wrote nothing.
          * @enum {unknown}
@@ -1066,6 +1152,16 @@ export interface components {
             vendor_payment_expiry_hours: number;
             /** @description The most one creator cash request moves in LAK, either way */
             creator_max_amount_lak: number;
+            /** @description A monthly line needs at least this owed (PAYOUT_MINIMUM_LAK, [100,000]). */
+            payout_minimum_lak: number;
+            /** @description A final deletion is paid from this owed (PAYOUT_DELETION_MINIMUM_LAK, [20,000]). */
+            payout_deletion_minimum_lak: number;
+            /** @description Below the minimum, paid anyway once the oldest unpaid row is this many months old (PAYOUT_CARRY_MONTHS, [6]). */
+            payout_carry_months: number;
+            /** @description A monthly batch for month M opens on this Lao day of M+1 (PAYOUT_BUILD_DAY, [21]). */
+            payout_build_day: number;
+            /** @description A payout batch still pending this long expires ([72]). */
+            payout_batch_expiry_hours: number;
         };
         Me: {
             subject: string;
@@ -2020,6 +2116,105 @@ export interface components {
             statement: components["schemas"]["CreatorStatement"];
             request?: components["schemas"]["Adjustment"];
             audit: components["schemas"]["AuditLine"][];
+        };
+        /**
+         * @description monthly: one live batch per month, from settings.payout_build_day of the next Lao month. extra: any day once the month is closed, only for creators with a paid line for the month (a late correction) or whose last line for it failed; the minimum does not apply.
+         * @enum {unknown}
+         */
+        PayoutBatchKind: "monthly" | "extra";
+        /**
+         * @description pending → approved (a second person), rejected (a second person), withdrawn (the requester) or expired (nobody decided within settings.payout_batch_expiry_hours); approved → closed once no line is open.
+         * @enum {unknown}
+         */
+        PayoutBatchStatus: "pending" | "approved" | "rejected" | "withdrawn" | "expired" | "closed";
+        /** @enum {unknown} */
+        PayoutLineStatus: "open" | "paid" | "failed" | "cancelled";
+        /**
+         * @description batch_not_approved: the batch was rejected, withdrawn or expired. hold: the creator was held or banned after the build. bank_changed: identity's account changed after approval. superseded: an older line of the creator was recorded paid.
+         * @enum {unknown}
+         */
+        PayoutCancelCause: "batch_not_approved" | "hold" | "bank_changed" | "superseded";
+        /**
+         * @description Why a creator is not in the batch, the first that applies: not_payout_ready (no creators row or payout_ready false: the only identity gate; the cash stays owed), held (an open hold or a ban), open_line (on an open line of another batch), nothing_owed (owed ≤ 0), deleted_below_minimum (final deletion and owed below settings.payout_deletion_minimum_lak), below_minimum (monthly, owed below settings.payout_minimum_lak, not carried settings.payout_carry_months months and not a final deletion), no_bank_account (identity has no verified payout account).
+         * @enum {unknown}
+         */
+        PayoutLeftOutReason: "not_payout_ready" | "held" | "open_line" | "nothing_owed" | "deleted_below_minimum" | "below_minimum" | "no_bank_account";
+        /** @description One creator's line. Only bank and the last 4 digits of the account are stored. net_lak = gross_lak − withholding_lak (withholding 0 until Legal and Finance decide). */
+        PayoutLine: {
+            /** @description empty on a candidate line (not built yet) */
+            batch_id: string;
+            user_id: string;
+            gross_lak: number;
+            withholding_lak: number;
+            net_lak: number;
+            bank: string;
+            account_last4: string;
+            /** @description below the minimum, paid because the oldest unpaid row is settings.payout_carry_months months old */
+            paid_anyway: boolean;
+            /** @description below the minimum, paid because the account deletion is final */
+            deletion: boolean;
+            /** @description on an extra batch */
+            late: boolean;
+            /**
+             * Format: uuid
+             * @description the hold released since the creator's last payout, for the approver
+             */
+            released_hold_id: string | null;
+            status: components["schemas"]["PayoutLineStatus"];
+            cancel_cause: components["schemas"]["PayoutCancelCause"] | null;
+            /** Format: uuid */
+            export_id: string | null;
+            payout_entry_id: number | null;
+            bank_reference: string | null;
+            failed_reason: string | null;
+            confirm_reason: string | null;
+            recorded_by: string | null;
+            /** Format: date-time */
+            recorded_at: string | null;
+        };
+        PayoutBatch: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PayoutBatchKind"];
+            period_month: string;
+            status: components["schemas"]["PayoutBatchStatus"];
+            line_count: number;
+            /** @description Σ gross_lak of the lines at build; never changes */
+            total_lak: number;
+            /** @description the total the approver saw (approved, closed) */
+            approved_total_lak: number | null;
+            requested_by: string;
+            /** Format: date-time */
+            requested_at: string;
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            decision_reason: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /**
+             * Format: date-time
+             * @description pending only: requested_at + settings.payout_batch_expiry_hours
+             */
+            expires_at: string | null;
+            /** @description one batch (GET /payouts/{id}, build, approve, reject); absent in the list */
+            lines?: components["schemas"]["PayoutLine"][];
+        };
+        PayoutLeftOut: {
+            user_id: string;
+            reason: components["schemas"]["PayoutLeftOutReason"];
+            /** @description Owed(M) after the migrated cash rule; may be ≤ 0 */
+            owed_lak: number;
+        };
+        PayoutCandidates: {
+            period_month: string;
+            kind: components["schemas"]["PayoutBatchKind"];
+            line_count: number;
+            total_lak: number;
+            lines: components["schemas"]["PayoutLine"][];
+            left_out: components["schemas"]["PayoutLeftOut"][];
+            /** @description open creator disputes for the month (intent 0045): a warning, never a block */
+            open_disputes: number;
         };
     };
     responses: never;
@@ -6609,6 +6804,489 @@ export interface operations {
             };
         };
     };
+    payoutCandidates: {
+        parameters: {
+            query: {
+                month: string;
+                kind: components["schemas"]["PayoutBatchKind"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutCandidates"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description MONTH_NOT_CLOSED, PAYOUT_TOO_EARLY (monthly before settings.payout_build_day of the next Lao month), MONTHLY_BATCH_EXISTS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY, IDENTITY_UNAVAILABLE (identity's lookup failed; nothing is read as "no account") */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listPayoutBatches: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["PayoutBatchStatus"];
+                month?: string;
+                /** @description Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutBatch"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    buildPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    month: string;
+                    kind: components["schemas"]["PayoutBatchKind"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutBatch"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description PAYOUTS_PAUSED (kill switch payout.all off), MONTH_NOT_CLOSED, PAYOUT_TOO_EARLY, MONTHLY_BATCH_EXISTS, NOTHING_TO_PAY */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY, IDENTITY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutBatch"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approvePayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_total_lak: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutBatch"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (needs bp.payout and bp.approve), SAME_APPROVER (approve only), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description PAYOUTS_PAUSED, PAYOUT_BATCH_EXPIRED, ALREADY_DECIDED, NOTHING_TO_PAY, BATCH_TOTAL_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rejectPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutBatch"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (needs bp.payout and bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description PAYOUT_BATCH_EXPIRED, ALREADY_DECIDED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED, VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
 }
 type FlattenedDeepRequired<T> = {
     [K in keyof T]-?: FlattenedDeepRequired<T[K] extends unknown[] | undefined | null ? Extract<T[K], unknown[]>[number] : T[K]>;
@@ -6620,7 +7298,7 @@ type ReadonlyArray<T> = [
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const pathsApiV1AdminCreatorsGetParametersQueryPayout_readyValues: ReadonlyArray<FlattenedDeepRequired<paths>["/api/v1/admin/creators"]["get"]["parameters"]["query"]["payout_ready"]> = ["true", "false"];
 export const pathsApiV1AdminCreatorDisputesGetParametersQueryOverdueValues: ReadonlyArray<FlattenedDeepRequired<paths>["/api/v1/admin/creator-disputes"]["get"]["parameters"]["query"]["overdue"]> = ["true"];
-export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"];
+export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report", "bp.payout"];
 export const adjustmentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentStatus"]> = ["pending", "approved", "rejected", "expired", "withdrawn"];
 export const entryTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryType"]> = ["earn", "spend", "take_back", "expiry", "refund", "admin"];
 export const entryCategoryValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryCategory"]> = ["daily", "create", "visit", "play", "admin"];
@@ -6651,3 +7329,8 @@ export const adjustmentTargetValues: ReadonlyArray<FlattenedDeepRequired<compone
 export const creatorCashKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashKind"]> = ["adjustment", "fraud_deduction", "hold_release", "cancel_hold"];
 export const disputeStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DisputeStatus"]> = ["open", "no_change", "corrected"];
 export const disputeChannelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DisputeChannel"]> = ["whatsapp", "messenger", "in_app", "email", "other"];
+export const payoutBatchKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutBatchKind"]> = ["monthly", "extra"];
+export const payoutBatchStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutBatchStatus"]> = ["pending", "approved", "rejected", "withdrawn", "expired", "closed"];
+export const payoutLineStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutLineStatus"]> = ["open", "paid", "failed", "cancelled"];
+export const payoutCancelCauseValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutCancelCause"]> = ["batch_not_approved", "hold", "bank_changed", "superseded"];
+export const payoutLeftOutReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutLeftOutReason"]> = ["not_payout_ready", "held", "open_line", "nothing_owed", "deleted_below_minimum", "below_minimum", "no_bank_account"];
