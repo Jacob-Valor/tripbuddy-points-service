@@ -4,10 +4,9 @@ import { ReasonDialog } from "../../../components/ReasonDialog";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
 import { formatLAK } from "../../../lib/money";
-import { ownWallet } from "../../adjustments/components/DecisionButtons";
 import { useAuth } from "../../auth/SessionProvider";
 import { useApproveLine, useExcludeLine } from "../api";
-import { type Line, lineActions, refusalText } from "../guarantee";
+import { type Line, lineCell, refusalText } from "../guarantee";
 import { useGuaranteeI18n as useI18n } from "../i18n";
 
 // Approve or Exclude one pending line (req. 9, 10). Both need a fresh sign-in: the points client
@@ -20,10 +19,9 @@ export function LineDecision({ line, switchOn }: { line: Line; switchOn: boolean
   const [approving, setApproving] = useState(false);
   const [excluding, setExcluding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (line.outcome !== "pending") return null;
-  if (ownWallet(line, session)) return <span className="text-sm text-muted">{t("gua.ownLine")}</span>;
-  const actions = lineActions(line, switchOn, session);
-  if (actions.length === 0) return null;
+  const actions = lineCell(line, switchOn, session, approving || excluding);
+  if (actions === "own") return <span className="text-sm text-muted">{t("gua.ownLine")}</span>;
+  if (actions === "none") return null;
   const ref = { month: line.month, user: line.user_id };
   const summary = t("gua.summary", {
     user: line.user_id,
@@ -47,9 +45,11 @@ export function LineDecision({ line, switchOn }: { line: Line; switchOn: boolean
           {t("adj.approve")}
         </Button>
       )}
-      <Button size="sm" variant="secondary" onClick={() => setExcluding(true)}>
-        {t("gua.exclude")}
-      </Button>
+      {actions.includes("exclude") && (
+        <Button size="sm" variant="secondary" onClick={() => setExcluding(true)}>
+          {t("gua.exclude")}
+        </Button>
+      )}
       <Dialog open={approving} onOpenChange={setApproving} title={t("gua.approveTitle")}>
         <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
         {error && (

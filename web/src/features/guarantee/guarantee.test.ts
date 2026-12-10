@@ -3,7 +3,7 @@ import { ApiError } from "../../lib/api/errors";
 import type { I18nKey } from "../../lib/i18n";
 import mainEn from "../../locales/en.json";
 import type { Session } from "../auth/session";
-import { lineActions, monthSpan, refusalText } from "./guarantee";
+import { lineActions, lineCell, monthSpan, refusalText } from "./guarantee";
 import type { GuaranteeKey } from "./i18n";
 import en from "./locales/en.json";
 import { parseGuaranteeSearch } from "./search";
@@ -38,6 +38,23 @@ describe("lineActions", () => {
     for (const outcome of ["approved", "excluded", "too_few_posts", "earned_enough", "not_eligible", "guarantee_off"] as const) {
       expect(lineActions({ outcome, user_id: "u_1" }, true, approver)).toEqual([]);
     }
+  });
+});
+
+describe("lineCell", () => {
+  test("a dialog left open keeps its cell, without buttons, after the re-read finds the line decided", () => {
+    expect(lineCell({ outcome: "pending", user_id: "u_1" }, true, approver, true)).toEqual(["approve", "exclude"]);
+    expect(lineCell({ outcome: "excluded", user_id: "u_1" }, true, approver, true)).toEqual([]);
+    expect(lineCell({ outcome: "approved", user_id: "u_1" }, false, approver, true)).toEqual([]);
+    expect(lineCell({ outcome: "excluded", user_id: "u_1" }, true, approver, false)).toBe("none");
+  });
+
+  test("closed: the buttons of a pending line, the note on the caller's own, nothing otherwise", () => {
+    expect(lineCell({ outcome: "pending", user_id: "u_1" }, false, approver, false)).toEqual(["exclude"]);
+    expect(lineCell({ outcome: "pending", user_id: "staff-a" }, true, approver, false)).toBe("own");
+    expect(lineCell({ outcome: "pending", user_id: "staff-r" }, true, staff("staff-r", ["bp.read"]), false)).toBe("own");
+    expect(lineCell({ outcome: "approved", user_id: "staff-a" }, true, approver, false)).toBe("none");
+    expect(lineCell({ outcome: "pending", user_id: "u_1" }, true, staff("staff-r", ["bp.read"]), false)).toBe("none");
   });
 });
 

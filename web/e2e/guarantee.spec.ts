@@ -188,6 +188,46 @@ test("refusals keep the server's words and say what they mean: GUARANTEE_LIMIT, 
   );
 });
 
+test("GUARANTEE_LINE_DECIDED with the decided line on the re-read: the dialog keeps the refusal until it is closed", async ({
+  page,
+}) => {
+  const decided: Record<string, Record<string, unknown>> = {};
+  const other = { decided_by: "e2e-g-other", decided_at: "2027-02-15T03:00:00Z" };
+  await stand(
+    page,
+    () => view(["u_g_a", "u_g_b"].map((u) => line(u, decided[u]))),
+    (path) => {
+      if (path.endsWith("/u_g_a/approve")) decided.u_g_a = { ...other, outcome: "excluded", reason: "fraud review" };
+      else decided.u_g_b = { ...other, outcome: "approved", entry_id: 78 };
+      return refuse(409, "GUARANTEE_LINE_DECIDED", "this guarantee line is already decided");
+    },
+  );
+  await open(page, "e2e-g-d", ["bp.read", "bp.approve"]);
+  // The open dialog hides the page (main included) from the accessibility tree: rows are found by tag.
+  const row = (user: string) => page.locator("main tr").filter({ hasText: user });
+  const refusal =
+    "GUARANTEE_LINE_DECIDED: this guarantee line is already decided — Someone already decided this line; the month has been read again.";
+
+  await row("u_g_a").getByRole("button", { name: "Approve" }).click();
+  const approve = page.getByRole("dialog", { name: "Approve this top-up?" });
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await expect(row("u_g_a").getByText("Excluded", { exact: true })).toBeVisible();
+  await expect(approve.getByRole("alert")).toHaveText(refusal);
+  await expect(row("u_g_a").locator("button")).toHaveCount(0);
+  await approve.getByRole("button", { name: "Cancel" }).click();
+  await expect(approve).toHaveCount(0);
+
+  await row("u_g_b").getByRole("button", { name: "Exclude" }).click();
+  const exclude = page.getByRole("dialog", { name: "Exclude this month?" });
+  await exclude.getByRole("textbox").fill("eight near-empty posts");
+  await exclude.getByRole("button", { name: "Exclude" }).click();
+  await expect(row("u_g_b").getByText("Approved", { exact: true })).toBeVisible();
+  await expect(exclude.getByRole("alert")).toHaveText(refusal);
+  await exclude.getByRole("button", { name: "Cancel" }).click();
+  await expect(exclude).toHaveCount(0);
+  await expect(page.locator("main tr button")).toHaveCount(0);
+});
+
 test("switch off: only Exclude, which needs a reason and sends it", async ({ page }) => {
   const sent = await stand(
     page,

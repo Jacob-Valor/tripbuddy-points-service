@@ -32,6 +32,20 @@ export function lineActions(l: Pick<Line, "outcome" | "user_id">, switchOn: bool
   return switchOn ? ["approve", "exclude"] : ["exclude"];
 }
 
+// A line's action cell: its buttons, the own-line note, or nothing. An open dialog keeps the cell
+// (without buttons once the line is decided): a refusal re-reads the month before it shows (api.ts),
+// and GUARANTEE_LINE_DECIDED would otherwise take the dialog and its alert with it.
+export function lineCell(
+  l: Pick<Line, "outcome" | "user_id">,
+  switchOn: boolean,
+  s: Session | null,
+  dialogOpen: boolean,
+): LineAction[] | "own" | "none" {
+  const actions = lineActions(l, switchOn, s);
+  if (actions.length > 0 || dialogOpen) return actions;
+  return l.outcome === "pending" && ownWallet(l, s) ? "own" : "none";
+}
+
 // Refusals that mean something on this screen beyond the server's words. STEP_UP_REQUIRED is
 // errorText's own (the points client has already asked for the code).
 const HINTS: Partial<Record<string, GuaranteeKey>> = {
