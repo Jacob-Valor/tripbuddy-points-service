@@ -83,6 +83,7 @@
   "pay.bankRefRequired": "Enter the bank reference (1 to 128 characters).",
   "pay.recorded": "Transfer recorded.",
   "pay.recordedFailed": "Recorded as failed: the amount stays owed.",
+  "pay.heldRefused": "This creator is held or still banned, so a plain record is refused. If the money already left the bank, an approver can record it with “Confirm transfer already made” on this line.",
   "pay.holds.title": "Payout holds",
   "pay.holds.help": "A held or banned creator is left out of every batch and file. Nothing moves by itself on the review date: a person decides.",
   "pay.hold.kind": "Kind",

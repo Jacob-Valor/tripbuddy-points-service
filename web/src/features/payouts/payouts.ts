@@ -1,4 +1,5 @@
 import type { Tone } from "../../components/ui/pill";
+import { ApiError } from "../../lib/api/errors";
 import type { components } from "../../lib/api/generated/admin";
 import type { Permission } from "../auth/session";
 
@@ -71,6 +72,13 @@ export function lineActions(l: Pick<Line, "status" | "cancel_cause" | "export_id
     (l.status === "open" && held);
   if (confirmable && l.export_id && v.can("bp.approve")) out.push("confirm");
   return out;
+}
+
+// The open holds list misses a creator who is still banned after staff released the ban hold
+// (proposal 26); the server refuses that creator's plain record with CREATOR_HELD. From then on the
+// line is held, so the approver gets "Confirm transfer already made" instead of Paid again.
+export function heldAfter(held: boolean, refusal: unknown): boolean {
+  return held || (refusal instanceof ApiError && refusal.code === "CREATOR_HELD");
 }
 
 // The record screen's progress: how many lines are paid, failed, cancelled and still open.

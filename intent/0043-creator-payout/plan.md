@@ -280,6 +280,10 @@ are decided.
   helpers; the buttons read it, the server still checks every call.
 - Review fix found by the screen: `POST /payouts` answers one batch, but the contract said an
   array; the contract, `docs/openapi.json` and the web types now say one `PayoutBatch`.
+- Review fix (PR #114 review): the batch page reads "held" from the open holds list, which misses a
+  creator still banned after staff released the ban hold (proposal 26). A plain Paid that answers
+  `CREATOR_HELD` now holds the line (`heldAfter`): Paid goes away, the dialog says why, and an
+  approver gets "Confirm transfer already made" on the line, the existing confirmed record.
 
 ## Still to build
 - `AGENTS.md` endpoints (`/payouts…`) and env (`CREATOR_BAN_HOLD_DAYS`): a rule-file change, so
@@ -352,7 +356,9 @@ are decided.
   `bp.payout` only; locale key parity); `e2e/payouts.spec.ts` (Playwright against a real cmd/admin
   with the payout routes stood in for: build, approve sends the total shown, download file name,
   plain and confirmed records, holds place and release with the request id, Lao without console
-  errors). Fail-before: Approve shown to the requester, Paid offered before the file.
+  errors; a plain Paid refused `CREATOR_HELD`, then the confirmed record on the same line).
+  Fail-before: Approve shown to the requester, Paid offered before the file; after `CREATOR_HELD`
+  the line still offered Paid and no Confirm (the e2e test above, exit 1).
 - Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s);
   `docker compose -f docker/compose.yaml --env-file <docker/.env.example, placeholders filled>
   config`; plan-sync.

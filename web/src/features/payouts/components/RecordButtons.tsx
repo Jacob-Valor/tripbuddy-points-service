@@ -8,16 +8,18 @@ import { errorText } from "../../../lib/api/errors";
 import { formatLAK } from "../../../lib/money";
 import { useRecordFailed, useRecordPaid } from "../api";
 import { usePayoutsI18n as useI18n } from "../i18n";
-import { type Batch, type Line, lineActions } from "../payouts";
+import { type Batch, heldAfter, type Line, lineActions } from "../payouts";
 import { useViewer } from "./viewer";
 
 const BANK_REF = /^.{1,128}$/;
 
 // Screen 4: Paid with the bank reference, Failed with a reason, or the approver's "Confirm transfer
-// already made" (reason and fresh sign-in, which the points client asks for).
+// already made" (reason and fresh sign-in, which the points client asks for). A Paid refused with
+// CREATOR_HELD holds the line from then on.
 export function RecordButtons({ batch, line, held }: { batch: Pick<Batch, "id">; line: Line; held: boolean }) {
   const { t } = useI18n();
-  const actions = lineActions(line, held, useViewer());
+  const [refusedHeld, setRefusedHeld] = useState(false);
+  const actions = lineActions(line, held || refusedHeld, useViewer());
   const paid = useRecordPaid();
   const failed = useRecordFailed();
   const [open, setOpen] = useState<"paid" | "failed" | "confirm" | null>(null);
@@ -69,6 +71,7 @@ export function RecordButtons({ batch, line, held }: { batch: Pick<Batch, "id">;
               toast.success(t("pay.recorded"));
               setOpen(null);
             } catch (err) {
+              setRefusedHeld((h) => heldAfter(h, err));
               setError(errorText(err, t));
             }
           }}
@@ -80,6 +83,7 @@ export function RecordButtons({ batch, line, held }: { batch: Pick<Batch, "id">;
               {error}
             </p>
           )}
+          {refusedHeld && <p className="m-0 text-sm">{t("pay.heldRefused")}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setOpen(null)}>
               {t("common.cancel")}

@@ -186,6 +186,54 @@ test("approved: download the file, record a transfer; an approver confirms a fai
   });
 });
 
+test("a plain record refused CREATOR_HELD (banned, hold released): the approver confirms on the line", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lang", "en"));
+  const exported = { ...line, user_id: "u_still_banned", export_id: "e7e7e7e7-0000-4000-8000-000000000002" };
+  const approved = batch({ status: "approved", approved_total_lak: 180_000, lines: [exported] });
+  await stand(page, [
+    [new RegExp(`/api/v1/admin/payouts/${id}$`), () => approved],
+    [/\/api\/v1\/admin\/payouts\/holds$/, () => ({ holds: [], waiting: { period_month: null, total_lak: 0, creators: [] } })],
+  ]);
+  const bodies: unknown[] = [];
+  await page.route(new RegExp(`/api/v1/admin/payouts/${id}/lines/u_still_banned/paid$`), (r) => {
+    const body = r.request().postDataJSON() as { confirm_reason?: string };
+    bodies.push(body);
+    return body.confirm_reason
+      ? r.fulfill(ok({ ...exported, status: "paid" }))
+      : r.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ success: false, error: { code: "CREATOR_HELD", message: "creator is held or banned" } }),
+        });
+  });
+  await signIn(page, "e2e-pay-b", ["bp.read", "bp.payout", "bp.approve"]);
+  await expect(page.locator("#sidebar")).toBeVisible();
+  await page.goto(`/payouts/${id}`);
+
+  const row = page.getByRole("table", { name: "Lines" }).getByRole("row").filter({ hasText: "u_still_banned" });
+  await expect(row.getByRole("button", { name: "Confirm transfer already made" })).toHaveCount(0);
+  await row.getByRole("button", { name: "Paid" }).click();
+  await page.getByRole("dialog").getByLabel("Bank reference").fill("BCEL-FT-003");
+  await page.getByRole("dialog").getByRole("button", { name: "Paid" }).click();
+  await expect(page.getByRole("dialog").getByText("CREATOR_HELD: creator is held or banned")).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByText(/an approver can record it with “Confirm transfer already made”/),
+  ).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+
+  await expect(row.getByRole("button", { name: "Paid" })).toHaveCount(0);
+  await row.getByRole("button", { name: "Confirm transfer already made" }).click();
+  const confirm = page.getByRole("dialog");
+  await confirm.getByLabel("Bank reference").fill("BCEL-FT-003");
+  await confirm.getByLabel(/^Reason/).fill("transfer left before the ban, bank statement");
+  await confirm.getByRole("button", { name: "Confirm transfer already made" }).click();
+  await expect(page.getByText("Transfer recorded.")).toBeVisible();
+  expect(bodies).toEqual([
+    { bank_reference: "BCEL-FT-003" },
+    { bank_reference: "BCEL-FT-003", confirm_reason: "transfer left before the ban, bank statement" },
+  ]);
+});
+
 test("holds: review due, the identity wait list, place and release", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("lang", "en"));
   const hold = {

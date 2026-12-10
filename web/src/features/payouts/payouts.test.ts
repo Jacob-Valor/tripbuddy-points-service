@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { ApiError } from "../../lib/api/errors";
 import type { Permission } from "../auth/session";
 import {
   type Batch,
   batchActions,
   exportFileName,
   exportNotes,
+  heldAfter,
   type LeftOut,
   type Line,
   leftOutByReason,
@@ -79,6 +81,17 @@ describe("lineActions", () => {
 
   test("no bp.payout: nothing", () => {
     expect(lineActions(line({}), false, pointsApprover)).toEqual([]);
+  });
+
+  test("a plain record refused CREATOR_HELD (still banned, hold released): no Paid again; the approver confirms", () => {
+    const refused = new ApiError(409, "CREATOR_HELD", "creator is held or banned");
+    expect(lineActions(line({}), heldAfter(false, refused), approver)).toEqual(["failed", "confirm"]);
+    expect(lineActions(line({}), heldAfter(false, refused), clerk)).toEqual(["failed"]);
+    expect(lineActions(line({}), heldAfter(false, new ApiError(409, "LINE_NOT_OPEN", "not open")), approver)).toEqual([
+      "paid",
+      "failed",
+    ]);
+    expect(heldAfter(true, new Error("network"))).toBe(true);
   });
 });
 
