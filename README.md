@@ -202,6 +202,14 @@ points, creator points to `creator_earnings` cash). Dry run unless `-apply`; one
 user; re-runs skip migrated users and refuse changed values; exit 1 on a bad file or a failed Spec
 B.0 step 4 check. Runbook (export SQL, finance totals): [ops/wallet-migration.md](ops/wallet-migration.md).
 
+`cmd/return-migrated-cash` (`/return-migrated-cash` in the image; `DATABASE_URL` as `points_app`,
+`CREATOR_LAUNCH_DAY`, no arguments; one-off, intent 0046): returns the migrated creator cash of users
+not payout-ready before `CREATOR_LAUNCH_DAY` + 6 months as Buddy Points (min of the migration row and
+the cash balance, 10 LAK a point rounded up; skips banned, deleting, held and open-payout-line
+users). Dry run unless `RETURN_APPLY=true`, which is refused before the deadline + 7 days; one
+transaction per user; every run checks the records and exits 1 on a difference. Runbook:
+[ops/migrated-cash.md](ops/migrated-cash.md).
+
 CI (`.github/workflows/ci.yml`) runs the same compose stack and `scripts/smoke.sh`: build, migrate,
 roles, `/healthz`, a signed `post.created`, the wallet read with a JWT, the `earn.rule.post` kill
 switch (off → `paused`, on → `awarded`), the monitor container, then `/reconcile`. On pull requests

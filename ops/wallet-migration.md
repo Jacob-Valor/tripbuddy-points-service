@@ -19,6 +19,8 @@ Each user is one transaction (wallet lock, entry, creator row, record, wallet up
 users already migrated with the same values and refuses the run when any user's values differ.
 `v_earn_entries` leaves out `source_type = 'migration'` (Spec §6), so the import never pages
 `points_spike` or `points_day_high`.
+The creator cash is paid by the creator payout once the creator qualifies (intent 0043), or goes back
+to points after the deadline: [migrated-cash.md](migrated-cash.md) (intent 0046).
 
 ## Steps
 

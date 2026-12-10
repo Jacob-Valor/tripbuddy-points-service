@@ -310,3 +310,12 @@ Each lands with its test when its intent is built.
 | Not closed, before launch and an unreachable database write nothing; a run with the switch off writes final `guarantee_off` lines | `TestGuaranteeRefusesAndSwitchOffIsFinal` |
 | Outcomes and the seeded-off `creator.guarantee` match the migrations | `TestGuaranteeVocabularyMatchesTheMigration` |
 | `GUARANTEE_MONTH` and `CREATOR_LAUNCH_DAY` | `TestLoadGuarantee` |
+
+## Migrated creator cash (intent 0046)
+
+| Path / rule | Proven by |
+|---|---|
+| Skip order `already_returned`, `qualified_in_time` (payout-ready before the deadline), `banned`, `deleted`, `held`, `open_payout_line`, `nothing_owed`; min(migration, balance) LAK as points rounded up; points above the ledger's integer refused | `TestDecideReturn` |
+| Dry run writes nothing; apply waits for the deadline + 7 days, locks the creators row first and decides again under it (a ban since the list skips); an entry key without its `to_points` row and a record that disagrees with its rows stop the run; so does a stray `migrated_cash` entry with no record (Postgres) | `TestReturnerRun`, `TestReturnMigratedCash`, `TestReturnerRefusesStrayRows` |
+| `cmd/return-migrated-cash` as `points_app` with the shadow on: apply refused before the deadline + 7 days, dry run writes nothing and lists the due users and totals, apply writes one `to_points` row, one `migrated_cash` earn entry and one record per due user (activity, both reconciles clean, not in `v_earn_entries`), a re-run writes nothing | `TestReturnMigratedCash` |
+| The record must name its own `to_points` row and entry, return min(migration, balance) rounded up, carry launch day + 6 months at 00:00 Lao (month end when shorter), never change; `points_app` appends, `points_report` reads | `TestMigratedCashReturnRules`, `TestMigratedCashReturnGrants` (`db`) |

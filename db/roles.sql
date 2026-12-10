@@ -261,3 +261,9 @@ GRANT SELECT ON creator_payout_batches, creator_payout_lines, creator_payout_exp
 GRANT SELECT, INSERT ON guarantee_lines TO points_app;
 GRANT SELECT, UPDATE (outcome, entry_id, decided_by, decided_at, reason) ON guarantee_lines TO points_admin;
 GRANT SELECT ON guarantee_lines TO points_report;
+
+-- Migrated creator cash returns (00067, intent 0046): cmd/return-migrated-cash runs as points_app
+-- and appends one record per user (append-only) with its to_points row and entry (grants above);
+-- Finance reads the records.
+GRANT SELECT, INSERT ON migrated_cash_returns TO points_app;
+GRANT SELECT ON migrated_cash_returns TO points_report;
