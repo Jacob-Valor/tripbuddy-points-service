@@ -1,7 +1,9 @@
 package pgrepo_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,20 +30,35 @@ func payoutRow(t *testing.T, batch, u string) (amount int64, ref string) {
 	return amount, ref
 }
 
+// lineNos reads a downloaded file: user_id → line_no.
+func lineNos(t *testing.T, f payout.File) map[string]string {
+	t.Helper()
+	recs, err := csv.NewReader(bytes.NewReader(f.Body)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, r := range recs[1:] {
+		out[r[3]] = r[2]
+	}
+	return out
+}
+
 // TestExportAndRecordOnPostgres walks one month through export and transfers: the first file fixes
-// its lines, a hold or a bank change keeps a line out, a re-download repeats the file without the
-// failed line, records write one payout row each, a failed line paid after all supersedes its
-// later line unless that one is already exported, and nothing ends in v_payout_batch_mismatch.
+// its lines, a hold or a bank change (other digits, or another bank with the same last 4) keeps a
+// line out, a re-download repeats the file without the failed line, records write one payout row
+// each, a failed line paid after all supersedes its later line unless that one is already
+// exported, and nothing ends in v_payout_batch_mismatch.
 func TestExportAndRecordOnPostgres(t *testing.T) {
 	ctx := context.Background()
 	closeMonth(t, "2027-08")
 	readyAt := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
-	paid, failed, changed, banned, exported, heldLater := user(t), user(t), user(t), user(t), user(t), user(t)
-	ids := numbers{}
-	for i, u := range []string{paid, failed, changed, banned, exported, heldLater} {
+	paid, failed, changed, banned, exported, heldLater, moved := user(t), user(t), user(t), user(t), user(t), user(t), user(t)
+	ids := identity{}
+	for i, u := range []string{paid, failed, changed, banned, exported, heldLater, moved} {
 		creator(t, u, &readyAt)
 		migration(t, u, int64(100_000+i*1_000))
-		ids[u] = "01000012345" + string(rune('0'+i))
+		ids[u] = payout.Account{Bank: "BCEL", AccountName: "Creator " + u, AccountNumber: "01000012345" + string(rune('0'+i))}
 	}
 	c := &clock{t: time.Date(2027, 9, 21, 2, 0, 0, 0, time.UTC)}
 	off := &atomic.Bool{}
@@ -57,7 +74,8 @@ func TestExportAndRecordOnPostgres(t *testing.T) {
 		t.Fatalf("record before export: %v", err)
 	}
 	ban(t, banned)
-	ids[changed] = "0200009999999"
+	ids[changed] = payout.Account{Bank: "BCEL", AccountName: "Creator " + changed, AccountNumber: "0200009999999"}
+	ids[moved] = payout.Account{Bank: "LDB", AccountName: "Creator " + moved, AccountNumber: ids[moved].AccountNumber}
 	off.Store(true)
 	if _, err := s.Export(ctx, b.ID, "staff-a"); code(err) != "PAYOUTS_PAUSED" {
 		t.Fatalf("export while payout.all is off: %v", err)
@@ -74,11 +92,14 @@ func TestExportAndRecordOnPostgres(t *testing.T) {
 			t.Errorf("first file misses %s:\n%s", u, body)
 		}
 	}
-	if strings.Contains(body, changed) || strings.Contains(body, banned) || first.Name != "payout-2027-08-"+b.ID[:8]+".csv" {
+	if strings.Contains(body, changed) || strings.Contains(body, banned) || strings.Contains(body, moved) ||
+		first.Name != "payout-2027-08-"+b.ID[:8]+".csv" {
 		t.Errorf("first file %s:\n%s", first.Name, body)
 	}
-	if l := lineIn(t, s, b.ID, changed); l.Status != payout.LineCancelled || *l.CancelCause != payout.CauseBankChanged {
-		t.Errorf("changed account line = %+v", l)
+	for _, u := range []string{changed, moved} {
+		if l := lineIn(t, s, b.ID, u); l.Status != payout.LineCancelled || *l.CancelCause != payout.CauseBankChanged {
+			t.Errorf("changed account line = %+v", l)
+		}
 	}
 	if l := lineIn(t, s, b.ID, banned); l.Status != payout.LineCancelled || *l.CancelCause != payout.CauseHold || l.ExportID != nil {
 		t.Errorf("banned line = %+v", l)
@@ -165,6 +186,45 @@ func TestExportAndRecordOnPostgres(t *testing.T) {
 	var mismatches int
 	if err := app.QueryRow(ctx, `SELECT count(*) FROM v_payout_batch_mismatch WHERE batch_id IN ($1, $2, $3)`, b.ID, x1.ID, x2.ID).Scan(&mismatches); err != nil || mismatches != 0 {
 		t.Errorf("v_payout_batch_mismatch: %d %v", mismatches, err)
+	}
+}
+
+// TestLineNumbersStayOnPostgres (spec req. 10, the same rows in the same order): a re-download
+// after a line failed leaves that row out and keeps every other row's line_no from the first file.
+func TestLineNumbersStayOnPostgres(t *testing.T) {
+	ctx := context.Background()
+	closeMonth(t, "2027-06")
+	readyAt := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
+	p := user(t)
+	first, second, third := p+"a", p+"b", p+"c" // user_id order
+	for _, u := range []string{first, second, third} {
+		creator(t, u, &readyAt)
+		migration(t, u, 100_000)
+	}
+	s := newService(&clock{t: time.Date(2027, 7, 21, 2, 0, 0, 0, time.UTC)}, accounts{first: true, second: true, third: true}, nil)
+	b, err := s.Build(ctx, payout.KindMonthly, "2027-06", "staff-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, b.ID, "staff-b", b.TotalLAK); err != nil {
+		t.Fatal(err)
+	}
+	f1, err := s.Export(ctx, b.ID, "staff-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := lineNos(t, f1), map[string]string{first: "1", second: "2", third: "3"}; !maps(got, want) {
+		t.Fatalf("first file line_no = %v, want %v", got, want)
+	}
+	if _, err := s.RecordFailed(ctx, b.ID, first, "account closed", "staff-a"); err != nil {
+		t.Fatal(err)
+	}
+	f2, err := s.Export(ctx, b.ID, "staff-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := lineNos(t, f2), map[string]string{second: "2", third: "3"}; !maps(got, want) {
+		t.Errorf("second file line_no = %v, want %v", got, want)
 	}
 }
 
