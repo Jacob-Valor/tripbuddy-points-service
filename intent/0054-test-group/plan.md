@@ -1,5 +1,5 @@
 # Plan: No-points test group (from spec.md 2026-12-09)
-Status: built. Accepted by: <name>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - `db/migrations/00058_deletion_test_group.sql` (with intent 0053), `db/roles.sql`,
