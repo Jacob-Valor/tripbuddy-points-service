@@ -1,5 +1,5 @@
 # Plan: pay creators cash from qualified views, step 0b (from spec.md 2026-12-09)
-Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0041 (PR #78).
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR. Stacked on intent 0041 (PR #78).
 
 ## Files that change
 - `db/migrations/00030_creator_cash_kinds_and_switches.sql`: the one "creator cash kinds and
