@@ -194,6 +194,13 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
 		t.Fatalf("awarded decision without its slice draw: err = %v, want errAccountMismatch", err)
 	}
+
+	// Creator cash (intent 0045): a manual row no approved two-person request wrote fails the run.
+	exec(`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+	      VALUES ('c1', 'adjustment', 5000, 'adjustment:hand', 'hand', 'written by hand', 'someone', now())`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errUnapprovedCreatorCash) {
+		t.Fatalf("creator cash row without a request: err = %v, want errUnapprovedCreatorCash", err)
+	}
 }
 
 // TestReconcileVendors (intent 0026): a redeemed voucher with no owed line long after its redeem

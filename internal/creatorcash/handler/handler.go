@@ -26,11 +26,14 @@ type Months interface {
 	Holds(ctx context.Context, userID string) ([]creatorcash.Hold, error)
 }
 
-// HoldOpen is the only hold state until intent 0045 adds the request that decides a hold.
-const HoldOpen = "open"
+// Hold states: open until an approved request (intent 0045) decides it.
+const (
+	HoldOpen    = "open"
+	HoldDecided = "decided"
+)
 
 // HoldStates is the state vocabulary (the staff contract's HoldState enum).
-var HoldStates = []string{HoldOpen}
+var HoldStates = []string{HoldOpen, HoldDecided}
 
 type dayView struct {
 	PostID    string `json:"post_id"`
@@ -138,13 +141,17 @@ type closeView struct {
 	Lines []lineView `json:"lines"`
 }
 
+// holdView: request_* is the hold's live request (the approved one, or a pending one), absent when none.
 type holdView struct {
-	ID        int64     `json:"id"`
-	Month     string    `json:"month"`
-	UserID    string    `json:"user_id"`
-	AmountLAK int64     `json:"amount_lak"`
-	State     string    `json:"state"`
-	CreatedAt time.Time `json:"created_at"`
+	ID            int64     `json:"id"`
+	Month         string    `json:"month"`
+	UserID        string    `json:"user_id"`
+	AmountLAK     int64     `json:"amount_lak"`
+	State         string    `json:"state"`
+	CreatedAt     time.Time `json:"created_at"`
+	RequestID     string    `json:"request_id,omitempty"`
+	RequestStatus string    `json:"request_status,omitempty"`
+	RequestKind   string    `json:"request_kind,omitempty"`
 }
 
 type creatorView struct {
@@ -160,10 +167,18 @@ func runOf(r creatorcash.Run) runView {
 		CappedLAK: r.Capped, CutLAK: r.Cut, HeldLAK: r.Held, FinalLAK: r.Final, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt}
 }
 
-func holdsOf(hs []creatorcash.Hold) []holdView {
+// holdsOf shows the holds in state, every hold when state is empty.
+func holdsOf(hs []creatorcash.Hold, state string) []holdView {
 	out := make([]holdView, 0, len(hs))
 	for _, h := range hs {
-		out = append(out, holdView{ID: h.ID, Month: h.Month.Format("2006-01"), UserID: h.UserID, AmountLAK: h.AmountLAK, State: HoldOpen, CreatedAt: h.CreatedAt})
+		v := holdView{ID: h.ID, Month: h.Month.Format("2006-01"), UserID: h.UserID, AmountLAK: h.AmountLAK, State: HoldOpen, CreatedAt: h.CreatedAt,
+			RequestID: h.RequestID, RequestStatus: h.RequestStatus, RequestKind: h.RequestKind}
+		if h.Decided() {
+			v.State = HoldDecided
+		}
+		if state == "" || v.State == state {
+			out = append(out, v)
+		}
 	}
 	return out
 }
@@ -230,13 +245,14 @@ func (h Staff) Creator(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, err)
 		return
 	}
-	httpx.WriteSuccess(w, r, http.StatusOK, creatorView{UserID: userID, monthView: mv, Holds: holdsOf(holds)}, "Creator cash retrieved successfully")
+	httpx.WriteSuccess(w, r, http.StatusOK, creatorView{UserID: userID, monthView: mv, Holds: holdsOf(holds, "")}, "Creator cash retrieved successfully")
 }
 
-// Holds is GET /api/v1/admin/creator-cash/holds?state=open (bp.report).
+// Holds is GET /api/v1/admin/creator-cash/holds?state=open|decided (bp.report).
 func (h Staff) Holds(w http.ResponseWriter, r *http.Request) {
-	if s := r.URL.Query().Get("state"); s != "" && s != HoldOpen {
-		httpx.Fail(w, r, h.Log, apperr.Validation("state must be open"))
+	state := r.URL.Query().Get("state")
+	if state != "" && state != HoldOpen && state != HoldDecided {
+		httpx.Fail(w, r, h.Log, apperr.Validation("state must be open or decided"))
 		return
 	}
 	holds, err := h.Months.Holds(r.Context(), "")
@@ -244,5 +260,5 @@ func (h Staff) Holds(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, err)
 		return
 	}
-	httpx.WriteSuccess(w, r, http.StatusOK, holdsOf(holds), "Creator cash holds retrieved successfully")
+	httpx.WriteSuccess(w, r, http.StatusOK, holdsOf(holds, state), "Creator cash holds retrieved successfully")
 }
