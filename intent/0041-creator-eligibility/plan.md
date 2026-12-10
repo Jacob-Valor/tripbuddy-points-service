@@ -15,7 +15,8 @@ Status: built. Accepted by: <engineer>, <date>.
   `GetCreator`, `SnapshotInForce`, `LatestSnapshot`, `CreatorHistory`, `ListCreators`.
 - `internal/creator` (pure, imports no module): `Snapshot`, `Target`, `Validate` (req. 1-2, returns
   `*Invalid`), `EligibleOn` (req. 7), `Deadline` (req. 19), `Bases`, and `Staff` (list filter
-  check, limit rule, "today" = Lao date of now in the zone the caller passes) with its `Repo` port.
+  check, limit rule, `Today()` = Lao date of now in the zone the caller passes; `List` and `Get`
+  take that day) with its `Repo` port.
 - `internal/creator/pgrepo`: `Tx` with `EnsureCreator` / `LockCreator` (for 0042-0046, `WithTx`),
   `Events` (`EventsIn(tx, launchDay, loc)`) implementing the ledger port, `Repo` for the staff reads.
 - `internal/creator/handler`: `GET /api/v1/admin/creators` and `/{user_id}` (req. 11-12).
@@ -38,6 +39,9 @@ Status: built. Accepted by: <engineer>, <date>.
 - Docs: `docs/events.md` (§4, §5, §6 live entry), `docs/must-test.md` (section "Creator
   eligibility"), `contracts/README.md`, `ARCHITECTURE.md` (module row), `.env.example`,
   `docker/compose.yaml` (dev value 2026-12-17 for the api service).
+- `k8s/{uat,prod}/manifests.yaml`: `CREATOR_LAUNCH_DAY` = 2026-12-17 in the `points-api`
+  container env (only `cmd/api` reads it, as `PORT` and `DB_MAX_CONNS`), marked open question 4,
+  [proposal] pending the product owner (follow-up to #78).
 - Dashboard (`web/`): `features/creators` (api, pure helpers and tests, own en + lo texts loaded
   with the lazy routes), routes `/creators` (filters `basis`, `payout_ready` in the URL) and
   `/creators/$userId`, nav entry "Creators" in the Points group (G then E), generated
@@ -67,7 +71,9 @@ Status: built. Accepted by: <engineer>, <date>.
   today), the other fields the highest version (req. 11). The `basis` filter is SQL with the same
   rule as `EligibleOn`; `TestStaffCreatorsList` checks every filtered item against the Go rule.
   `reason` is `"not_creator"` or `""`. The list has no cursor (as adjustments): newest `updated_at`
-  first, `user_id` as tiebreak.
+  first, `user_id` as tiebreak. The handler reads "today" once per request and passes it to
+  `Staff.List` / `Staff.Get` and to the view, so a request across Lao midnight filters, picks the
+  snapshot in force and shows `today` on one day (follow-up to #78).
 - **Detail history items** also carry `payout_ready`, the founding dates and `target` of each
   snapshot (req. 12 names the minimum).
 
@@ -79,9 +85,10 @@ Status: built. Accepted by: <engineer>, <date>.
   configuration task (`SDLC_TASK=config`); `ARCHITECTURE.md`, `.env.example` and `docs/` carry it.
 
 ## Risks
-- `CREATOR_LAUNCH_DAY` is required by `cmd/api`: the UAT and production manifests (`k8s/`, owned
-  by the lead) must set it before this deploys, or the API pods do not start. Compose and CI's
-  stack get the dev value 2026-12-17 from `docker/compose.yaml`.
+- `CREATOR_LAUNCH_DAY` is required by `cmd/api`: the UAT and production manifests set the planned
+  2026-12-17 (open question 4, still a proposal); if the product owner picks another day, change
+  both manifests before promotion. Compose and CI's stack get the dev value from
+  `docker/compose.yaml`.
 - Nothing produces the event yet (identity, req. 17) and nothing computes targets (backend, req.
   18); until then the table stays empty and the staff page lists no one.
 - The column CHECKs repeat the floors [100] / [1,500]: a floor change is a new migration.
@@ -95,7 +102,11 @@ Status: built. Accepted by: <engineer>, <date>.
 - Integration (Postgres): `TestHTTPCreatorEligibility`, `TestHTTPCreatorEligibilityRejects`,
   `TestConcurrentCreatorEventsKeepHighestVersion`, `TestCreatorEligibilityAppendOnly`,
   `TestCreatorRowGrants`, `TestEveryTableHasRuntimeGrants` (`internal/ledger/pgrepo`);
-  `TestStaffCreatorsList`, `TestStaffCreatorDetail`, `TestNoSnapshotInForce`, `TestLockCreator`
+  `TestStaffCreatorsList`, `TestStaffCreatorDetail`, `TestNoSnapshotInForce`, `TestLockCreator`,
+  `TestPayoutReadyFirstAtNeverMovesLater` (a later payout-ready v9 keeps the first time; fails
+  with `COALESCE(new, old)` in `ApplyCreator`), `TestRepeatedVersionKeepsPayoutReadyFirstAt` (a
+  repeated version with an earlier `occurred_at` moves nothing; fails without the `n == 0`
+  return), `TestStaffTodayReadOnceAcrossLaoMidnight` (fails when "today" is read twice)
   (`internal/creator/pgrepo`).
 - Dashboard: `creators.test.ts`, `locales.test.ts`, `nav.test.ts` (bun test); Playwright
   `e2e/creators.spec.ts` (real list in en and lo, mocked list, filter and creator page).

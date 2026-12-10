@@ -21,8 +21,8 @@ import (
 // Creators is what the routes need from creator.Staff.
 type Creators interface {
 	Today() time.Time
-	List(ctx context.Context, f creator.Filter) ([]creator.Creator, error)
-	Get(ctx context.Context, userID string) (creator.Creator, []creator.Snapshot, bool, error)
+	List(ctx context.Context, f creator.Filter, day time.Time) ([]creator.Creator, error)
+	Get(ctx context.Context, userID string, day time.Time) (creator.Creator, []creator.Snapshot, bool, error)
 }
 
 type Staff struct {
@@ -94,12 +94,12 @@ func (h Staff) List(w http.ResponseWriter, r *http.Request) {
 		}
 		f.PayoutReady = &b
 	}
-	list, err := h.Creators.List(r.Context(), f)
+	day := h.Creators.Today()
+	list, err := h.Creators.List(r.Context(), f, day)
 	if err != nil {
 		httpx.Fail(w, r, h.Log, failure(err))
 		return
 	}
-	day := h.Creators.Today()
 	out := make([]creatorView, 0, len(list))
 	for _, c := range list {
 		out = append(out, view(c, day))
@@ -114,7 +114,8 @@ func (h Staff) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, apperr.Validation("user_id is not a valid path segment"))
 		return
 	}
-	c, history, ok, err := h.Creators.Get(r.Context(), userID)
+	day := h.Creators.Today()
+	c, history, ok, err := h.Creators.Get(r.Context(), userID, day)
 	if err != nil {
 		httpx.Fail(w, r, h.Log, failure(err))
 		return
@@ -123,7 +124,7 @@ func (h Staff) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, h.Log, apperr.New(apperr.NotFound, "NOT_FOUND", "Creator not found"))
 		return
 	}
-	d := detailView{creatorView: view(c, h.Creators.Today()), History: make([]snapshotView, 0, len(history))}
+	d := detailView{creatorView: view(c, day), History: make([]snapshotView, 0, len(history))}
 	for _, s := range history {
 		d.History = append(d.History, snapshotView{
 			Version: s.Version, EffectiveOn: s.EffectiveOn.Format(time.DateOnly), OccurredAt: s.OccurredAt, ReceivedAt: s.ReceivedAt,
