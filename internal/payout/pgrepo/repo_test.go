@@ -74,6 +74,14 @@ func (a accounts) PayoutAccount(_ context.Context, user string) (payout.Account,
 	return payout.Account{Bank: "BCEL", AccountName: "Creator " + user, AccountNumber: "0100001234" + "5678"}, true, nil
 }
 
+// numbers is identity with the account number each listed user has, as identity formats it.
+type numbers map[string]string
+
+func (n numbers) PayoutAccount(_ context.Context, user string) (payout.Account, bool, error) {
+	number, ok := n[user]
+	return payout.Account{Bank: "BCEL", AccountName: "Creator " + user, AccountNumber: number}, ok, nil
+}
+
 type switches struct{ off *atomic.Bool }
 
 func (s switches) Off(_ context.Context, keys ...string) ([]string, error) {
@@ -135,7 +143,7 @@ func ban(t *testing.T, u string) {
 
 func newRepo() *pgrepo.Repo { return pgrepo.New(admin) }
 
-func newService(c *clock, ids accounts, off *atomic.Bool) *payout.Service {
+func newService(c *clock, ids payout.Accounts, off *atomic.Bool) *payout.Service {
 	return payout.NewService(newRepo(), ids, switches{off}, settings, c.now)
 }
 
@@ -436,6 +444,66 @@ func TestExtraBatchOnPostgres(t *testing.T) {
 	}
 }
 
+// TestSeparatedAccountNumberOnPostgres: identity's number with separators stores its last 4 digits;
+// one with fewer than 4 digits leaves the creator out as no_bank_account instead of failing the build.
+func TestSeparatedAccountNumberOnPostgres(t *testing.T) {
+	ctx := context.Background()
+	closeMonth(t, "2027-11")
+	readyAt := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
+	dashed, short := user(t), user(t)
+	for _, u := range []string{dashed, short} {
+		creator(t, u, &readyAt)
+		migration(t, u, 100_000)
+	}
+	s := newService(&clock{t: time.Date(2027, 12, 21, 2, 0, 0, 0, time.UTC)}, numbers{dashed: "0100-1234-5", short: "12-3"}, nil)
+	cand, err := s.Candidates(ctx, payout.KindMonthly, "2027-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := reasons(cand, dashed, short), map[string]string{dashed: "line", short: "no_bank_account"}; !maps(got, want) {
+		t.Fatalf("candidates = %v, want %v", got, want)
+	}
+	b, err := s.Build(ctx, payout.KindMonthly, "2027-11", "staff-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := lineOf(b, dashed); l.AccountLast4 != "2345" || l.GrossLAK != 100_000 {
+		t.Fatalf("line = %+v", l)
+	}
+}
+
+// TestMigrationRowsDoNotStartTheCarryClock (proposal 5, decided 2026-12-10): migration and
+// to_points rows never make a creator below the minimum paid anyway; their own earnings do.
+func TestMigrationRowsDoNotStartTheCarryClock(t *testing.T) {
+	ctx := context.Background()
+	closeMonth(t, "2027-09")
+	readyAt := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
+	migrated, returned, earner := user(t), user(t), user(t)
+	for _, u := range []string{migrated, returned, earner} {
+		creator(t, u, &readyAt)
+	}
+	migration(t, migrated, 50_000)
+	migration(t, returned, 80_000)
+	exec(t, `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
+		VALUES ($1, 'to_points', -80000, 'to_points:' || $1, 'returned to points', 'system', '2027-07-01T00:00:00Z')`, returned)
+	monthClose(t, returned, "2027-09", 50_000)
+	monthClose(t, earner, "2027-04", 30_000) // M − 5: carried six months
+	s := newService(&clock{t: time.Date(2027, 10, 21, 2, 0, 0, 0, time.UTC)}, accounts{migrated: true, returned: true, earner: true}, nil)
+	cand, err := s.Candidates(ctx, payout.KindMonthly, "2027-09")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{migrated: "below_minimum", returned: "below_minimum", earner: "line"}
+	if got := reasons(cand, migrated, returned, earner); !maps(got, want) {
+		t.Fatalf("candidates = %v, want %v", got, want)
+	}
+	for _, l := range cand.Lines {
+		if l.UserID == earner && (!l.PaidAnyway || l.GrossLAK != 30_000) {
+			t.Fatalf("carried line = %+v", l)
+		}
+	}
+}
+
 // TestFactsOnPostgres pins Owed(M) and the facts the rules read: rows after M are left out, the
 // carry-over clock starts after the last payout row, a deletion is final after the grace.
 func TestFactsOnPostgres(t *testing.T) {
@@ -487,7 +555,8 @@ func TestFactsOnPostgres(t *testing.T) {
 }
 
 // TestPayoutGuardsOnPostgres: the guard triggers and CHECKs refuse every move outside the state
-// machine, for points_admin and the schema owner alike; points_app cannot touch batches.
+// machine, for points_admin and the schema owner alike; points_app cannot touch batches. The unique
+// index refuses a second open line for a creator, whatever the Go rules say.
 func TestPayoutGuardsOnPostgres(t *testing.T) {
 	ctx := context.Background()
 	closeMonth(t, "2027-07")
@@ -498,6 +567,24 @@ func TestPayoutGuardsOnPostgres(t *testing.T) {
 	s := newService(&clock{t: time.Date(2027, 8, 21, 2, 0, 0, 0, time.UTC)}, accounts{u: true}, nil)
 	b, err := s.Build(ctx, payout.KindMonthly, "2027-07", "staff-a")
 	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := admin.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var other string
+	if err := tx.QueryRow(ctx, `INSERT INTO creator_payout_batches (kind, period_month, status, line_count, total_lak, requested_by, requested_at)
+		VALUES ('extra', '2027-07-01', 'pending', 1, 100000, 'staff-a', now()) RETURNING id`).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO creator_payout_lines (batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4,
+		paid_anyway, deletion, late, status) VALUES ($1, $2, 100000, 0, 100000, 'BCEL', '5678', false, false, true, 'open')`, other, u)
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) || pe.Code != "23505" || pe.ConstraintName != "creator_payout_lines_one_open" {
+		t.Errorf("second open line for %s: err = %v", u, err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
 	refused := func(pool *pgxpool.Pool, what, sql string, args ...any) {

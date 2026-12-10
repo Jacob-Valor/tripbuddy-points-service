@@ -10,14 +10,6 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payout"
 )
 
-// numbers is identity with an account number per user (a change of number is a bank change).
-type numbers map[string]string
-
-func (n numbers) PayoutAccount(_ context.Context, user string) (payout.Account, bool, error) {
-	v, ok := n[user]
-	return payout.Account{Bank: "BCEL", AccountName: "Creator " + user, AccountNumber: v}, ok, nil
-}
-
 func lineIn(t *testing.T, s *payout.Service, batch, u string) payout.Line {
 	t.Helper()
 	b, err := s.Get(context.Background(), batch)

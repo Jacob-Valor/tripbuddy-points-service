@@ -17,7 +17,8 @@ import (
 type Tx interface {
 	// LockCreators locks the creators rows of ids, in the order given; ids with no row are skipped.
 	LockCreators(ctx context.Context, ids []string) error
-	// Candidates are the creators a batch of kind for month considers, in user_id order.
+	// Candidates are the creators a batch of kind for month considers, in user_id byte order (the
+	// month close's lock order).
 	Candidates(ctx context.Context, kind string, month time.Time) ([]string, error)
 	// Facts reads the creators of ids for month M (one per id, same order).
 	Facts(ctx context.Context, ids []string, month, now time.Time, grace time.Duration) ([]Facts, error)

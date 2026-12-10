@@ -50,11 +50,13 @@ its `creators` lock in the build (unlocked in the read-only candidates call).
 | 4 | `nothing_owed` | Owed(M) after the migrated cash rule ≤ 0 |
 | 5 | `deleted_below_minimum` | the deletion is final and Owed(M) < [20,000] |
 | 6 | `below_minimum` | `monthly`, Owed(M) < [100,000], not carried 6 months, and not (deletion final and ≥ [20,000]) |
-| 7 | `no_bank_account` | identity has no verified payout account |
+| 7 | `no_bank_account` | identity has no verified payout account, or its number has fewer than 4 digits |
 
 Owed(M) leaves out `post_day` rows on or after M+1 and rows whose `period_month` is after M. After
 `creator.Deadline(CREATOR_LAUNCH_DAY)` it also leaves out the `migration` rows of a creator whose
-`payout_ready_first_at` is null or on or after the deadline, unless a `to_points` row exists.
+`payout_ready_first_at` is null or on or after the deadline, unless a `to_points` row exists. The
+carry-over clock (rule 6) reads the oldest row after the last `payout` row, never a `migration` or
+`to_points` row (proposal 5, decided).
 
 ### Holds (`creator_payout_holds`)
 Kinds `ban_cheating`, `ban_timed`, `ban_unknown` (written by the ban port in the event
@@ -113,16 +115,19 @@ exports and the plain record; never the confirmed record.
 - `web/src/features/payouts`, route `_staff/payouts`: build, approve, export, record, held list.
 
 ## Proposals the spec leaves open, and the default built
-Every item is **[proposal]** until its owner answers; the code follows the default.
+Every item is **[proposal]** until its owner answers; the code follows the default. Item 5 is
+decided.
 
 1. Permissions: `bp.payout` on every route; approve and reject also `bp.approve` and step-up;
    export step-up; the confirmed record `bp.approve` and step-up (Finance + tech lead).
 2. Decision #16: every batch needs a second person (Finance).
 3. Export: plain CSV of the spec's columns, net paid (Finance).
 4. Tax: `withholding_lak` 0, `net_lak = gross_lak`, `payout` row −gross (Legal + Finance).
-5. Carry-over: the Lao month of the oldest row after the creator's last `payout` row; paid anyway
-   once that month is M − 5 or older. A row's month is its `earn_day`, else its `period_month`,
-   else the Lao date of `created_at` (product owner).
+5. **Decided by the product owner (2026-12-10).** Carry-over: the Lao month of the oldest row after
+   the creator's last `payout` row, leaving out `migration` and `to_points` rows: they never start
+   the clock, so a creator owed only migrated cash below the minimum is not paid anyway. Paid
+   anyway once that month is M − 5 or older. A row's month is its `earn_day`, else its
+   `period_month`, else the Lao date of `created_at`.
 6. **Final deletion is intent 0053's**, not a new `user.deleted` event: an `account_deletions` row
    still `pending` whose `requested_at` + `DELETION_GRACE_DAYS` (30) has passed, the rule
    `cmd/deletion` forfeits points by. Spec req. 14 says another intent's definition wins; this one
@@ -165,6 +170,8 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
 - Batch expiry is the constant 72 h (`payout.BatchTTL`, shown in `/me`), as adjustments, the issue
   log and vendor payments; no `PAYOUT_BATCH_EXPIRY` setting.
 - No `user_status.deleted_at` and no `user.deleted` (proposal 6).
+- Spec req. 4 rule 6(a) counts "the oldest row since the creator's last `payout` row"; the product
+  owner decided on 2026-12-10 (proposal 5) that `migration` and `to_points` rows do not count.
 - `payout.all` also gates vendor payments (intent 0026 shipped first with this key); spec req. 17
   says vendor payouts get their own key when they ship. They shipped on `payout.all`, and changing
   their key is outside this intent.
@@ -176,7 +183,8 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
 - `internal/payout`: kinds, statuses, `batchMoves`, the rule table (`rules`, `gate`, `decide`),
   `Settings.Owed`, `Service` (`Candidates`, `Build`, `Approve`, `Reject`, `Get`, `List`, lazy
   expiry). `Build` reads identity's accounts in an unlocked preview first (proposal 10), then
-  locks the candidates' `creators` rows in `user_id` order, re-reads the facts and decides.
+  locks the candidates' `creators` rows in `user_id COLLATE "C"` order (the month close's lock
+  order, so the two never deadlock), re-reads the facts and decides.
 - `internal/payout/pgrepo` (`payoutdb`); one `PayoutFacts` query reads Owed(M), the migration sum,
   `to_points`, the carry-over month, the hold or ban, the open line, the final deletion and the
   released hold for every candidate at once.
@@ -188,6 +196,10 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
   table, `docker/compose.yaml` (`IDENTITY_SECRET` required from `docker/.env`, `IDENTITY_URL`
   defaults to an unreachable host: every creator is `no_bank_account` locally), CI's compose env,
   `k8s` (`IDENTITY_SECRET` from `points-secrets`, `CREATOR_LAUNCH_DAY` on `points-admin`).
+- Review fixes (PR #109): `docker/.env.example` names `IDENTITY_SECRET` (compose requires it);
+  `Account.last4` keeps digits only, so `0100-1234-5` stores `2345` and a number with fewer than 4
+  digits is `no_bank_account` instead of failing the build on the `account_last4` CHECK; both
+  candidate queries order by `user_id COLLATE "C"`; proposal 5 decided (above).
 
 ## Built in part b
 - `Service.Export` (`GET /payouts/{id}/export.csv`, `bp.payout` + step-up): reads identity's
@@ -219,16 +231,19 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
   of creators [inference], each a `LockCreator` round trip.
 
 ## Proof
-- Part a, unit: `TestDecideRules`, `TestOwedMigratedCashRule`, `TestBuildOpensOnTheLaoBuildDay`
-  (`internal/payout`); `TestPayoutRoutesNeedPayoutAndApprove`, `TestPayoutRoutesPassTheTokenSubject`,
+- Part a, unit: `TestDecideRules`, `TestAccountLast4`, `TestOwedMigratedCashRule`,
+  `TestBuildOpensOnTheLaoBuildDay` (`internal/payout`); `TestPayoutRoutesNeedPayoutAndApprove`,
+  `TestPayoutRoutesPassTheTokenSubject`,
   `TestRoutesMatchContract`, `TestEnumsMatchGo`, `TestMeShowsPermissionsAndPolicy`
   (`internal/server/staff`); `TestLoadAdminDefaults`, `TestLoadAdminRejects`
   (`internal/platform/config`); `TestPayoutAccountAnswers` (`internal/clients/identity`);
   `TestPayoutVocabularyMatchesTheMigration` (`db`); `TestForbiddenEdges`.
 - Part a, integration (Postgres): `TestBuildAndApproveOnPostgres`,
   `TestRejectWithdrawAndExpiryOnPostgres`, `TestHeldCreatorLeavesAnOlderBatch`,
-  `TestExtraBatchOnPostgres`, `TestFactsOnPostgres`, `TestPayoutGuardsOnPostgres`
-  (`internal/payout/pgrepo`); `TestPayoutBatchEndToEnd` (`cmd/admin`, HTTP, signed identity);
+  `TestExtraBatchOnPostgres`, `TestSeparatedAccountNumberOnPostgres`,
+  `TestMigrationRowsDoNotStartTheCarryClock`, `TestFactsOnPostgres`, `TestPayoutGuardsOnPostgres`
+  (also the one-open-line index: a second `open` line is 23505) (`internal/payout/pgrepo`);
+  `TestPayoutBatchEndToEnd` (`cmd/admin`, HTTP, signed identity);
   `TestEveryTableHasRuntimeGrants` (`internal/ledger/pgrepo`).
 - Part b, unit: `TestWriteCSV`, `TestCheckFile`, `TestLineMoves` (`internal/payout`);
   `TestPayoutTotalMismatch`, `TestBandsMatchRules`, `TestRulesListsEveryRule`,
@@ -240,5 +255,9 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
 - Each new test was seen failing against a mutated build (rule order, carry month, deadline
   boundary, UTC build day, no hold cancel at approve, no reject cancel, no close, no extra
   candidates, Owed filters, the batch guard, the route permission, the config bound, the signature,
-  a 404 read as an error, a missing status in Go).
-- Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s); plan-sync.
+  a 404 read as an error, a missing status in Go). The review-fix tests failed before their fix:
+  `last4` taking the last 4 characters, the carry clock counting `migration` and `to_points` rows,
+  and the one-open-line index dropped from the migration.
+- Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s);
+  `docker compose -f docker/compose.yaml --env-file <docker/.env.example, placeholders filled>
+  config`; plan-sync.
