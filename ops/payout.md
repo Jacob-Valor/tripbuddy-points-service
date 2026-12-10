@@ -10,6 +10,7 @@ part d of the intent.
 | Builder, exporter, recorder | `bp.payout` |
 | Approver (never the builder) | `bp.payout` + `bp.approve`, signed in within `STEP_UP_MAX_AGE` |
 | Confirmed record of a transfer already made | `bp.payout` + `bp.approve`, fresh sign-in |
+| Place or release a hold | `bp.payout` (one person: a hold moves no money) |
 
 ## Calendar
 
@@ -62,6 +63,41 @@ is paged (`ops/monitor.md` payout_total_mismatch). Do not transfer anything from
   failed first (`LATER_LINE_EXPORTED`).
 
 A batch with no open line left is `closed`. `payout.all` off never blocks a record.
+
+## 5. Holds
+
+An open hold, or a ban, keeps a creator out of new lines and files and refuses the plain record;
+the confirmed record still works. `GET /payouts/holds` lists the open holds, oldest first:
+
+- `ban_cheating`, `ban_unknown` (a ban whose kind points was not told) and `ban_timed` come from the
+  backend's `user.banned` for a creator with a creators row or creator cash. A newer ban moves the
+  same hold (kind, end, review date); `user.unbanned` releases it (`released_by` = `system`). A
+  cheating or unknown ban shows **review due** `CREATOR_BAN_HOLD_DAYS` [90] days after the ban.
+  Nothing moves by itself on that day: a person decides.
+- `fraud_review`: `POST /payouts/holds {"user_id", "reason"}` when fraud is suspected.
+  `CREATOR_NOT_FOUND`: the user has no creators row and no creator cash (check the id).
+
+The next build, approve, download or record cancels the held creator's open lines (`hold`); the
+approved total stays and those lines count as "not in the file".
+
+Release with `POST /payouts/holds/{id}/release {"outcome", "reason"}`:
+
+- `released`: the creator joins the next batch; the approver sees `released_hold_id` on the line.
+- `cancelled` with `"request_id"`: the fraud is confirmed by an approved creator cash
+  `fraud_deduction` of the same creator (intent 0045, `POST /api/v1/admin/adjustments` with target
+  `creator_cash`); otherwise `DEDUCTION_NOT_APPROVED`. That deduction already lowered what the
+  creator is owed.
+
+`HOLD_RELEASED`: someone released it first. A staff release of a ban hold does not lift the ban:
+while `user.banned` stands the creator stays out.
+
+### Waiting for the identity check
+
+The same answer lists, under `waiting`, every creator the build leaves out as `not_payout_ready`
+who is owed cash for the latest closed month, largest first, with `owed_since` (the Lao date of
+their oldest row since their last payout) and the total. That cash is never lost: the first batch
+after identity marks them payout-ready pays all of it. Whether to remind, report or write off a
+long wait is Finance's decision.
 
 ## Tax
 

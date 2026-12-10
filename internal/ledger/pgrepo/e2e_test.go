@@ -31,6 +31,7 @@ import (
 	killswitchpg "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
+	payoutpg "github.com/paperplanehq/tripbuddy-points-service/internal/payout/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
@@ -60,14 +61,20 @@ var e2eRates = func() creatorcash.Rates {
 	return r
 }()
 
-// router is cmd/api's router: creator events reach internal/creator and internal/creatorcash
-// through the ledger's ports.
+// e2eBanHoldDays is CREATOR_BAN_HOLD_DAYS in these tests (the default).
+const e2eBanHoldDays = 90
+
+// banHolds is cmd/api's ban port: user.banned and user.unbanned reach internal/payout's holds.
+func banHolds(t pgx.Tx) ledger.BanHolds { return payoutpg.BanHoldsIn(t, e2eBanHoldDays) }
+
+// router is cmd/api's router: creator events reach internal/creator and internal/creatorcash, and
+// user status events internal/payout, through the ledger's ports.
 func router(p *pgxpool.Pool) http.Handler {
 	ks := switches(p)
 	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, e2eLaunchDay, earn.Lao) }
 	views := creatorcash.NewViews(e2eRates)
 	cash := func(t pgx.Tx) ledger.CreatorCashEvents { return creatorcashpg.EventsIn(t, views) }
-	repo := pgrepo.New(p).WithCreators(creators).WithCreatorCash(cash)
+	repo := pgrepo.New(p).WithCreators(creators).WithCreatorCash(cash).WithBanHolds(banHolds)
 	svc := ledger.NewService(repo, ks, earn.Default, nil)
 	return public.NewRouter(public.Deps{
 		CreatorCash:  creatorcash.NewMonths(creatorcashpg.New(p), e2eRates),

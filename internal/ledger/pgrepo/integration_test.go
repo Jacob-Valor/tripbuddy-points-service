@@ -63,7 +63,7 @@ func requireDB(t *testing.T) {
 var t0 = time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
 
 func service(now time.Time) *ledger.Service {
-	return ledger.NewService(pgrepo.New(pool), switches(pool), earn.Default, func() time.Time { return now })
+	return ledger.NewService(pgrepo.New(pool).WithBanHolds(banHolds), switches(pool), earn.Default, func() time.Time { return now })
 }
 
 var runs atomic.Int64

@@ -24,7 +24,7 @@ func TestUpstreamPostCreatedVectors(t *testing.T) {
 // The user event and post.deleted vectors (contracts/events) must be accepted or refused exactly as
 // they say.
 func TestUserEventVectors(t *testing.T) {
-	runVectors(t, "../../contracts/events/vectors/user.*.json", 20)
+	runVectors(t, "../../contracts/events/vectors/user.*.json", 24)
 }
 
 func TestPostDeletedVectors(t *testing.T) {
@@ -83,11 +83,12 @@ func runVectors(t *testing.T, glob string, minFiles int, seed ...func(*memRepo))
 }
 
 // Each schema this service owns as a consumer names its type and lists exactly the fields of its
-// payload struct, all required.
+// payload struct, all required except the optional ones named below.
 func TestUserEventSchemasMatchPayload(t *testing.T) {
+	optional := map[string][]string{ledger.EventUserBanned: {"kind", "until"}} // intent 0043 proposal 7
 	for typ, payload := range map[string]any{
 		// Voucher snapshots (intent 0034): every field present, nullable ones included.
-		ledger.EventUserBanned:            ledger.UserEvent{},
+		ledger.EventUserBanned:            ledger.BanEvent{Kind: ledger.BanTimed, Until: new(time.Now())},
 		ledger.EventUserUnbanned:          ledger.UserEvent{},
 		ledger.EventPostDeleted:           ledger.PostDeleted{},
 		ledger.EventRewardUpserted:        ledger.RewardEvent{},
@@ -127,8 +128,9 @@ func TestUserEventSchemasMatchPayload(t *testing.T) {
 			if got := slices.Sorted(maps.Keys(schema.Properties.Data.Properties)); !slices.Equal(got, want) {
 				t.Errorf("data properties %v, UserEvent fields %v", got, want)
 			}
-			if got := slices.Sorted(slices.Values(schema.Properties.Data.Required)); !slices.Equal(got, want) {
-				t.Errorf("data required %v, UserEvent fields %v", got, want)
+			required := slices.DeleteFunc(slices.Clone(want), func(f string) bool { return slices.Contains(optional[typ], f) })
+			if got := slices.Sorted(slices.Values(schema.Properties.Data.Required)); !slices.Equal(got, required) {
+				t.Errorf("data required %v, want %v", got, required)
 			}
 		})
 	}

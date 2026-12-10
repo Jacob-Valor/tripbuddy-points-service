@@ -331,4 +331,7 @@ func TestPayoutVocabularyMatchesTheMigration(t *testing.T) {
 	lines := after(t, sql, "CREATE TABLE creator_payout_lines")
 	sameSet(t, "creator_payout_lines.status", payout.LineStatuses, sqlList(t, lines, "status"))
 	sameSet(t, "creator_payout_lines.cancel_cause", payout.CancelCauses, sqlList(t, lines, "cancel_cause"))
+	holds := after(t, sql, "CREATE TABLE creator_payout_holds")
+	sameSet(t, "creator_payout_holds.kind", payout.HoldKinds, sqlList(t, holds, "kind"))
+	sameSet(t, "creator_payout_holds.outcome", payout.HoldOutcomes, sqlList(t, holds, "outcome"))
 }

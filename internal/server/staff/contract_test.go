@@ -69,6 +69,8 @@ func TestEnumsMatchGo(t *testing.T) {
 		"PayoutLineStatus":    payout.LineStatuses,
 		"PayoutCancelCause":   payout.CancelCauses,
 		"PayoutLeftOutReason": payout.Reasons,
+		"PayoutHoldKind":      payout.HoldKinds,
+		"PayoutHoldOutcome":   payout.HoldOutcomes,
 		"VoucherStatus":       {ledger.VoucherIssued, ledger.VoucherRedeemed, ledger.VoucherCancelled, ledger.VoucherExpired, ledger.VoucherRefused},
 	}
 	for name, vals := range want {

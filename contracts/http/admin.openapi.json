@@ -3580,6 +3580,205 @@
             "format": "date-time"
           }
         }
+      },
+      "PayoutHoldKind": {
+        "type": "string",
+        "enum": [
+          "ban_cheating",
+          "ban_timed",
+          "ban_unknown",
+          "fraud_review"
+        ],
+        "description": "ban_*: from user.banned (kind cheating, timed, or none); fraud_review: placed by staff"
+      },
+      "PayoutHoldOutcome": {
+        "type": "string",
+        "enum": [
+          "released",
+          "cancelled"
+        ]
+      },
+      "PayoutHold": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "kind",
+          "reason",
+          "event_id",
+          "placed_by",
+          "placed_at",
+          "ends_at",
+          "review_due_at",
+          "review_due",
+          "released_by",
+          "released_at",
+          "release_reason",
+          "outcome",
+          "request_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PayoutHoldKind"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "fraud_review only"
+          },
+          "event_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the user.banned that opened or last moved a ban hold"
+          },
+          "placed_by": {
+            "type": "string",
+            "description": "staff subject, or system for a ban hold"
+          },
+          "placed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ban_timed only: the ban's until"
+          },
+          "review_due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ban_cheating and ban_unknown: the ban time + CREATOR_BAN_HOLD_DAYS"
+          },
+          "review_due": {
+            "type": "boolean",
+            "description": "review_due_at has passed; nothing moves by itself"
+          },
+          "released_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "release_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayoutHoldOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "the approved fraud_deduction of a cancelled hold"
+          }
+        }
+      },
+      "PayoutWaitingCreator": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "owed_lak",
+          "owed_since"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "owed_lak": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "owed_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Lao date of the oldest creator cash row after the creator's last payout"
+          }
+        }
+      },
+      "PayoutWaiting": {
+        "type": "object",
+        "required": [
+          "period_month",
+          "total_lak",
+          "creators"
+        ],
+        "properties": {
+          "period_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}$",
+            "description": "the latest closed month; null while none is closed"
+          },
+          "total_lak": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "creators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutWaitingCreator"
+            }
+          }
+        }
+      },
+      "PayoutHeldList": {
+        "type": "object",
+        "required": [
+          "holds",
+          "waiting"
+        ],
+        "properties": {
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutHold"
+            }
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/PayoutWaiting"
+          }
+        }
       }
     }
   },
@@ -10449,6 +10648,353 @@
           },
           "503": {
             "description": "SERVICE_BUSY, IDENTITY_UNAVAILABLE (identity's lookup failed; nothing is read as \"no account\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payouts/holds": {
+      "get": {
+        "operationId": "listPayoutHolds",
+        "description": "Needs `bp.payout`. The held list (intent 0043 req. 13): open holds, oldest first, with review_due once review_due_at has passed (nothing moves by itself), and the creators waiting for the identity check: left out of every batch as not_payout_ready while owed cash for the latest closed month, largest first.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutHeldList"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "placePayoutHold",
+        "description": "Needs `bp.payout`, no fresh sign-in: a fraud_review hold moves no money (intent 0043 req. 13). Writes only the hold row and its audit row; the creator's open lines are cancelled by the next build, approve, export or record that meets them.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "user_id",
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutHold"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CREATOR_NOT_FOUND: the user has no creators row and no creator cash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED, VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payouts/holds/{id}/release": {
+      "post": {
+        "operationId": "releasePayoutHold",
+        "description": "Needs `bp.payout`, no fresh sign-in. Ends an open hold of any kind. released: the creator joins the next batch, whose line shows released_hold_id to the approver. cancelled: request_id names an approved creator cash fraud_deduction (intent 0045) of the same creator, the confirmation of the fraud.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "outcome",
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "outcome": {
+                    "$ref": "#/components/schemas/PayoutHoldOutcome"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "required for cancelled, refused for released"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutHold"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "HOLD_RELEASED, DEDUCTION_NOT_APPROVED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED, VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
             "content": {
               "application/json": {
                 "schema": {

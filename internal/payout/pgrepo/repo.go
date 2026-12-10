@@ -137,6 +137,9 @@ func (t tx) Facts(ctx context.Context, ids []string, month, now time.Time, grace
 		if r.OldestUnpaid.Valid {
 			f.OldestUnpaid = new(r.OldestUnpaid.Time)
 		}
+		if r.OwedSince.Valid {
+			f.OwedSince = new(r.OwedSince.Time)
+		}
 		out = append(out, f)
 	}
 	return out, nil
@@ -313,6 +316,137 @@ func (t tx) RecordLine(ctx context.Context, l payout.Line) (payout.Line, error) 
 		return payout.Line{}, err
 	}
 	return toLine(row), nil
+}
+
+func (t tx) OpenHolds(ctx context.Context) ([]payout.Hold, error) {
+	rows, err := t.q.OpenHolds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]payout.Hold, 0, len(rows))
+	for _, h := range rows {
+		out = append(out, toHold(h))
+	}
+	return out, nil
+}
+
+func (t tx) Hold(ctx context.Context, id string) (payout.Hold, bool, error) {
+	uid, ok := parseID(id)
+	if !ok {
+		return payout.Hold{}, false, nil
+	}
+	return oneHold(t.q.GetHold(ctx, uid))
+}
+
+func (t tx) LockHold(ctx context.Context, id string) (payout.Hold, bool, error) {
+	uid, ok := parseID(id)
+	if !ok {
+		return payout.Hold{}, false, nil
+	}
+	return oneHold(t.q.LockHold(ctx, uid))
+}
+
+func oneHold(h payoutdb.CreatorPayoutHold, err error) (payout.Hold, bool, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return payout.Hold{}, false, nil
+	}
+	if err != nil {
+		return payout.Hold{}, false, err
+	}
+	return toHold(h), true, nil
+}
+
+func (t tx) KnownCreator(ctx context.Context, userID string) (bool, error) {
+	return t.q.KnownCreator(ctx, userID)
+}
+
+func (t tx) InsertHold(ctx context.Context, h payout.Hold) (payout.Hold, error) {
+	row, err := t.q.InsertFraudHold(ctx, payoutdb.InsertFraudHoldParams{UserID: h.UserID, Reason: text(h.Reason), PlacedBy: h.PlacedBy,
+		PlacedAt: ts(h.PlacedAt)})
+	if err != nil {
+		return payout.Hold{}, err
+	}
+	return toHold(row), nil
+}
+
+func (t tx) ReleaseHold(ctx context.Context, h payout.Hold) (payout.Hold, error) {
+	uid, _ := parseID(h.ID)
+	p := payoutdb.ReleaseHoldParams{ID: uid, Outcome: text(h.Outcome), ReleasedBy: text(h.ReleasedBy), ReleaseReason: text(h.ReleaseReason)}
+	if h.ReleasedAt != nil {
+		p.ReleasedAt = ts(*h.ReleasedAt)
+	}
+	if h.RequestID != nil {
+		p.RequestID, _ = parseID(*h.RequestID)
+	}
+	row, err := t.q.ReleaseHold(ctx, p)
+	if err != nil {
+		return payout.Hold{}, err
+	}
+	return toHold(row), nil
+}
+
+func (t tx) ApprovedFraudDeduction(ctx context.Context, requestID, userID string) (bool, error) {
+	uid, ok := parseID(requestID)
+	if !ok {
+		return false, nil
+	}
+	return t.q.ApprovedFraudDeduction(ctx, payoutdb.ApprovedFraudDeductionParams{ID: uid, UserID: userID})
+}
+
+func (t tx) LatestClosedMonth(ctx context.Context) (time.Time, bool, error) {
+	m, err := t.q.LatestClosedMonth(ctx)
+	return m.Time, m.Valid, err
+}
+
+// BanHolds is the ledger's ban port bound to one event transaction (spec req. 13): it writes only
+// the hold row, never a line, a batch or an audit row; the hold row with its event_id is the record.
+type BanHolds struct {
+	q          *payoutdb.Queries
+	creators   creatorpg.Tx
+	reviewDays int
+}
+
+// BanHoldsIn binds the port to t; reviewDays is CREATOR_BAN_HOLD_DAYS.
+func BanHoldsIn(t pgx.Tx, reviewDays int) BanHolds {
+	return BanHolds{q: payoutdb.New(t), creators: creatorpg.WithTx(t), reviewDays: reviewDays}
+}
+
+// Banned opens the user's ban hold when the user has a creators row or creator cash, or moves the
+// open one to this newer ban, under the creators lock when the row exists.
+func (b BanHolds) Banned(ctx context.Context, userID, eventID, kind string, until *time.Time, bannedAt, receivedAt time.Time) error {
+	h, err := payout.BanHold(kind, until, bannedAt, b.reviewDays)
+	if err != nil {
+		return err
+	}
+	if _, _, err := b.creators.LockCreator(ctx, userID); err != nil {
+		return err
+	}
+	p := payoutdb.PutBanHoldParams{UserID: userID, Kind: h.Kind, EventID: eventID, PlacedAt: ts(receivedAt)}
+	if h.EndsAt != nil {
+		p.EndsAt = ts(*h.EndsAt)
+	}
+	if h.ReviewDueAt != nil {
+		p.ReviewDueAt = ts(*h.ReviewDueAt)
+	}
+	_, err = b.q.PutBanHold(ctx, p)
+	return err
+}
+
+// Unbanned releases the user's open ban hold (system, outcome released); the reason names the event.
+func (b BanHolds) Unbanned(ctx context.Context, userID, eventID string, at time.Time) error {
+	if _, _, err := b.creators.LockCreator(ctx, userID); err != nil {
+		return err
+	}
+	_, err := b.q.ReleaseBanHold(ctx, payoutdb.ReleaseBanHoldParams{UserID: userID, ReleasedAt: ts(at),
+		ReleaseReason: pgtype.Text{String: "user.unbanned " + eventID, Valid: true}})
+	return err
+}
+
+func toHold(h payoutdb.CreatorPayoutHold) payout.Hold {
+	return payout.Hold{ID: h.ID.String(), UserID: h.UserID, Kind: h.Kind, Reason: optText(h.Reason), EventID: optText(h.EventID),
+		PlacedBy: h.PlacedBy, PlacedAt: h.PlacedAt.Time.UTC(), EndsAt: optTime(h.EndsAt), ReviewDueAt: optTime(h.ReviewDueAt),
+		ReleasedBy: optText(h.ReleasedBy), ReleasedAt: optTime(h.ReleasedAt), ReleaseReason: optText(h.ReleaseReason),
+		Outcome: optText(h.Outcome), RequestID: optUUID(h.RequestID)}
 }
 
 func toExport(e payoutdb.CreatorPayoutExport) payout.Export {

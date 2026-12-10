@@ -261,10 +261,20 @@ Schema: `contracts/events/user.banned.v1.schema.json`.
   "occurred_at": "2026-11-23T03:15:00Z",
   "data": {
     "user_id": "u_42",
-    "version": 7
+    "version": 7,
+    "kind": "timed",
+    "until": "2027-01-15T17:00:00Z"
   }
 }
 ```
+
+`kind` and `until` are optional (intent 0043 proposal 7, the names of
+`contracts/http/backend-ban.proposal.md`); points accepts them before the backend sends them.
+
+| Field | Rule |
+|---|---|
+| `kind` | optional: `cheating` or `timed`; anything else is 422. No kind is held like `cheating` |
+| `until` | RFC 3339 with offset, after `occurred_at`: required when `kind` is `timed`, absent or `null` otherwise (422). Points stores it on the hold; the backend still ends the ban with `user.unbanned` |
 
 ### `user.unbanned` — live
 
@@ -294,6 +304,15 @@ Effect (T4, before 1a):
   voucher issued before the ban stays usable (Spec §3.2 timed ban; open question in the spec).
 - A ban racing a post (both in flight) may still let that post earn, as with a kill switch: the ban
   applies to events processed after it commits.
+- **Creator payout holds (intent 0043, built):** an applied `user.banned` of a user with a
+  `creators` row or creator cash opens a hold in `creator_payout_holds` in the same transaction
+  (`ban_cheating`, `ban_timed` with `ends_at` = `until`, or `ban_unknown` with no kind; cheating and
+  unknown get `review_due_at` = `occurred_at` + `CREATOR_BAN_HOLD_DAYS` [90]), with the event's
+  `event_id`. A newer ban while that hold is open moves it to the new kind, end, review date and
+  `event_id`; an applied `user.unbanned` releases it (`released_by` = `system`). A
+  `stale_version` event never touches a hold, so a late, older ban cannot reopen one after a newer
+  unban. No line, batch or audit row is written here: the hold row is the record
+  (`ops/payout.md` §5).
 
 ### `user.earning_changed` — live
 

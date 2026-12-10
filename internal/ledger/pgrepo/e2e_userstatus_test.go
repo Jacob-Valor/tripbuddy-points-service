@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -194,5 +195,81 @@ func TestConcurrentUserEventsKeepHighestVersion(t *testing.T) {
 	}
 	if s, _ := userStatus(t, u); s.banned || s.version != 20 || s.eventID != u+":v20" {
 		t.Errorf("user_status = %+v, want unbanned at v20", s)
+	}
+}
+
+func signedBan(eventID, userID string, version int64, fields string, occurred time.Time) *http.Request {
+	return signedBody(eventID, fmt.Sprintf(`{"event_id":%q,"type":%q,"occurred_at":%q,"data":{"user_id":%q,"version":%d%s}}`,
+		eventID, ledger.EventUserBanned, occurred.UTC().Format(time.RFC3339), userID, version, fields))
+}
+
+// payoutHolds lists u's creator payout holds as "kind event ends due outcome by", oldest first.
+func payoutHolds(t *testing.T, u string) []string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `SELECT kind || ' ' || event_id
+		|| ' ends=' || coalesce(to_char(ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS'), '-')
+		|| ' due=' || coalesce(to_char(review_due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS'), '-')
+		|| ' ' || coalesce(outcome, 'open') || ' ' || coalesce(released_by, '-')
+		FROM creator_payout_holds WHERE user_id = $1 ORDER BY placed_at, id`, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestHTTPBanHoldsFollowUserEvents: signed user.banned / user.unbanned through cmd/api's router, as
+// points_app, keep one ban hold per creator (intent 0043 req. 13): a ban opens it, a newer ban moves
+// it, an older ban changes nothing, the unban releases it and a late older ban never reopens it. A
+// user with no creator cash gets no hold.
+func TestHTTPBanHoldsFollowUserEvents(t *testing.T) {
+	requireDB(t)
+	h := router(appPool(t))
+	u, plain := user(t), user(t)
+	at := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
+		VALUES ($1, 'migration', 50000, 'migration:' || $1, 'old wallet cash', 'system', now())`, u); err != nil {
+		t.Fatal(err)
+	}
+	stamp := func(v time.Time) string { return v.UTC().Format("2006-01-02T15:04:05") }
+	due := "due=" + stamp(at.AddDate(0, 0, e2eBanHoldDays))
+	until := at.Add(30 * 24 * time.Hour)
+	steps := []struct {
+		name    string
+		req     *http.Request
+		outcome string
+		holds   []string
+	}{
+		{"ban, no kind", signedBan(u+":b2", u, 2, "", at), ledger.OutcomeApplied,
+			[]string{"ban_unknown " + u + ":b2 ends=- " + due + " open -"}},
+		{"older timed ban", signedBan(u+":b1", u, 1, fmt.Sprintf(`,"kind":"timed","until":%q`, until.Format(time.RFC3339)), at), ledger.OutcomeStaleVersion,
+			[]string{"ban_unknown " + u + ":b2 ends=- " + due + " open -"}},
+		{"newer timed ban", signedBan(u+":b3", u, 3, fmt.Sprintf(`,"kind":"timed","until":%q`, until.Format(time.RFC3339)), at), ledger.OutcomeApplied,
+			[]string{"ban_timed " + u + ":b3 ends=" + stamp(until) + " due=- open -"}},
+		{"newer cheating ban", signedBan(u+":b4", u, 4, `,"kind":"cheating","until":null`, at), ledger.OutcomeApplied,
+			[]string{"ban_cheating " + u + ":b4 ends=- " + due + " open -"}},
+		{"unban", signedUserEvent(u+":n5", ledger.EventUserUnbanned, u, 5, at), ledger.OutcomeApplied,
+			[]string{"ban_cheating " + u + ":b4 ends=- " + due + " released system"}},
+		{"late older ban", signedBan(u+":b4late", u, 4, "", at), ledger.OutcomeStaleVersion,
+			[]string{"ban_cheating " + u + ":b4 ends=- " + due + " released system"}},
+		{"ban again", signedBan(u+":b6", u, 6, "", at), ledger.OutcomeApplied,
+			[]string{"ban_cheating " + u + ":b4 ends=- " + due + " released system", "ban_unknown " + u + ":b6 ends=- " + due + " open -"}},
+	}
+	for _, s := range steps {
+		if res := eventResult(t, h, s.req); res.Outcome != s.outcome {
+			t.Fatalf("%s = %+v, want %s", s.name, res, s.outcome)
+		}
+		if got := payoutHolds(t, u); !slices.Equal(got, s.holds) {
+			t.Fatalf("%s: holds\n%q\nwant\n%q", s.name, got, s.holds)
+		}
+	}
+	if res := eventResult(t, h, signedBan(plain+":b1", plain, 1, `,"kind":"cheating"`, at)); res.Outcome != ledger.OutcomeApplied {
+		t.Fatalf("ban without creator cash = %+v", res)
+	}
+	if got := payoutHolds(t, plain); len(got) != 0 {
+		t.Errorf("hold for a user with no creator cash: %q", got)
 	}
 }

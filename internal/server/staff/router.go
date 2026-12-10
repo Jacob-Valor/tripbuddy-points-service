@@ -194,6 +194,10 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermPayout), g.StepUp).Get("/payouts/{id}/export.csv", payouts.Export)
 		r.With(g.Need(auth.PermPayout)).Post("/payouts/{id}/lines/{user_id}/paid", payouts.Paid)
 		r.With(g.Need(auth.PermPayout)).Post("/payouts/{id}/lines/{user_id}/failed", payouts.Failed)
+		// Holds move no money (spec req. 13): one person with bp.payout, no fresh sign-in.
+		r.With(g.Need(auth.PermPayout)).Get("/payouts/holds", payouts.Holds)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/holds", payouts.PlaceHold)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/holds/{id}/release", payouts.ReleaseHold)
 	})
 	return r
 }

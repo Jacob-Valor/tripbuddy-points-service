@@ -1,5 +1,6 @@
 # Plan: creator payout batch, second approver, export and transfer record (from spec.md 2026-12-09)
-Status: part a built (PR #109), part b built (stacked on a); parts c and d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
+Status: part a built (PR #109), part b built (PR #111, stacked on a), part c built (stacked on b);
+part d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
 merging each PR. Built after 0041, 0042 and 0045 (all on `develop`); 0044 and 0046 are not built.
 
 ## Data shapes
@@ -71,8 +72,8 @@ exports and the plain record; never the confirmed record.
 |---|---|---|---|
 | a | `feature/creator-payout-a` | `develop` | schema, grants, rules, build, approve, reject, expiry, identity client, staff routes, contract |
 | b | `feature/creator-payout-b` | a | export file and its total check, record paid / failed / confirmed, supersede, monitor rule |
-| c | `feature/creator-payout-c` | `develop` after a merges | holds: ban port and `user.banned` fields, staff holds routes, held list |
-| d | `feature/creator-payout-d` | `develop` after b merges | dashboard screens |
+| c | `feature/creator-payout-c` | b (`develop` once b merges) | holds: ban port and `user.banned` fields, staff holds routes, held list |
+| d | `feature/creator-payout-d` | c (`develop` once c merges) | dashboard screens |
 
 ### a. Schema, build and approve
 - `db/migrations/00066_creator_payout.sql`: the four tables of the spec's Design with their CHECKs,
@@ -134,8 +135,9 @@ decided.
    exists, so no `user_status.deleted_at` column and no new event (product owner).
 7. Ban kind on `user.banned` (part c): the backend's ban proposal
    (`contracts/http/backend-ban.proposal.md`) names the fields `kind` (`cheating` | `timed`) and
-   `until`; part c accepts those names instead of the spec's `ban_kind` / `ends_at` unless the
-   backend lead says otherwise (backend lead).
+   `until`; part c accepts those names instead of the spec's `ban_kind` / `ends_at`, and only the
+   proposal's two kinds (no `other`: no kind is the unknown ban). `until` is required for `timed`,
+   absent or null otherwise, and after `occurred_at` (backend lead).
 8. Day 90 of a cheating-ban hold: nothing moves; the held list says "review due" (product owner +
    Legal).
 9. Identity lookup: `GET /internal/v1/creators/{user_id}/payout-account`, signed with the internal
@@ -165,6 +167,16 @@ decided.
 21. The plain record of a held or banned creator answers `CREATOR_HELD` and writes nothing; the
     line is cancelled by the next export, or recorded by the confirmed record.
 22. Export rows are listed by `exported_at`; the batch read shows them oldest first.
+23. The waiting list keeps only creators owed more than 0 for the latest closed month; a creator
+    left out as `not_payout_ready` with nothing owed is not waiting for anything.
+24. Placing a hold on a user with no creators row and no creator cash answers 404
+    `CREATOR_NOT_FOUND` (a typo in the id), and writes nothing.
+25. `CREATOR_BAN_HOLD_DAYS` is 1..365; a ban hold's `placed_at` is when points received the event,
+    its review date the ban's `occurred_at` + the days.
+26. Staff may release a ban hold too (`cancelled` after an approved `fraud_deduction` is the spec's
+    confirmation); `user_status.banned` still keeps the creator out until `user.unbanned`. The
+    unban's system release names its event in `release_reason` (the guard keeps `event_id` as the
+    ban's).
 
 ## Departures from the spec
 - Batch expiry is the constant 72 h (`payout.BatchTTL`, shown in `/me`), as adjustments, the issue
@@ -175,6 +187,9 @@ decided.
 - Spec req. 10's bank check cancels a line when the last 4 digits differ; the export also cancels
   it (`bank_changed`) when identity's bank differs from the line's, since the approver approved a
   bank and its last 4 digits together (review of PR #111).
+- The ban port reaches `ledger/pgrepo` through `Repo.WithBanHolds(f)`, as the creator and creator
+  cash ports do (`WithCreators`, `WithCreatorCash`), not as an argument of `ledgerpg.New`. An
+  unwired repo fails every applied `user.banned` and `user.unbanned` instead of skipping the hold.
 - `payout.all` also gates vendor payments (intent 0026 shipped first with this key); spec req. 17
   says vendor payouts get their own key when they ship. They shipped on `payout.all`, and changing
   their key is outside this intent.
@@ -222,10 +237,28 @@ decided.
 - Monitor rule `payout_total_mismatch` (P1, one alert per batch and problem) on
   `v_payout_batch_mismatch`; `ops/monitor.md` runbook, `ops/bands.yaml`; `ops/payout.md` (Finance).
 
+## Built in part c
+- `ledger.BanHolds` (`Banned`, `Unbanned`; builtin types only) on `ledger.Tx`; `applyUserStatus`
+  calls it after `user_status` only when the event applied, never on `stale_version`. `user.banned`
+  decodes into `ledger.BanEvent` (`kind`, `until`, proposal 7) and is validated before the
+  transaction; the schema and four new vectors say the same.
+- `payout/pgrepo.BanHoldsIn(tx, days)`: locks the `creators` row when it exists, then one
+  `INSERT … ON CONFLICT (user_id) WHERE <open ban hold> DO UPDATE` opens the hold for a user with a
+  creators row or creator cash, or moves the open ban hold to the newer ban; the unban releases it.
+  No line, batch or audit row. `payout.BanHold` maps the kind (no kind → `ban_unknown`) and sets
+  `ends_at` or `review_due_at`. cmd/api wires it with `Repo.WithBanHolds`; the grants were part a's.
+- `CREATOR_BAN_HOLD_DAYS` [90] in `config.Load` (1..365).
+- `Service.Holds` (open holds with `review_due`, and `Waiting`: the build's own facts and rule
+  table for the latest closed month, `not_payout_ready` and owed > 0, largest first, with
+  `owed_since` from a new `PayoutFacts` column), `PlaceHold` (`fraud_review`, audit
+  `payout_hold.placed`), `ReleaseHold` (`released`, or `cancelled` with an approved
+  `fraud_deduction` of the same creator; audit `payout_hold.released`). Each locks the `creators`
+  row first, then the hold.
+- Routes `GET/POST /payouts/holds`, `POST /payouts/holds/{id}/release`: `bp.payout`, no step-up
+  (spec Design table); contract, `docs/openapi.json`, web generated types; `docs/events.md`,
+  `ops/payout.md` §5, `.env.example`, README.
+
 ## Still to build
-- Part c: `ledger.BanHolds` port and its factory from `cmd/api`, the `user.banned` fields
-  (proposal 7), `CREATOR_BAN_HOLD_DAYS`, staff holds routes and the "waiting for the identity
-  check" list.
 - Part d: dashboard screens; `AGENTS.md` endpoints and env (needs `SDLC_TASK=config`).
 
 ## Risks
@@ -266,6 +299,24 @@ decided.
   `last4` taking the last 4 characters, the carry clock counting `migration` and `to_points` rows,
   the one-open-line index dropped from the migration, the bank re-check on the last 4 digits only,
   and `line_no` counted over the rows written this time.
+- Part c, unit: `TestBanHoldPortFollowsAppliedEvents`, `TestUserEventRejects` (now with a real
+  body and an empty repo after each refusal), `TestUserEventSchemasMatchPayload`,
+  `TestUserEventVectors` (`internal/ledger`); `TestBanHold`, `TestWaitingList`, `TestReviewDue`
+  (`internal/payout`); `TestLoadRejects`, `TestLoadDefaults`, `TestLoadOverrides` (config); the holds
+  rows of `TestPayoutRoutesNeedPayoutAndApprove` and `TestPayoutRoutesPassTheTokenSubject`,
+  `TestEnumsMatchGo`, `TestRoutesMatchContract` (`internal/server/staff`);
+  `TestPayoutVocabularyMatchesTheMigration` (`db`).
+- Part c, integration: `TestHTTPBanHoldsFollowUserEvents` (signed events through cmd/api's
+  router as `points_app`: ban opens, older ban changes nothing, newer timed and cheating bans move
+  the one hold, unban releases, a late older ban never reopens, a user with no creator cash gets no
+  hold) (`internal/ledger/pgrepo`); `TestNewServerHoldsABannedCreator` (`cmd/api`, the real
+  wiring); `TestPayoutHoldsEndToEnd` (`cmd/admin`, HTTP as `points_admin`: place without step-up,
+  `CREATOR_NOT_FOUND`, held and waiting lists, the held creator left out then paid with
+  `released_hold_id`, `DEDUCTION_NOT_APPROVED`, `HOLD_RELEASED`, cancel, audit rows).
+- Part c fail-before: the port called on a stale event, the upsert without `ON CONFLICT`, cmd/api
+  without `WithBanHolds`, `until` accepted without `timed`, the schema without the fields, the
+  config bounds, the waiting filter, the no-kind mapping, a hold kind missing in Go, the route
+  permissions, and the deduction read without its creator each failed the tests above.
 - Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s);
   `docker compose -f docker/compose.yaml --env-file <docker/.env.example, placeholders filled>
   config`; plan-sync.

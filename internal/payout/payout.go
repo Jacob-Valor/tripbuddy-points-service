@@ -141,6 +141,7 @@ type Facts struct {
 	MigrationLAK       int64  // the migration rows inside OwedLAK
 	ToPoints           bool   // intent 0046 returned migrated cash to points
 	OldestUnpaid       *time.Time
+	OwedSince          *time.Time // Lao date of the oldest row after the last payout, any kind
 	DeletionFinal      bool
 	ReleasedHoldID     string
 }
