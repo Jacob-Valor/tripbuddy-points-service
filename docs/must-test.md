@@ -310,3 +310,9 @@ Each lands with its test when its intent is built.
 | Not closed, before launch and an unreachable database write nothing; a run with the switch off writes final `guarantee_off` lines | `TestGuaranteeRefusesAndSwitchOffIsFinal` |
 | Outcomes and the seeded-off `creator.guarantee` match the migrations | `TestGuaranteeVocabularyMatchesTheMigration` |
 | `GUARANTEE_MONTH` and `CREATOR_LAUNCH_DAY` | `TestLoadGuarantee` |
+| Review routes: reads need `bp.read`; approve and exclude need `bp.approve` and a fresh sign-in; the token's `sub` and `app_sub` reach the service | `TestGuaranteeRoutes` (`internal/server/staff`) |
+| Approve locks the creators row, the guarantee lock, then the line; refuses in order `NOT_FOUND`, `GUARANTEE_LINE_DECIDED`, `SELF_ADJUSTMENT` (sub or app_sub), `GUARANTEE_OFF`, `GUARANTEE_LIMIT`; writes one `guarantee_topup` row, the line and one audit row | `TestApproveGuarantee`, `TestGuaranteeReviewEndToEnd` (`cmd/admin`, Postgres) |
+| Limits: 10 lines and 1,500,000 LAK a month, 6 top-ups a creator, 10 creators ever, also under concurrent approvals | `TestGuaranteeLimits`, `TestGuaranteeLimitHoldsConcurrentApprovals` (`cmd/admin`) |
+| Exclude: reason of 5 characters or more, no money row; a retry answers 409 and writes nothing; an approved line nets the month's hold release (H − min(H, T)) | `TestExcludeGuarantee`, `TestGuaranteeReviewEndToEnd` |
+| Summary: the window's months with their outcomes, lines from an earlier window, lifetime totals | `TestSummarize` |
+| Dashboard: Approve and Exclude only on someone else's pending line with `bp.approve`, Approve only while the switch is on; each refusal shown with the server's words and its meaning; a stale sign-in asks for the code and the approval reaches cmd/admin again | `guarantee.test.ts` (`web/src/features/guarantee`), `e2e/guarantee.spec.ts`, `e2e/founding-creators.spec.ts` (`web/`) |

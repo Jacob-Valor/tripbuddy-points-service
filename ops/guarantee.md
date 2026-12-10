@@ -9,9 +9,10 @@ staff approve it.
 ## Who gets a line
 
 A creator's guarantee months are the first [6] full Lao calendar months inside the founding window
-(`founding_from` to `founding_until`) of the eligibility snapshot in force on the month's last day.
-The half launch month does not count: a creator invited by the 17 December 2026 launch has January
-to June 2027. A creator whose invite was revoked before the month's last day has no line for it.
+(`founding_from` to `founding_until`) of the eligibility snapshot in force on the month's last day:
+the highest version whose `effective_on` is on or before that day. The half launch month does not
+count: a creator invited by the 17 December 2026 launch has January to June 2027. A creator whose
+invite was revoked on or before the month's last day has no line for it.
 
 Each line gets the first outcome that applies (all final except `pending`):
 
@@ -56,6 +57,36 @@ DATABASE_URL=… CREATOR_LAUNCH_DAY=2026-12-17 GUARANTEE_MONTH=2027-01 go run ./
 
 The log line `guarantee lines` shows the month, whether the switch was on, the lines written per
 outcome and `existing`.
+
+## Review: approve or exclude a pending line
+
+Dashboard page **Guarantee** (`bp.read` to see it), one month at a time (`/guarantee?month=YYYY-MM`,
+by default the previous Lao month). It shows whether `creator.guarantee` is on, the approved and
+pending totals against [10] lines and [1,500,000] LAK, and every line. The **Founding Creators** page
+shows each creator's guarantee months, every month's outcome (a link to that month) and the approved
+top-ups, plus the lifetime totals against [10] creators.
+
+**Approve** and **Exclude** appear on a `pending` line for staff with `bp.approve`, never on their
+own line (by `sub` or `app_sub`). Both need a sign-in proven within `STEP_UP_MAX_AGE` [5 min]; the
+dashboard asks for the authenticator code and sends the decision again. Approve appears only while
+`creator.guarantee` is on.
+
+- Approve writes the `guarantee_topup` row (`guarantee_topup:<user>:<YYYY-MM>`, owed, joins the next
+  payout batch), the line and the audit row `guarantee.approved` in one transaction.
+- Exclude needs a reason of at least [5] characters and writes the line and `guarantee.excluded`.
+  Nothing is owed. Use it for a month gamed with near-empty posts, a fraud review, or a line the
+  limits refuse (below).
+
+| Refusal | Meaning | What to do |
+|---|---|---|
+| 409 `GUARANTEE_LINE_DECIDED` | someone already approved or excluded the line | nothing; the page reads the month again |
+| 403 `SELF_ADJUSTMENT` | the line is the caller's own | another reviewer decides it |
+| 409 `GUARANTEE_OFF` | `creator.guarantee` is off now | turn it on (`bp.kill_switch`, step-up) if the month should pay, or exclude the line |
+| 409 `GUARANTEE_LIMIT` | approving would pass [10] lines or [1,500,000] LAK in the month, [6] top-ups for the creator, or [10] creators ever | **exclude the line** with the limit as the reason (see below) |
+| 403 `STEP_UP_REQUIRED` | the code was not given | approve again and enter the authenticator code |
+
+A line refused with `GUARANTEE_LIMIT` stays `pending`, and a pending line keeps blocking its
+month's hold release (next section). Exclude it, so that the hold can be released.
 
 ## Hold releases while a line is pending
 
