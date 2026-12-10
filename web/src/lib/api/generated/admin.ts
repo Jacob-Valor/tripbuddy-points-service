@@ -47,7 +47,7 @@ export interface paths {
         /** @description Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending. */
         get: operations["listAdjustments"];
         put?: never;
-        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. */
+        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. With `target` creator_cash (intent 0045): LAK a creator is owed, always pending for a second person whatever the amount, at most `settings.creator_max_amount_lak` either way; never counted in the points threshold. `creator_kind` adjustment (≠ 0, optional `dispute_id` of an open dispute of the same user with no pending correction), fraud_deduction (< 0), hold_release or cancel_hold (`hold_id` required; the amount is the hold's whole amount_lak, set by the server; a body amount must equal it). The reason of adjustment, fraud_deduction and hold_release is shown to the creator. */
         post: operations["createAdjustment"];
         delete?: never;
         options?: never;
@@ -81,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER), nor by the owner of the wallet it moves (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. */
+        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER), nor by the owner of the wallet it moves (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. A creator_cash request locks the creator first, then writes its creator_earnings row, the decision, the linked dispute's correction (pay_by) and the audit rows in one transaction. */
         post: operations["approveAdjustment"];
         delete?: never;
         options?: never;
@@ -482,6 +482,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/creator-disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. Newest received_at first. First stores stale pending requests as expired. */
+        get: operations["listCreatorDisputes"];
+        put?: never;
+        /** @description Needs `bp.adjust`. Records a creator's statement dispute for a month that has ended. One open dispute per creator and month. */
+        post: operations["openCreatorDispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/creator-disputes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. The dispute, the creator's statement for the month, its current correction request and its audit trail. */
+        get: operations["getCreatorDispute"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/creator-disputes/{id}/answered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.adjust`. Records the first answer; a second call returns the dispute unchanged. No body (or {}). */
+        post: operations["answerCreatorDispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/creator-disputes/{id}/no-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.adjust`. Closes the dispute with no correction. */
+        post: operations["closeCreatorDisputeNoChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -558,6 +627,8 @@ export interface components {
             campaign_max_quota_per_user_day: number;
             /** @description An issue log request still pending this many hours after created_at expires: it can no longer be approved, rejected or withdrawn. */
             issue_expiry_hours: number;
+            /** @description The most one creator cash request moves in LAK, either way */
+            creator_max_amount_lak: number;
         };
         Me: {
             subject: string;
@@ -570,6 +641,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             user_id: string;
+            /** @description Points for target wallet; LAK for target creator_cash */
             amount: number;
             reason: string;
             requested_by: string;
@@ -582,6 +654,17 @@ export interface components {
             decided_at?: string;
             decision_reason?: string;
             entry_id?: number;
+            target: components["schemas"]["AdjustmentTarget"];
+            creator_kind?: components["schemas"]["CreatorCashKind"];
+            /** @description The hold of a hold_release or cancel_hold */
+            hold_id?: number;
+            /** @description The creator_earnings row of an approved creator cash request (none for cancel_hold or a hold_release netted to 0) */
+            creator_entry_id?: number;
+            /**
+             * Format: uuid
+             * @description The dispute this request is the current correction of
+             */
+            dispute_id?: string;
         };
         KillSwitch: {
             key: string;
@@ -862,10 +945,10 @@ export interface components {
             over_cap_lak: number | null;
         };
         /**
-         * @description Every hold is open until intent 0045 adds the request that releases or cancels it
+         * @description decided: an approved hold_release or cancel_hold request decided the hold once and for all (intent 0045).
          * @enum {string}
          */
-        HoldState: "open";
+        HoldState: "open" | "decided";
         CreatorCashHold: {
             id: number;
             month: string;
@@ -874,6 +957,15 @@ export interface components {
             state: components["schemas"]["HoldState"];
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: uuid
+             * @description The hold's approved request, or its pending one (absent when none)
+             */
+            request_id?: string;
+            /** @enum {string} */
+            request_status?: "pending" | "approved";
+            /** @enum {string} */
+            request_kind?: "hold_release" | "cancel_hold";
         };
         CreatorCashCreator: components["schemas"]["CreatorCashMonth"] & {
             user_id: string;
@@ -926,6 +1018,98 @@ export interface components {
         };
         CreatorCashCloseDetail: components["schemas"]["CreatorCashClose"] & {
             lines: components["schemas"]["CreatorCashLine"][];
+        };
+        /**
+         * @description wallet: points in the user's wallet. creator_cash: LAK the creator is owed (intent 0045), always for a second person.
+         * @enum {string}
+         */
+        AdjustmentTarget: "wallet" | "creator_cash";
+        /**
+         * @description What an approved creator cash request writes: a creator_earnings row of the same kind, except cancel_hold (none).
+         * @enum {string}
+         */
+        CreatorCashKind: "adjustment" | "fraud_deduction" | "hold_release" | "cancel_hold";
+        /**
+         * @description Only open changes; no_change and corrected are final.
+         * @enum {string}
+         */
+        DisputeStatus: "open" | "no_change" | "corrected";
+        /** @enum {string} */
+        DisputeChannel: "whatsapp" | "messenger" | "in_app" | "email" | "other";
+        CreatorDispute: {
+            /** Format: uuid */
+            id: string;
+            user_id: string;
+            period_month: string;
+            channel: components["schemas"]["DisputeChannel"];
+            /** Format: date-time */
+            received_at: string;
+            summary: string;
+            claimed_lak?: number;
+            opened_by: string;
+            /** Format: date-time */
+            opened_at: string;
+            answered_by?: string;
+            /** Format: date-time */
+            answered_at?: string;
+            status: components["schemas"]["DisputeStatus"];
+            /**
+             * Format: uuid
+             * @description The current correction request
+             */
+            adjustment_request_id?: string;
+            request_status?: components["schemas"]["AdjustmentStatus"];
+            resolved_by?: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            decision_reason?: string;
+            /**
+             * Format: date-time
+             * @description Only when corrected: the payment target fixed at approval
+             */
+            pay_by?: string;
+            /** @description Received after the 20th of M+1 (Lao date) */
+            late: boolean;
+            /**
+             * Format: date-time
+             * @description 18:00 Lao on the first working day after the Lao date of received_at
+             */
+            first_answer_due: string;
+            /**
+             * Format: date-time
+             * @description 00:00 Lao on the 25th of M+1; for a late dispute the 25th of the month after the Lao month of received_at
+             */
+            resolve_due: string;
+            /**
+             * Format: date-time
+             * @description answered_at, else resolved_at
+             */
+            first_answer_at?: string;
+            overdue: boolean;
+        };
+        CreatorStatement: {
+            estimate_lak: number;
+            /** @description null before the month closed */
+            month_close_lak: number | null;
+            /** @description estimate + month_close; null before the month closed */
+            final_lak: number | null;
+            guarantee_topup_lak: number;
+            /** @description Approved corrections linked to this month's disputes */
+            corrections_lak: number;
+            /** @description Every creator_earnings row of the creator now */
+            owed_lak: number;
+        };
+        AuditLine: {
+            actor: string;
+            action: string;
+            reason: string;
+            /** Format: date-time */
+            at: string;
+        };
+        CreatorDisputeDetail: components["schemas"]["CreatorDispute"] & {
+            statement: components["schemas"]["CreatorStatement"];
+            request?: components["schemas"]["Adjustment"];
+            audit: components["schemas"]["AuditLine"][];
         };
     };
     responses: never;
@@ -1017,6 +1201,7 @@ export interface operations {
             query?: {
                 status?: components["schemas"]["AdjustmentStatus"];
                 user_id?: string;
+                target?: components["schemas"]["AdjustmentTarget"];
                 /** @description Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused. */
                 limit?: number;
             };
@@ -1079,8 +1264,14 @@ export interface operations {
             content: {
                 "application/json": {
                     user_id: string;
-                    amount: number;
+                    /** @description Required and ≠ 0 except for hold_release and cancel_hold (0 or absent: the hold's amount_lak) */
+                    amount?: number;
                     reason: string;
+                    target?: components["schemas"]["AdjustmentTarget"];
+                    creator_kind?: components["schemas"]["CreatorCashKind"];
+                    /** Format: uuid */
+                    dispute_id?: string;
+                    hold_id?: number;
                 };
             };
         };
@@ -1114,7 +1305,25 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description REASON_REQUIRED, VALIDATION_ERROR, INSUFFICIENT_BALANCE */
+            /** @description NOT_FOUND (dispute_id names no dispute) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description DISPUTE_CLOSED, CORRECTION_PENDING (the dispute's correction waits for a decision), HOLD_DECIDED, HOLD_PENDING */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED, VALIDATION_ERROR (incl. a creator cash field out of bounds, a dispute or hold of another user_id, an unknown hold), INSUFFICIENT_BALANCE */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1260,7 +1469,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired) */
+            /** @description ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired), GUARANTEE_PENDING (a hold_release while the month's Founding Creator guarantee line is pending; nothing written) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2980,6 +3189,395 @@ export interface operations {
             };
         };
     };
+    listCreatorDisputes: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["DisputeStatus"];
+                period_month?: string;
+                user_id?: string;
+                overdue?: "true";
+                /** @description Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorDispute"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    openCreatorDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    user_id: string;
+                    period_month: string;
+                    channel: components["schemas"]["DisputeChannel"];
+                    /**
+                     * Format: date-time
+                     * @description When the creator's message arrived, with an offset; not in the future, not before M ended
+                     */
+                    received_at: string;
+                    /** @description The claim only, never bank or ID numbers */
+                    summary: string;
+                    claimed_lak?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorDispute"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description DISPUTE_OPEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCreatorDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorDisputeDetail"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    answerCreatorDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorDispute"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description DISPUTE_CLOSED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (a body other than {}) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    closeCreatorDisputeNoChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorDispute"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description DISPUTE_CLOSED, CORRECTION_PENDING */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
 }
 type FlattenedDeepRequired<T> = {
     [K in keyof T]-?: FlattenedDeepRequired<T[K] extends unknown[] | undefined | null ? Extract<T[K], unknown[]>[number] : T[K]>;
@@ -2990,6 +3588,7 @@ type ReadonlyArray<T> = [
     unknown[]
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const pathsApiV1AdminCreatorsGetParametersQueryPayout_readyValues: ReadonlyArray<FlattenedDeepRequired<paths>["/api/v1/admin/creators"]["get"]["parameters"]["query"]["payout_ready"]> = ["true", "false"];
+export const pathsApiV1AdminCreatorDisputesGetParametersQueryOverdueValues: ReadonlyArray<FlattenedDeepRequired<paths>["/api/v1/admin/creator-disputes"]["get"]["parameters"]["query"]["overdue"]> = ["true"];
 export const permissionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Permission"]> = ["bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"];
 export const adjustmentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentStatus"]> = ["pending", "approved", "rejected", "expired", "withdrawn"];
 export const entryTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["EntryType"]> = ["earn", "spend", "take_back", "expiry", "refund", "admin"];
@@ -3003,4 +3602,10 @@ export const creatorBasisValues: ReadonlyArray<FlattenedDeepRequired<components>
 export const creatorTodayReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Creator"]["today"]["reason"]> = ["not_creator", ""];
 export const creatorCashDayMetricValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["metric"]> = ["reel_views_40s", "photo_clicks_10s"];
 export const creatorCashDayOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["outcome"]> = ["paused", "user_banned", "not_eligible", "outside_window", "counted"];
-export const holdStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["HoldState"]> = ["open"];
+export const holdStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["HoldState"]> = ["open", "decided"];
+export const creatorCashHoldRequest_statusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashHold"]["request_status"]> = ["pending", "approved"];
+export const creatorCashHoldRequest_kindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashHold"]["request_kind"]> = ["hold_release", "cancel_hold"];
+export const adjustmentTargetValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AdjustmentTarget"]> = ["wallet", "creator_cash"];
+export const creatorCashKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashKind"]> = ["adjustment", "fraud_deduction", "hold_release", "cancel_hold"];
+export const disputeStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DisputeStatus"]> = ["open", "no_change", "corrected"];
+export const disputeChannelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DisputeChannel"]> = ["whatsapp", "messenger", "in_app", "email", "other"];

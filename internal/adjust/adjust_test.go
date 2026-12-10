@@ -26,17 +26,20 @@ type world struct {
 	audits   []audit.Entry
 	balance  map[string]int
 	seq      int
+	cashWorld
 }
 
 func newWorld() *world {
-	return &world{requests: map[string]adjust.Request{}, balance: map[string]int{}}
+	return &world{requests: map[string]adjust.Request{}, balance: map[string]int{}, cashWorld: newCashWorld()}
 }
 
 func (w *world) InTx(_ context.Context, fn func(adjust.Tx) error) error {
 	reqs, entries, audits, bal := maps.Clone(w.requests), slices.Clone(w.entries), slices.Clone(w.audits), maps.Clone(w.balance)
+	cash := w.clone()
 	err := fn(w)
 	if err != nil {
 		w.requests, w.entries, w.audits, w.balance = reqs, entries, audits, bal
+		w.cashWorld = cash
 	}
 	return err
 }
@@ -63,6 +66,7 @@ func (w *world) Insert(_ context.Context, r adjust.Request) (adjust.Request, err
 }
 
 func (w *world) Lock(_ context.Context, id string) (adjust.Request, bool, error) {
+	w.locks = append(w.locks, "request:"+id)
 	r, ok := w.requests[id]
 	return r, ok, nil
 }
@@ -116,7 +120,7 @@ func (w *world) List(_ context.Context, f adjust.Filter) ([]adjust.Request, erro
 	w.listed = f
 	var out []adjust.Request
 	for _, r := range w.requests {
-		if f.Status == "" || r.Status == f.Status {
+		if (f.Status == "" || r.Status == f.Status) && (f.Target == "" || r.Target == f.Target) {
 			out = append(out, r)
 		}
 	}

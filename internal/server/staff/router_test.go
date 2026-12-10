@@ -112,6 +112,24 @@ func (f *fake) List(context.Context, adjust.Filter) ([]adjust.Request, error) {
 	}
 	return []adjust.Request{{ID: "adj-1"}}, nil
 }
+func (f *fake) OpenDispute(_ context.Context, n adjust.NewDispute) (adjust.Dispute, error) {
+	return adjust.Dispute{ID: "d-1", UserID: n.UserID, Status: adjust.DisputeOpen}, f.adjustErr
+}
+func (f *fake) AnswerDispute(_ context.Context, id, _ string) (adjust.Dispute, error) {
+	return adjust.Dispute{ID: id, Status: adjust.DisputeOpen}, f.adjustErr
+}
+func (f *fake) NoChange(_ context.Context, id, _, reason string) (adjust.Dispute, error) {
+	if e := audit.ValidReason(reason); e != nil {
+		return adjust.Dispute{}, e
+	}
+	return adjust.Dispute{ID: id, Status: adjust.DisputeNoChange}, f.adjustErr
+}
+func (f *fake) Disputes(context.Context, adjust.DisputeFilter) ([]adjust.Dispute, error) {
+	return []adjust.Dispute{{ID: "d-1"}}, f.listErr
+}
+func (f *fake) DisputeDetail(_ context.Context, id string) (adjust.DisputeDetail, error) {
+	return adjust.DisputeDetail{Dispute: adjust.Dispute{ID: id}, Audit: []adjust.AuditLine{}}, f.adjustErr
+}
 func (f *fake) Wallet(context.Context, string) (ledger.WalletView, error) {
 	return ledger.WalletView{Balance: 30, Locked: 10, Spendable: 20}, f.walletErr
 }
@@ -356,7 +374,7 @@ func TestMeShowsPermissionsAndPolicy(t *testing.T) {
 	}
 	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0,
 		"approval_expiry_hours": 72.0, "issue_max_amount": 10_000_000.0, "sponsor_point_lak": 12.0, "campaign_max_quota_per_user_day": 10_000.0,
-		"issue_expiry_hours": 72.0}
+		"issue_expiry_hours": 72.0, "creator_max_amount_lak": 2_000_000.0}
 	if got := data["settings"].(map[string]any); !maps.Equal(got, want) {
 		t.Errorf("settings = %v, want %v", got, want)
 	}

@@ -23,7 +23,7 @@
   "cash.notClosed": "Not closed yet: the amounts are estimates.",
   "cash.holds": "Open holds",
   "cash.noHolds": "No open hold.",
-  "cash.holdsHelp": "Over the budget, held for Finance. Releasing or cancelling a hold comes with the creator cash requests (intent 0045).",
+  "cash.holdsHelp": "Over the budget, held for Finance to release or cancel once; a second person approves.",
   "cash.state.open": "Open",
   "cash.creator": "Creator cash",
   "cash.days": "Days",
@@ -41,5 +41,16 @@
   "cash.outcome.not_eligible": "Not eligible",
   "cash.outcome.outside_window": "After day 60",
   "cash.amount": "Amount",
-  "cash.pickMonth": "Month"
+  "cash.pickMonth": "Month",
+  "cash.state.decided": "Decided",
+  "cash.release": "Release",
+  "cash.cancelHold": "Cancel",
+  "cash.releaseTitle": "Release the hold",
+  "cash.cancelTitle": "Cancel the hold",
+  "cash.releaseHelp": "Pays the whole hold, less any Founding Creator top-up of the month. The creator reads this reason.",
+  "cash.cancelHelp": "The held cash is never paid. Not shown to the creator.",
+  "cash.requestSent": "Sent for a second person's approval",
+  "cash.request": "Request",
+  "cash.request.pending": "Waiting for approval",
+  "cash.request.approved": "Approved"
 }
