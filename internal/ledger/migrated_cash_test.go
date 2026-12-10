@@ -246,7 +246,7 @@ func TestReturnerRefusesStrayRows(t *testing.T) {
 	lone := newMemReturns(ledger.ReturnFacts{UserID: "ann", MigrationLAK: 100, BalanceLAK: 100})
 	lone.toPoints["ann"] = 100
 	run, err := returner(lone, returnNow).Run(ctx, returnOpts(false))
-	if !errors.Is(err, ledger.ErrReturnMismatch) || len(run.Mismatches) != 1 || run.Mismatches[0].Problem != "to_points row without a record" {
+	if !errors.Is(err, ledger.ErrReturnMismatch) || len(run.Mismatches) != 1 || run.Mismatches[0].Problem != "to_points row or migrated_cash entry without a record" {
 		t.Errorf("to_points row without a record: %v %+v", err, run.Mismatches)
 	}
 

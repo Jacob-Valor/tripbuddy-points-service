@@ -127,7 +127,8 @@ type CashReturnRecord struct {
 	ReturnedAt       time.Time
 }
 
-// CashReturnState is a record or a to_points row with what the database now holds for the user.
+// CashReturnState is a record, a to_points row or a migrated_cash entry with what the database now
+// holds for the user.
 type CashReturnState struct {
 	UserID       string
 	Recorded     bool
@@ -141,7 +142,7 @@ type CashReturnState struct {
 func (s CashReturnState) problem() string {
 	switch {
 	case !s.Recorded:
-		return "to_points row without a record"
+		return "to_points row or migrated_cash entry without a record"
 	case s.MigrationLAK != s.Record.MigrationLAK || s.ReturnedLAK != s.Record.ReturnedLAK || s.Points != s.Record.Points:
 		return fmt.Sprintf("record migration %d / returned %d LAK / %d points, database %d / %d LAK / %d points",
 			s.Record.MigrationLAK, s.Record.ReturnedLAK, s.Record.Points, s.MigrationLAK, s.ReturnedLAK, s.Points)
@@ -155,7 +156,7 @@ type ReturnRepo interface {
 	// MigratedCash reads the facts of every user with a migration row, by user_id. One statement, no lock.
 	MigratedCash(ctx context.Context) ([]ReturnFacts, error)
 	InReturnTx(ctx context.Context, fn func(ReturnTx) error) error
-	// CashReturnStates reads every record and every to_points row. One statement.
+	// CashReturnStates reads every record, to_points row and migrated_cash entry. One statement.
 	CashReturnStates(ctx context.Context) ([]CashReturnState, error)
 }
 

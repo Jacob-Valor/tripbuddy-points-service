@@ -190,6 +190,16 @@ func TestReturnMigratedCash(t *testing.T) {
 	if due, summary := readLogs(t, &logs, "returned"); due != "" || !strings.Contains(summary, "users=0 ") || !strings.Contains(summary, "skipped_already_returned=4 ") {
 		t.Errorf("re-run returned %q, summary %s", due, summary)
 	}
+
+	// A migrated_cash entry with no record and no to_points row was written by something else.
+	exec(`INSERT INTO point_entries (user_id, type, category, amount, rule_key, action_day, funded_by, reason, source_type, source_id)
+	      VALUES ('kim', 'earn', 'admin', 50, 'migrated_cash:kim:earn:kim:1', '2027-06-24', 'tripbuddy', 'migrated_cash_points', 'migrated_cash', 'kim')`)
+	t.Setenv("RETURN_APPLY", "")
+	logs.Reset()
+	err = run(ctx, slog.New(slog.NewJSONHandler(&logs, nil)), nil, now)
+	if !errors.Is(err, ledger.ErrReturnMismatch) || !strings.Contains(logs.String(), `"user_id":"kim","problem":"to_points row or migrated_cash entry without a record"`) {
+		t.Errorf("stray migrated_cash entry: err = %v, log %s", err, logs.String())
+	}
 }
 
 const dryRunSummary = "apply=false launch_day=2026-12-17 deadline=2027-06-16T17:00:00Z apply_from=2027-06-23T17:00:00Z " +

@@ -213,12 +213,14 @@ INSERT INTO migrated_cash_returns (user_id, migration_lak, returned_lak, points,
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: CashReturnStates :many
--- Every record or to_points row with what creator_earnings and the ledger now hold for the user
--- (all to_points rows and migrated_cash entries, so a stray one shows as a difference).
+-- Every record, to_points row or migrated_cash entry with what creator_earnings and the ledger now
+-- hold for the user (all of them, so a stray one shows as a difference).
 WITH users AS (
     SELECT user_id FROM migrated_cash_returns
     UNION
     SELECT user_id FROM creator_earnings WHERE kind = 'to_points'
+    UNION
+    SELECT user_id FROM point_entries WHERE source_type = 'migrated_cash'
 )
 SELECT u.user_id,
        (r.user_id IS NOT NULL)::boolean AS recorded,

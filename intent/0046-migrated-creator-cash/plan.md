@@ -90,3 +90,9 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
 due users with ceil rounding and min(migration, balance), every skip reason, shadow on, both
 reconciles clean, `v_earn_entries` unchanged, a re-run writes nothing). Named tests:
 `docs/must-test.md` "Migrated creator cash (intent 0046)".
+
+## Review fixes (Verdict116, 2026-12-10)
+- The after-run check (`CashReturnStates`) also reads users with a `migrated_cash` entry, so a
+  stray entry with no record and no `to_points` row fails the run (`TestReturnMigratedCash`).
+- `ops/migrated-cash.md`: creator cash owed is the creator cash line of finance's sign-off sheet
+  (`ops/creator-close.md`), not a line of the monthly report.

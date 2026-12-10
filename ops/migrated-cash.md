@@ -101,7 +101,7 @@ deletion). Returned users are never returned twice.
 
 | Field | Meaning |
 |---|---|
-| `returned_lak` | creator cash owed falls by this (the monthly report's creator cash owed, Spec D.9c) |
+| `returned_lak` | creator cash owed (the sum of `creator_earnings`) falls by this. It is not in the monthly report (`ops/report.md`): it is the creator cash line of finance's sign-off sheet ([creator-close.md](creator-close.md)) |
 | `points` × 10 LAK | the points liability rises by this; the entries show under earned `admin` for the Lao month of the run |
 | `rounding_lak` | `points` × 10 − `returned_lak`: what rounding up adds, 0 to 9 LAK per user |
 | `skipped_*` | users whose migration cash stays cash, by reason |
@@ -121,6 +121,6 @@ from the backup; do not delete rows.
 |---|---|---|
 | `too early to apply: applies from …` | the deadline + 7 days has not come | wait; check `CREATOR_LAUNCH_DAY` |
 | `CREATOR_LAUNCH_DAY is required` / `must be a YYYY-MM-DD date` | the setting is missing or wrong | set the value finance confirmed |
-| `return check failed` … `to_points row without a record` / `record migration … database …` | a `to_points` row or entry disagrees with its record | money bug: page, stop |
+| `return check failed` … `to_points row or migrated_cash entry without a record` / `record migration … database …` | a `to_points` row or entry disagrees with its record | money bug: page, stop |
 | `user … already exists without a to_points row` / `to_points:… already exists` | a key of the return was written by something else | money bug: page; nothing of that user was written |
 | `SERVICE_BUSY` / timeouts | the database was busy | run the same command again |
