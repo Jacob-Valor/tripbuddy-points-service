@@ -24,6 +24,7 @@ import { Route as StaffAdjustmentsAdjustmentIdRouteImport } from './routes/_staf
 import { Route as StaffCampaignsIndexRouteImport } from './routes/_staff/campaigns/index'
 import { Route as StaffCreatorsIndexRouteImport } from './routes/_staff/creators/index'
 import { Route as StaffIssuesIndexRouteImport } from './routes/_staff/issues/index'
+import { Route as StaffReviewsIndexRouteImport } from './routes/_staff/reviews/index'
 import { Route as StaffWalletsIndexRouteImport } from './routes/_staff/wallets/index'
 import { Route as StaffWalletsUserIdRouteImport } from './routes/_staff/wallets/$userId'
 
@@ -151,6 +152,13 @@ const StaffIssuesIssueIdLazyRoute = StaffIssuesIssueIdLazyRouteImport.update({
 } as any).lazy(() =>
   import('./routes/_staff/issues/$issueId.lazy').then((d) => d.Route),
 )
+const StaffReviewsIndexRoute = StaffReviewsIndexRouteImport.update({
+  id: '/reviews/',
+  path: '/reviews/',
+  getParentRoute: () => StaffRoute,
+} as any).lazy(() =>
+  import('./routes/_staff/reviews/index.lazy').then((d) => d.Route),
+)
 const StaffWalletsIndexRoute = StaffWalletsIndexRouteImport.update({
   id: '/wallets/',
   path: '/wallets/',
@@ -180,6 +188,7 @@ export interface FileRoutesByFullPath {
   '/campaigns/': typeof StaffCampaignsIndexRoute
   '/creators/': typeof StaffCreatorsIndexRoute
   '/issues/': typeof StaffIssuesIndexRoute
+  '/reviews/': typeof StaffReviewsIndexRoute
   '/wallets/': typeof StaffWalletsIndexRoute
   '/accounts/': typeof StaffAccountsIndexLazyRoute
 }
@@ -201,6 +210,7 @@ export interface FileRoutesByTo {
   '/campaigns': typeof StaffCampaignsIndexRoute
   '/creators': typeof StaffCreatorsIndexRoute
   '/issues': typeof StaffIssuesIndexRoute
+  '/reviews': typeof StaffReviewsIndexRoute
   '/wallets': typeof StaffWalletsIndexRoute
   '/accounts': typeof StaffAccountsIndexLazyRoute
 }
@@ -224,6 +234,7 @@ export interface FileRoutesById {
   '/_staff/campaigns/': typeof StaffCampaignsIndexRoute
   '/_staff/creators/': typeof StaffCreatorsIndexRoute
   '/_staff/issues/': typeof StaffIssuesIndexRoute
+  '/_staff/reviews/': typeof StaffReviewsIndexRoute
   '/_staff/wallets/': typeof StaffWalletsIndexRoute
   '/_staff/accounts/': typeof StaffAccountsIndexLazyRoute
 }
@@ -247,6 +258,7 @@ export interface FileRouteTypes {
     | '/campaigns/'
     | '/creators/'
     | '/issues/'
+    | '/reviews/'
     | '/wallets/'
     | '/accounts/'
   fileRoutesByTo: FileRoutesByTo
@@ -268,6 +280,7 @@ export interface FileRouteTypes {
     | '/campaigns'
     | '/creators'
     | '/issues'
+    | '/reviews'
     | '/wallets'
     | '/accounts'
   id:
@@ -290,6 +303,7 @@ export interface FileRouteTypes {
     | '/_staff/campaigns/'
     | '/_staff/creators/'
     | '/_staff/issues/'
+    | '/_staff/reviews/'
     | '/_staff/wallets/'
     | '/_staff/accounts/'
   fileRoutesById: FileRoutesById
@@ -427,6 +441,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffIssuesIssueIdLazyRouteImport
       parentRoute: typeof StaffRoute
     }
+    '/_staff/reviews/': {
+      id: '/_staff/reviews/'
+      path: '/reviews'
+      fullPath: '/reviews/'
+      preLoaderRoute: typeof StaffReviewsIndexRouteImport
+      parentRoute: typeof StaffRoute
+    }
     '/_staff/wallets/': {
       id: '/_staff/wallets/'
       path: '/wallets'
@@ -461,6 +482,7 @@ interface StaffRouteChildren {
   StaffCampaignsIndexRoute: typeof StaffCampaignsIndexRoute
   StaffCreatorsIndexRoute: typeof StaffCreatorsIndexRoute
   StaffIssuesIndexRoute: typeof StaffIssuesIndexRoute
+  StaffReviewsIndexRoute: typeof StaffReviewsIndexRoute
   StaffWalletsIndexRoute: typeof StaffWalletsIndexRoute
   StaffAccountsIndexLazyRoute: typeof StaffAccountsIndexLazyRoute
 }
@@ -482,6 +504,7 @@ const StaffRouteChildren: StaffRouteChildren = {
   StaffCampaignsIndexRoute: StaffCampaignsIndexRoute,
   StaffCreatorsIndexRoute: StaffCreatorsIndexRoute,
   StaffIssuesIndexRoute: StaffIssuesIndexRoute,
+  StaffReviewsIndexRoute: StaffReviewsIndexRoute,
   StaffWalletsIndexRoute: StaffWalletsIndexRoute,
   StaffAccountsIndexLazyRoute: StaffAccountsIndexLazyRoute,
 }

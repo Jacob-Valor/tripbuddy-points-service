@@ -416,6 +416,46 @@ type RequestNonce struct {
 	ExpiresAt pgtype.Timestamptz
 }
 
+type Review struct {
+	ReviewID       string
+	UserID         string
+	PlaceID        pgtype.Text
+	VendorID       pgtype.Text
+	WrittenAt      pgtype.Timestamptz
+	ActionDay      pgtype.Date
+	Stars          int16
+	TextLength     int32
+	TextSha256     pgtype.Text
+	PhotoCount     int32
+	VideoCount     int32
+	Visited        bool
+	Qualified      bool
+	Points         int32
+	Outcome        string
+	Status         string
+	Flags          []string
+	SpotCheck      bool
+	SpotCheckedAt  pgtype.Timestamptz
+	QueuedAt       pgtype.Timestamptz
+	EntryID        pgtype.Int8
+	Paid           int32
+	TakenBack      int32
+	WrittenOff     int32
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
+	EventID        string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+type ReviewMedium struct {
+	UserID    string
+	Sha256    string
+	ReviewID  string
+	CreatedAt pgtype.Timestamptz
+}
+
 type RewardSnapshot struct {
 	RewardID          string
 	VendorID          string
@@ -503,6 +543,12 @@ type VPointsGivenMonthly struct {
 	FundedBy    string
 	PointsGiven int64
 	Entries     int64
+}
+
+type VReviewQueue struct {
+	ReviewID string
+	Kind     string
+	QueuedAt pgtype.Timestamptz
 }
 
 type VSponsorStatementMonthly struct {

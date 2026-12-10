@@ -60,10 +60,10 @@ func isPgx(path string) bool {
 // owns them. A module's routes are its handler subpackage; internal/server only mounts them.
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
-		"internal/report", "internal/issue", "internal/creator", "internal/creatorcash"}
+		"internal/report", "internal/issue", "internal/creator", "internal/creatorcash", "internal/review"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgrepo", "internal/platform/pgutil",
 		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgrepo", "internal/monitor/notify",
-		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/creatorcash/pgrepo"}
+		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/creatorcash/pgrepo", "internal/review/pgrepo"}
 )
 
 func isAdapter(path string) bool {
@@ -92,7 +92,8 @@ var forbidden = []struct {
 	{"internal/server/public", "internal/server/staff", "the public API and the staff API are separate processes", ""},
 	{"internal/server/staff", "internal/server/public", "the public API and the staff API are separate processes", ""},
 	// Modules are siblings: none reaches another except through the edges the code needs (adjust →
-	// ledger/audit/earn, killswitch → audit/earn, ledger → earn, report → earn, issue → ledger/audit).
+	// ledger/audit/earn, killswitch → audit/earn, ledger → earn, report → earn, issue → ledger/audit,
+	// review → ledger/audit/earn).
 	// The rest are denied in both directions.
 	{"internal/issue", "internal/killswitch", "the issue log is its own area", ""},
 	{"internal/issue", "internal/monitor", "the issue log is its own area", ""},
@@ -110,6 +111,26 @@ var forbidden = []struct {
 	{"internal/auth", "internal/issue", "token code knows no module", ""},
 	{"internal/clients", "internal/issue", "a client wraps one outside system", ""},
 	{"internal/dashboard", "internal/issue", "the dashboard server only serves files", ""},
+	// The review queue (intent 0050) sits above the ledger: review → ledger, audit, earn.
+	{"internal/server/public", "internal/review", "the review queue is staff-only (cmd/admin)", ""},
+	{"internal/review", "internal/killswitch", "the review queue reads switches through the ledger", ""},
+	{"internal/review", "internal/monitor", "the review queue is its own area", ""},
+	{"internal/review", "internal/adjust", "the review queue is its own area", ""},
+	{"internal/review", "internal/report", "the review queue is its own area", ""},
+	{"internal/review", "internal/issue", "the review queue is its own area", ""},
+	{"internal/review", "internal/server", "modules do not mount routes", ""},
+	{"internal/earn", "internal/review", "earn rules are pure", ""},
+	{"internal/ledger", "internal/review", "the review queue sits above the ledger", ""},
+	{"internal/killswitch", "internal/review", "kill switches are their own area", ""},
+	{"internal/monitor", "internal/review", "the monitor reads v_review_queue, not the module", ""},
+	{"internal/audit", "internal/review", "the audit log records, it knows no area", ""},
+	{"internal/adjust", "internal/review", "adjustments are their own area", ""},
+	{"internal/issue", "internal/review", "the issue log is its own area", ""},
+	{"internal/report", "internal/review", "the report is its own area", ""},
+	{"internal/platform", "internal/review", "platform code knows no module", ""},
+	{"internal/auth", "internal/review", "token code knows no module", ""},
+	{"internal/clients", "internal/review", "a client wraps one outside system", ""},
+	{"internal/dashboard", "internal/review", "the dashboard server only serves files", ""},
 	{"internal/earn", "internal/ledger", "earn rules are below the ledger", ""},
 	{"internal/earn", "internal/killswitch", "earn rules are pure", ""},
 	{"internal/earn", "internal/monitor", "earn rules are pure", ""},

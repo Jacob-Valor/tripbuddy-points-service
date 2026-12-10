@@ -414,6 +414,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. The review queue (intent 0050), oldest queued first: flagged reviews (the automatic check found a duplicate text or a reused file) and approved reviews sampled for the [10%] spot-check, not yet checked. */
+        get: operations["listReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. One review in any status. */
+        get: operations["getReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.adjust` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by the review's author (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A flagged review: paid its stored points, re-clamped to the room left under the [150]/day cap of the day it was written (outcome awarded; daily_cap_reached, user_banned or not_eligible pay nothing), locked until written_at + 7 days. A spot-check item: marked checked. One audit row `review.approved`. */
+        post: operations["approveReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.adjust` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by the review's author (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A flagged review: rejected, never paid. A spot-check item: rejected and its points taken back whatever the lock (never below 0; the rest written off), outcome taken_back. One audit row `review.rejected`. */
+        post: operations["rejectReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/creator-cash/closes": {
         parameters: {
             query?: never;
@@ -907,6 +975,64 @@ export interface components {
         };
         CreatorDetail: components["schemas"]["Creator"] & {
             history: components["schemas"]["CreatorSnapshot"][];
+        };
+        /** @enum {string} */
+        ReviewQueue: "flagged" | "spot_check";
+        /** @enum {string} */
+        ReviewStatus: "refused" | "flagged" | "approved" | "rejected" | "deleted";
+        /** @enum {string} */
+        ReviewFlag: "duplicate_text" | "photo_reused";
+        Review: {
+            review_id: string;
+            user_id: string;
+            place_id?: string;
+            vendor_id?: string;
+            /** Format: date-time */
+            written_at: string;
+            /**
+             * Format: date
+             * @description Lao day of written_at: the day whose limits and cap it counts toward
+             */
+            action_day: string;
+            stars: number;
+            text_length: number;
+            photo_count: number;
+            video_count: number;
+            visited: boolean;
+            /** @description Holds a daily and a place slot */
+            qualified: boolean;
+            /** @description What the review is worth (after the cap at receipt) */
+            points: number;
+            /** @description The earn outcome (docs/events.md §6 review.created) */
+            outcome: string;
+            status: components["schemas"]["ReviewStatus"];
+            flags: components["schemas"]["ReviewFlag"][];
+            /** @description Sampled for the spot-check */
+            spot_check: boolean;
+            /** Format: date-time */
+            spot_checked_at?: string;
+            /** Format: date-time */
+            queued_at?: string;
+            entry_id?: number;
+            /** @description Points paid (earn entry) */
+            paid: number;
+            /** @description Points taken back (≤ 0) */
+            taken_back: number;
+            written_off: number;
+            decided_by?: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decision_reason?: string;
+            /** @description The queue it waits in; absent when none */
+            queue?: components["schemas"]["ReviewQueue"];
+        };
+        ReviewDecision: {
+            review: components["schemas"]["Review"];
+            /** @description approve of a flagged review: awarded, daily_cap_reached, user_banned or not_eligible; reject: not_earned, taken_back or already_processed; absent for a spot-check approval */
+            outcome?: string;
+            /** @description Points moved, signed */
+            amount: number;
+            written_off?: number;
         };
         CreatorCashDay: {
             post_id: string;
@@ -2939,6 +3065,324 @@ export interface operations {
             };
         };
     };
+    listReviews: {
+        parameters: {
+            query?: {
+                /** @description One queue; both when absent */
+                kind?: components["schemas"]["ReviewQueue"];
+                /** @description Page size, oldest first. Missing: the default 50. Above the maximum: clamped to 200, not refused; below 1: VALIDATION_ERROR. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["Review"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (kind or limit) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["Review"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REVIEW_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approveReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Audit reason; default "approved in the review queue" */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["ReviewDecision"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), SELF_ADJUSTMENT (the review's author), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REVIEW_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REVIEW_NOT_IN_QUEUE (already decided, deleted, or never queued); EARN_PAUSED (approving a flagged review while earn.rule.review or earn.category.create is off; it stays queued) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED (reason shorter than 5 characters), VALIDATION_ERROR (bad body) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rejectReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["ReviewDecision"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), SELF_ADJUSTMENT (the review's author), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REVIEW_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REVIEW_NOT_IN_QUEUE (already decided, deleted, or never queued); EARN_PAUSED (approving a flagged review while earn.rule.review or earn.category.create is off; it stays queued) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED (reason shorter than 5 characters), VALIDATION_ERROR (bad body) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listCreatorCashCloses: {
         parameters: {
             query?: never;
@@ -3600,6 +4044,9 @@ export const accountKindValues: ReadonlyArray<FlattenedDeepRequired<components>[
 export const campaignStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CampaignStatus"]> = ["active", "ended"];
 export const creatorBasisValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorBasis"]> = ["founding", "target", "none"];
 export const creatorTodayReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Creator"]["today"]["reason"]> = ["not_creator", ""];
+export const reviewQueueValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewQueue"]> = ["flagged", "spot_check"];
+export const reviewStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewStatus"]> = ["refused", "flagged", "approved", "rejected", "deleted"];
+export const reviewFlagValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewFlag"]> = ["duplicate_text", "photo_reused"];
 export const creatorCashDayMetricValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["metric"]> = ["reel_views_40s", "photo_clicks_10s"];
 export const creatorCashDayOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["outcome"]> = ["paused", "user_banned", "not_eligible", "outside_window", "counted"];
 export const holdStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["HoldState"]> = ["open", "decided"];

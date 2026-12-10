@@ -10,8 +10,9 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 
 | Key | Effect today | Stops |
 |---|---|---|
-| `earn.rule.post` | **live** | post points (`post.created` → outcome `paused`) |
-| `earn.category.create` | **live** | every earn rule in the `create` category (today: posts) |
+| `earn.rule.post` | **live** | post and reel points (`post.created`, any `kind` → outcome `paused`) |
+| `earn.rule.review` | **live**, seeded **off** (migration 00054, intent 0050) | review points (`review.created` → outcome `paused`); while off, staff cannot approve a flagged review (409 `EARN_PAUSED`, it stays queued); rejections and take-backs still work. Turn it on only after the product owner accepts intent 0050 (below, "Turning on review earning") |
+| `earn.category.create` | **live** | every earn rule in the `create` category (today: posts, reels, reviews) |
 | `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
 | `earn.category.daily`, `earn.category.visit` | stored only | earn rules of that category, when they ship |
@@ -40,10 +41,12 @@ Alerts come from the monitor ([ops/monitor.md](monitor.md)); each names its full
 | `events_stalled` (P2) | Check the Python relay and `points_outbox` dead letters in tripbuddy-backend | none |
 | `unapproved_admin_change` (P1) | Look at the entry and its request; if the staff member or the staff API is not trusted, the tech lead takes `bp.adjust` / `bp.approve` away or scales `points-admin` to 0 | none (no switch for staff adjustments) |
 | `admin_adjust_day_high` (P2) | Ask the admin whether it was planned | none |
+| `review_queue_old` (P2) | Work the review queue (dashboard Reviews); if a wave of flagged reviews is abuse | `earn.rule.review` off |
 
 ## What the user sees
 
-While `earn.rule.post` or `earn.category.create` is off, new posts publish normally but earn 0.
+While `earn.rule.post` or `earn.category.create` is off, new posts and reels publish normally but
+earn 0. The same holds for reviews while `earn.rule.review` or `earn.category.create` is off.
 The event reply has outcome `paused`; the post is recorded as decided and is **never paid later**,
 even after the switch is back on (spec, "Areas of concern": product owner confirms). Points already
 earned, balances and the wallet screen are unchanged. Tell support and the product owner in the
@@ -115,6 +118,13 @@ one, is a separate decision (no tool for it yet).
    as given (intent 0037, spec "Areas of concern"; tech-lead default).
 
 Then turn it on with a reason naming both tickets, as any switch.
+
+### Turning on review earning
+
+`earn.rule.review` is seeded off (migration 00054), so reviews earn nothing until a person turns
+it on. Turn it on only after the product owner has accepted intent 0050's rules and the backend
+sends `review.created` with the hashes it describes; write that ticket in the reason. Moderators
+must be ready to work the review queue (dashboard Reviews; `review_queue_old` pages after 36 h).
 
 ### Restarting the funder shadow
 

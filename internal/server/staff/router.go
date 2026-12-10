@@ -29,6 +29,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	reporthttp "github.com/paperplanehq/tripbuddy-points-service/internal/report/handler"
+	reviewhttp "github.com/paperplanehq/tripbuddy-points-service/internal/review/handler"
 )
 
 // Policy is the settings the services behind Deps were built with; cmd/admin passes the same values
@@ -69,6 +70,7 @@ type Deps struct {
 	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
 	Statements   reporthttp.Statements
 	Creators     creatorhttp.Creators
+	Reviews      reviewhttp.Reviews
 	CreatorCash  creatorcashhttp.Months
 	Limits       Limits
 	Ping         func(ctx context.Context) error
@@ -85,6 +87,7 @@ func NewRouter(d Deps) http.Handler {
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
 	creators := creatorhttp.Staff{Creators: d.Creators, Log: d.Log}
+	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
 	cash := creatorcashhttp.Staff{Months: d.CreatorCash, Log: d.Log}
 
 	r := chi.NewRouter()
@@ -126,6 +129,12 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermReport)).Get("/sponsors/{id}/statement", reports.SponsorStatement)
 		r.With(g.Need(auth.PermRead)).Get("/creators", creators.List)
 		r.With(g.Need(auth.PermRead)).Get("/creators/{user_id}", creators.Get)
+		// Review queue (intent 0050): moderators decide with bp.adjust (the docs name no moderator
+		// permission) and a fresh sign-in, as every other staff approve and reject (spec.md).
+		r.With(g.Need(auth.PermRead)).Get("/reviews", reviews.List)
+		r.With(g.Need(auth.PermRead)).Get("/reviews/{id}", reviews.Get)
+		r.With(g.Need(auth.PermAdjust), g.StepUp).Post("/reviews/{id}/approve", reviews.Approve)
+		r.With(g.Need(auth.PermAdjust), g.StepUp).Post("/reviews/{id}/reject", reviews.Reject)
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes", cash.Closes)
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes/{month}", cash.Close)
 		r.With(g.Need(auth.PermRead)).Get("/creator-cash/creators/{user_id}", cash.Creator)

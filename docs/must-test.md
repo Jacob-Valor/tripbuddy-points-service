@@ -117,6 +117,23 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 | `post.deleted` before its `post.created` decides the post; the late `post.created` earns nothing | `TestHTTPPostDeletedBeforeCreated` (integration), `TestPostDeletedBeforeCreated` (`internal/ledger`) |
 | Bad `post_id` / `user_id` → 422; a failed write rolls back and the retry takes back once; schema and vectors match the payload and the real validation | `TestPostDeletedRejects`, `TestPostDeletedFailureRollsBack`, `TestUserEventSchemasMatchPayload`, `TestPostDeletedVectors` (`internal/ledger`) |
 
+## Reels and review earning (intent 0050, Spec §1.2, §1.3, §4.4, §6)
+
+| Path / rule | Proven by |
+|---|---|
+| Review points 5 / +10 text ≥ 30 / +15 4 photos or a video / +10 visited (max 40); order phone → own venue → place 30 days → 3 per Lao day → 150 cap | `TestDecideReview` (`internal/earn`), `TestReviewCreatedRule`, `TestReviewCapClamps` (`internal/ledger`) |
+| Refusal order kill switch (`earn.rule.review`, `earn.category.create`) → `user_banned` → `not_eligible`; `own_venue` only for active staff of the review's vendor | `TestReviewCreatedRule` (`internal/ledger`), `TestHTTPReviewOwnVenueAndReel` (integration) |
+| Signed `review.created` pays 40 in `create`, locked written_at + 7 days; same place again → `place_review_limit`; redelivery replays; `review.deleted` takes back once | `TestHTTPReviewEarnsLockedAndTakesBack` (integration), `TestReviewDecidedOnce`, `TestReviewDeletedRule`, `TestReviewDeletedFirst` (`internal/ledger`) |
+| Automatic check: same text hash (any account, 30 days, text ≥ 30) or a file hash the user used before → flagged, queued, not paid | `TestReviewCreatedRule` (`internal/ledger`), `TestReviewQueueOnPostgres` (integration) |
+| Spot-check sample 10% by review id; approving a flagged review pays (re-checked ban / eligibility / cap); rejecting a spot-check item takes back clamped with write-off, once; decided twice → 409 | `TestSpotCheckSample` (`internal/earn`), `TestReviewSpotCheckSample`, `TestDecideReviewFlagged`, `TestDecideReviewSpotCheck`, `TestDecideReviewNotQueued` (`internal/ledger`), `TestReviewQueueOnPostgres` (integration) |
+| Staff routes: `bp.read` lists, `bp.adjust` with step-up decides as the token subject with an audit row; reject needs a reason; as `points_admin` end to end | `TestReviewQueueRoutes` (`internal/server/staff`), `TestStaffReviewQueueEndToEnd` (`cmd/admin`) |
+| Nobody decides their own review (author = token `sub` or `app_sub`) → 403 `SELF_ADJUSTMENT`, approve and reject; the dashboard offers neither | `TestReviewQueueRoutes` (`internal/server/staff`), `TestStaffReviewQueueEndToEnd` (`cmd/admin`, Postgres), `status.test.ts` (`web/src/features/reviews`) |
+| `earn.rule.review` seeded off with its audit row: a review earns `paused`, a flagged approval → 409 `EARN_PAUSED` until it is turned on | `TestHTTPReviewSeededOff` (integration), `TestStaffReviewQueueEndToEnd` (`cmd/admin`) |
+| A failed storage call on any review path writes nothing (rule 4) | `TestReviewFailureRollsBack`, `TestReviewStorageFailures` (`internal/ledger`) |
+| A reel earns as a post (same brackets, cap, take-back), reason `Reel`; unknown `kind` → 422 | `TestReelEarnsAsAPost` (`internal/ledger`), `TestHTTPReviewOwnVenueAndReel` (integration) |
+| `review_queue_old` P2 after 36 h, read through `v_review_queue` as `points_app` | `TestEvaluateReviewQueue` (`internal/monitor`), `TestReviewQueueMetric` (`internal/monitor/pgrepo`, integration) |
+| Schemas, vectors, outcome enum and the reviews CHECK vocabulary match Go | `TestReviewCreatedSchemaMatchesPayload`, `TestReviewVectors`, `TestEventOutcomeEnumMatchesConstants` (`internal/ledger`), `TestReviewVocabularyMatchesTheMigration` (`db`), `TestEnumsMatchGo` (`internal/server/staff`) |
+
 ## Campaign earns (intent 0037)
 
 | Path / rule | Proven by |

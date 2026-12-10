@@ -202,7 +202,7 @@ recipe as payments and identity ([docs/events.md](docs/events.md) §3, `scripts/
 | Route | Auth | |
 |---|---|---|
 | `GET /healthz` | none | DB ping; 200 `{"status":"ok"}` or 503 `{"status":"unavailable"}` |
-| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created`, `post.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed` |
+| `POST /internal/v1/events` | HMAC with `EVENTS_SECRET` (+ `X-Event-Id`) | Python relay only; `post.created` (post or reel), `post.deleted`, `review.created`, `review.deleted`, `user.banned`, `user.unbanned`, `user.earning_changed`, `campaign.activity_completed` |
 | `GET /internal/v1/feed` | HMAC with `EVENTS_SECRET` (signs the empty body and the query) | backend pull feed, docs/events.md §8 |
 | `GET /api/v1/buddy-points/wallet` | Bearer JWT | `{balance, locked, spendable, last_activity_at}` |
 | `GET /internal/v1/kill-switches` | HMAC with `ADMIN_SECRET` (signs the empty body) | all switches `[{key, off, reason, changed_by, changed_at}]` |
@@ -233,7 +233,10 @@ the stored one is a 200 with outcome `stale_version` and changes nothing. A `pos
 `taken_back` (the post's points taken back while still locked, clamped at 0 with the rest written
 off, `amount` ≤ 0 and `written_off`), `unlocked` (deleted after the points unlocked: they stay),
 `not_earned` (nothing earned; a delete before its `post.created` stops that post from earning) or
-`already_processed` ([docs/events.md](docs/events.md) §6).
+`already_processed` ([docs/events.md](docs/events.md) §6). A `review.created` is `awarded`, or
+`held_for_review` when the automatic check finds a duplicate text or a reused file (it waits in the
+staff review queue, `GET /api/v1/admin/reviews`), or refused (`own_venue`, `place_review_limit`,
+`daily_review_limit`, …); `review.deleted` answers like `post.deleted` (intent 0050).
 
 ## Monitor
 

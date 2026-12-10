@@ -524,3 +524,77 @@ SELECT id FROM vouchers
 WHERE status = 'issued' AND expires_at <= sqlc.arg(now)::timestamptz AND id > sqlc.arg(after_id)::bigint
 ORDER BY id
 LIMIT sqlc.arg(row_limit)::int;
+
+-- Reviews (migration 00052, intent 0050).
+
+-- name: GetReview :one
+SELECT * FROM reviews WHERE review_id = $1;
+
+-- name: LockReview :one
+-- After the user's wallet lock (lock order wallet → review, as the event path).
+SELECT * FROM reviews WHERE review_id = $1 FOR UPDATE;
+
+-- name: InsertReview :exec
+INSERT INTO reviews (
+    review_id, user_id, place_id, vendor_id, written_at, action_day, stars, text_length, text_sha256,
+    photo_count, video_count, visited, qualified, points, outcome, status, flags, spot_check, queued_at,
+    entry_id, paid, event_id
+) VALUES (
+    sqlc.arg(review_id), sqlc.arg(user_id), sqlc.narg(place_id), sqlc.narg(vendor_id), sqlc.arg(written_at),
+    sqlc.arg(action_day), sqlc.arg(stars), sqlc.arg(text_length), sqlc.narg(text_sha256), sqlc.arg(photo_count),
+    sqlc.arg(video_count), sqlc.arg(visited), sqlc.arg(qualified), sqlc.arg(points), sqlc.arg(outcome),
+    sqlc.arg(status), sqlc.arg(flags)::text[], sqlc.arg(spot_check), sqlc.narg(queued_at), sqlc.narg(entry_id),
+    sqlc.arg(paid), sqlc.arg(event_id)
+);
+
+-- name: UpdateReview :execrows
+-- The fields a staff decision or a deletion moves; the decision itself never changes.
+UPDATE reviews
+SET outcome = sqlc.arg(outcome), status = sqlc.arg(status), spot_checked_at = sqlc.narg(spot_checked_at),
+    entry_id = sqlc.narg(entry_id), paid = sqlc.arg(paid), taken_back = sqlc.arg(taken_back),
+    written_off = sqlc.arg(written_off), decided_by = sqlc.narg(decided_by), decided_at = sqlc.narg(decided_at),
+    decision_reason = sqlc.narg(decision_reason), updated_at = now()
+WHERE review_id = sqlc.arg(review_id);
+
+-- name: InsertReviewMedia :exec
+INSERT INTO review_media (user_id, sha256, review_id)
+SELECT sqlc.arg(user_id), h, sqlc.arg(review_id) FROM unnest(sqlc.arg(hashes)::text[]) AS h
+ON CONFLICT DO NOTHING;
+
+-- name: ReviewSlots :one
+-- The user's qualified reviews on the Lao day, and whether one of the place was written within the window.
+SELECT (SELECT count(*) FROM reviews d
+        WHERE d.user_id = sqlc.arg(user_id) AND d.action_day = sqlc.arg(action_day) AND d.qualified)::int AS on_day,
+       EXISTS (SELECT 1 FROM reviews p
+               WHERE p.user_id = sqlc.arg(user_id) AND p.place_id = sqlc.arg(place_id) AND p.qualified
+                 AND p.written_at > sqlc.arg(place_from)::timestamptz
+                 AND p.written_at < sqlc.arg(place_to)::timestamptz) AS place_reviewed;
+
+-- name: ReviewTextUsed :one
+-- Exact duplicate text by any account within the window (Spec §1.3).
+SELECT EXISTS (
+    SELECT 1 FROM reviews
+    WHERE text_sha256 = sqlc.arg(text_sha256) AND review_id <> sqlc.arg(review_id)
+      AND written_at > sqlc.arg(from_at)::timestamptz AND written_at < sqlc.arg(to_at)::timestamptz
+) AS used;
+
+-- name: ReviewMediaUsed :one
+-- A file of this review already used by the same account in another review (Spec §1.3).
+SELECT EXISTS (
+    SELECT 1 FROM review_media
+    WHERE user_id = sqlc.arg(user_id) AND sha256 = ANY (sqlc.arg(hashes)::text[]) AND review_id <> sqlc.arg(review_id)
+) AS used;
+
+-- name: ActiveVendorStaff :one
+-- Spec §4.1: vendor staff earn no review points at their own venue (vendor_staff, migration 00014).
+SELECT EXISTS (
+    SELECT 1 FROM vendor_staff WHERE vendor_id = $1 AND user_id = $2 AND active
+) AS staff;
+
+-- name: ReviewQueue :many
+-- Pending staff items, oldest first: flagged, and sampled approved reviews not yet checked.
+SELECT * FROM reviews
+WHERE (status = 'flagged' AND sqlc.arg(kind)::text IN ('', 'flagged'))
+   OR (status = 'approved' AND spot_check AND spot_checked_at IS NULL AND sqlc.arg(kind)::text IN ('', 'spot_check'))
+ORDER BY queued_at, review_id
+LIMIT sqlc.arg(row_limit)::int;

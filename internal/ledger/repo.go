@@ -42,6 +42,10 @@ type Reader interface {
 	// EndAccountMismatches lists end accounts whose slices differ from their entry moves plus
 	// their gaps (intent 0036).
 	EndAccountMismatches(ctx context.Context) ([]EndMismatch, error)
+	// ReviewQueue lists pending staff review items of kind ("" both), oldest queued first.
+	ReviewQueue(ctx context.Context, kind string, limit int) ([]Review, error)
+	// Review reads one review row; ok is false when none has that id.
+	Review(ctx context.Context, reviewID string) (Review, bool, error)
 	// EndSliceGaps lists moves out of end accounts recorded at or after since that the slices
 	// could not give.
 	EndSliceGaps(ctx context.Context, since time.Time) ([]EndSliceGap, error)
@@ -67,6 +71,7 @@ type AdjustmentTx interface {
 type Tx interface {
 	AdjustmentTx
 	CampaignTx
+	ReviewTx
 	// InsertInboundEvent returns false when event_id was already received.
 	InsertInboundEvent(ctx context.Context, e InboundEvent) (bool, error)
 	// StoredInboundEvent returns the result and payload hash of an already received event.

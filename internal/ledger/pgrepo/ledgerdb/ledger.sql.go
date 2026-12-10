@@ -35,6 +35,25 @@ func (q *Queries) AccountMismatches(ctx context.Context) ([]VAccountMismatch, er
 	return items, nil
 }
 
+const activeVendorStaff = `-- name: ActiveVendorStaff :one
+SELECT EXISTS (
+    SELECT 1 FROM vendor_staff WHERE vendor_id = $1 AND user_id = $2 AND active
+) AS staff
+`
+
+type ActiveVendorStaffParams struct {
+	VendorID string
+	UserID   string
+}
+
+// Spec §4.1: vendor staff earn no review points at their own venue (vendor_staff, migration 00014).
+func (q *Queries) ActiveVendorStaff(ctx context.Context, arg ActiveVendorStaffParams) (bool, error) {
+	row := q.db.QueryRow(ctx, activeVendorStaff, arg.VendorID, arg.UserID)
+	var staff bool
+	err := row.Scan(&staff)
+	return staff, err
+}
+
 const applyToWallet = `-- name: ApplyToWallet :exec
 UPDATE wallets
 SET balance = balance + $2::int,
@@ -914,6 +933,50 @@ func (q *Queries) GetInboundEvent(ctx context.Context, eventID string) (GetInbou
 	return i, err
 }
 
+const getReview = `-- name: GetReview :one
+
+SELECT review_id, user_id, place_id, vendor_id, written_at, action_day, stars, text_length, text_sha256, photo_count, video_count, visited, qualified, points, outcome, status, flags, spot_check, spot_checked_at, queued_at, entry_id, paid, taken_back, written_off, decided_by, decided_at, decision_reason, event_id, created_at, updated_at FROM reviews WHERE review_id = $1
+`
+
+// Reviews (migration 00052, intent 0050).
+func (q *Queries) GetReview(ctx context.Context, reviewID string) (Review, error) {
+	row := q.db.QueryRow(ctx, getReview, reviewID)
+	var i Review
+	err := row.Scan(
+		&i.ReviewID,
+		&i.UserID,
+		&i.PlaceID,
+		&i.VendorID,
+		&i.WrittenAt,
+		&i.ActionDay,
+		&i.Stars,
+		&i.TextLength,
+		&i.TextSha256,
+		&i.PhotoCount,
+		&i.VideoCount,
+		&i.Visited,
+		&i.Qualified,
+		&i.Points,
+		&i.Outcome,
+		&i.Status,
+		&i.Flags,
+		&i.SpotCheck,
+		&i.SpotCheckedAt,
+		&i.QueuedAt,
+		&i.EntryID,
+		&i.Paid,
+		&i.TakenBack,
+		&i.WrittenOff,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.EventID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getVoucher = `-- name: GetVoucher :one
 SELECT id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status, closed_at, cancel_reason, refund_entry_id, scan_id, bill_amount_lak, scanned_at, received_at FROM vouchers WHERE id = $1
 `
@@ -1274,6 +1337,90 @@ func (q *Queries) InsertPostDecision(ctx context.Context, arg InsertPostDecision
 	return err
 }
 
+const insertReview = `-- name: InsertReview :exec
+INSERT INTO reviews (
+    review_id, user_id, place_id, vendor_id, written_at, action_day, stars, text_length, text_sha256,
+    photo_count, video_count, visited, qualified, points, outcome, status, flags, spot_check, queued_at,
+    entry_id, paid, event_id
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10,
+    $11, $12, $13, $14, $15,
+    $16, $17::text[], $18, $19, $20,
+    $21, $22
+)
+`
+
+type InsertReviewParams struct {
+	ReviewID   string
+	UserID     string
+	PlaceID    pgtype.Text
+	VendorID   pgtype.Text
+	WrittenAt  pgtype.Timestamptz
+	ActionDay  pgtype.Date
+	Stars      int16
+	TextLength int32
+	TextSha256 pgtype.Text
+	PhotoCount int32
+	VideoCount int32
+	Visited    bool
+	Qualified  bool
+	Points     int32
+	Outcome    string
+	Status     string
+	Flags      []string
+	SpotCheck  bool
+	QueuedAt   pgtype.Timestamptz
+	EntryID    pgtype.Int8
+	Paid       int32
+	EventID    string
+}
+
+func (q *Queries) InsertReview(ctx context.Context, arg InsertReviewParams) error {
+	_, err := q.db.Exec(ctx, insertReview,
+		arg.ReviewID,
+		arg.UserID,
+		arg.PlaceID,
+		arg.VendorID,
+		arg.WrittenAt,
+		arg.ActionDay,
+		arg.Stars,
+		arg.TextLength,
+		arg.TextSha256,
+		arg.PhotoCount,
+		arg.VideoCount,
+		arg.Visited,
+		arg.Qualified,
+		arg.Points,
+		arg.Outcome,
+		arg.Status,
+		arg.Flags,
+		arg.SpotCheck,
+		arg.QueuedAt,
+		arg.EntryID,
+		arg.Paid,
+		arg.EventID,
+	)
+	return err
+}
+
+const insertReviewMedia = `-- name: InsertReviewMedia :exec
+INSERT INTO review_media (user_id, sha256, review_id)
+SELECT $1, h, $2 FROM unnest($3::text[]) AS h
+ON CONFLICT DO NOTHING
+`
+
+type InsertReviewMediaParams struct {
+	UserID   string
+	ReviewID string
+	Hashes   []string
+}
+
+func (q *Queries) InsertReviewMedia(ctx context.Context, arg InsertReviewMediaParams) error {
+	_, err := q.db.Exec(ctx, insertReviewMedia, arg.UserID, arg.ReviewID, arg.Hashes)
+	return err
+}
+
 const insertVoucher = `-- name: InsertVoucher :one
 INSERT INTO vouchers (id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak,
     funded_by, min_bill_lak, spend_entry_id, issued_at, expires_at, status)
@@ -1570,6 +1717,49 @@ SELECT pg_advisory_xact_lock(hashtextextended('period_closes', 0))
 func (q *Queries) LockPeriodCloses(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockPeriodCloses)
 	return err
+}
+
+const lockReview = `-- name: LockReview :one
+SELECT review_id, user_id, place_id, vendor_id, written_at, action_day, stars, text_length, text_sha256, photo_count, video_count, visited, qualified, points, outcome, status, flags, spot_check, spot_checked_at, queued_at, entry_id, paid, taken_back, written_off, decided_by, decided_at, decision_reason, event_id, created_at, updated_at FROM reviews WHERE review_id = $1 FOR UPDATE
+`
+
+// After the user's wallet lock (lock order wallet → review, as the event path).
+func (q *Queries) LockReview(ctx context.Context, reviewID string) (Review, error) {
+	row := q.db.QueryRow(ctx, lockReview, reviewID)
+	var i Review
+	err := row.Scan(
+		&i.ReviewID,
+		&i.UserID,
+		&i.PlaceID,
+		&i.VendorID,
+		&i.WrittenAt,
+		&i.ActionDay,
+		&i.Stars,
+		&i.TextLength,
+		&i.TextSha256,
+		&i.PhotoCount,
+		&i.VideoCount,
+		&i.Visited,
+		&i.Qualified,
+		&i.Points,
+		&i.Outcome,
+		&i.Status,
+		&i.Flags,
+		&i.SpotCheck,
+		&i.SpotCheckedAt,
+		&i.QueuedAt,
+		&i.EntryID,
+		&i.Paid,
+		&i.TakenBack,
+		&i.WrittenOff,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.EventID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const lockRewardSnapshot = `-- name: LockRewardSnapshot :one
@@ -1953,6 +2143,156 @@ func (q *Queries) RedeemVoucher(ctx context.Context, arg RedeemVoucherParams) (V
 	return i, err
 }
 
+const reviewMediaUsed = `-- name: ReviewMediaUsed :one
+SELECT EXISTS (
+    SELECT 1 FROM review_media
+    WHERE user_id = $1 AND sha256 = ANY ($2::text[]) AND review_id <> $3
+) AS used
+`
+
+type ReviewMediaUsedParams struct {
+	UserID   string
+	Hashes   []string
+	ReviewID string
+}
+
+// A file of this review already used by the same account in another review (Spec §1.3).
+func (q *Queries) ReviewMediaUsed(ctx context.Context, arg ReviewMediaUsedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, reviewMediaUsed, arg.UserID, arg.Hashes, arg.ReviewID)
+	var used bool
+	err := row.Scan(&used)
+	return used, err
+}
+
+const reviewQueue = `-- name: ReviewQueue :many
+SELECT review_id, user_id, place_id, vendor_id, written_at, action_day, stars, text_length, text_sha256, photo_count, video_count, visited, qualified, points, outcome, status, flags, spot_check, spot_checked_at, queued_at, entry_id, paid, taken_back, written_off, decided_by, decided_at, decision_reason, event_id, created_at, updated_at FROM reviews
+WHERE (status = 'flagged' AND $1::text IN ('', 'flagged'))
+   OR (status = 'approved' AND spot_check AND spot_checked_at IS NULL AND $1::text IN ('', 'spot_check'))
+ORDER BY queued_at, review_id
+LIMIT $2::int
+`
+
+type ReviewQueueParams struct {
+	Kind     string
+	RowLimit int32
+}
+
+// Pending staff items, oldest first: flagged, and sampled approved reviews not yet checked.
+func (q *Queries) ReviewQueue(ctx context.Context, arg ReviewQueueParams) ([]Review, error) {
+	rows, err := q.db.Query(ctx, reviewQueue, arg.Kind, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Review
+	for rows.Next() {
+		var i Review
+		if err := rows.Scan(
+			&i.ReviewID,
+			&i.UserID,
+			&i.PlaceID,
+			&i.VendorID,
+			&i.WrittenAt,
+			&i.ActionDay,
+			&i.Stars,
+			&i.TextLength,
+			&i.TextSha256,
+			&i.PhotoCount,
+			&i.VideoCount,
+			&i.Visited,
+			&i.Qualified,
+			&i.Points,
+			&i.Outcome,
+			&i.Status,
+			&i.Flags,
+			&i.SpotCheck,
+			&i.SpotCheckedAt,
+			&i.QueuedAt,
+			&i.EntryID,
+			&i.Paid,
+			&i.TakenBack,
+			&i.WrittenOff,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DecisionReason,
+			&i.EventID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reviewSlots = `-- name: ReviewSlots :one
+SELECT (SELECT count(*) FROM reviews d
+        WHERE d.user_id = $1 AND d.action_day = $2 AND d.qualified)::int AS on_day,
+       EXISTS (SELECT 1 FROM reviews p
+               WHERE p.user_id = $1 AND p.place_id = $3 AND p.qualified
+                 AND p.written_at > $4::timestamptz
+                 AND p.written_at < $5::timestamptz) AS place_reviewed
+`
+
+type ReviewSlotsParams struct {
+	UserID    string
+	ActionDay pgtype.Date
+	PlaceID   pgtype.Text
+	PlaceFrom pgtype.Timestamptz
+	PlaceTo   pgtype.Timestamptz
+}
+
+type ReviewSlotsRow struct {
+	OnDay         int32
+	PlaceReviewed bool
+}
+
+// The user's qualified reviews on the Lao day, and whether one of the place was written within the window.
+func (q *Queries) ReviewSlots(ctx context.Context, arg ReviewSlotsParams) (ReviewSlotsRow, error) {
+	row := q.db.QueryRow(ctx, reviewSlots,
+		arg.UserID,
+		arg.ActionDay,
+		arg.PlaceID,
+		arg.PlaceFrom,
+		arg.PlaceTo,
+	)
+	var i ReviewSlotsRow
+	err := row.Scan(&i.OnDay, &i.PlaceReviewed)
+	return i, err
+}
+
+const reviewTextUsed = `-- name: ReviewTextUsed :one
+SELECT EXISTS (
+    SELECT 1 FROM reviews
+    WHERE text_sha256 = $1 AND review_id <> $2
+      AND written_at > $3::timestamptz AND written_at < $4::timestamptz
+) AS used
+`
+
+type ReviewTextUsedParams struct {
+	TextSha256 pgtype.Text
+	ReviewID   string
+	FromAt     pgtype.Timestamptz
+	ToAt       pgtype.Timestamptz
+}
+
+// Exact duplicate text by any account within the window (Spec §1.3).
+func (q *Queries) ReviewTextUsed(ctx context.Context, arg ReviewTextUsedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, reviewTextUsed,
+		arg.TextSha256,
+		arg.ReviewID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	var used bool
+	err := row.Scan(&used)
+	return used, err
+}
+
 const shadowSwitchOn = `-- name: ShadowSwitchOn :one
 SELECT COALESCE((SELECT NOT off FROM kill_switches WHERE key = $1::text), true)::bool AS on
 `
@@ -2000,6 +2340,50 @@ type TakeSponsorSlicesParams struct {
 func (q *Queries) TakeSponsorSlices(ctx context.Context, arg TakeSponsorSlicesParams) error {
 	_, err := q.db.Exec(ctx, takeSponsorSlices, arg.AccountID, arg.Amounts)
 	return err
+}
+
+const updateReview = `-- name: UpdateReview :execrows
+UPDATE reviews
+SET outcome = $1, status = $2, spot_checked_at = $3,
+    entry_id = $4, paid = $5, taken_back = $6,
+    written_off = $7, decided_by = $8, decided_at = $9,
+    decision_reason = $10, updated_at = now()
+WHERE review_id = $11
+`
+
+type UpdateReviewParams struct {
+	Outcome        string
+	Status         string
+	SpotCheckedAt  pgtype.Timestamptz
+	EntryID        pgtype.Int8
+	Paid           int32
+	TakenBack      int32
+	WrittenOff     int32
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
+	ReviewID       string
+}
+
+// The fields a staff decision or a deletion moves; the decision itself never changes.
+func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateReview,
+		arg.Outcome,
+		arg.Status,
+		arg.SpotCheckedAt,
+		arg.EntryID,
+		arg.Paid,
+		arg.TakenBack,
+		arg.WrittenOff,
+		arg.DecidedBy,
+		arg.DecidedAt,
+		arg.DecisionReason,
+		arg.ReviewID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertEarnEligibility = `-- name: UpsertEarnEligibility :execrows

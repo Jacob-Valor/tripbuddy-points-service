@@ -17,11 +17,11 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 )
 
-// sponsorRuleOn turns earn.rule.sponsor_activity on for the test (00028 seeds it off) and off again
-// after it, as the migration left it.
-func sponsorRuleOn(t *testing.T) {
+// ruleOn turns a rule seeded off (earn.rule.sponsor_activity by 00028, earn.rule.review by 00054)
+// on for the test and off again after it, as the migration left it.
+func ruleOn(t *testing.T, rule string) {
 	t.Helper()
-	key := earn.RuleSwitchKey(earn.RuleSponsorActivity)
+	key := earn.RuleSwitchKey(rule)
 	set := func(off bool) error {
 		_, err := pool.Exec(context.Background(), `UPDATE kill_switches SET off = $1 WHERE key = $2`, off, key)
 		return err
@@ -98,7 +98,7 @@ func noAccountMismatch(t *testing.T, account string) {
 // quota stops the third action.
 func TestCampaignEventThroughHTTP(t *testing.T) {
 	requireDB(t)
-	sponsorRuleOn(t)
+	ruleOn(t, earn.RuleSponsorActivity)
 	at := time.Now().Add(-time.Minute)
 	id, account := newCampaign(t, 1000, at)
 	u := user(t)
@@ -155,7 +155,7 @@ func TestCampaignEventThroughHTTP(t *testing.T) {
 // under their locks: exactly 9 are awarded, the rest find the sponsor empty, 5 points stay.
 func TestCampaignSponsorNeverBelowZeroOnPostgres(t *testing.T) {
 	requireDB(t)
-	sponsorRuleOn(t)
+	ruleOn(t, earn.RuleSponsorActivity)
 	svc := appService(t)
 	id, account := newCampaign(t, 95, t0)
 	base := user(t)
@@ -207,7 +207,7 @@ func homeUser(t *testing.T, home int) string {
 // failed draw must hold no slice, or A and B wait on each other (40P01).
 func TestCampaignFallbackDrawNeverDeadlocks(t *testing.T) {
 	requireDB(t)
-	sponsorRuleOn(t)
+	ruleOn(t, earn.RuleSponsorActivity)
 	svc := appService(t)
 	ctx := context.Background()
 	id, account := newCampaign(t, 20, t0)
@@ -264,7 +264,7 @@ func TestCampaignFallbackDrawNeverDeadlocks(t *testing.T) {
 // and nothing is awarded after it.
 func TestCampaignEndRacesEarnOnPostgres(t *testing.T) {
 	requireDB(t)
-	sponsorRuleOn(t)
+	ruleOn(t, earn.RuleSponsorActivity)
 	svc := appService(t)
 	id, account := newCampaign(t, 1000, t0)
 	base := user(t)
@@ -315,7 +315,7 @@ func TestCampaignEndRacesEarnOnPostgres(t *testing.T) {
 
 func TestCampaignDecisionsAreAppendOnly(t *testing.T) {
 	requireDB(t)
-	sponsorRuleOn(t)
+	ruleOn(t, earn.RuleSponsorActivity)
 	id, _ := newCampaign(t, 100, t0)
 	u := user(t)
 	ev, raw := campaignEvent(id, u, u+":e", "chk", t0)

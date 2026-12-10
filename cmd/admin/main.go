@@ -32,6 +32,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 	reportpg "github.com/paperplanehq/tripbuddy-points-service/internal/report/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/review"
+	reviewpg "github.com/paperplanehq/tripbuddy-points-service/internal/review/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/server/staff"
 )
 
@@ -88,6 +90,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Reports:      reportpg.New(pool),
 		Statements:   report.NewStatements(reportpg.New(pool), nil),
 		Creators:     creator.NewStaff(creatorpg.New(pool), earn.Lao, nil),
+		Reviews:      review.NewService(led, reviewpg.New(pool, led), nil),
 		CreatorCash:  creatorcash.NewMonths(creatorcashpg.New(pool), rates),
 		Limits:       limits,
 		Ping:         pool.Ping,

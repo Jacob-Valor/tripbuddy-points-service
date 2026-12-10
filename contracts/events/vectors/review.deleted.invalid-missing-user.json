@@ -1,0 +1,11 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "8c1e4b2a-3d5f-4a7b-9e0c-1f2a3b4c5d60",
+    "type": "review.deleted",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "review_id": "r_310"
+    }
+  }
+}

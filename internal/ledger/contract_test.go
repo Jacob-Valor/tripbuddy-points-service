@@ -18,7 +18,7 @@ import (
 // The pinned producer vectors (contracts/upstream/core) must be accepted or refused exactly as
 // they say, by the real validation path.
 func TestUpstreamPostCreatedVectors(t *testing.T) {
-	runVectors(t, "../../contracts/upstream/core/events/vectors/post.created.*.json", 4)
+	runVectors(t, "../../contracts/upstream/core/events/vectors/post.created.*.json", 6)
 }
 
 // The user event and post.deleted vectors (contracts/events) must be accepted or refused exactly as
@@ -37,6 +37,11 @@ func TestVoucherEventInvalidVectors(t *testing.T) {
 	runVectors(t, "../../contracts/events/vectors/reward.upserted.invalid-*.json", 4)
 	runVectors(t, "../../contracts/events/vectors/vendor.staff_changed.invalid-*.json", 2)
 	runVectors(t, "../../contracts/events/vectors/vendor.closed.invalid-*.json", 1)
+}
+
+// review.created and review.deleted (intent 0050): the vectors' expected answers.
+func TestReviewVectors(t *testing.T) {
+	runVectors(t, "../../contracts/events/vectors/review.*.json", 7)
 }
 
 // runVectors sends each vector ({"expect", "event"}) through HandleEvent on an empty ledger.
@@ -88,6 +93,7 @@ func TestUserEventSchemasMatchPayload(t *testing.T) {
 		ledger.EventRewardUpserted:     ledger.RewardEvent{},
 		ledger.EventVendorStaffChanged: ledger.VendorStaffEvent{},
 		ledger.EventVendorClosed:       ledger.VendorClosedEvent{},
+		ledger.EventReviewDeleted:      ledger.ReviewDeletion{},
 	} {
 		b, _ := json.Marshal(payload)
 		var data map[string]any
@@ -148,5 +154,36 @@ func TestFeedItemMatchesSchema(t *testing.T) {
 	slices.Sort(schema.Required)
 	if !slices.Equal(schema.Required, want) {
 		t.Errorf("required %v, properties %v", schema.Required, want)
+	}
+}
+
+// review.created's schema names exactly the fields earn.ReviewCreated reads; the optional ones
+// (vendor_id, text_sha256, phone_id, device_id) are the omitempty fields.
+func TestReviewCreatedSchemaMatchesPayload(t *testing.T) {
+	b, _ := json.Marshal(earn.ReviewCreated{})
+	var data map[string]any
+	_ = json.Unmarshal(b, &data)
+	required := slices.Sorted(maps.Keys(data))
+	all := slices.Sorted(slices.Values(append(slices.Clone(required), "vendor_id", "text_sha256", "phone_id", "device_id")))
+	raw, err := os.ReadFile("../../contracts/events/review.created.v1.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties struct {
+			Data struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+				Required   []string                   `json:"required"`
+			} `json:"data"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(schema.Properties.Data.Properties)); !slices.Equal(got, all) {
+		t.Errorf("data properties %v, Go fields %v", got, all)
+	}
+	if got := slices.Sorted(slices.Values(schema.Properties.Data.Required)); !slices.Equal(got, required) {
+		t.Errorf("data required %v, Go non-omitempty fields %v", got, required)
 	}
 }

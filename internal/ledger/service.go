@@ -126,6 +126,8 @@ var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (app
 	EventUserEarningChanged:        (*Service).prepareEarnEligibility,
 	EventCampaignActivity:          (*Service).prepareCampaign,
 	EventCreatorEligibilityChanged: (*Service).prepareCreatorEligibility,
+	EventReviewCreated:             (*Service).prepareReview,
+	EventReviewDeleted:             (*Service).prepareReviewDeleted,
 	EventCreatorViewsQualified:     (*Service).prepareCreatorViews,
 }
 
@@ -196,6 +198,9 @@ func (s *Service) preparePost(ctx context.Context, ev Event) (applyFn, error) {
 	}
 	if len(p.PhoneID) > MaxIDLen || len(p.DeviceID) > MaxIDLen {
 		return nil, apperr.Validation(fmt.Sprintf("data.phone_id and data.device_id must be at most %d bytes", MaxIDLen))
+	}
+	if p.Kind != "" && p.Kind != earn.KindPost && p.Kind != earn.KindReel {
+		return nil, apperr.Validation("data.kind must be post or reel")
 	}
 	// Read before the transaction: a switch applies to events received after its change commits.
 	off, err := s.switches.Off(ctx, earnPauseKeys...)
@@ -385,11 +390,15 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 	res.Outcome = dec.Outcome
 
 	if dec.Amount > 0 {
+		reason := ReasonPost
+		if p.Kind == earn.KindReel { // same rules; only History tells it apart (intent 0050)
+			reason = ReasonReel
+		}
 		spendable := dec.SpendableAfter
 		e := NewEntry{
 			UserID: p.UserID, Type: TypeEarn, Category: earn.CategoryCreate, Amount: dec.Amount,
 			RuleKey: res.RuleKey, ActionDay: day, FundedBy: FundedTripbuddy, SpendableAfter: &spendable,
-			Reason: ReasonPost, SourceType: SourcePost, SourceID: p.PostID, CreatedAt: now,
+			Reason: reason, SourceType: SourcePost, SourceID: p.PostID, CreatedAt: now,
 			PhoneID: p.PhoneID, DeviceID: p.DeviceID,
 		}
 		entry, inserted, err := tx.InsertEntry(ctx, e)

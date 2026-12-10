@@ -104,6 +104,15 @@ func (s *Store) metrics(ctx context.Context, set monitor.Settings, now time.Time
 		m.AdminEntries[i] = monitor.AdminEntry{EntryID: r.EntryID, Amount: int64(r.Amount), CreatedAt: r.CreatedAt.Time,
 			RequestedBy: r.RequestedBy, Problem: r.ApprovalProblem}
 	}
+
+	queue, err := s.q.MonitorReviewQueue(ctx)
+	if err != nil {
+		return m, fmt.Errorf("review queue: %w", err)
+	}
+	if queue.OldestQueuedAt.Valid {
+		m.ReviewQueueOldest = queue.OldestQueuedAt.Time
+	}
+	m.ReviewQueuePending = int(queue.Pending)
 	return m, nil
 }
 
