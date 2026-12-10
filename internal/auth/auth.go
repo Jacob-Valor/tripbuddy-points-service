@@ -5,9 +5,11 @@ package auth
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -105,4 +107,14 @@ func requestMAC(secret string, s Signed) []byte {
 	m := hmac.New(sha256.New, []byte(secret))
 	m.Write([]byte(strings.Join([]string{strings.ToUpper(s.Method), s.Path, s.Timestamp, s.Nonce, hex.EncodeToString(sum[:])}, "\n")))
 	return m.Sum(nil)
+}
+
+// SignRequest signs an outgoing internal call with secret the way Verifier checks one: X-Timestamp
+// (now), a fresh random X-Nonce and X-Signature over method, request target, timestamp, nonce and
+// the hash of body (r's body).
+func SignRequest(r *http.Request, secret string, now time.Time, body []byte) {
+	s := Signed{Method: r.Method, Path: r.URL.RequestURI(), Timestamp: strconv.FormatInt(now.Unix(), 10), Nonce: rand.Text(), Body: body}
+	r.Header.Set(HeaderTimestamp, s.Timestamp)
+	r.Header.Set(HeaderNonce, s.Nonce)
+	r.Header.Set(HeaderSignature, SignaturePrefix+hex.EncodeToString(requestMAC(secret, s)))
 }

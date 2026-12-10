@@ -308,3 +308,22 @@ func TestReviewDueCutoffs(t *testing.T) {
 		t.Errorf("ReviewSpotCheckLateBefore = %v, want %v", got, want)
 	}
 }
+
+// One P1 alert per creator payout batch and problem (intent 0043); the public text drops the batch.
+func TestPayoutTotalMismatch(t *testing.T) {
+	m := Metrics{PayoutMismatches: []PayoutMismatch{
+		{BatchID: "b-1", Problem: "export_total", Approved: 270_000, Lines: 270_000},
+		{BatchID: "b-1", Problem: "recorded_total", Approved: 270_000, Lines: 270_000, Recorded: 300_000},
+	}}
+	var got []Breach
+	for _, b := range Default.Evaluate(monday10, m).Breaches {
+		if b.Rule == RulePayoutTotalMismatch {
+			got = append(got, b)
+		}
+	}
+	if len(got) != 2 || got[0].Fingerprint != "payout_total_mismatch:b-1:export_total" || got[0].Severity != P1 ||
+		got[1].Fingerprint != "payout_total_mismatch:b-1:recorded_total" || strings.Contains(got[1].PublicSummary, "b-1") ||
+		!strings.Contains(got[1].Summary, "recorded 300000 LAK") {
+		t.Errorf("breaches = %+v", got)
+	}
+}

@@ -36,6 +36,7 @@ const (
 	RuleVoucherUserDayHigh    = "voucher_user_day_high"
 	RuleReviewEscalated       = "review_escalated"
 	RuleReviewSpotCheckLate   = "review_spotcheck_late"
+	RulePayoutTotalMismatch   = "payout_total_mismatch"
 )
 
 // Settings holds the bracketed values of spec requirement 6 and the timing of 5, 8 and 9.
@@ -216,6 +217,18 @@ type Metrics struct {
 	// when none. ReviewSpotCheckLate counts those written before ReviewSpotCheckLateBefore.
 	ReviewSpotCheckOldest time.Time
 	ReviewSpotCheckLate   int
+	// PayoutMismatches are the creator payout batches whose file, lines or payout rows disagree
+	// with the approved total (v_payout_batch_mismatch, intent 0043).
+	PayoutMismatches []PayoutMismatch
+}
+
+// PayoutMismatch is one row of v_payout_batch_mismatch: one batch and one problem.
+type PayoutMismatch struct {
+	BatchID  string
+	Problem  string // export_total, lines_total, recorded_total, payout_amount, payout_without_batch
+	Approved int64  // 0 when the batch is not approved (payout_without_batch)
+	Lines    int64
+	Recorded int64
 }
 
 // AdminEntry is one admin-initiated ledger entry (v_admin_entries).
@@ -268,6 +281,7 @@ var Rules = []Rule{
 	{RuleReviewQueueOld, "ops/monitor.md review_queue_old"},
 	{RuleReviewEscalated, "ops/monitor.md review_escalated"},
 	{RuleReviewSpotCheckLate, "ops/monitor.md review_spotcheck_late"},
+	{RulePayoutTotalMismatch, "ops/monitor.md payout_total_mismatch"},
 }
 
 // Playbook is the playbook reference of rule; "" for a rule the monitor no longer has.
@@ -369,6 +383,14 @@ func (s Settings) Evaluate(now time.Time, m Metrics) Result {
 			now.Sub(m.ReviewQueueOldest).Truncate(time.Minute), int(s.ReviewQueueMaxAge.Hours()), m.ReviewQueuePending), "")
 	}
 	s.evaluateVouchers(now, m.VoucherMetrics, add)
+	// One alert per batch and problem (Spec §6 P1): a bank transfer may follow a wrong file.
+	for _, p := range m.PayoutMismatches {
+		add(RulePayoutTotalMismatch, P1, p.BatchID+":"+p.Problem, fmt.Sprintf(
+			"Creator payout batch %s: %s (approved %d LAK, lines %d LAK, recorded %d LAK). Turn payout.all off first.",
+			p.BatchID, p.Problem, p.Approved, p.Lines, p.Recorded), fmt.Sprintf(
+			"Creator payout batch: %s (approved %d LAK, lines %d LAK, recorded %d LAK). Turn payout.all off first.",
+			p.Problem, p.Approved, p.Lines, p.Recorded))
+	}
 	if !m.ReviewFlaggedOldest.IsZero() && now.Sub(m.ReviewFlaggedOldest) > s.ReviewEscalateAfter {
 		add(RuleReviewEscalated, P2, "", fmt.Sprintf("Flagged reviews past %d h without a decision (escalated): %d; the oldest was queued %s ago.",
 			int(s.ReviewEscalateAfter.Hours()), m.ReviewEscalated, now.Sub(m.ReviewFlaggedOldest).Truncate(time.Minute)), "")

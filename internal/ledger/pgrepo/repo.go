@@ -21,6 +21,7 @@ type Repo struct {
 	q        *ledgerdb.Queries
 	creators CreatorsIn
 	cash     CreatorCashIn
+	bans     BanHoldsIn
 }
 
 // CreatorsIn binds the creator module's event port to the event transaction (cmd/api wires
@@ -45,6 +46,17 @@ func (r *Repo) WithCreatorCash(f CreatorCashIn) *Repo {
 	return &c
 }
 
+// BanHoldsIn binds the creator payout module's ban port to the event transaction (cmd/api wires
+// internal/payout/pgrepo; intent 0043).
+type BanHoldsIn func(pgx.Tx) ledger.BanHolds
+
+// WithBanHolds returns r keeping ban holds through f on user.banned and user.unbanned.
+func (r *Repo) WithBanHolds(f BanHoldsIn) *Repo {
+	c := *r
+	c.bans = f
+	return &c
+}
+
 var _ ledger.Repo = (*Repo)(nil)
 
 func New(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool, q: ledgerdb.New(pool)} }
@@ -62,7 +74,7 @@ func (r *Repo) PruneInboundPayloads(ctx context.Context, before time.Time, limit
 
 func (r *Repo) InTx(ctx context.Context, fn func(ledger.Tx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(txRepo{q: ledgerdb.New(t), tx: t, creators: r.creators, cash: r.cash})
+		return fn(txRepo{q: ledgerdb.New(t), tx: t, creators: r.creators, cash: r.cash, bans: r.bans})
 	}))
 }
 
@@ -115,6 +127,7 @@ type txRepo struct {
 	tx       pgx.Tx
 	creators CreatorsIn
 	cash     CreatorCashIn
+	bans     BanHoldsIn
 }
 
 // errNoCreators: a creator event reached a repo that cmd/* did not wire for it.
@@ -133,6 +146,25 @@ func (t txRepo) CreatorCash() ledger.CreatorCashEvents {
 	}
 	return t.cash(t.tx)
 }
+
+func (t txRepo) BanHolds() ledger.BanHolds {
+	if t.bans == nil {
+		return noBanHolds{}
+	}
+	return t.bans(t.tx)
+}
+
+// errNoBanHolds: a user.banned or user.unbanned reached a repo that cmd/* did not wire for it, so
+// the event fails instead of leaving a banned creator's cash unheld.
+var errNoBanHolds = errors.New("ledger pgrepo: ban holds are not wired (Repo.WithBanHolds)")
+
+type noBanHolds struct{}
+
+func (noBanHolds) Banned(context.Context, string, string, string, *time.Time, time.Time, time.Time) error {
+	return errNoBanHolds
+}
+
+func (noBanHolds) Unbanned(context.Context, string, string, time.Time) error { return errNoBanHolds }
 
 type noCreators struct{}
 

@@ -75,6 +75,7 @@ jobs:
       JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789
       EVENTS_SECRET: ci-events-secret-0123456789abcdef01234567
       ADMIN_SECRET: ci-admin-secret-0123456789abcdef012345678
+      IDENTITY_SECRET: ci-identity-secret-0123456789abcdef0123
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Image layers live in the Actions cache (one scope per target): a PR

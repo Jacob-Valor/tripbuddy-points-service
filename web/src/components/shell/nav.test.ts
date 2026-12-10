@@ -35,6 +35,11 @@ describe("visibleNav", () => {
     ]);
   });
 
+  test("creator payouts appear with bp.payout only", () => {
+    expect(paths(as(["bp.payout"]))).toEqual(["/payouts"]);
+    expect(paths(as(["bp.read", "bp.approve"]))).not.toContain("/payouts");
+  });
+
   test("the monthly report appears with bp.report", () => {
     expect(paths(as(["bp.read", "bp.report"]))).toContain("/reports");
   });

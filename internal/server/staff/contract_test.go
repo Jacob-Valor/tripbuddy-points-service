@@ -18,6 +18,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payout"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/contract"
 )
 
@@ -39,7 +40,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"Permission":        {auth.PermRead, auth.PermAdjust, auth.PermApprove, auth.PermKillSwitch, auth.PermReport},
+		"Permission":        {auth.PermRead, auth.PermAdjust, auth.PermApprove, auth.PermKillSwitch, auth.PermReport, auth.PermPayout},
 		"AdjustmentStatus":  {adjust.StatusPending, adjust.StatusApproved, adjust.StatusRejected, adjust.StatusExpired, adjust.StatusWithdrawn},
 		"EntryType":         ledger.EntryTypes,
 		"EntryCategory":     append(slices.Clone(earn.Categories), ledger.CategoryAdmin),
@@ -62,6 +63,14 @@ func TestEnumsMatchGo(t *testing.T) {
 		"VendorPaymentKind":   payable.Kinds,
 		"VendorPaymentStatus": payable.Statuses,
 		"VendorDisputeStatus": payable.DisputeStatuses,
+		// Creator payout (intent 0043).
+		"PayoutBatchKind":     payout.Kinds,
+		"PayoutBatchStatus":   payout.Statuses,
+		"PayoutLineStatus":    payout.LineStatuses,
+		"PayoutCancelCause":   payout.CancelCauses,
+		"PayoutLeftOutReason": payout.Reasons,
+		"PayoutHoldKind":      payout.HoldKinds,
+		"PayoutHoldOutcome":   payout.HoldOutcomes,
 		"VoucherStatus":       {ledger.VoucherIssued, ledger.VoucherRedeemed, ledger.VoucherCancelled, ledger.VoucherExpired, ledger.VoucherRefused},
 	}
 	for name, vals := range want {

@@ -22,7 +22,8 @@ func setValid(t *testing.T) {
 	t.Setenv("ADMIN_SECRET", adminSecret)
 	t.Setenv("JWT_ISSUER", "https://identity.tripbuddy.la")
 	t.Setenv("CREATOR_LAUNCH_DAY", "2026-12-17")
-	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL", "JWKS_STALE_IF_ERROR"} {
+	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "MIGRATE_DATABASE_URL", "JWKS_URL", "JWKS_STALE_IF_ERROR",
+		"CREATOR_BAN_HOLD_DAYS"} {
 		t.Setenv(k, "")
 	}
 }
@@ -33,7 +34,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Port != 8080 || c.LogLevel != slog.LevelInfo || c.ShutdownTimeout != 10*time.Second || c.DBMaxConns != 10 ||
+	if c.Port != 8080 || c.LogLevel != slog.LevelInfo || c.ShutdownTimeout != 10*time.Second || c.DBMaxConns != 10 || c.CreatorBanHoldDays != 90 ||
 		!c.CreatorLaunchDay.Equal(time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("defaults = %+v", c)
 	}
@@ -45,11 +46,12 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "debug")
 	t.Setenv("SHUTDOWN_TIMEOUT", "3s")
 	t.Setenv("DB_MAX_CONNS", "4")
+	t.Setenv("CREATOR_BAN_HOLD_DAYS", "365")
 	c, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Port != 9090 || c.LogLevel != slog.LevelDebug || c.ShutdownTimeout != 3*time.Second || c.DBMaxConns != 4 {
+	if c.Port != 9090 || c.LogLevel != slog.LevelDebug || c.ShutdownTimeout != 3*time.Second || c.DBMaxConns != 4 || c.CreatorBanHoldDays != 365 {
 		t.Errorf("config = %+v", c)
 	}
 }
@@ -75,6 +77,9 @@ func TestLoadRejects(t *testing.T) {
 		{"bad log level", "LOG_LEVEL", "loud", "LogLevel"},
 		{"missing launch day", "CREATOR_LAUNCH_DAY", "", "CREATOR_LAUNCH_DAY is required"},
 		{"bad launch day", "CREATOR_LAUNCH_DAY", "2026-12-32", "must be a YYYY-MM-DD date"},
+		{"zero ban hold days", "CREATOR_BAN_HOLD_DAYS", "0", "CREATOR_BAN_HOLD_DAYS must be 1..365"},
+		{"ban hold over a year", "CREATOR_BAN_HOLD_DAYS", "366", "CREATOR_BAN_HOLD_DAYS must be 1..365"},
+		{"ban hold days not a number", "CREATOR_BAN_HOLD_DAYS", "ninety", "CreatorBanHoldDays"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

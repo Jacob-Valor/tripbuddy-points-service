@@ -12,9 +12,13 @@ func setAdmin(t *testing.T) {
 	t.Setenv("ADMIN_DATABASE_URL", "postgres://points_admin@localhost/points")
 	t.Setenv("JWKS_URL", "https://api.tripbuddy.la/.well-known/jwks.json")
 	t.Setenv("JWT_ISSUER", "https://identity.tripbuddy.la")
+	t.Setenv("CREATOR_LAUNCH_DAY", "2026-12-17")
+	t.Setenv("IDENTITY_URL", "https://identity.tripbuddy.la")
+	t.Setenv("IDENTITY_SECRET", strings.Repeat("i", 32))
 	for _, k := range []string{"PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "ADJUST_APPROVAL_THRESHOLD",
 		"JWKS_STALE_IF_ERROR", "STAFF_REQUIRE_TOTP", "STEP_UP_MAX_AGE",
-		"STAFF_WRITES_PER_MINUTE", "STAFF_WRITE_BURST", "STAFF_READS_PER_MINUTE", "DELETION_GRACE_DAYS"} {
+		"STAFF_WRITES_PER_MINUTE", "STAFF_WRITE_BURST", "STAFF_READS_PER_MINUTE", "DELETION_GRACE_DAYS",
+		"PAYOUT_MINIMUM_LAK", "PAYOUT_DELETION_MINIMUM_LAK", "PAYOUT_CARRY_MONTHS", "PAYOUT_BUILD_DAY"} {
 		t.Setenv(k, "")
 	}
 }
@@ -29,6 +33,10 @@ func TestLoadAdminDefaults(t *testing.T) {
 		c.StaffRequireTOTP || c.StepUpMaxAge != 5*time.Minute || c.JWKS.Issuer != "https://identity.tripbuddy.la" ||
 		c.StaffWritesPerMinute != 10 || c.StaffWriteBurst != 5 || c.StaffReadsPerMinute != 120 || c.DeletionGraceDays != 30 {
 		t.Errorf("defaults = %+v", c)
+	}
+	if p := c.Payout; p.MinimumLAK != 100_000 || p.DeletionMinimumLAK != 20_000 || p.CarryMonths != 6 || p.BuildDay != 21 ||
+		!c.CreatorLaunchDay.Equal(time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("payout = %+v, launch day %v", p, c.CreatorLaunchDay)
 	}
 }
 
@@ -49,6 +57,13 @@ func TestLoadAdminRejects(t *testing.T) {
 		{"STAFF_READS_PER_MINUTE", "-1", "STAFF_READS_PER_MINUTE"},
 		{"DELETION_GRACE_DAYS", "0", "DELETION_GRACE_DAYS"},
 		{"DELETION_GRACE_DAYS", "366", "DELETION_GRACE_DAYS"},
+		{"CREATOR_LAUNCH_DAY", "", "CREATOR_LAUNCH_DAY"},
+		{"IDENTITY_URL", "identity", "IDENTITY_URL"},
+		{"IDENTITY_SECRET", "short", "IDENTITY_SECRET"},
+		{"PAYOUT_MINIMUM_LAK", "0", "PAYOUT_MINIMUM_LAK"},
+		{"PAYOUT_DELETION_MINIMUM_LAK", "200000", "PAYOUT_DELETION_MINIMUM_LAK"},
+		{"PAYOUT_CARRY_MONTHS", "0", "PAYOUT_CARRY_MONTHS"},
+		{"PAYOUT_BUILD_DAY", "29", "PAYOUT_BUILD_DAY"},
 	} {
 		setAdmin(t)
 		t.Setenv(tc.key, tc.value)
