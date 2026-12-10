@@ -177,6 +177,64 @@ SELECT m.user_id, m.old_balance, m.creator_points, m.creator_lak, m.shortfall,
 FROM wallet_migrations m
 ORDER BY m.user_id;
 
+-- Migrated creator cash returned to points (migration 00067, intent 0046).
+
+-- name: MigratedCashFacts :many
+-- Every user with a migration row (or only user_id) and what ledger.DecideReturn decides on. A
+-- deletion is pending inside or after its grace; held is any open 0043 hold; an open line is one
+-- of a pending or approved batch whose transfer is not recorded.
+SELECT m.user_id,
+       m.amount_lak AS migration_lak,
+       (SELECT sum(b.amount_lak) FROM creator_earnings b WHERE b.user_id = m.user_id)::bigint AS balance_lak,
+       c.payout_ready_first_at,
+       EXISTS (SELECT FROM creator_earnings t WHERE t.user_id = m.user_id AND t.kind = 'to_points')::boolean AS returned,
+       coalesce(s.banned, false)::boolean AS banned,
+       coalesce(d.pending, false)::boolean AS deleting,
+       EXISTS (SELECT FROM creator_payout_holds h WHERE h.user_id = m.user_id AND h.outcome IS NULL)::boolean AS held,
+       EXISTS (SELECT FROM creator_payout_lines l WHERE l.user_id = m.user_id AND l.status = 'open')::boolean AS open_line
+FROM creator_earnings m
+LEFT JOIN creators c ON c.user_id = m.user_id
+LEFT JOIN user_status s ON s.user_id = m.user_id
+LEFT JOIN account_deletions d ON d.user_id = m.user_id
+WHERE m.kind = 'migration' AND (sqlc.narg(user_id)::text IS NULL OR m.user_id = sqlc.narg(user_id))
+ORDER BY m.user_id COLLATE "C";
+
+-- name: InsertToPoints :one
+-- One return per user: 00030's CHECK fixes the key and created_by = 'system'.
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
+VALUES (sqlc.arg(user_id), 'to_points', -sqlc.arg(returned_lak)::bigint, 'to_points:' || sqlc.arg(user_id)::text,
+        sqlc.arg(reason)::text, 'system', sqlc.arg(created_at))
+ON CONFLICT (idempotency_key) DO NOTHING
+RETURNING id;
+
+-- name: InsertCashReturn :exec
+INSERT INTO migrated_cash_returns (user_id, migration_lak, returned_lak, points, launch_day, deadline,
+    creator_earning_id, entry_id, returned_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+
+-- name: CashReturnStates :many
+-- Every record or to_points row with what creator_earnings and the ledger now hold for the user
+-- (all to_points rows and migrated_cash entries, so a stray one shows as a difference).
+WITH users AS (
+    SELECT user_id FROM migrated_cash_returns
+    UNION
+    SELECT user_id FROM creator_earnings WHERE kind = 'to_points'
+)
+SELECT u.user_id,
+       (r.user_id IS NOT NULL)::boolean AS recorded,
+       coalesce(r.migration_lak, 0)::bigint AS record_migration_lak,
+       coalesce(r.returned_lak, 0)::bigint AS record_returned_lak,
+       coalesce(r.points, 0)::bigint AS record_points,
+       (SELECT coalesce(sum(c.amount_lak), 0) FROM creator_earnings c
+         WHERE c.user_id = u.user_id AND c.kind = 'migration')::bigint AS migration_lak,
+       (SELECT coalesce(-sum(c.amount_lak), 0) FROM creator_earnings c
+         WHERE c.user_id = u.user_id AND c.kind = 'to_points')::bigint AS returned_lak,
+       (SELECT coalesce(sum(e.amount), 0) FROM point_entries e
+         WHERE e.user_id = u.user_id AND e.source_type = 'migrated_cash')::bigint AS points
+FROM users u
+LEFT JOIN migrated_cash_returns r ON r.user_id = u.user_id
+ORDER BY u.user_id;
+
 -- Funder accounts (migration 00021, intent 0028), written in shadow inside the ledger write.
 
 -- name: LockFunderAccounts :many

@@ -409,6 +409,18 @@ type KillSwitchChange struct {
 	ChangedAt pgtype.Timestamptz
 }
 
+type MigratedCashReturn struct {
+	UserID           string
+	MigrationLak     int64
+	ReturnedLak      int64
+	Points           int32
+	LaunchDay        pgtype.Date
+	Deadline         pgtype.Timestamptz
+	CreatorEarningID int64
+	EntryID          int64
+	ReturnedAt       pgtype.Timestamptz
+}
+
 type MonitorAlert struct {
 	ID                int64
 	Fingerprint       string

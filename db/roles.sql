@@ -254,3 +254,9 @@ GRANT UPDATE (kind, ends_at, review_due_at, event_id, released_by, released_at, 
 GRANT SELECT ON creator_payout_lines, v_payout_batch_mismatch TO points_app;
 GRANT SELECT ON creator_payout_batches, creator_payout_lines, creator_payout_exports, creator_payout_holds
     TO points_report;
+
+-- Migrated creator cash returns (00067, intent 0046): cmd/return-migrated-cash runs as points_app
+-- and appends one record per user (append-only) with its to_points row and entry (grants above);
+-- Finance reads the records.
+GRANT SELECT, INSERT ON migrated_cash_returns TO points_app;
+GRANT SELECT ON migrated_cash_returns TO points_report;
