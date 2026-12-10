@@ -22,6 +22,7 @@ type Repo struct {
 	creators CreatorsIn
 	cash     CreatorCashIn
 	bans     BanHoldsIn
+	locks    CreatorLockIn
 }
 
 // CreatorsIn binds the creator module's event port to the event transaction (cmd/api wires
@@ -128,6 +129,7 @@ type txRepo struct {
 	creators CreatorsIn
 	cash     CreatorCashIn
 	bans     BanHoldsIn
+	locks    CreatorLockIn
 }
 
 // errNoCreators: a creator event reached a repo that cmd/* did not wire for it.
