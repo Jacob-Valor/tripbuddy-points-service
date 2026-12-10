@@ -60,6 +60,9 @@ var (
 	ExpireVouchers = Profile{ApplicationName: "points-expire-vouchers", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// ImportWallets is the one-off old wallet migration (cmd/import-wallets): one transaction per user.
 	ImportWallets = Profile{ApplicationName: "points-import-wallets", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
+	// CreatorClose is the monthly creator cash close (cmd/creatorclose): one connection, one
+	// transaction for the whole month.
+	CreatorClose = Profile{ApplicationName: "points-creator-close", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 )
 
 func (p Profile) Config(dsn string) (*pgxpool.Config, error) {

@@ -13,6 +13,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/db"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	issuelog "github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
@@ -140,6 +141,24 @@ func TestReportFiltersCoverEveryEarnCategory(t *testing.T) {
 		got = append(got, m[1])
 	}
 	sameSet(t, "report.sql earned_<category> lines", earn.Categories, got)
+}
+
+// Creator cash (intent 0042): the kinds of 00030, the metrics and day outcomes of 00031, and the
+// creator.earn switch both the ledger and creatorcash name, seeded off within the key grammar.
+func TestCreatorCashVocabularyMatchesTheMigrations(t *testing.T) {
+	kinds := migration(t, "00030_creator_cash_kinds_and_switches.sql")
+	sameSet(t, "creator_earnings.kind", creatorcash.Kinds, sqlList(t, kinds, "kind"))
+	tables := migration(t, "00031_creator_pay_from_views.sql")
+	sameSet(t, "creator_posts.metric", creatorcash.Metrics, sqlList(t, tables, "metric"))
+	sameSet(t, "creator_post_days.outcome", creatorcash.DayOutcomes, sqlList(t, tables, "outcome"))
+	if ledger.CreatorEarnSwitch != creatorcash.SwitchKey || !regexp.MustCompile(killswitch.KeyPattern).MatchString(creatorcash.SwitchKey) ||
+		!strings.Contains(kinds, "('"+creatorcash.SwitchKey+"', true") {
+		t.Errorf("%s is not seeded off within the key grammar, or the ledger names another key", creatorcash.SwitchKey)
+	}
+	if !strings.Contains(tables, fmt.Sprintf("quantity BETWEEN 0 AND %d", creatorcash.MaxQuantity)) ||
+		!strings.Contains(tables, fmt.Sprintf("octet_length(post_id) BETWEEN 1 AND %d", creatorcash.MaxPostIDLen)) {
+		t.Error("the quantity or post_id bound differs from creatorcash")
+	}
 }
 
 func TestKillSwitchKeyGrammarMatchesTheCheck(t *testing.T) {

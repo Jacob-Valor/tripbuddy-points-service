@@ -35,6 +35,8 @@ type Config struct {
 	// CreatorLaunchDay is CREATOR_LAUNCH_DAY, the Phase 0b launch Lao date (intent 0041 req. 19):
 	// no default; creator.eligibility_changed refuses a Founding window starting before it.
 	CreatorLaunchDay time.Time `env:"-"`
+	// CreatorRates price creator.views_qualified (intent 0042 req. 11).
+	CreatorRates CreatorRates
 }
 
 func Load() (Config, error) {

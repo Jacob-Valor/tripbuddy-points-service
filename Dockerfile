@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Targets: `dashboard` (points dashboard static server) and `api` (default, last): api, admin,
-# migrate, monitor, reconcile, retention, report, close, expire, expire-vouchers and import-wallets (one-off, Spec B.0) binaries.
+# migrate, monitor, reconcile, retention, report, close, expire, expire-vouchers, creatorclose and import-wallets (one-off, Spec B.0) binaries.
 # Money binaries never carry the front end.
 FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-base
 WORKDIR /src
@@ -14,10 +14,10 @@ FROM go-base AS build-core
 COPY cmd cmd
 COPY internal internal
 COPY db db
-# One go build for all nine: shared packages compile once and the binaries link in parallel.
+# One go build for all twelve: shared packages compile once and the binaries link in parallel.
 RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags='-s -w' -o /out/ \
-    ./cmd/api ./cmd/admin ./cmd/migrate ./cmd/monitor ./cmd/reconcile ./cmd/retention ./cmd/report ./cmd/close ./cmd/expire ./cmd/expire-vouchers ./cmd/import-wallets
+    ./cmd/api ./cmd/admin ./cmd/migrate ./cmd/monitor ./cmd/reconcile ./cmd/retention ./cmd/report ./cmd/close ./cmd/expire ./cmd/expire-vouchers ./cmd/creatorclose ./cmd/import-wallets
 
 # The dashboard app: bun installs from the lockfile and runs the scripts; Node runs Vite.
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun
@@ -57,6 +57,7 @@ COPY --from=build-core /out/expire-vouchers /expire-vouchers
 COPY --from=build-core /out/import-wallets /import-wallets
 COPY --from=build-core /out/report /report
 COPY --from=build-core /out/close /close
+COPY --from=build-core /out/creatorclose /creatorclose
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/api"]
