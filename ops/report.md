@@ -11,7 +11,7 @@ the job made. A stored month is never rebuilt or changed (trigger on `report_run
 | What | Value |
 |---|---|
 | When | the 1st of each month, [02:00] Lao time (19:00 UTC on the last day), for the previous month; due to finance by the [5th] |
-| Runs as | `points_report` (`REPORT_DATABASE_URL`): reads `point_entries`, `fraud_write_offs`, `wallets`; appends `report_runs` |
+| Runs as | `points_report` (`REPORT_DATABASE_URL`): reads `point_entries`, `fraud_write_offs`, `wallets`, and for the vendor payable lines `vendor_payable_entries`, `vendor_disputes`, `vouchers`; appends `report_runs` |
 | Month | previous Lao month; `REPORT_MONTH=YYYY-MM` for another finished month. A month that has not ended in Lao time is refused |
 | Exit 1 | movement `difference` ≠ 0 (an entry type or category the report does not know), or the job could not run |
 

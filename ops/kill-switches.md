@@ -1,7 +1,8 @@
 # Kill switches
 
-A kill switch stops one kind of earning (later: redeeming, payouts, games) without a deploy. It
-never moves points: it only stops new ones. Design: `intent/0002-kill-switches-monitor/spec.md`.
+A kill switch stops one kind of earning, redeeming or paying out (later: games) without a deploy.
+It never moves points or cash: it only stops new movements. Design:
+`intent/0002-kill-switches-monitor/spec.md`.
 
 A key with no row in `kill_switches` is **on**. Turning a switch off writes the row and one
 append-only `kill_switch_changes` row (who, when, why) in one transaction.

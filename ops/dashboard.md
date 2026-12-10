@@ -1,7 +1,9 @@
 # Points dashboard
 
 Staff screens at `points-admin.<domain>` (AdminDashboard draft 1): kill switches, adjustments with a
-second approver, wallet lookup, monitor alerts and the monthly report. Two processes behind one host:
+second approver, wallet lookup, monitor alerts and the monthly report; later intents added more,
+among them vendor payables (`ops/vendor-payable.md`), creator cash (`ops/creator-close.md`) and
+creator payouts (`ops/payout.md`). Two processes behind one host:
 `cmd/dashboard` (the app, no database; it also forwards identity's four staff session calls to
 `IDENTITY_URL`) and `cmd/admin` (the staff API, role `points_admin`).
 
@@ -17,6 +19,7 @@ in identity (two super-admins per grant, ID16); the backend role grants nothing:
 | `bp.approve` | approve another person's request; reject it, or withdraw your own (status `withdrawn`, intent 0022) |
 | `bp.kill_switch` | turn kill switches off and on (reason required) |
 | `bp.report` | list and download monthly reports |
+| `bp.payout` | creator payouts: candidates, build, batches, the transfer file (fresh sign-in), transfer records and holds; approving or rejecting a batch, and a confirmed record of a transfer already made (also a fresh sign-in), also need `bp.approve` (`ops/payout.md`) |
 
 Removing a grant in identity takes effect within 15 minutes (the next pass renewal).
 
