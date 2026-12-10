@@ -217,8 +217,12 @@ func TestStaffListFilterAndToday(t *testing.T) {
 	now := time.Date(2026, 12, 9, 17, 30, 0, 0, time.UTC)
 	repo := &listRepo{}
 	s := creator.NewStaff(repo, lao, func() time.Time { return now })
+	today := s.Today()
+	if !today.Equal(day("2026-12-10")) {
+		t.Fatalf("Today = %v, want 2026-12-10", today)
+	}
 	for limit, want := range map[int]int{0: creator.DefaultListLimit, -3: creator.DefaultListLimit, 7: 7, 500: creator.MaxListLimit} {
-		if _, err := s.List(context.Background(), creator.Filter{Basis: creator.BasisTarget, Limit: limit}); err != nil {
+		if _, err := s.List(context.Background(), creator.Filter{Basis: creator.BasisTarget, Limit: limit}, today); err != nil {
 			t.Fatal(err)
 		}
 		if repo.f.Limit != want || repo.f.Basis != creator.BasisTarget || !repo.day.Equal(day("2026-12-10")) {
@@ -226,10 +230,10 @@ func TestStaffListFilterAndToday(t *testing.T) {
 		}
 	}
 	var bad *creator.Invalid
-	if _, err := s.List(context.Background(), creator.Filter{Basis: "gold"}); !errors.As(err, &bad) {
+	if _, err := s.List(context.Background(), creator.Filter{Basis: "gold"}, today); !errors.As(err, &bad) {
 		t.Errorf("unknown basis: err = %v", err)
 	}
-	if _, _, ok, err := s.Get(context.Background(), "u_none"); ok || err != nil {
+	if _, _, ok, err := s.Get(context.Background(), "u_none", today); ok || err != nil {
 		t.Errorf("Get of no creator = %v %v", ok, err)
 	}
 }
