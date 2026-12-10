@@ -22,7 +22,7 @@ Status: draft. Skills applied: ledger-money-rules, write-intent (repo, as files)
    `account_deletions (pending, requested_at)`.
 
 ## Design
-- Migration `00055_deletion_test_group.sql` (shared with intent 0054): `account_deletions`
+- Migration `00058_deletion_test_group.sql` (shared with intent 0054): `account_deletions`
   (CHECK `pending = (requested_at IS NOT NULL)`, partial index on `requested_at WHERE pending`), the
   `campaign_decisions` outcome CHECK with `deletion_pending` and `test_group`. Grants to `points_app`.
 - Queries `UpsertAccountDeletion`, `AccountDeletion`, `DeletionsDue`, `CountDeletionForfeits`;
@@ -39,6 +39,11 @@ the job runs as `points_app`.
 ## Areas of concern
 - **Entry type `expiry` with `source_type` `deletion`** (no new type, no CHECK change; reports and
   the month close count it as expired) — assumed, to confirm (Finance).
+- **Feed type of the forfeit** — **[proposal]**: it stays `points.expired` in the pull feed, told
+  apart by `source_type` `deletion` (`docs/events.md` §6, §8), so the backend must not tell a
+  deleted user their points "expired". A distinct `points.forfeited` is deferred: a new value in
+  the `points.feed-item.v1` type enum is a contract change that a consumer pinned to v1 may reject,
+  so it needs the tripbuddy-backend reader to accept it first (or a `v2`) — to confirm (backend lead).
 - **Spend refused during the grace** — assumed, to confirm (Product).
 - **Grace = 30 × 24 h from `occurred_at`** — assumed, to confirm (Product).
 - **Locked points are forfeited too** (nothing unlocks for a deleted account) — assumed, to confirm (Product).
