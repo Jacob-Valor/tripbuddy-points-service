@@ -75,12 +75,18 @@ func user(t *testing.T) string {
 // send stores one snapshot through the event port in its own transaction, as the ledger does.
 func send(t *testing.T, userID string, version int64, ready bool, founding, target string, occurred time.Time) bool {
 	t.Helper()
+	return sendID(t, fmt.Sprintf("%s:v%d", userID, version), userID, version, ready, founding, target, occurred)
+}
+
+// sendID is send with its own event id (a second event for an already stored version).
+func sendID(t *testing.T, eventID, userID string, version int64, ready bool, founding, target string, occurred time.Time) bool {
+	t.Helper()
 	data := fmt.Sprintf(`{"user_id":%q,"version":%d,"payout_ready":%t,%s,"target":%s}`, userID, version, ready, founding, target)
 	var applied bool
 	err := pgx.BeginFunc(context.Background(), app, func(tx pgx.Tx) error {
 		var err error
 		applied, err = pgrepo.EventsIn(tx, launch, lao).ApplyEligibility(context.Background(),
-			fmt.Sprintf("%s:v%d", userID, version), occurred, occurred.Add(time.Second), []byte(data))
+			eventID, occurred, occurred.Add(time.Second), []byte(data))
 		return err
 	})
 	if err != nil {
@@ -97,7 +103,11 @@ const (
 )
 
 func staffRouter() http.Handler {
-	h := creatorhttp.Staff{Creators: creator.NewStaff(pgrepo.New(admin), lao, func() time.Time { return now }), Log: slog.New(slog.DiscardHandler)}
+	return staffRouterAt(func() time.Time { return now })
+}
+
+func staffRouterAt(clock func() time.Time) http.Handler {
+	h := creatorhttp.Staff{Creators: creator.NewStaff(pgrepo.New(admin), lao, clock), Log: slog.New(slog.DiscardHandler)}
 	r := chi.NewRouter()
 	r.Get("/api/v1/admin/creators", h.List)
 	r.Get("/api/v1/admin/creators/{user_id}", h.Get)
@@ -319,5 +329,86 @@ func TestLockCreator(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func detail(t *testing.T, userID string) item {
+	t.Helper()
+	var d item
+	if code, ec := get(t, "/api/v1/admin/creators/"+url.PathEscape(userID), &d); code != http.StatusOK {
+		t.Fatalf("detail: %d %s", code, ec)
+	}
+	return d
+}
+
+// TestPayoutReadyFirstAtNeverMovesLater: a higher version that is payout-ready later than the
+// stored first time keeps that first time (ApplyCreator's LEAST, never the newer time).
+func TestPayoutReadyFirstAtNeverMovesLater(t *testing.T) {
+	testpg.DSN(t)
+	u := user(t)
+	first := time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC)
+	send(t, u, 7, true, noFounding, met, first)
+	send(t, u, 8, false, noFounding, met, first.Add(24*time.Hour))
+	if !send(t, u, 9, true, noFounding, met, first.Add(48*time.Hour)) {
+		t.Fatal("v9 was not applied")
+	}
+	d := detail(t, u)
+	if d.Version != 9 || !d.PayoutReady || d.PayoutReadyFirstAt == nil || !d.PayoutReadyFirstAt.Equal(first) {
+		t.Errorf("after v9: version %d, payout_ready %v, first at %v, want %v", d.Version, d.PayoutReady, d.PayoutReadyFirstAt, first)
+	}
+}
+
+// TestRepeatedVersionKeepsPayoutReadyFirstAt: a second event for an already stored version is
+// stale even when it says payout-ready earlier; its snapshot is not stored, so it moves nothing.
+func TestRepeatedVersionKeepsPayoutReadyFirstAt(t *testing.T) {
+	testpg.DSN(t)
+	u := user(t)
+	first := time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC)
+	send(t, u, 3, true, noFounding, met, first)
+	if sendID(t, u+":v3-again", u, 3, true, noFounding, met, first.Add(-24*time.Hour)) {
+		t.Error("a repeated version was applied")
+	}
+	d := detail(t, u)
+	if d.PayoutReadyFirstAt == nil || !d.PayoutReadyFirstAt.Equal(first) || len(d.History) != 1 || d.History[0].EventID != u+":v3" {
+		t.Errorf("after repeated v3: first at %v (want %v), history %+v", d.PayoutReadyFirstAt, first, d.History)
+	}
+}
+
+// TestStaffTodayReadOnceAcrossLaoMidnight: a request whose clock passes Lao midnight after its
+// first read still filters, finds the snapshot in force and shows today's status on one day.
+func TestStaffTodayReadOnceAcrossLaoMidnight(t *testing.T) {
+	testpg.DSN(t)
+	u := user(t)
+	// The Founding window's last day is 9 Jan 2027.
+	send(t, u, 1, false, `"founding_from":"2026-12-17","founding_until":"2027-01-09"`, "null", time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC))
+	for _, path := range []string{"/api/v1/admin/creators?limit=200&basis=founding", "/api/v1/admin/creators/" + url.PathEscape(u)} {
+		// 23:59:59 on 9 Jan in Vientiane at the first read, 00:00 on 10 Jan at every later one.
+		var reads atomic.Int64
+		clock := func() time.Time {
+			if reads.Add(1) == 1 {
+				return time.Date(2027, 1, 9, 16, 59, 59, 0, time.UTC)
+			}
+			return time.Date(2027, 1, 9, 17, 0, 0, 0, time.UTC)
+		}
+		w := httptest.NewRecorder()
+		staffRouterAt(clock).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		var env envelope
+		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %q", path, w.Code, w.Body)
+		}
+		var got []item
+		if json.Unmarshal(env.Data, &got) != nil {
+			got = make([]item, 1)
+			if err := json.Unmarshal(env.Data, &got[0]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		i := slices.IndexFunc(got, func(it item) bool { return it.UserID == u })
+		if i < 0 {
+			t.Fatalf("%s: creator missing", path)
+		}
+		if td := got[i].Today; td.Date != "2027-01-09" || td.Basis != creator.BasisFounding || !td.Eligible {
+			t.Errorf("%s: today = %+v, want founding on 2027-01-09", path, td)
+		}
 	}
 }
