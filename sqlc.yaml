@@ -89,3 +89,11 @@ sql:
         package: creatorcashdb
         out: internal/creatorcash/pgrepo/creatorcashdb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/payout.sql
+    gen:
+      go:
+        package: payoutdb
+        out: internal/payout/pgrepo/payoutdb
+        sql_package: pgx/v5

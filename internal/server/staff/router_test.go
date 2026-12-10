@@ -20,6 +20,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payout"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
@@ -37,7 +38,7 @@ func (t tokens) Verify(_ context.Context, raw string) (auth.Claims, error) {
 	return auth.Claims{}, auth.ErrInvalid
 }
 
-var allPerms = []string{"bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report"}
+var allPerms = []string{"bp.read", "bp.adjust", "bp.approve", "bp.kill_switch", "bp.report", "bp.payout"}
 
 // Staff tokens carry sid, amr and auth_time (ID7, ID13); "full" and "approver" signed in just now.
 var staffTokens = tokens{
@@ -89,6 +90,7 @@ type fake struct {
 	payables                                             payablesFake
 	refusals                                             refusalsFake
 	desk                                                 deskFake
+	payouts                                              payoutsFake
 }
 
 func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
@@ -183,13 +185,14 @@ func newStaffRouter(f *fake, sa staff.StaffAuth) http.Handler {
 func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handler {
 	return staff.NewRouter(staff.Deps{
 		Tokens: staffTokens, Staff: sa, Now: clock, Adjustments: f, Issues: &f.issues, Refusals: &f.refusals, VoucherDesk: &f.desk,
-		Policy:  staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default},
+		Policy: staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 1000}, Earn: earn.Default, Report: report.Default,
+			Payout: payout.Settings{MinimumLAK: 100_000, DeletionMinimumLAK: 20_000, CarryMonths: 6, BuildDay: 21}},
 		Wallets: f, TestGroups: &f.testGroups, KillSwitches: switches{f},
 		UserStatuses: ledger.NewUserStatuses(&f.records, earn.Default.TestGroup, 30*24*time.Hour, clock), Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
 		Statements: report.NewStatements(statementMoves{}, clock), Reviews: f.reviewsOrNew(),
 		Farming:  report.NewFarming(farmingStore{}, report.FarmingDefault, clock),
-		Payables: &f.payables,
-		Ping:     func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Payables: &f.payables, Payouts: &f.payouts,
+		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
 
@@ -384,7 +387,8 @@ func TestMeShowsPermissionsAndPolicy(t *testing.T) {
 	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0,
 		"approval_expiry_hours": 72.0, "issue_max_amount": 10_000_000.0, "sponsor_point_lak": 12.0, "campaign_max_quota_per_user_day": 10_000.0,
 		"issue_expiry_hours": 72.0, "vendor_statement_ready_day": 3.0, "vendor_disputes_by_day": 7.0, "vendor_pay_by_day": 10.0,
-		"vendor_payment_expiry_hours": 72.0, "creator_max_amount_lak": 2_000_000.0}
+		"vendor_payment_expiry_hours": 72.0, "creator_max_amount_lak": 2_000_000.0, "payout_minimum_lak": 100_000.0,
+		"payout_deletion_minimum_lak": 20_000.0, "payout_carry_months": 6.0, "payout_build_day": 21.0, "payout_batch_expiry_hours": 72.0}
 	if got := data["settings"].(map[string]any); !maps.Equal(got, want) {
 		t.Errorf("settings = %v, want %v", got, want)
 	}
@@ -428,7 +432,8 @@ func TestMeReportsThePolicyItWasGiven(t *testing.T) {
 	rs := report.Default
 	rs.PointValueLAK = 25
 	h := staff.NewRouter(staff.Deps{
-		Tokens: staffTokens, Adjustments: &fake{}, Policy: staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 777}, Earn: es, Report: rs},
+		Tokens: staffTokens, Adjustments: &fake{}, Policy: staff.Policy{Adjust: adjust.Settings{ApprovalThreshold: 777}, Earn: es, Report: rs,
+			Payout: payout.Settings{MinimumLAK: 150_000}},
 		Limits: defaultLimits, Now: time.Now, Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 	status, env := call(t, h, http.MethodGet, "/api/v1/admin/me", "full", "")
@@ -436,7 +441,7 @@ func TestMeReportsThePolicyItWasGiven(t *testing.T) {
 		t.Fatalf("%d %v", status, env)
 	}
 	got := env["data"].(map[string]any)["settings"].(map[string]any)
-	if got["approval_threshold"] != 777.0 || got["point_value_lak"] != 25.0 || got["lock_days"] != 3.0 {
+	if got["approval_threshold"] != 777.0 || got["point_value_lak"] != 25.0 || got["lock_days"] != 3.0 || got["payout_minimum_lak"] != 150_000.0 {
 		t.Errorf("settings = %v", got)
 	}
 }

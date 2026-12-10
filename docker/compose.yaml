@@ -108,6 +108,10 @@ services:
       # Dev issuer; scripts/mint-jwt.sh and web/e2e sign with it (ID7).
       JWT_ISSUER: https://identity.tripbuddy.test
       STAFF_REQUIRE_TOTP: ${STAFF_REQUIRE_TOTP:-false}
+      CREATOR_LAUNCH_DAY: ${CREATOR_LAUNCH_DAY:-2026-12-17}
+      # No identity in the stack: the payout builder leaves every creator out as no_bank_account.
+      IDENTITY_URL: ${IDENTITY_URL:-http://identity.invalid}
+      IDENTITY_SECRET: ${IDENTITY_SECRET:?set IDENTITY_SECRET in docker/.env}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "${ADMIN_PORT:-8081}:8081"

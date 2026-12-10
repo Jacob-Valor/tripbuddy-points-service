@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
@@ -29,6 +32,12 @@ import (
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }
 
 func adminDB(t *testing.T) string {
+	t.Helper()
+	return testpg.WithUser(ownerDB(t), "points_admin", "points_admin")
+}
+
+// ownerDB is a migrated scratch database with the roles applied; the DSN is the schema owner's.
+func ownerDB(t *testing.T) string {
 	t.Helper()
 	dsn := testpg.ScratchDB(t, "cmd_admin")
 	conn, err := sql.Open("pgx", dsn)
@@ -50,7 +59,7 @@ func adminDB(t *testing.T) string {
 	if _, err := conn.ExecContext(ctx, `ALTER ROLE points_admin PASSWORD 'points_admin'`); err != nil {
 		t.Fatal(err)
 	}
-	return testpg.WithUser(dsn, "points_admin", "points_admin")
+	return dsn
 }
 
 type staffKey struct {
@@ -91,8 +100,13 @@ func testAdminConfig(dsn, jwksURL string) config.Admin {
 		JWKS:              config.JWKS{Issuer: testIssuer, StaleIfError: 24 * time.Hour},
 		ApprovalThreshold: 1000, StaffRequireTOTP: true, StepUpMaxAge: 5 * time.Minute, ShutdownTimeout: 2 * time.Second,
 		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120,
-		CreatorRates: config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000}}
+		CreatorRates:      config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000},
+		DeletionGraceDays: 30, CreatorLaunchDay: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		Payout: config.Payout{MinimumLAK: 100_000, DeletionMinimumLAK: 20_000, CarryMonths: 6, BuildDay: 21,
+			IdentityURL: "http://127.0.0.1:1", IdentitySecret: identitySecret}}
 }
+
+const identitySecret = "identity-secret-for-tests-0123456789"
 
 func do(t *testing.T, base, method, path, token, body string) (int, map[string]any) {
 	t.Helper()
@@ -399,5 +413,91 @@ func TestCreatorDisputeEndToEnd(t *testing.T) {
 	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/creator-disputes/"+id+"/no-change", a, `{"reason":"statement is right"}`); status != http.StatusConflict ||
 		env["error"].(map[string]any)["code"] != "DISPUTE_CLOSED" {
 		t.Fatalf("no change on a corrected dispute: %d %v", status, env)
+	}
+}
+
+// identityServer is identity's payout-account lookup: it checks the signature with
+// IDENTITY_SECRET (the recipe re-implemented by authtest) and answers an account for accounts.
+func identityServer(t *testing.T, accounts ...string) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ts, _ := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
+		if r.Header.Get("X-Signature") != authtest.Sign(identitySecret, r.Method, r.URL.RequestURI(), ts, r.Header.Get("X-Nonce"), nil) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		user := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/internal/v1/creators/"), "/payout-account")
+		if !slices.Contains(accounts, user) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"success":true,"data":{"bank":"BCEL","account_name":"Noy","account_number":"010000987654","verified_at":"2026-12-01T00:00:00Z"}}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// Through the real router, service, identity client and database (intent 0043): a payout clerk
+// builds the monthly batch, the clerk cannot approve it, a second person with bp.approve does.
+func TestPayoutBatchEndToEnd(t *testing.T) {
+	key := newStaffKey(t)
+	owner := ownerDB(t)
+	cfg := testAdminConfig(testpg.WithUser(owner, "points_admin", "points_admin"), key.jwks.URL)
+	cfg.Payout.IdentityURL = identityServer(t, "c-paid").URL
+	srv, pool, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	seed, err := sql.Open("pgx", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = seed.Close() }()
+	for _, q := range []string{
+		`INSERT INTO creator_month_closes (period_month, budget_lak, cap_lak, reel_rate_lak, reel_floor_lak, photo_rate_lak, photo_floor_lak,
+			floor_ratio_num, floor_ratio_den, full_lak, capped_lak, cut_lak, held_lak, final_lak, factor_num, factor_den, started_at, finished_at)
+			VALUES ('2026-10-01', 1, 1, 5, 3, 1.25, 0.75, 3, 5, 0, 0, 0, 0, 0, 1, 1, now(), now())`,
+		`INSERT INTO creators (user_id, version, payout_ready, payout_ready_first_at, updated_at) VALUES
+			('c-paid', 1, true, '2026-10-02T00:00:00Z', now()), ('c-noacct', 1, true, '2026-10-02T00:00:00Z', now())`,
+		`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, created_by, created_at) VALUES
+			('c-paid', 'month_close', 180000, 'month_close:c-paid:2026-10', '2026-10-01', 'system', now()),
+			('c-noacct', 'month_close', 250000, 'month_close:c-noacct:2026-10', '2026-10-01', 'system', now())`,
+	} {
+		if _, err := seed.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	clerk := key.token(t, "staff-a", 0, "bp.payout")
+	approver := key.token(t, "staff-b", 0, "bp.payout", "bp.approve")
+	status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/candidates?month=2026-10&kind=monthly", clerk, "")
+	data, _ := env["data"].(map[string]any)
+	if status != http.StatusOK || data["total_lak"] != float64(180000) || len(data["left_out"].([]any)) != 1 ||
+		data["left_out"].([]any)[0].(map[string]any)["reason"] != "no_bank_account" {
+		t.Fatalf("candidates: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts", clerk, `{"month":"2026-10","kind":"monthly"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("build: %d %v", status, env)
+	}
+	batch := env["data"].(map[string]any)
+	id := batch["id"].(string)
+	line := batch["lines"].([]any)[0].(map[string]any)
+	if line["user_id"] != "c-paid" || line["account_last4"] != "7654" || line["gross_lak"] != float64(180000) {
+		t.Fatalf("line: %v", line)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/"+id+"/approve", clerk, `{"expected_total_lak":180000}`); status != http.StatusForbidden {
+		t.Fatalf("clerk approved: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/"+id+"/approve", approver, `{"expected_total_lak":180000}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["approved_total_lak"] != float64(180000) {
+		t.Fatalf("approve: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts?status=approved", clerk, "")
+	if list, _ := env["data"].([]any); status != http.StatusOK || len(list) != 1 {
+		t.Fatalf("list: %d %v", status, env)
 	}
 }

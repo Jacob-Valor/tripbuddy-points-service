@@ -1,5 +1,5 @@
 # Plan: creator payout batch, second approver, export and transfer record (from spec.md 2026-12-09)
-Status: building in four stacked PRs. Accepted by: Jacob-Valor (product owner and tech lead), by
+Status: part a built (PR #109); parts b, c and d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
 merging each PR. Built after 0041, 0042 and 0045 (all on `develop`); 0044 and 0046 are not built.
 
 ## Data shapes
@@ -20,7 +20,8 @@ One table of moves, `payout.batchMoves`, used by the service and repeated by the
 `approved` cancels every `open` line in the same transaction (cause `batch_not_approved`).
 
 ### Line (`creator_payout_lines.status`, `cancel_cause`): a transition table
-`payout.lineMoves`, also repeated by the guard trigger. Creator, amounts and batch never change.
+The guard trigger of migration 00066 holds it from part a; the Go table `payout.lineMoves` arrives with
+part b, its first user (record and export). Creator, amounts and batch never change.
 
 | From | To | Cause | Path |
 |---|---|---|---|
@@ -142,11 +143,15 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
 11. Alert: refusal at export plus the 5-minute P1 rule (tech lead).
 12. No edit after approval: withdraw or reject and build again (Finance).
 13. Calendar: monthly from the [21st] of M+1 (Lao); extra any day once M is closed (Finance).
+    `PAYOUT_BUILD_DAY` is limited to 1..28, a day every month has.
 14. Extra batch eligibility: "the last line for M is failed" reads lines of `approved` or `closed`
     batches for M only, so a withdrawn extra batch does not block a retry.
 15. `released_hold_id`: the latest hold released after the creator's last `payout` row.
 16. `payout.all` stays unseeded (no row = on), so vendor payments behave as today; it now also
     stops creator build, approve and export (spec req. 17). The ops row names both.
+17. Identity's answer is the shared JSON envelope with the spec's fields in `data`
+    (`{"data": {bank, account_name, account_number, verified_at}}`), as every other service
+    answers (identity lead).
 
 ## Departures from the spec
 - Batch expiry is the constant 72 h (`payout.BatchTTL`, shown in `/me`), as adjustments, the issue
@@ -155,6 +160,36 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
 - `payout.all` also gates vendor payments (intent 0026 shipped first with this key); spec req. 17
   says vendor payouts get their own key when they ship. They shipped on `payout.all`, and changing
   their key is outside this intent.
+
+## Built in part a
+- Migration `00066_creator_payout.sql` holds all four tables, the view and the ban-hold backfill,
+  so parts b and c add code only. It needs 00065 (the parallel reconcile fix) merged first, or
+  that PR renumbers: goose refuses a lower version after a higher one is applied.
+- `internal/payout`: kinds, statuses, `batchMoves`, the rule table (`rules`, `gate`, `decide`),
+  `Settings.Owed`, `Service` (`Candidates`, `Build`, `Approve`, `Reject`, `Get`, `List`, lazy
+  expiry). `Build` reads identity's accounts in an unlocked preview first (proposal 10), then
+  locks the candidates' `creators` rows in `user_id` order, re-reads the facts and decides.
+- `internal/payout/pgrepo` (`payoutdb`); one `PayoutFacts` query reads Owed(M), the migration sum,
+  `to_points`, the carry-over month, the hold or ban, the open line, the final deletion and the
+  released hold for every candidate at once.
+- `auth.SignRequest` signs outgoing internal calls with the verifier's own MAC;
+  `internal/clients/identity` takes it as a function, so clients still import no `auth`.
+- Staff routes, `/me` payout settings, `bp.payout` (contract enum, dashboard profile label in en and
+  lo), `TestForbiddenEdges` rows for `payout`.
+- Ops and deploy: `ops/kill-switches.md` (`payout.all` row names both), `.env.example`, README env
+  table, `docker/compose.yaml` (`IDENTITY_SECRET` required from `docker/.env`, `IDENTITY_URL`
+  defaults to an unreachable host: every creator is `no_bank_account` locally), CI's compose env,
+  `k8s` (`IDENTITY_SECRET` from `points-secrets`, `CREATOR_LAUNCH_DAY` on `points-admin`).
+
+## Still to build
+- Part b: export (`GET /payouts/{id}/export.csv`, step-up, bank re-check, total check from the
+  bytes, `creator_payout_exports` row on every download), record paid / confirmed / failed with the
+  supersede rule and the `payout` row, `payout.lineMoves`, monitor rule `payout_total_mismatch`
+  (P1) on `v_payout_batch_mismatch`, `ops/monitor.md`, `ops/bands.yaml`, `ops/payout.md`.
+- Part c: `ledger.BanHolds` port and its factory from `cmd/api`, the `user.banned` fields
+  (proposal 7), `CREATOR_BAN_HOLD_DAYS`, staff holds routes and the "waiting for the identity
+  check" list, the record's `CREATOR_HELD`.
+- Part d: dashboard screens; `AGENTS.md` endpoints and env (needs `SDLC_TASK=config`).
 
 ## Risks
 - `cmd/admin` now needs `CREATOR_LAUNCH_DAY` and `IDENTITY_SECRET`: the lead seals
@@ -165,10 +200,19 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
   of creators [inference], each a `LockCreator` round trip.
 
 ## Proof
-- Part a, unit: the rule table, Owed, the two move tables, approve refusal order, expiry
-  (`internal/payout`); `TestRoutesMatchContract`, `TestEnumsMatchGo`, `TestPermissionPerRoute`
-  (`internal/server/staff`); `TestLoadAdmin*` (`internal/platform/config`); identity client
-  (`internal/clients/identity`); `TestForbiddenEdges`.
-- Part a, integration (Postgres): build → approve and the refusals, reject cancels lines, expiry,
-  guard triggers, grants (`internal/payout/pgrepo`); the HTTP path through `cmd/admin`.
+- Part a, unit: `TestDecideRules`, `TestOwedMigratedCashRule`, `TestBuildOpensOnTheLaoBuildDay`
+  (`internal/payout`); `TestPayoutRoutesNeedPayoutAndApprove`, `TestPayoutRoutesPassTheTokenSubject`,
+  `TestRoutesMatchContract`, `TestEnumsMatchGo`, `TestMeShowsPermissionsAndPolicy`
+  (`internal/server/staff`); `TestLoadAdminDefaults`, `TestLoadAdminRejects`
+  (`internal/platform/config`); `TestPayoutAccountAnswers` (`internal/clients/identity`);
+  `TestPayoutVocabularyMatchesTheMigration` (`db`); `TestForbiddenEdges`.
+- Part a, integration (Postgres): `TestBuildAndApproveOnPostgres`,
+  `TestRejectWithdrawAndExpiryOnPostgres`, `TestHeldCreatorLeavesAnOlderBatch`,
+  `TestExtraBatchOnPostgres`, `TestFactsOnPostgres`, `TestPayoutGuardsOnPostgres`
+  (`internal/payout/pgrepo`); `TestPayoutBatchEndToEnd` (`cmd/admin`, HTTP, signed identity);
+  `TestEveryTableHasRuntimeGrants` (`internal/ledger/pgrepo`).
+- Each new test was seen failing against a mutated build (rule order, carry month, deadline
+  boundary, UTC build day, no hold cancel at approve, no reject cancel, no close, no extra
+  candidates, Owed filters, the batch guard, the route permission, the config bound, the signature,
+  a 404 read as an error, a missing status in Go).
 - Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s); plan-sync.

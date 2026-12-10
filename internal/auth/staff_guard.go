@@ -20,6 +20,7 @@ const (
 	PermApprove    = "bp.approve"
 	PermKillSwitch = "bp.kill_switch"
 	PermReport     = "bp.report"
+	PermPayout     = "bp.payout" // creator payout batches (intent 0043)
 )
 
 var (

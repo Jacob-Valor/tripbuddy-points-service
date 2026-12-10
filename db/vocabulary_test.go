@@ -19,6 +19,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payout"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
 )
 
@@ -320,4 +321,14 @@ func TestCreatorDisputeVocabularyMatchesTheMigration(t *testing.T) {
 	if !strings.Contains(m, fmt.Sprintf("BETWEEN %d AND %d", adjust.MinSummary, adjust.MaxSummary)) {
 		t.Error("the summary bounds differ from adjust")
 	}
+}
+
+// Creator payout kinds, statuses and causes (00066, intent 0043) are the Go ones.
+func TestPayoutVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00066_creator_payout.sql")
+	sameSet(t, "creator_payout_batches.kind", payout.Kinds, sqlList(t, sql, "kind"))
+	sameSet(t, "creator_payout_batches.status", payout.Statuses, sqlList(t, sql, "status"))
+	lines := after(t, sql, "CREATE TABLE creator_payout_lines")
+	sameSet(t, "creator_payout_lines.status", payout.LineStatuses, sqlList(t, lines, "status"))
+	sameSet(t, "creator_payout_lines.cancel_cause", payout.CancelCauses, sqlList(t, lines, "cancel_cause"))
 }

@@ -210,6 +210,75 @@ type CreatorMonthLine struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type CreatorPayoutBatch struct {
+	ID               pgtype.UUID
+	Kind             string
+	PeriodMonth      pgtype.Date
+	Status           string
+	LineCount        int32
+	TotalLak         int64
+	ApprovedTotalLak pgtype.Int8
+	RequestedBy      string
+	RequestedAt      pgtype.Timestamptz
+	DecidedBy        pgtype.Text
+	DecidedAt        pgtype.Timestamptz
+	DecisionReason   pgtype.Text
+	ClosedAt         pgtype.Timestamptz
+}
+
+type CreatorPayoutExport struct {
+	ID           pgtype.UUID
+	BatchID      pgtype.UUID
+	Format       string
+	RowCount     int32
+	FileGrossLak int64
+	FileNetLak   int64
+	FileSha256   string
+	Matched      bool
+	ExportedBy   string
+	ExportedAt   pgtype.Timestamptz
+}
+
+type CreatorPayoutHold struct {
+	ID            pgtype.UUID
+	UserID        string
+	Kind          string
+	Reason        pgtype.Text
+	EventID       pgtype.Text
+	PlacedBy      string
+	PlacedAt      pgtype.Timestamptz
+	EndsAt        pgtype.Timestamptz
+	ReviewDueAt   pgtype.Timestamptz
+	ReleasedBy    pgtype.Text
+	ReleasedAt    pgtype.Timestamptz
+	ReleaseReason pgtype.Text
+	Outcome       pgtype.Text
+	RequestID     pgtype.UUID
+}
+
+type CreatorPayoutLine struct {
+	BatchID        pgtype.UUID
+	UserID         string
+	GrossLak       int64
+	WithholdingLak int64
+	NetLak         int64
+	Bank           string
+	AccountLast4   string
+	PaidAnyway     bool
+	Deletion       bool
+	Late           bool
+	ReleasedHoldID pgtype.UUID
+	Status         string
+	CancelCause    pgtype.Text
+	ExportID       pgtype.UUID
+	PayoutEntryID  pgtype.Int8
+	BankReference  pgtype.Text
+	FailedReason   pgtype.Text
+	ConfirmReason  pgtype.Text
+	RecordedBy     pgtype.Text
+	RecordedAt     pgtype.Timestamptz
+}
+
 type CreatorPost struct {
 	PostID             string
 	UserID             string
@@ -588,6 +657,15 @@ type VEndTotalsMonthly struct {
 
 type VInboundEvent struct {
 	ReceivedAt pgtype.Timestamptz
+}
+
+type VPayoutBatchMismatch struct {
+	BatchID          string
+	PeriodMonth      pgtype.Date
+	ApprovedTotalLak pgtype.Int8
+	LinesTotalLak    int64
+	RecordedTotalLak int64
+	Problem          string
 }
 
 type VPointsGivenMonthly struct {

@@ -126,7 +126,14 @@ Staff API (`cmd/admin`, `make run-admin`) reads its own set (`internal/platform/
 | `STAFF_WRITES_PER_MINUTE` | no | `10` [proposal] | writes (POST/PUT/DELETE) per staff user per minute, sustained (≥ 1) |
 | `STAFF_WRITE_BURST` | no | `5` [proposal] | writes a staff user may send at once (≥ 1) |
 | `STAFF_READS_PER_MINUTE` | no | `120` [proposal] | reads per staff user per minute, all at once if need be (≥ 1) |
-| `DELETION_GRACE_DAYS` | no | `30` | only shown: the user status screen's forfeit due date (intent 0057); give it `cmd/deletion`'s value (1..365) |
+| `DELETION_GRACE_DAYS` | no | `30` | the user status screen's forfeit due date (intent 0057) and when a deletion is final for creator payout (intent 0043); give it `cmd/deletion`'s value (1..365) |
+| `CREATOR_LAUNCH_DAY` | yes | — | the creator payout's migrated cash deadline (intent 0043, `creator.Deadline`); the API's value |
+| `IDENTITY_URL` | yes | — | identity's base URL for the signed payout-account lookup (intent 0043) |
+| `IDENTITY_SECRET` | yes | — | HMAC secret of that lookup; ≥ 32 chars |
+| `PAYOUT_MINIMUM_LAK` | no | `100000` | a monthly payout line needs at least this owed (Spec §5.1) |
+| `PAYOUT_DELETION_MINIMUM_LAK` | no | `20000` | a final deletion is paid from this owed (≤ the minimum) |
+| `PAYOUT_CARRY_MONTHS` | no | `6` | below the minimum, paid anyway after this many months (1..24) |
+| `PAYOUT_BUILD_DAY` | no | `21` [proposal] | the monthly batch for M opens on this Lao day of M+1 (1..28) |
 | `PORT`, `DB_MAX_CONNS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT` | no | `8081`, `5`, `info`, `10s` | as above |
 
 The staff limits are keyed by the token's `sub` and kept in each pod's memory: with 2 replicas a
