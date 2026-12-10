@@ -1,5 +1,5 @@
 # Plan: Reels and review earning, the review queue and its 36 h alert (from spec.md 2026-12-09)
-Status: built (`feature/review-earn`). Accepted by: <product owner>, <tech lead>, <date>; the
+Status: built (`feature/review-earn`). Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR; the
 product owner accepts intent, spec and plan together with the code in this PR.
 
 ## Files that change

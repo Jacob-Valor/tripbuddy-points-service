@@ -60,10 +60,10 @@ func isPgx(path string) bool {
 // owns them. A module's routes are its handler subpackage; internal/server only mounts them.
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
-		"internal/report", "internal/issue", "internal/creator", "internal/review", "internal/payable"}
+		"internal/report", "internal/issue", "internal/creator", "internal/creatorcash", "internal/review", "internal/payable"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgrepo", "internal/platform/pgutil",
 		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgrepo", "internal/monitor/notify",
-		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/review/pgrepo", "internal/payable/pgrepo"}
+		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/creatorcash/pgrepo", "internal/review/pgrepo", "internal/payable/pgrepo"}
 )
 
 func isAdapter(path string) bool {
@@ -211,6 +211,28 @@ var forbidden = []struct {
 	{"internal/clients", "internal/creator", "a client wraps one outside system", ""},
 	{"internal/dashboard", "internal/creator", "the dashboard server only serves files", ""},
 	{"internal/server/public", "internal/creator", "the public API reaches creators only through the ledger port", ""},
+	// Creator cash (intent 0042) may import creator, earn and audit; its event reaches it through the
+	// ledger's CreatorCashEvents port, wired in cmd/api. Later intents add adjust → creatorcash (0045).
+	{"internal/creatorcash", "internal/ledger", "creator cash reaches the ledger only through its event port", ""},
+	{"internal/creatorcash", "internal/killswitch", "the ledger reads creator.earn before the transaction", ""},
+	{"internal/creatorcash", "internal/monitor", "creator cash is its own area", ""},
+	{"internal/creatorcash", "internal/adjust", "creator cash is its own area", ""},
+	{"internal/creatorcash", "internal/report", "creator cash is its own area", ""},
+	{"internal/creatorcash", "internal/issue", "creator cash is its own area", ""},
+	{"internal/creatorcash", "internal/server", "modules do not mount routes", ""},
+	{"internal/creator", "internal/creatorcash", "creator eligibility is pure and imports no module", ""},
+	{"internal/earn", "internal/creatorcash", "earn rules are pure", ""},
+	{"internal/ledger", "internal/creatorcash", "creator.views_qualified reaches creator cash through the ledger's port", ""},
+	{"internal/killswitch", "internal/creatorcash", "kill switches are their own area", ""},
+	{"internal/monitor", "internal/creatorcash", "the monitor is its own area", ""},
+	{"internal/adjust", "internal/creatorcash", "adjustments reach creator cash from intent 0045", ""},
+	{"internal/audit", "internal/creatorcash", "the audit log records, it knows no area", ""},
+	{"internal/report", "internal/creatorcash", "the report is its own area", ""},
+	{"internal/issue", "internal/creatorcash", "the issue log is its own area", ""},
+	{"internal/platform", "internal/creatorcash", "platform code knows no module", ""},
+	{"internal/auth", "internal/creatorcash", "token code knows no module", ""},
+	{"internal/clients", "internal/creatorcash", "a client wraps one outside system", ""},
+	{"internal/dashboard", "internal/creatorcash", "the dashboard server only serves files", ""},
 	// A module never mounts its own routes: internal/server does.
 	{"internal/earn", "internal/server", "modules do not mount routes", ""},
 	{"internal/ledger", "internal/server", "modules do not mount routes", ""},

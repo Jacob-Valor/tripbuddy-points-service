@@ -1,5 +1,5 @@
 # Plan: Voucher staff side (Phase 1a) (from spec.md 2026-12-09)
-Status: draft. Accepted by: <tech lead>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - `db/migrations/00064_voucher_refusal_requests.sql`; `db/roles.sql` (points_admin grant).

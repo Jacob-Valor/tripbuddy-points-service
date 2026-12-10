@@ -18,6 +18,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	creatorhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creator/handler"
+	creatorcashhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	issuehttp "github.com/paperplanehq/tripbuddy-points-service/internal/issue/handler"
@@ -78,6 +79,7 @@ type Deps struct {
 	Reviews      reviewhttp.Reviews
 	Farming      reporthttp.Farming
 	Payables     payablehttp.Payables // vendor payable (intent 0026)
+	CreatorCash  creatorcashhttp.Months
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -99,6 +101,7 @@ func NewRouter(d Deps) http.Handler {
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Farming: d.Farming, Log: d.Log}
 	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
 	payables := payablehttp.Staff{Payables: d.Payables, Log: d.Log}
+	cash := creatorcashhttp.Staff{Months: d.CreatorCash, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -165,6 +168,10 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermRead)).Get("/vendor-disputes", payables.Disputes)
 		r.With(g.Need(auth.PermAdjust)).Post("/vendor-disputes", payables.OpenDispute)
 		r.With(g.Need(auth.PermAdjust)).Post("/vendor-disputes/{id}/close", payables.CloseDispute)
+		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes", cash.Closes)
+		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes/{month}", cash.Close)
+		r.With(g.Need(auth.PermRead)).Get("/creator-cash/creators/{user_id}", cash.Creator)
+		r.With(g.Need(auth.PermReport)).Get("/creator-cash/holds", cash.Holds)
 	})
 	return r
 }

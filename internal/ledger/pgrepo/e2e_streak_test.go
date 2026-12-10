@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
-
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/pgnonces"
@@ -44,19 +42,6 @@ func (c *streakClock) router() http.Handler {
 func openBody(userID, eventID string, secs int, at time.Time) string {
 	return fmt.Sprintf(`{"event_id":%q,"type":"app.opened","occurred_at":%q,"data":{"user_id":%q,"foreground_seconds":%d,"phone_verified":true}}`,
 		eventID, at.UTC().Format(time.RFC3339), userID, secs)
-}
-
-func userGet(t *testing.T, path, userID string) *http.Request {
-	t.Helper()
-	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub": userID, "type": auth.TypeAccess, "exp": time.Now().Add(time.Hour).Unix(),
-	}).SignedString([]byte(e2eJWTSecret))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequest(http.MethodGet, path, nil)
-	r.Header.Set("Authorization", "Bearer "+tok)
-	return r
 }
 
 func signedGet(target string) *http.Request {
@@ -113,11 +98,11 @@ func TestHTTPStreakWeekFreezeAndReminder(t *testing.T) {
 	open(8, once, once+":d8")
 
 	clock.now = base.AddDate(0, 0, 8)
-	w, env := do(t, h, userGet(t, "/api/v1/buddy-points/streak", u))
+	w, env := do(t, h, userGet(t, u, "/api/v1/buddy-points/streak"))
 	if v := decode[ledger.StreakView](t, w, env); v != (ledger.StreakView{Today: "2031-03-11", StreakDays: 9, CycleDay: 2, CountedToday: true}) {
 		t.Errorf("streak = %+v", v)
 	}
-	w, env = do(t, h, userGet(t, "/api/v1/buddy-points/wallet", u))
+	w, env = do(t, h, userGet(t, u, "/api/v1/buddy-points/wallet"))
 	if v := decode[ledger.WalletView](t, w, env); v.Balance != 60 || v.Locked != 0 || v.Spendable != 60 {
 		t.Errorf("wallet = %+v", v)
 	}
@@ -158,7 +143,7 @@ func TestHTTPStreakWeekFreezeAndReminder(t *testing.T) {
 	if _, ok := found[once]; ok {
 		t.Errorf("a run of 1 was reminded")
 	}
-	w, env = do(t, h, userGet(t, "/api/v1/buddy-points/streak", u))
+	w, env = do(t, h, userGet(t, u, "/api/v1/buddy-points/streak"))
 	if v := decode[ledger.StreakView](t, w, env); !v.ReminderDue || v.StreakDays != 9 || v.CountedToday {
 		t.Errorf("streak the next evening = %+v", v)
 	}

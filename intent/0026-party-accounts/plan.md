@@ -1,5 +1,5 @@
 # Plan: Vendor payable account (from spec.md 2026-12-09)
-Status: built on `feature/vendor-payable` (vendor half only). Accepted by: <product owner>, <tech lead>, <date>.
+Status: built on `feature/vendor-payable` (vendor half only). Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 As built:
