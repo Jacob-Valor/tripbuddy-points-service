@@ -15,7 +15,8 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `earn.rule.sponsor_activity` | **live**, seeded **off** (migration 00028) | sponsor campaign earns (`campaign.activity_completed` → outcome `paused`, intent 0037); turn it on only after the Legal check and with `ledger.funder_shadow` on (below, "Turning on sponsor campaign earns") |
 | `earn.category.play` | **live** | every earn rule in the `play` category (today: sponsor campaign earns) |
 | `earn.category.daily`, `earn.category.visit` | stored only | earn rules of that category, when they ship |
-| `redeem.all`, `redeem.vendor.<id>` | stored only | voucher redemption (all / one vendor), when it ships |
+| `redeem.all`, `redeem.vendor.<id>` | **live** (intent 0034) | voucher redeems (all / one vendor): a scan received while off answers `redeem_off` and the voucher stays open. They do not stop issue: use `redeem.issue` for that |
+| `redeem.issue` | **live**, seeded **on** (migration 00051, intent 0034) | voucher issue, the spend path (`POST /api/v1/buddy-points/vouchers`): a new request received while off gets 409 `ISSUE_PAUSED`, no points move and no voucher is made; a retry of a request already answered still returns its voucher. Redeems, cancels, expiry refunds and `vendor.closed` refunds keep working. Named under `redeem.` because issue is the first half of a redemption (points out, voucher in), so every spend stop sits under one prefix |
 | `payout.all` | stored only | vendor payouts, when they ship |
 | `game.sponsor.<id>` | **live** | one sponsor's campaign earns (`<id>` is the `sid` of `sponsor:<sid>`); its games, when they ship |
 | `game.wheel` | stored only | lucky wheel, when it ships |
@@ -51,6 +52,11 @@ incident channel when you turn a switch off.
 While `earn.rule.sponsor_activity`, `earn.category.play` or a `game.sponsor.<id>` is off, sponsor
 activities still complete in the app but earn 0: outcome `paused`, the action decided in
 `campaign_decisions` and **never paid later**, and nothing leaves the sponsor's account.
+
+While `redeem.issue` is off, the app's "get voucher" answers 409 `ISSUE_PAUSED`: no points leave
+the wallet, vouchers already issued can still be redeemed or cancelled, and expired ones are still
+refunded. Nothing is queued: the user taps again once the switch is back on. To stop all voucher
+activity, turn `redeem.issue` and `redeem.all` off together.
 
 ## How to toggle
 

@@ -13,6 +13,7 @@ TechStack draft 13 §6 and §8.2.
 | `points-reconcile` | CronJob 03:00 Asia/Vientiane daily | `ops/reconcile.md`; also run after each deploy |
 | `points-retention` | CronJob 04:00 Asia/Vientiane daily | `points_app`; nulls inbound payloads older than `INBOUND_PAYLOAD_RETENTION` (2160h), deletes expired request nonces; `ops/retention.md` |
 | `points-expire` | CronJob 04:30 Asia/Vientiane daily, **UAT only** | `points_app`; dry run (`EXPIRY_APPLY=false`) until intent 0035 is accepted; `EXPIRY_INACTIVE_MONTHS` 12, `EXPIRY_MAX_USERS` 5000; `ops/expiry.md` |
+| `points-expire-vouchers` | CronJob hourly at :15 Asia/Vientiane (uat and prod) | `points_app`; closes expired vouchers and refunds them locked 24 h (`VOUCHER_EXPIRY_MAX` 5000); `ops/voucher-expiry.md` |
 | `points-report` | CronJob 02:00 Asia/Vientiane on the 1st | `points_report`; `ops/report.md` |
 | `points-close` | CronJob 02:30 Asia/Vientiane on the 1st, **uat only** until the lead adds it to prod after UAT runs a close | `points_report`; `ops/close.md` |
 | `points-creator-close` | CronJob 02:00 Asia/Vientiane on the 15th, **UAT only, `suspend: true`** until Finance sets budget X | `points_app`; needs `CREATOR_MONTHLY_BUDGET_LAK` in `points-secrets` (required, no default); closes the previous Lao month of creator cash; `ops/creator-close.md` |

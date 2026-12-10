@@ -143,8 +143,8 @@ func TestCreatorCashVocabularyMatchesTheMigrations(t *testing.T) {
 }
 
 func TestKillSwitchKeyGrammarMatchesTheCheck(t *testing.T) {
-	// 00030 (intent 0042) last set the CHECK; its Up section comes first in the file.
-	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00030_creator_cash_kinds_and_switches.sql"))
+	// 00051 (redeem.issue, intent 0034) last set the CHECK; its Up section comes first in the file.
+	m := regexp.MustCompile(`key ~ '([^']*)'`).FindStringSubmatch(migration(t, "00051_voucher_issue_switch.sql"))
 	if m == nil {
 		t.Fatal("no key ~ '...' in the migration")
 	}

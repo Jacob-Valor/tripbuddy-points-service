@@ -25,7 +25,11 @@ type Ledger interface {
 	HandleEvent(ctx context.Context, ev ledger.Event, raw []byte) (ledger.EventResult, error)
 	Wallet(ctx context.Context, userID string) (ledger.WalletView, error)
 	Feed(ctx context.Context, after int64, limit int) ([]ledger.FeedItem, error)
+	UserEntries(ctx context.Context, userID string, before int64, limit int) ([]ledger.FeedEntry, error)
 }
+
+// Vouchers is the app's voucher routes (ledger.Vouchers, intent 0034).
+type Vouchers = ledgerhttp.Vouchers
 
 type KillSwitches interface {
 	List(ctx context.Context) ([]killswitch.Switch, error)
@@ -39,6 +43,7 @@ type Alerts interface {
 
 type Deps struct {
 	Ledger       Ledger
+	Vouchers     Vouchers // nil: the voucher routes answer 404 (tests of other routes)
 	KillSwitches KillSwitches
 	Alerts       Alerts
 	Ping         func(ctx context.Context) error // the database, for /healthz
@@ -72,6 +77,17 @@ func NewRouter(d Deps) http.Handler {
 
 	r.Get("/healthz", httpx.Healthz(d.Log, d.Ping))
 	r.With(auth.RequireUser(d.Tokens)).Get("/api/v1/buddy-points/wallet", ledgerRoutes.GetWallet)
+	if d.Vouchers != nil {
+		user := ledgerhttp.UserRoutes{Vouchers: d.Vouchers, History: d.Ledger, Log: d.Log}
+		r.Group(func(r chi.Router) {
+			r.Use(auth.RequireUser(d.Tokens))
+			r.Get("/api/v1/buddy-points/history", user.GetHistory)
+			r.Get("/api/v1/buddy-points/vouchers", user.GetVouchers)
+			r.Post("/api/v1/buddy-points/vouchers", user.PostVoucher)
+			r.Post("/api/v1/buddy-points/vouchers/{voucherID}/cancel", user.PostCancel)
+			r.Post("/api/v1/buddy-points/vouchers/redeem", user.PostRedeem)
+		})
+	}
 	r.With(auth.RequireUser(d.Tokens)).Get("/api/v1/creator-cash/months/{month}", creatorcashhttp.Public{Months: d.CreatorCash, Log: d.Log}.Month)
 
 	events := auth.NewVerifier(callerEvents, d.EventsSecret, d.Nonces, d.Now)

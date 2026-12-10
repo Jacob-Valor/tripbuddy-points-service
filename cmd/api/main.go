@@ -69,11 +69,13 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	// creator.views_qualified reaches internal/creatorcash the same way (intent 0042).
 	views := creatorcash.NewViews(rates)
 	cash := func(t pgx.Tx) ledger.CreatorCashEvents { return creatorcashpg.EventsIn(t, views) }
-	svc := ledger.NewService(ledgerpg.New(pool).WithCreators(creators).WithCreatorCash(cash), repo, earn.Default, nil)
+	ledgerRepo := ledgerpg.New(pool).WithCreators(creators).WithCreatorCash(cash)
+	svc := ledger.NewService(ledgerRepo, repo, earn.Default, nil)
+	vouchers := ledger.NewVouchers(svc, ledgerRepo, repo, ledger.DefaultVoucherSettings, nil, nil)
 	// Reported alerts land in monitor_alerts (points_app may write it); cmd/monitor delivers them.
 	alerts := monitor.Ingest{Store: monitorpg.New(pool), Now: time.Now}
 	handler := public.NewRouter(public.Deps{
-		Ledger: svc, KillSwitches: switches, Alerts: alerts, Ping: pool.Ping, Log: log,
+		Ledger: svc, Vouchers: vouchers, KillSwitches: switches, Alerts: alerts, Ping: pool.Ping, Log: log,
 		Tokens: tokenVerifier(cfg, log), EventsSecret: cfg.EventsSecret, AdminSecret: cfg.AdminSecret,
 		Nonces: pgnonces.New(pool), CreatorCash: creatorcash.NewMonths(creatorcashpg.New(pool), rates),
 	})

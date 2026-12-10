@@ -259,8 +259,10 @@ Effect (T4, before 1a):
   later. After an unban, later posts earn again.
 - No points move and no ledger entry is written, so the pull feed (§8) shows nothing for these
   events.
-- **1a spending:** the voucher redeem (not built yet) must refuse a user whose `user_status` row is
-  banned, read in its write transaction after the wallet lock; the 1a voucher intent carries this.
+- **1a spending (intent 0034, built):** a voucher **issue** (`POST /api/v1/buddy-points/vouchers`)
+  reads `user_status` in its write transaction after the wallet lock and refuses a banned user with
+  403 `USER_BANNED`: no voucher, no points move (Spec §2.1). A redeem does not read the ban: a
+  voucher issued before the ban stays usable (Spec §3.2 timed ban; open question in the spec).
 - A ban racing a post (both in flight) may still let that post earn, as with a kill switch: the ban
   applies to events processed after it commits.
 
@@ -301,9 +303,9 @@ Effect (intent 0018):
 - While `can_earn` is false, every `post.created` of the user gets `not_eligible` (§4): no points,
   never paid later. After a newer `can_earn: true`, later posts earn again.
 - No points move and no ledger entry is written, so the pull feed (§8) shows nothing.
-- **1a spending:** the voucher spend (not built yet) must also refuse a user whose
-  `earn_eligibility` row has `can_earn = false`, read in its write transaction after the wallet
-  lock; the 1a voucher intent carries this.
+- **1a spending (intent 0034, built):** a voucher issue refuses a user whose `earn_eligibility`
+  row has `can_earn = false` with 403 `NOT_ELIGIBLE`, read after the wallet lock; `USER_BANNED`
+  wins when both apply.
 - Points earned before the change stay in the wallet.
 
 ### `creator.eligibility_changed` — live (points side; the identity producer is still to build)
@@ -520,11 +522,51 @@ new `event_id`, after a top-up or with the switch on again:
    away, `rule_key` `campaign:{activity_id}:earn:{user_id}:1`. With the shadow on, the user's
    `user:{u}:sponsor:{sid}` account is credited from `sponsor:{sid}`.
 
+### `reward.upserted` — live (points side; the tripbuddy-backend producer is still to build)
+
+The backend owns rewards (T9); points keeps a snapshot per `reward_id` and copies it into each
+voucher at issue (intent 0034, migration 00014). Schema:
+`contracts/events/reward.upserted.v1.schema.json`, vectors `contracts/events/vectors/reward.upserted.*`.
+
+| Field | Rule |
+|---|---|
+| `reward_id` | required, 1–128 bytes |
+| `vendor_id` | required, `[A-Za-z0-9_-]{1,64}` (it names the switch `redeem.vendor.<id>`) |
+| `cost_points` | required, 1–1,000,000 |
+| `face_value_lak` | required, 1–1,000,000,000 |
+| `tripbuddy_share_lak` | required, 0–`face_value_lak`; equal to it when `funded_by` = `tripbuddy` |
+| `funded_by` | required, `tripbuddy`, `vendor_split` or `sponsor:<id>` |
+| `min_bill_lak` | required, 0–1,000,000,000 ([3×] the face value, Spec Appendix A) |
+| `min_age` | required, 13–99 |
+| `stock_limit` | integer ≥ 0 or null (no limit): most issued + redeemed vouchers at one time |
+| `hidden_from` | RFC 3339 or null: no new vouchers from this instant (withdrawn, vendor notice day, Spec §5.2) |
+| `version` | required, ≥ 1, only goes up per reward (T37) |
+
+Effect: higher version → `applied`, equal or lower → `stale_version`; the whole row is replaced.
+Issued vouchers keep the values they copied. Withdrawing a reward = this event with `hidden_from`.
+
+### `vendor.staff_changed` — live (points side; producer still to build)
+
+`vendor_id` (as above), `user_id` (the JWT `sub`), `active` (boolean), `version` (≥ 1, per
+vendor and user). One row per (vendor, user) in `vendor_staff` under the version guard. Active
+staff may redeem that vendor's vouchers (`POST /api/v1/buddy-points/vouchers/redeem`) and may not
+get a voucher there (403 `OWN_VENUE`, Spec §4.1). Schema:
+`contracts/events/vendor.staff_changed.v1.schema.json`.
+
+### `vendor.closed` — live (points side; producer still to build)
+
+`vendor_id`. The vendor closed suddenly (Spec §5.2): in the event's transaction every `issued`
+voucher of the vendor is cancelled (`cancel_reason` `vendor_closed`) and refunded at once,
+**spendable at once** (Spec §2.2 step 3); outcome `vouchers_refunded`. A refund first pays down an
+open fraud write-off (`write_off_recoveries`, migration 00050). A redelivery is a duplicate; a
+second `vendor.closed` with another `event_id` finds nothing open. The backend also sends the
+vendor's rewards again with `hidden_from` so nothing new is issued. A vendor leaving **with notice**
+is not this event. Schema: `contracts/events/vendor.closed.v1.schema.json`.
+
 ### Planned (not handled yet: the service answers 422 `UNKNOWN_EVENT_TYPE`)
 
 - `review.approved` — planned: pay review points once a moderator approves.
 - `user.phone_verified` — planned: lets the service keep its own verified flag.
-- `vendor.staff_changed` — planned: who may redeem vouchers for a vendor.
 - `campaign.activity_completed` — planned (intent 0037): pay a sponsor campaign's points per action
   from the sponsor's account, at most its quota per user per Lao day; proposed payload in
   `intent/0037-campaign-earns/spec.md` (needs a tripbuddy-backend producer).

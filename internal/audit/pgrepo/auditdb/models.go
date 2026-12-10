@@ -559,6 +559,14 @@ type Voucher struct {
 	ReceivedAt        pgtype.Timestamptz
 }
 
+type VoucherIssueRequest struct {
+	UserID        string
+	RequestID     pgtype.UUID
+	RequestSha256 []byte
+	VoucherID     int64
+	CreatedAt     pgtype.Timestamptz
+}
+
 type VoucherScan struct {
 	ScanID        pgtype.UUID
 	RequestSha256 []byte
@@ -591,4 +599,12 @@ type WalletMigration struct {
 	EntryID           pgtype.Int8
 	CreatorEarningID  pgtype.Int8
 	MigratedAt        pgtype.Timestamptz
+}
+
+type WriteOffRecovery struct {
+	ID        int64
+	UserID    string
+	Source    string
+	Amount    int32
+	CreatedAt pgtype.Timestamptz
 }

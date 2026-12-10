@@ -31,6 +31,14 @@ func TestPostDeletedVectors(t *testing.T) {
 	runVectors(t, "../../contracts/events/vectors/post.deleted.*.json", 3)
 }
 
+// The voucher snapshot events' refusals need no storage; their accepted vectors run against
+// Postgres (pgrepo TestVoucherEventVectors), since the in-memory repo keeps no vouchers.
+func TestVoucherEventInvalidVectors(t *testing.T) {
+	runVectors(t, "../../contracts/events/vectors/reward.upserted.invalid-*.json", 4)
+	runVectors(t, "../../contracts/events/vectors/vendor.staff_changed.invalid-*.json", 2)
+	runVectors(t, "../../contracts/events/vectors/vendor.closed.invalid-*.json", 1)
+}
+
 // runVectors sends each vector ({"expect", "event"}) through HandleEvent on an empty ledger.
 func runVectors(t *testing.T, glob string, minFiles int, seed ...func(*memRepo)) {
 	t.Helper()
@@ -76,6 +84,10 @@ func TestUserEventSchemasMatchPayload(t *testing.T) {
 		ledger.EventUserBanned:   ledger.UserEvent{},
 		ledger.EventUserUnbanned: ledger.UserEvent{},
 		ledger.EventPostDeleted:  ledger.PostDeleted{},
+		// Voucher snapshots (intent 0034): every field present, nullable ones included.
+		ledger.EventRewardUpserted:     ledger.RewardEvent{},
+		ledger.EventVendorStaffChanged: ledger.VendorStaffEvent{},
+		ledger.EventVendorClosed:       ledger.VendorClosedEvent{},
 	} {
 		b, _ := json.Marshal(payload)
 		var data map[string]any

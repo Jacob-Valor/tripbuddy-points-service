@@ -55,6 +55,9 @@ var (
 	Retention = Profile{ApplicationName: "points-retention", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// Expire is the daily points expiry (cmd/expire): one connection, one transaction per user.
 	Expire = Profile{ApplicationName: "points-expire", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
+	// ExpireVouchers is the hourly voucher expiry (cmd/expire-vouchers, intent 0034): one connection,
+	// one transaction per voucher.
+	ExpireVouchers = Profile{ApplicationName: "points-expire-vouchers", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// ImportWallets is the one-off old wallet migration (cmd/import-wallets): one transaction per user.
 	ImportWallets = Profile{ApplicationName: "points-import-wallets", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 	// CreatorClose is the monthly creator cash close (cmd/creatorclose): one connection, one

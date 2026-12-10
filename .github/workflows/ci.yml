@@ -92,7 +92,7 @@ jobs:
       - uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
         with:
           cache-map: '{"go-build-cache": "/root/.cache/go-build"}'
-      - name: Build the service image (api, admin, migrate, monitor, reconcile, retention, expire, report, close, creatorclose)
+      - name: Build the service image (api, admin, migrate, monitor, reconcile, retention, expire, expire-vouchers, report, close, creatorclose)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

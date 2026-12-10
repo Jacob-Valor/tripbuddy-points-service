@@ -1,0 +1,20 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "8c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5",
+    "type": "reward.upserted",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "reward_id": "rw_coffee_500",
+      "vendor_id": "v_saffron",
+      "cost_points": 500,
+      "face_value_lak": 5000,
+      "tripbuddy_share_lak": 5000,
+      "funded_by": "tripbuddy",
+      "min_age": 13,
+      "stock_limit": 100,
+      "hidden_from": null,
+      "version": 3
+    }
+  }
+}

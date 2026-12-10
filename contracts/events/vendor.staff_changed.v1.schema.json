@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vendor.staff_changed.v1",
+  "title": "vendor.staff_changed v1 (tripbuddy-backend → points-service)",
+  "description": "Sent when a person joins or leaves a vendor's staff list (owner, admin or staff; Spec §4.1, §5.2). Active staff may redeem that vendor's vouchers and may not get vouchers there (OWN_VENUE). One event per (vendor_id, user_id).",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "vendor.staff_changed"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the list changed"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "active",
+        "user_id",
+        "vendor_id",
+        "version"
+      ],
+      "properties": {
+        "vendor_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The backend's vendor id; also names the kill switch redeem.vendor.<vendor_id>"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Same value as the JWT sub"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Change counter that only goes up per row (T37); an equal or older version is ignored (stale_version)"
+        }
+      }
+    }
+  }
+}

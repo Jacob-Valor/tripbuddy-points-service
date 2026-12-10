@@ -67,9 +67,12 @@ func router(p *pgxpool.Pool) http.Handler {
 	creators := func(t pgx.Tx) ledger.CreatorEvents { return creatorpg.EventsIn(t, e2eLaunchDay, earn.Lao) }
 	views := creatorcash.NewViews(e2eRates)
 	cash := func(t pgx.Tx) ledger.CreatorCashEvents { return creatorcashpg.EventsIn(t, views) }
+	repo := pgrepo.New(p).WithCreators(creators).WithCreatorCash(cash)
+	svc := ledger.NewService(repo, ks, earn.Default, nil)
 	return public.NewRouter(public.Deps{
 		CreatorCash:  creatorcash.NewMonths(creatorcashpg.New(p), e2eRates),
-		Ledger:       ledger.NewService(pgrepo.New(p).WithCreators(creators).WithCreatorCash(cash), ks, earn.Default, nil),
+		Ledger:       svc,
+		Vouchers:     ledger.NewVouchers(svc, repo, ks, ledger.DefaultVoucherSettings, nil, nil),
 		KillSwitches: killswitch.NewService(ks, nil),
 		Ping:         p.Ping,
 		Log:          slog.New(slog.DiscardHandler),

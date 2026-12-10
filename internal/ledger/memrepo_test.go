@@ -37,6 +37,7 @@ type memRepo struct {
 	cdecisions map[string]ledger.CampaignDecision // user|activity
 	gated      []string                           // GateSponsor calls, in order
 	creators   ledger.CreatorEvents               // the creator port; nil when a test sends no creator event
+	vs         memVouchers                        // voucher rows (memvoucher_test.go)
 	cash       ledger.CreatorCashEvents           // the creator cash port; nil when a test sends no count
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
@@ -99,7 +100,9 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
 	}
+	savedVS := m.vs.clone()
 	if err := fn(m); err != nil {
+		m.vs = savedVS
 		m.events, m.decisions, m.statuses, m.eligible, m.entries, m.wallets = saved.events, saved.decisions, saved.statuses, saved.eligible, saved.entries, saved.wallets
 		m.funders, m.gaps, m.writeOffs, m.moves = saved.funders, saved.gaps, saved.writeOffs, saved.moves
 		m.budgets, m.draws, m.cdecisions = saved.budgets, saved.draws, saved.cdecisions

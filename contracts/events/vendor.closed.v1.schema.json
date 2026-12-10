@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vendor.closed.v1",
+  "title": "vendor.closed v1 (tripbuddy-backend → points-service)",
+  "description": "Sent when a vendor closes suddenly (Spec §5.2): every open voucher of the vendor is cancelled (cancel_reason vendor_closed) and refunded at once, spendable at once (Spec §2.2). Outcome vouchers_refunded. A vendor that leaves with notice is not this event: its rewards are sent again with hidden_from, and issued vouchers stay valid. The backend also sends hidden_from on the vendor's rewards so no new voucher is issued.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "vendor.closed"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset: when the vendor closed"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "vendor_id"
+      ],
+      "properties": {
+        "vendor_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The backend's vendor id; also names the kill switch redeem.vendor.<vendor_id>"
+        }
+      }
+    }
+  }
+}
