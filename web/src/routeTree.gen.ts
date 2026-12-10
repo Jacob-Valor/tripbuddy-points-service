@@ -32,6 +32,9 @@ import { Route as StaffVouchersIndexRouteImport } from './routes/_staff/vouchers
 import { Route as StaffWalletsIndexRouteImport } from './routes/_staff/wallets/index'
 import { Route as StaffWalletsUserIdRouteImport } from './routes/_staff/wallets/$userId'
 
+const StaffFoundingCreatorsLazyRouteImport = createFileRoute(
+  '/_staff/founding-creators',
+)()
 const StaffAccountsIndexLazyRouteImport = createFileRoute('/_staff/accounts/')()
 const StaffAccountsAccountIdLazyRouteImport = createFileRoute(
   '/_staff/accounts/$accountId',
@@ -90,6 +93,14 @@ const StaffFarmingRoute = StaffFarmingRouteImport.update({
 } as any).lazy(() =>
   import('./routes/_staff/farming.lazy').then((d) => d.Route),
 )
+const StaffFoundingCreatorsLazyRoute =
+  StaffFoundingCreatorsLazyRouteImport.update({
+    id: '/founding-creators',
+    path: '/founding-creators',
+    getParentRoute: () => StaffRoute,
+  } as any).lazy(() =>
+    import('./routes/_staff/founding-creators.lazy').then((d) => d.Route),
+  )
 const StaffKillSwitchesRoute = StaffKillSwitchesRouteImport.update({
   id: '/kill-switches',
   path: '/kill-switches',
@@ -289,6 +300,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof StaffProfileRoute
   '/reports': typeof StaffReportsRoute
   '/statements': typeof StaffStatementsRoute
+  '/founding-creators': typeof StaffFoundingCreatorsLazyRoute
   '/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
   '/vendors/$vendorId': typeof StaffVendorsVendorIdRoute
   '/wallets/$userId': typeof StaffWalletsUserIdRoute
@@ -322,6 +334,7 @@ export interface FileRoutesByTo {
   '/profile': typeof StaffProfileRoute
   '/reports': typeof StaffReportsRoute
   '/statements': typeof StaffStatementsRoute
+  '/founding-creators': typeof StaffFoundingCreatorsLazyRoute
   '/': typeof StaffIndexRoute
   '/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
   '/vendors/$vendorId': typeof StaffVendorsVendorIdRoute
@@ -358,6 +371,7 @@ export interface FileRoutesById {
   '/_staff/profile': typeof StaffProfileRoute
   '/_staff/reports': typeof StaffReportsRoute
   '/_staff/statements': typeof StaffStatementsRoute
+  '/_staff/founding-creators': typeof StaffFoundingCreatorsLazyRoute
   '/_staff/': typeof StaffIndexRoute
   '/_staff/adjustments/$adjustmentId': typeof StaffAdjustmentsAdjustmentIdRoute
   '/_staff/vendors/$vendorId': typeof StaffVendorsVendorIdRoute
@@ -395,6 +409,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/reports'
     | '/statements'
+    | '/founding-creators'
     | '/adjustments/$adjustmentId'
     | '/vendors/$vendorId'
     | '/wallets/$userId'
@@ -428,6 +443,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/reports'
     | '/statements'
+    | '/founding-creators'
     | '/'
     | '/adjustments/$adjustmentId'
     | '/vendors/$vendorId'
@@ -463,6 +479,7 @@ export interface FileRouteTypes {
     | '/_staff/profile'
     | '/_staff/reports'
     | '/_staff/statements'
+    | '/_staff/founding-creators'
     | '/_staff/'
     | '/_staff/adjustments/$adjustmentId'
     | '/_staff/vendors/$vendorId'
@@ -530,6 +547,13 @@ declare module '@tanstack/react-router' {
       path: '/farming'
       fullPath: '/farming'
       preLoaderRoute: typeof StaffFarmingRouteImport
+      parentRoute: typeof StaffRoute
+    }
+    '/_staff/founding-creators': {
+      id: '/_staff/founding-creators'
+      path: '/founding-creators'
+      fullPath: '/founding-creators'
+      preLoaderRoute: typeof StaffFoundingCreatorsLazyRouteImport
       parentRoute: typeof StaffRoute
     }
     '/_staff/kill-switches': {
@@ -738,6 +762,7 @@ interface StaffRouteChildren {
   StaffProfileRoute: typeof StaffProfileRoute
   StaffReportsRoute: typeof StaffReportsRoute
   StaffStatementsRoute: typeof StaffStatementsRoute
+  StaffFoundingCreatorsLazyRoute: typeof StaffFoundingCreatorsLazyRoute
   StaffIndexRoute: typeof StaffIndexRoute
   StaffAdjustmentsAdjustmentIdRoute: typeof StaffAdjustmentsAdjustmentIdRoute
   StaffVendorsVendorIdRoute: typeof StaffVendorsVendorIdRoute
@@ -772,6 +797,7 @@ const StaffRouteChildren: StaffRouteChildren = {
   StaffProfileRoute: StaffProfileRoute,
   StaffReportsRoute: StaffReportsRoute,
   StaffStatementsRoute: StaffStatementsRoute,
+  StaffFoundingCreatorsLazyRoute: StaffFoundingCreatorsLazyRoute,
   StaffIndexRoute: StaffIndexRoute,
   StaffAdjustmentsAdjustmentIdRoute: StaffAdjustmentsAdjustmentIdRoute,
   StaffVendorsVendorIdRoute: StaffVendorsVendorIdRoute,

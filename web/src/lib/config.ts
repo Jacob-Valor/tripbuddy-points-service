@@ -1,6 +1,7 @@
 // Runtime settings from cmd/dashboard's /config.json, so one build runs in every environment.
 type Environment = "dev" | "uat" | "prod";
-export type RuntimeConfig = { backend_url: string; environment: Environment; runbook_url: string };
+// identity_invite_url: identity's Founding Creator invite page (intent 0044), "" while identity has none.
+export type RuntimeConfig = { backend_url: string; environment: Environment; runbook_url: string; identity_invite_url: string };
 
 let current: RuntimeConfig | null = null;
 
