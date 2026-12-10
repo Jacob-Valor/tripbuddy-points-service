@@ -183,6 +183,27 @@ func TestDisputeAfterWithdrawAndExpiryOnPostgres(t *testing.T) {
 	}
 }
 
+// TestAnswerShowsExpiredRequestOnPostgres (req. 11): answering expires stale requests first, so the
+// answered dispute never shows a request older than 72 h as pending.
+func TestAnswerShowsExpiredRequestOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	u := user()
+	svc := services()
+	d, err := svc.OpenDispute(ctx, dispute(u))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := svc.Request(ctx, correction(u, d.ID, -40_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := servicesAt(adjust.RequestTTL+time.Minute).AnswerDispute(ctx, d.ID, "staff-a")
+	if err != nil || a.RequestID != r.ID || a.RequestStatus != adjust.StatusExpired {
+		t.Fatalf("answer = %+v %v", a, err)
+	}
+}
+
 // hold writes a closed month line and a budget hold of amount for u in month, as cmd/creatorclose
 // would (one transaction: the deferred keys check the close row at commit).
 func hold(t *testing.T, u string, month string, amount int64) int64 {

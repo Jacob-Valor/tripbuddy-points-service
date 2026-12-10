@@ -191,6 +191,9 @@ func checkDispute(n NewDispute, now time.Time) (Dispute, error) {
 
 // AnswerDispute records the first answer (req. 4); a second call returns the dispute unchanged.
 func (s *Service) AnswerDispute(ctx context.Context, id, actor string) (Dispute, error) {
+	if err := s.expireStale(ctx); err != nil {
+		return Dispute{}, err
+	}
 	now := s.now().UTC()
 	var out Dispute
 	err := s.repo.InTx(ctx, func(tx Tx) error {

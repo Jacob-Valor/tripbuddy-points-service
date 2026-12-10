@@ -19,7 +19,7 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0042 (PR #79).
 - `internal/creatorcash`: `correction.go` (`ApplyCorrection`, keys, `NetRelease`,
   `GUARANTEE_PENDING`, `ErrKeyTaken`); holds carry their live request; state `open` / `decided`.
 - `internal/server/staff/router.go`: five dispute routes, `settings.creator_max_amount_lak`.
-- `cmd/reconcile`: exits 1 when `v_creator_cash_unapproved` has a row.
+- `cmd/reconcile`: exits 1 when `v_creator_cash_unapproved` has a row. Runbook: `ops/reconcile.md` "Creator cash (intent 0045)".
 - `internal/arch_test.go`: the `adjust → creator` and `adjust → creatorcash` edges allowed.
 - Contract: `contracts/http/admin.openapi.json` (paths, `CreatorDispute`, `CreatorDisputeDetail`,
   `CreatorStatement`, `AuditLine`, enums, request fields, error codes); `make openapi`.
@@ -41,6 +41,7 @@ Status: built. Accepted by: <engineer>, <date>. Stacked on intent 0042 (PR #79).
   longer shows the link.
 - **Audit trail** of the dispute detail is read from `audit_log` (`subject_type` `creator_dispute`).
 - **`overdue=true`** filters the open disputes in the service (only an open dispute can be overdue).
+- **Expiry before every dispute read**: `Disputes`, `DisputeDetail`, `AnswerDispute` and `NoChange` expire stale requests first (req. 11), so no answer shows a request older than 72 h as `pending`.
 
 ## Departures from the spec
 - **`pay_by` reads no batches**: 0043 is not built, so case 2 with K = M applies (spec req. 3 says
