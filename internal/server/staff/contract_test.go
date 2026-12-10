@@ -50,6 +50,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		"ReviewStatus":     ledger.ReviewStatuses,
 		"ReviewQueue":      ledger.ReviewQueues,
 		"ReviewFlag":       earn.ReviewFlags,
+		"TestGroupSplit":   earn.TestGroupSplits,
 		"HoldState":        creatorcashhttp.HoldStates,
 		"AdjustmentTarget": adjust.Targets,
 		"CreatorCashKind":  adjust.CashKinds,

@@ -24,7 +24,7 @@ func TestUpstreamPostCreatedVectors(t *testing.T) {
 // The user event and post.deleted vectors (contracts/events) must be accepted or refused exactly as
 // they say.
 func TestUserEventVectors(t *testing.T) {
-	runVectors(t, "../../contracts/events/vectors/user.*.json", 10)
+	runVectors(t, "../../contracts/events/vectors/user.*.json", 20)
 }
 
 func TestPostDeletedVectors(t *testing.T) {
@@ -86,14 +86,17 @@ func runVectors(t *testing.T, glob string, minFiles int, seed ...func(*memRepo))
 // payload struct, all required.
 func TestUserEventSchemasMatchPayload(t *testing.T) {
 	for typ, payload := range map[string]any{
-		ledger.EventUserBanned:   ledger.UserEvent{},
-		ledger.EventUserUnbanned: ledger.UserEvent{},
-		ledger.EventPostDeleted:  ledger.PostDeleted{},
 		// Voucher snapshots (intent 0034): every field present, nullable ones included.
-		ledger.EventRewardUpserted:     ledger.RewardEvent{},
-		ledger.EventVendorStaffChanged: ledger.VendorStaffEvent{},
-		ledger.EventVendorClosed:       ledger.VendorClosedEvent{},
-		ledger.EventReviewDeleted:      ledger.ReviewDeletion{},
+		ledger.EventUserBanned:            ledger.UserEvent{},
+		ledger.EventUserUnbanned:          ledger.UserEvent{},
+		ledger.EventPostDeleted:           ledger.PostDeleted{},
+		ledger.EventRewardUpserted:        ledger.RewardEvent{},
+		ledger.EventVendorStaffChanged:    ledger.VendorStaffEvent{},
+		ledger.EventVendorClosed:          ledger.VendorClosedEvent{},
+		ledger.EventReviewDeleted:         ledger.ReviewDeletion{},
+		ledger.EventUserAgeChanged:        ledger.AgeEvent{},
+		ledger.EventUserDeletionRequested: ledger.UserEvent{},
+		ledger.EventUserDeletionCancelled: ledger.UserEvent{},
 	} {
 		b, _ := json.Marshal(payload)
 		var data map[string]any

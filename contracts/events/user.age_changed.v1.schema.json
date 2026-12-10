@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "user.age_changed.v1",
+  "title": "user.age_changed v1 (tripbuddy-backend, later identity → points-service)",
+  "description": "Sent when a user's birth date is set, changed or removed (intent 0052, Spec §3.3). Carries only the Lao dates the user turns 13 and 18, never the birth date; both null when no birth date is on file. points-service refuses earning before the 13th birthday (outcome under_age; sponsor games before the 18th) and, with EARN_AGE_UNKNOWN=refuse, while both are null or no event was received (outcome age_unknown). Applied only when data.version is higher than the last version stored for the user (T37); an equal or older version is answered stale_version and changes nothing",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "user.age_changed"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 with offset; within 5 min ahead and 7 days behind the receiver"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "turns_13_on",
+        "turns_18_on",
+        "version"
+      ],
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The user id (same value as the JWT sub)"
+        },
+        "turns_13_on": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "YYYY-MM-DD: the Lao date of the 13th birthday; null when unknown (then turns_18_on is null too)"
+        },
+        "turns_18_on": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "YYYY-MM-DD: the Lao date of the 18th birthday, after turns_13_on; null when unknown"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The per-user monotonic version (T37); only goes up per user"
+        }
+      }
+    }
+  }
+}

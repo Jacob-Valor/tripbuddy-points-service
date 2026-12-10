@@ -1,0 +1,12 @@
+{
+  "expect": "VALIDATION_ERROR",
+  "event": {
+    "event_id": "9a2c4e6f-1b3d-4f5a-8c7e-2d4f6a8b0c12",
+    "type": "user.deletion_requested",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42",
+      "version": 0
+    }
+  }
+}

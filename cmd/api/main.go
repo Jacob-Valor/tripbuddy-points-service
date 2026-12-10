@@ -70,7 +70,9 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	views := creatorcash.NewViews(rates)
 	cash := func(t pgx.Tx) ledger.CreatorCashEvents { return creatorcashpg.EventsIn(t, views) }
 	ledgerRepo := ledgerpg.New(pool).WithCreators(creators).WithCreatorCash(cash)
-	svc := ledger.NewService(ledgerRepo, repo, earn.Default, nil)
+	settings := earn.Default
+	settings.RefuseUnknownAge = cfg.RefuseUnknownAge()
+	svc := ledger.NewService(ledgerRepo, repo, settings, nil)
 	vouchers := ledger.NewVouchers(svc, ledgerRepo, repo, ledger.DefaultVoucherSettings, nil, nil)
 	// Reported alerts land in monitor_alerts (points_app may write it); cmd/monitor delivers them.
 	alerts := monitor.Ingest{Store: monitorpg.New(pool), Now: time.Now}

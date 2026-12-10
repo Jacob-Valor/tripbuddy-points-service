@@ -39,9 +39,14 @@ type memRepo struct {
 	creators   ledger.CreatorEvents               // the creator port; nil when a test sends no creator event
 	vs         memVouchers                        // voucher rows (memvoucher_test.go)
 	reviews    map[string]ledger.Review
-	media      map[string]string        // user|sha256 → first review id
-	staff      map[string]bool          // vendor|user → active vendor_staff
-	streaks    []ledger.StreakDay       // streak_days rows, in insert order
+	media      map[string]string   // user|sha256 → first review id
+	mediaIn    map[string][]string // review id → the hashes InsertReview was given
+	staff      map[string]bool     // vendor|user → active vendor_staff
+	streaks    []ledger.StreakDay  // streak_days rows, in insert order
+	ages       map[string]ledger.UserAge
+	deletions  map[string]ledger.AccountDeletion
+	runs       []ledger.TestGroupRun // test_group_changes, by id
+	members    map[string]ledger.TestGroupMember
 	cash       ledger.CreatorCashEvents // the creator cash port; nil when a test sends no count
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
@@ -64,7 +69,11 @@ func newMemRepo() *memRepo {
 		ends:       map[string][ledger.Slices]int{},
 		reviews:    map[string]ledger.Review{},
 		media:      map[string]string{},
+		mediaIn:    map[string][]string{},
 		staff:      map[string]bool{},
+		ages:       map[string]ledger.UserAge{},
+		deletions:  map[string]ledger.AccountDeletion{},
+		members:    map[string]ledger.TestGroupMember{},
 	}
 }
 
@@ -105,6 +114,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		cdecisions: maps.Clone(m.cdecisions), ends: maps.Clone(m.ends), endGaps: slices.Clone(m.endGaps),
 		reviews: maps.Clone(m.reviews), media: maps.Clone(m.media),
 		streaks: slices.Clone(m.streaks),
+		ages:    maps.Clone(m.ages), deletions: maps.Clone(m.deletions), members: maps.Clone(m.members),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
@@ -118,6 +128,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		m.ends, m.endGaps = saved.ends, saved.endGaps
 		m.reviews, m.media = saved.reviews, saved.media
 		m.streaks = saved.streaks
+		m.ages, m.deletions, m.members = saved.ages, saved.deletions, saved.members
 		return err
 	}
 	return nil

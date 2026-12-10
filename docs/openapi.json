@@ -1362,7 +1362,7 @@
             "type": "integer"
           },
           "outcome": {
-            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; review.created: awarded, held_for_review, already_processed, paused, user_banned, not_eligible, phone_unverified, own_venue, place_review_limit, daily_review_limit or daily_cap_reached; review.deleted: taken_back, not_earned, unlocked or already_processed; user events: applied or stale_version; creator.views_qualified: already_processed, month_closed, revised, stale_revision, paused, user_banned, not_eligible, outside_window or counted (amount 0)",
+            "description": "post.created: the earn decision (docs/events.md §4); post.deleted: taken_back, not_earned, unlocked or already_processed; campaign.activity_completed: awarded, already_processed, paused, user_banned, not_eligible, deletion_pending, under_age, age_unknown, test_group, campaign_ended, outside_window, daily_quota_reached or sponsor_empty; review.created: awarded, held_for_review, already_processed, paused, user_banned, not_eligible, deletion_pending, under_age, age_unknown, test_group, phone_unverified, own_venue, place_review_limit, daily_review_limit or daily_cap_reached; review.deleted: taken_back, not_earned, unlocked or already_processed; app.opened: awarded, daily_cap_reached, already_processed, stale_day, not_counted, paused, user_banned, not_eligible, deletion_pending, under_age, age_unknown, test_group or phone_unverified; user events: applied or stale_version; creator.views_qualified: already_processed, month_closed, revised, stale_revision, paused, user_banned, not_eligible, outside_window or counted (amount 0)",
             "enum": [
               "awarded",
               "phone_unverified",
@@ -1390,6 +1390,10 @@
               "held_for_review",
               "not_counted",
               "stale_day",
+              "deletion_pending",
+              "under_age",
+              "age_unknown",
+              "test_group",
               "month_closed",
               "revised",
               "stale_revision",
@@ -2268,6 +2272,89 @@
           "request_id"
         ],
         "type": "object"
+      },
+      "TestGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "ended_at": {
+            "description": "Set when the latest change ended the run",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "in_control": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "in_test": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "length_days": {
+            "description": "How long a test user earns nothing from assignment [90]",
+            "type": "integer"
+          },
+          "min_per_group": {
+            "description": "[1,570]",
+            "type": "integer"
+          },
+          "run_id": {
+            "description": "The latest started run (members carry it)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "split": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TestGroupSplit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split_bp": {
+            "description": "Share of new users the test group takes now, in basis points; 0 when not running",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "running",
+          "run_id",
+          "split",
+          "started_at",
+          "ended_at",
+          "split_bp",
+          "in_test",
+          "in_control",
+          "min_per_group",
+          "length_days"
+        ],
+        "type": "object"
+      },
+      "TestGroupSplit": {
+        "description": "standard: [50%] of new users until both groups hold [1,570], then [5%]; small (below [5,000] monthly users at launch): [20%] the whole test",
+        "enum": [
+          "standard",
+          "small"
+        ],
+        "type": "string"
       },
       "Voucher": {
         "description": "One voucher (intent 0034). code is the QR content and the backup code (10 Crockford base32 characters). Values are copied at issue and never change.",
@@ -6658,6 +6745,198 @@
         ]
       }
     },
+    "/api/v1/admin/test-group": {
+      "get": {
+        "description": "Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0054): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started.",
+        "operationId": "getTestGroup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/TestGroup"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      },
+      "put": {
+        "description": "Needs `bp.kill_switch` in the token's bp claim. `running: true` starts a run with its split (needs a fresh sign-in: auth_time within STEP_UP_MAX_AGE, as turning a kill switch on); `running: false` ends it and every member earns again at once (never needs step-up). Each change is an append-only test_group_changes row with the token's subject and the reason.",
+        "operationId": "putTestGroup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  },
+                  "running": {
+                    "type": "boolean"
+                  },
+                  "split": {
+                    "$ref": "#/components/schemas/TestGroupSplit",
+                    "description": "Required when running is true, absent when false"
+                  }
+                },
+                "required": [
+                  "running",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/TestGroup"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK: the state after the change"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (running: true only)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "TEST_GROUP_RUNNING (start while a run is going), TEST_GROUP_NOT_RUNNING (end with no run going)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR (running missing, reason shorter than 5 characters, split missing or unknown when starting, split given when ending)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/wallets/{userID}": {
       "get": {
         "description": "Needs `bp.read` in the token's bp claim. 50 entries per page, newest first; `next_before` is present only when older entries exist, pass it as `before`.",
@@ -7493,7 +7772,7 @@
     },
     "/internal/v1/events": {
       "post": {
-        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, review.created, review.deleted, user.banned, user.unbanned and user.earning_changed campaign.activity_completed and creator.eligibility_changed in contracts/events/",
+        "description": "Contract: docs/events.md; payload schemas: post.created in contracts/upstream/core/events/, post.deleted, review.created, review.deleted, user.banned, user.unbanned, user.earning_changed, user.age_changed, user.deletion_requested, user.deletion_cancelled, campaign.activity_completed and creator.eligibility_changed in contracts/events/",
         "operationId": "postEvent",
         "parameters": [
           {
@@ -7557,6 +7836,15 @@
                   },
                   {
                     "$ref": "../contracts/events/app.opened.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/user.age_changed.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/user.deletion_requested.v1.schema.json"
+                  },
+                  {
+                    "$ref": "../contracts/events/user.deletion_cancelled.v1.schema.json"
                   }
                 ]
               }

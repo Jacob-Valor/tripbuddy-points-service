@@ -1224,6 +1224,89 @@
           }
         }
       },
+      "TestGroupSplit": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "small"
+        ],
+        "description": "standard: [50%] of new users until both groups hold [1,570], then [5%]; small (below [5,000] monthly users at launch): [20%] the whole test"
+      },
+      "TestGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "running",
+          "run_id",
+          "split",
+          "started_at",
+          "ended_at",
+          "split_bp",
+          "in_test",
+          "in_control",
+          "min_per_group",
+          "length_days"
+        ],
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The latest started run (members carry it)"
+          },
+          "split": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TestGroupSplit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set when the latest change ended the run"
+          },
+          "split_bp": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Share of new users the test group takes now, in basis points; 0 when not running"
+          },
+          "in_test": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_control": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "min_per_group": {
+            "type": "integer",
+            "description": "[1,570]"
+          },
+          "length_days": {
+            "type": "integer",
+            "description": "How long a test user earns nothing from assignment [90]"
+          }
+        }
+      },
       "CreatorCashDay": {
         "type": "object",
         "required": [
@@ -4977,6 +5060,188 @@
           },
           "503": {
             "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/test-group": {
+      "get": {
+        "operationId": "getTestGroup",
+        "description": "Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0054): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started.",
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/TestGroup"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putTestGroup",
+        "description": "Needs `bp.kill_switch` in the token's bp claim. `running: true` starts a run with its split (needs a fresh sign-in: auth_time within STEP_UP_MAX_AGE, as turning a kill switch on); `running: false` ends it and every member earns again at once (never needs step-up). Each change is an append-only test_group_changes row with the token's subject and the reason.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "running",
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "running": {
+                    "type": "boolean"
+                  },
+                  "split": {
+                    "$ref": "#/components/schemas/TestGroupSplit",
+                    "description": "Required when running is true, absent when false"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK: the state after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/TestGroup"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR (running missing, reason shorter than 5 characters, split missing or unknown when starting, split given when ending)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (running: true only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TEST_GROUP_RUNNING (start while a run is going), TEST_GROUP_NOT_RUNNING (end with no run going)",
             "content": {
               "application/json": {
                 "schema": {

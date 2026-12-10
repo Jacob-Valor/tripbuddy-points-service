@@ -47,6 +47,19 @@ func sqlList(t *testing.T, sql, column string) []string {
 	return out
 }
 
+// lifecycleOutcomes widened the review and streak outcome CHECKs for the account lifecycle refusals.
+const lifecycleOutcomes = "00059_lifecycle_review_streak_outcomes.sql"
+
+// after is the migration text from the first marker on (the Up section comes first in the file).
+func after(t *testing.T, sql, marker string) string {
+	t.Helper()
+	i := strings.Index(sql, marker)
+	if i < 0 {
+		t.Fatalf("no %q in the migration", marker)
+	}
+	return sql[i:]
+}
+
 func sameSet(t *testing.T, what string, goVals, sqlVals []string) {
 	t.Helper()
 	g, s := slices.Sorted(slices.Values(goVals)), slices.Sorted(slices.Values(sqlVals))
@@ -102,8 +115,9 @@ func TestCampaignStatusesMatchTheCheck(t *testing.T) {
 }
 
 func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
+	// 00058 (intents 0053-0054) last set the outcome CHECK; its Up section comes first in the file.
+	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, migration(t, "00058_deletion_test_group.sql"), "outcome"))
 	sql := migration(t, "00028_campaign_earns.sql")
-	sameSet(t, "campaign_decisions.outcome", earn.CampaignOutcomes, sqlList(t, sql, "outcome"))
 	// The seeded switch must fit the key grammar, or the migration fails on a clean database.
 	if !regexp.MustCompile(killswitch.KeyPattern).MatchString(earn.RuleSwitchKey(earn.RuleSponsorActivity)) ||
 		!strings.Contains(sql, "'"+earn.RuleSwitchKey(earn.RuleSponsorActivity)+"', true") {
@@ -115,7 +129,8 @@ func TestCampaignOutcomesMatchTheCheck(t *testing.T) {
 func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 	sql := migration(t, "00052_reviews.sql")
 	sameSet(t, "reviews.status", ledger.ReviewStatuses, sqlList(t, sql, "status"))
-	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, sql, "outcome"))
+	// 00059 (intents 0052-0054 meet 0050) last set the outcome CHECK.
+	sameSet(t, "reviews.outcome", ledger.ReviewOutcomes, sqlList(t, after(t, migration(t, lifecycleOutcomes), "ADD CONSTRAINT reviews_outcome_check"), "outcome"))
 	m := regexp.MustCompile(`flags <@ ARRAY\[([^\]]*)\]`).FindStringSubmatch(sql)
 	if m == nil {
 		t.Fatal("no flags <@ ARRAY[...] in the migration")
@@ -135,7 +150,14 @@ func TestReviewVocabularyMatchesTheMigration(t *testing.T) {
 func TestStreakVocabularyMatchesTheMigration(t *testing.T) {
 	sql := migration(t, "00055_streak_days.sql")
 	sameSet(t, "streak_days.kind", earn.StreakKinds, sqlList(t, sql, "kind"))
-	sameSet(t, "streak_days.outcome", earn.StreakOutcomes, sqlList(t, sql, "outcome"))
+	// 00059 (intents 0052-0054 meet 0051) last set the outcome and kind CHECKs: a refused day holds
+	// every outcome but the counted and saved ones.
+	widened := migration(t, lifecycleOutcomes)
+	sameSet(t, "streak_days.outcome", earn.StreakOutcomes, sqlList(t, after(t, widened, "ADD CONSTRAINT streak_days_outcome_check"), "outcome"))
+	refused := slices.DeleteFunc(slices.Clone(earn.StreakOutcomes), func(o string) bool {
+		return o == earn.OutcomeAwarded || o == earn.OutcomeDailyCapReached || o == earn.OutcomePaused || o == earn.OutcomeSaved
+	})
+	sameSet(t, "streak_days_kind refused outcomes", refused, sqlList(t, after(t, widened, "kind <> 'refused' OR"), "outcome"))
 	sameSet(t, "streak_days.freeze_used", earn.Freezes, sqlList(t, sql, "freeze_used"))
 	if !strings.Contains(sql, fmt.Sprintf("bought_freezes BETWEEN 0 AND %d", earn.Default.Streak.MaxBoughtFreezes)) {
 		t.Errorf("bought_freezes CHECK is not 0..%d", earn.Default.Streak.MaxBoughtFreezes)
@@ -249,6 +271,19 @@ func TestActivityRuleMatchesTheView(t *testing.T) {
 				t.Errorf("CountsAsActivity(%s, %d) = %v, the view says %v", typ, amount, got, want)
 			}
 		}
+	}
+}
+
+// The test group control (00058, intent 0054): its splits and reason length are the Go ones.
+func TestTestGroupVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00058_deletion_test_group.sql")
+	sameSet(t, "test_group_changes.split", earn.TestGroupSplits, sqlList(t, sql, "split"))
+	if m := regexp.MustCompile(`char_length\(btrim\(reason\)\) >= (\d+)`).FindStringSubmatch(sql); m == nil ||
+		m[1] != strconv.Itoa(ledger.MinTestGroupReasonLen) || ledger.MinTestGroupReasonLen != audit.MinReasonLen {
+		t.Errorf("test_group_changes reason CHECK = %v, ledger %d, audit %d", m, ledger.MinTestGroupReasonLen, audit.MinReasonLen)
+	}
+	if m := regexp.MustCompile(`bucket BETWEEN 0 AND (\d+)`).FindStringSubmatch(sql); m == nil || m[1] != strconv.Itoa(earn.TestGroupBuckets-1) {
+		t.Errorf("test_group_members bucket CHECK = %v, earn.TestGroupBuckets = %d", m, earn.TestGroupBuckets)
 	}
 }
 

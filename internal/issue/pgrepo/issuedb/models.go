@@ -13,6 +13,15 @@ type AccountBalance struct {
 	Balance   int64
 }
 
+type AccountDeletion struct {
+	UserID      string
+	Pending     bool
+	RequestedAt pgtype.Timestamptz
+	Version     int64
+	EventID     string
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type AccountSlice struct {
 	AccountID string
 	Slice     int16
@@ -486,6 +495,33 @@ type StreakDay struct {
 	BonusEntryID  pgtype.Int8
 	EventID       string
 	CreatedAt     pgtype.Timestamptz
+}
+
+type TestGroupChange struct {
+	ID        int64
+	Running   bool
+	Split     pgtype.Text
+	Reason    string
+	ChangedBy string
+	ChangedAt pgtype.Timestamptz
+}
+
+type TestGroupMember struct {
+	UserID     string
+	RunID      int64
+	InTest     bool
+	Bucket     int32
+	SplitBp    int32
+	AssignedAt pgtype.Timestamptz
+}
+
+type UserAge struct {
+	UserID    string
+	Turns13On pgtype.Date
+	Turns18On pgtype.Date
+	Version   int64
+	EventID   string
+	UpdatedAt pgtype.Timestamptz
 }
 
 type UserStatus struct {

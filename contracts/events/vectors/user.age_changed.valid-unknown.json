@@ -1,0 +1,14 @@
+{
+  "expect": "accepted",
+  "event": {
+    "event_id": "3f6b1c2d-8e4a-4b7f-9a1c-5d2e7f8a9b02",
+    "type": "user.age_changed",
+    "occurred_at": "2026-11-23T03:15:00Z",
+    "data": {
+      "user_id": "u_42",
+      "turns_13_on": null,
+      "turns_18_on": null,
+      "version": 4
+    }
+  }
+}

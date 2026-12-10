@@ -56,7 +56,7 @@ func TestReportProfileAllowsLongQueries(t *testing.T) {
 
 // Every profile bounds lock waits and statements: a program without limits hangs on a stuck row.
 func TestEveryProfileIsBounded(t *testing.T) {
-	for name, p := range map[string]pgutil.Profile{"api": pgutil.API(1), "report": pgutil.Report, "monitor": pgutil.Monitor, "reconcile": pgutil.Reconcile, "retention": pgutil.Retention, "expire": pgutil.Expire, "expire-vouchers": pgutil.ExpireVouchers, "import-wallets": pgutil.ImportWallets} {
+	for name, p := range map[string]pgutil.Profile{"api": pgutil.API(1), "report": pgutil.Report, "monitor": pgutil.Monitor, "reconcile": pgutil.Reconcile, "retention": pgutil.Retention, "expire": pgutil.Expire, "expire-vouchers": pgutil.ExpireVouchers, "deletion": pgutil.Deletion, "import-wallets": pgutil.ImportWallets} {
 		rp, conns := params(t, p)
 		if conns < 1 || timeout(t, rp, "statement_timeout") == 0 || timeout(t, rp, "lock_timeout") == 0 {
 			t.Errorf("%s: conns %d, params %v", name, conns, rp)

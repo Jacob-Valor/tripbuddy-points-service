@@ -131,7 +131,8 @@ func (s *Service) applyCampaign(ctx context.Context, tx Tx, ev Event, a earn.Cam
 		return res, s.complete(ctx, tx, res)
 	}
 
-	refused, err := refusal(ctx, tx, a.UserID, paused)
+	// Sponsor games are 18+ (Spec §3.3).
+	refused, err := s.EarnRefusal(ctx, tx, EarnCheck{UserID: a.UserID, Paused: paused, Day: day, MinAge: earn.AgeAdult, Wallet: w, Now: now})
 	if err != nil {
 		return res, err
 	}

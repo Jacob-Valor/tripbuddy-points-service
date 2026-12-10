@@ -4,8 +4,8 @@ The Python backend owns users, posts and reviews. When something that can move p
 tells this service through a **transactional outbox** and a **relay**. This file explains the
 contract; the machine-readable parts are in `contracts/` (`post.created` schema and test vectors in
 `contracts/upstream/core/`; the `post.deleted` / `user.banned` / `user.unbanned` /
-`user.earning_changed` / `creator.eligibility_changed` schemas and vectors and the feed item in
-`contracts/events/`). Both sides
+`user.earning_changed` / `user.age_changed` / `user.deletion_requested` / `user.deletion_cancelled` /
+`creator.eligibility_changed` schemas and vectors and the feed item in `contracts/events/`). Both sides
 change them in the same PR pair.
 
 ```
@@ -126,19 +126,23 @@ Enveloped like tripbuddy-backend (`success`, `data` / `error.code`).
 
 `outcome` for `post.created` is one of `awarded`, `phone_unverified`, `no_place_tag`,
 `no_new_media`, `caption_too_short`, `daily_post_limit`, `daily_cap_reached`, `already_processed`,
-`paused`, `user_banned`, `not_eligible`. A post that earns 0 is still a 200: the event was handled.
+`paused`, `user_banned`, `not_eligible`, `deletion_pending`, `under_age`, `age_unknown`,
+`test_group`. A post that earns 0 is still a 200: the event was handled.
 For `post.deleted` it is `taken_back`, `not_earned`, `unlocked` or `already_processed` (§6), with a
 signed `amount` (0 or negative) and, when part of the take-back was written off, `written_off`.
-For `user.banned` / `user.unbanned` / `user.earning_changed` / `creator.eligibility_changed` it is `applied` or `stale_version`
+For the user events (`user.banned`, `user.unbanned`, `user.earning_changed`, `user.age_changed`,
+`user.deletion_requested`, `user.deletion_cancelled`) and `creator.eligibility_changed` it is `applied` or `stale_version`
 (§6), with amount 0 and no `rule_key`, `entry_id` or `action_day`. For
 `campaign.activity_completed` it is `awarded`, `already_processed`, `paused`, `user_banned`,
-`not_eligible`, `campaign_ended`, `outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
+`not_eligible`, `deletion_pending`, `under_age`, `age_unknown`, `test_group`, `campaign_ended`,
+`outside_window`, `daily_quota_reached` or `sponsor_empty` (§6).
 For `review.created` it is `awarded`, `held_for_review`, `already_processed`, `paused`,
-`user_banned`, `not_eligible`, `phone_unverified`, `own_venue`, `place_review_limit`,
-`daily_review_limit` or `daily_cap_reached`; for `review.deleted` `taken_back`, `not_earned`,
+`user_banned`, `not_eligible`, `deletion_pending`, `under_age`, `age_unknown`, `test_group`,
+`phone_unverified`, `own_venue`, `place_review_limit`, `daily_review_limit` or `daily_cap_reached`; for `review.deleted` `taken_back`, `not_earned`,
 `unlocked` or `already_processed` (§6).
 For `app.opened` it is `awarded`, `daily_cap_reached`, `already_processed`, `stale_day`,
-`not_counted`, `paused`, `user_banned`, `not_eligible` or `phone_unverified` (§6), with
+`not_counted`, `paused`, `user_banned`, `not_eligible`, `deletion_pending`, `under_age`,
+`age_unknown`, `test_group` or `phone_unverified` (§6), with
 `streak_day`, `freezes_used` and `day7` when the day counted.
 For `creator.views_qualified` it is `already_processed`, `month_closed`, `revised`,
 `stale_revision`, `paused`, `user_banned`, `not_eligible`, `outside_window` or `counted` (§6), with
@@ -164,6 +168,19 @@ right after `user_banned` (a banned author gets `user_banned`) and is the same a
 0, no ledger entry, the post decided (not qualified) with outcome `not_eligible`, **never paid
 later** even after the user can earn again, no daily bracket slot used.
 
+Then, in this order, the account lifecycle (intents 0052-0054), each the same as `paused` (decided,
+not qualified, **never paid later**, no daily bracket slot):
+
+- `deletion_pending`: the user asked to delete the account (§6 `user.deletion_requested`) and has
+  not cancelled.
+- `under_age`: the event's Lao day is before the user's 13th birthday (18th for a sponsor campaign
+  action), from §6 `user.age_changed` (Spec §3.3).
+- `age_unknown`: no birth date is known (no `user.age_changed`, or one with null dates) and the
+  service runs with `EARN_AGE_UNKNOWN=refuse` (Spec §3.3 "asked once before their first earn"; the
+  default is `allow` until the switch-over in `ops/age-check.md`).
+- `test_group`: the user is in the no-points test group of the running test (`ops/test-group.md`).
+  A new user seen for the first time during a run is assigned here, once.
+
 ## 5. Idempotency
 
 Two layers, both inside the one write transaction:
@@ -183,11 +200,12 @@ Two layers, both inside the one write transaction:
    `streak:2026-12-01:earn:u_42:1` and, on Day 7, `…:2`): every later open that day gets
    `already_processed`.
 
-User events (`user.banned`, `user.unbanned`, `user.earning_changed`, `creator.eligibility_changed`)
-have no `rule_key`; instead the per-user **`version`** (T37) orders them: `user_status`,
-`earn_eligibility` and `creators` each keep the highest version applied, and an event with an equal
-or lower version is answered `stale_version` and changes nothing (a lower `creator.eligibility_changed`
-is still kept as history, §6).
+User events (`user.banned`, `user.unbanned`, `user.earning_changed`, `user.age_changed`,
+`user.deletion_requested`, `user.deletion_cancelled`, `creator.eligibility_changed`) have no
+`rule_key`; instead the per-user **`version`** (T37) orders them: `user_status`, `earn_eligibility`,
+`user_ages`, `account_deletions` and `creators` each keep the highest version applied, and an event
+with an equal or lower version is answered `stale_version` and changes nothing (a lower
+`creator.eligibility_changed` is still kept as history, §6).
 
 The relay may therefore retry freely, and deliver in any order.
 
@@ -375,6 +393,55 @@ Effect (intent 0041):
 - No points or creator cash move, nothing in the pull feed (§8). Who earns creator cash on a day is
   `creator.EligibleOn` over the snapshot in force that day (intent 0042 reads it per post).
 
+### `user.age_changed` — live (points side; the producer is still to build)
+
+Sent by tripbuddy-backend (identity once it owns profiles) when a user's birth date is set, changed
+or removed (intent 0052, Spec §3.3). It carries **only the Lao dates the user turns 13 and 18**,
+never the birth date. Schema: `contracts/events/user.age_changed.v1.schema.json`.
+
+```json
+{
+  "event_id": "3f6b1c2d-8e4a-4b7f-9a1c-5d2e7f8a9b01",
+  "type": "user.age_changed",
+  "occurred_at": "2026-11-23T03:15:00Z",
+  "data": {
+    "user_id": "u_42",
+    "turns_13_on": "2015-04-02",
+    "turns_18_on": "2020-04-02",
+    "version": 3
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `user_id` | required, non-empty |
+| `turns_13_on`, `turns_18_on` | both required; both `YYYY-MM-DD` with the 18th after the 13th, or both `null` (no birth date on file) |
+| `version` | required, integer ≥ 1, per-user monotonic (T37) |
+
+Effect: one row per user in `user_ages` under the version guard (`applied` / `stale_version`). Every
+earn compares the event's Lao day with the dates: before the 13th birthday → `under_age`; a sponsor
+campaign action before the 18th → `under_age`; no row or null dates → `age_unknown` while
+`EARN_AGE_UNKNOWN=refuse`, else allowed (cmd/api default `allow`). The voucher spend must call
+`ledger.Service.SpendRefusal` with the reward's `min_age`. **Before switching to `refuse`, the
+producer must send the event for every existing user** (`ops/age-check.md`), or nobody earns.
+
+### `user.deletion_requested` / `user.deletion_cancelled` — live (points side; the producer is still to build)
+
+Sent by tripbuddy-backend when a user asks to delete the account and when the user undoes it within
+the grace period (intent 0053, Spec §3.2). Same shape as `user.banned` (`user_id`, `version`).
+Schemas: `contracts/events/user.deletion_requested.v1.schema.json`,
+`contracts/events/user.deletion_cancelled.v1.schema.json`.
+
+- `occurred_at` of `user.deletion_requested` is when the user asked: the [30-day] grace counts from
+  it. One row per user in `account_deletions` under the version guard.
+- While the request stands, every earn answers `deletion_pending` and the voucher spend must refuse
+  (`SpendRefusal`). After a newer `user.deletion_cancelled`, earning resumes.
+- After the grace, `cmd/deletion` removes the whole balance (`ops/deletion.md`); the pull feed shows
+  that entry as `points.expired` with `source_type` `deletion`: a consumer must tell it from a
+  real expiry by `source_type` (never word it "your points expired"). A cancel that arrives after
+  it changes the state but gives nothing back.
+
 ### `creator.views_qualified` — live (points side; the tripbuddy-backend producer is still to build)
 
 One post's count of qualified Reel views (a watch of 40 s or more in one viewing) or photo clicks
@@ -521,7 +588,8 @@ new `event_id`, after a top-up or with the switch on again:
 1. **`already_processed`**: the action was decided by an earlier event.
 2. **`paused`**: `earn.rule.sponsor_activity` (seeded **off**), `earn.category.play` or
    `game.sponsor.{sid}` was off when the event was received.
-3. **`user_banned`**, then **`not_eligible`**: as for posts.
+3. **`user_banned`**, then **`not_eligible`**, **`deletion_pending`**, **`under_age`** (sponsor
+   games are [18]+) / **`age_unknown`**, **`test_group`**: as for posts (§4).
 4. **`campaign_ended`**: the campaign was ended (`POST /api/v1/admin/campaigns/{id}/end`).
 5. **`outside_window`**: `occurred_at` is before `starts_at` or at/after `ends_at`.
 6. **`daily_quota_reached`**: the user already received `quota_per_user_day` from the campaign on
@@ -619,7 +687,9 @@ Checks, in order (one transaction under the wallet lock; Spec §1.3, §4.4):
 
 1. **`already_processed`**: a review row exists (an edit, or a `review.deleted` that came first).
 2. **`paused`**: `earn.rule.review` (seeded **off**, migration 00054) or `earn.category.create` was off.
-3. **`user_banned`**, then **`not_eligible`**: as for posts.
+3. **`user_banned`**, then **`not_eligible`**, **`deletion_pending`**, **`under_age`** /
+   **`age_unknown`**, **`test_group`**: as for posts (§4). A flagged review approved later is
+   checked again the same way (on its written day) and refused, not paid, if one applies then.
 4. **`phone_unverified`**.
 5. **`own_venue`**: the author is active staff of `vendor_id`.
 6. Points: [5] stars + [10] text ≥ [30] + [15] ≥ [4] photos or ≥ 1 video + [10] visited (max [40]).
@@ -695,9 +765,11 @@ Checks, in order (one transaction under the wallet lock):
 2. **`already_processed`**: the user's Lao day was already decided (`streak_days`).
    **`stale_day`**: a later day was already decided (a late delivery); streak days are decided in
    day order, so it changes nothing.
-3. **`paused`** (`earn.rule.streak` or `earn.category.daily` off), then **`user_banned`**, then
-   **`not_eligible`**, then **`phone_unverified`**: the answer follows the post order. A banned or
-   not-eligible user's day is stored as `refused` (no streak day, never paid later); an unverified
+3. **`paused`** (`earn.rule.streak` or `earn.category.daily` off), then **`user_banned`**,
+   **`not_eligible`**, **`deletion_pending`**, **`under_age`** / **`age_unknown`**, **`test_group`**
+   (as for posts, §4), then **`phone_unverified`**: the answer follows the post order. A user
+   refused by any of the user steps has the day stored as `refused` with that outcome (no streak
+   day, never paid later), also while paused; an unverified
    phone decides nothing (an open after verification the same day counts); a paused day of an
    otherwise qualifying user **counts for the streak** with 0 points and is never paid later.
 4. Missed days since the last streak day are saved first, oldest first: the free freeze of the
@@ -774,7 +846,8 @@ the empty body (`scripts/feed.sh`). The query is part of the signed target: sign
   `id`, `type`, `user_id`, `amount` (signed), `rule_key`, `source_type`, `source_id`, `created_at`.
   `next_after` is the last item's id, or `after` when the page is empty.
 - `type`: `points.earned` (earn), `points.taken_back`, `points.spent`, `points.expired`,
-  `points.refunded`, `points.adjusted` (staff adjustment).
+  `points.refunded`, `points.adjusted` (staff adjustment). `points.expired` with `source_type`
+  `deletion` is an account-deletion forfeit (§6), not an inactivity expiry.
 - Entries appear **15 seconds** after they are written: ids are taken before commit, so a lower id
   can commit after a higher one; the delay (longer than the service's 10 s transaction timeout, with
   `created_at` taken after the wallet lock) keeps a reader's cursor from passing it. A page ends at

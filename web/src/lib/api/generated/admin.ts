@@ -482,6 +482,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/test-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.report` in the token's bp claim. The no-points test group (RM §8.1, intent 0054): whether a run is going, the latest started run and the size of its two groups. All nulls and zeros when no test ever started. */
+        get: operations["getTestGroup"];
+        /** @description Needs `bp.kill_switch` in the token's bp claim. `running: true` starts a run with its split (needs a fresh sign-in: auth_time within STEP_UP_MAX_AGE, as turning a kill switch on); `running: false` ends it and every member earns again at once (never needs step-up). Each change is an append-only test_group_changes row with the token's subject and the reason. */
+        put: operations["putTestGroup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/creator-cash/closes": {
         parameters: {
             query?: never;
@@ -1033,6 +1051,32 @@ export interface components {
             /** @description Points moved, signed */
             amount: number;
             written_off?: number;
+        };
+        /**
+         * @description standard: [50%] of new users until both groups hold [1,570], then [5%]; small (below [5,000] monthly users at launch): [20%] the whole test
+         * @enum {string}
+         */
+        TestGroupSplit: "standard" | "small";
+        TestGroup: {
+            running: boolean;
+            /** @description The latest started run (members carry it) */
+            run_id: number | null;
+            split: components["schemas"]["TestGroupSplit"] | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /**
+             * Format: date-time
+             * @description Set when the latest change ended the run
+             */
+            ended_at: string | null;
+            /** @description Share of new users the test group takes now, in basis points; 0 when not running */
+            split_bp: number;
+            in_test: number;
+            in_control: number;
+            /** @description [1,570] */
+            min_per_group: number;
+            /** @description How long a test user earns nothing from assignment [90] */
+            length_days: number;
         };
         CreatorCashDay: {
             post_id: string;
@@ -3383,6 +3427,135 @@ export interface operations {
             };
         };
     };
+    getTestGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["TestGroup"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    putTestGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    running: boolean;
+                    /** @description Required when running is true, absent when false */
+                    split?: components["schemas"]["TestGroupSplit"];
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK: the state after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["TestGroup"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED, STEP_UP_REQUIRED (running: true only) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description TEST_GROUP_RUNNING (start while a run is going), TEST_GROUP_NOT_RUNNING (end with no run going) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (running missing, reason shorter than 5 characters, split missing or unknown when starting, split given when ending) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listCreatorCashCloses: {
         parameters: {
             query?: never;
@@ -4047,6 +4220,7 @@ export const creatorTodayReasonValues: ReadonlyArray<FlattenedDeepRequired<compo
 export const reviewQueueValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewQueue"]> = ["flagged", "spot_check"];
 export const reviewStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewStatus"]> = ["refused", "flagged", "approved", "rejected", "deleted"];
 export const reviewFlagValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewFlag"]> = ["duplicate_text", "photo_reused"];
+export const testGroupSplitValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TestGroupSplit"]> = ["standard", "small"];
 export const creatorCashDayMetricValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["metric"]> = ["reel_views_40s", "photo_clicks_10s"];
 export const creatorCashDayOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["outcome"]> = ["paused", "user_banned", "not_eligible", "outside_window", "counted"];
 export const holdStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["HoldState"]> = ["open", "decided"];

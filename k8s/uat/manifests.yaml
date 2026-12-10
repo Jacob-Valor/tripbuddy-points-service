@@ -96,6 +96,9 @@ spec:
         # ~1 connection used per pod at peak (measured); 4 keeps a
         # rollout (3 pods) far below the database's max_connections.
         - {name: DB_MAX_CONNS, value: "4"}
+        # Intent 0052: allow unknown ages until the backend has sent user.age_changed for every
+        # user; refuse (Spec §3.3) only after the switch-over in ops/age-check.md (UAT first).
+        - {name: EARN_AGE_UNKNOWN, value: "allow"}
         # Phase 0b launch Lao date, required by /api (intent 0041 open question 4):
         # [proposal] the planned 2026-12-17, pending the product owner.
         - {name: CREATOR_LAUNCH_DAY, value: "2026-12-17"}
@@ -553,6 +556,68 @@ spec:
                   name: points-secrets
                   key: DATABASE_URL
             - name: VOUCHER_EXPIRY_MAX
+              value: "5000"
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
+# Account deletion forfeit (ops/deletion.md, intent 0053): 04:45 Lao time, after the 03:00 reconcile
+# and the expiry. UAT only; dry run (DELETION_APPLY=false) until the intent is accepted.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-deletion
+  labels: {app: points-deletion, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "45 4 * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-deletion, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-deletion
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/deletion"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            - name: DELETION_APPLY
+              value: "false"
+            - name: DELETION_GRACE_DAYS
+              value: "30"
+            - name: DELETION_MAX_USERS
               value: "5000"
             resources:
               requests: {cpu: 100m, memory: 64Mi}

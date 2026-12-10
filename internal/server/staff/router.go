@@ -65,6 +65,7 @@ type Deps struct {
 	Issues       issuehttp.Issues
 	Policy       Policy
 	Wallets      ledgerhttp.Wallets
+	TestGroups   ledgerhttp.TestGroups
 	KillSwitches killswitchhttp.Switches
 	Alerts       monitorhttp.Alerts
 	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
@@ -84,6 +85,7 @@ func NewRouter(d Deps) http.Handler {
 	issues := issuehttp.Staff{Issues: d.Issues, Log: d.Log}
 	switches := killswitchhttp.Staff{Switches: d.KillSwitches, Guard: g, Log: d.Log}
 	wallets := ledgerhttp.Staff{Wallets: d.Wallets, Log: d.Log}
+	testGroup := ledgerhttp.StaffTestGroup{TestGroups: d.TestGroups, Guard: g, Log: d.Log}
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
 	creators := creatorhttp.Staff{Creators: d.Creators, Log: d.Log}
@@ -135,6 +137,8 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermRead)).Get("/reviews/{id}", reviews.Get)
 		r.With(g.Need(auth.PermAdjust), g.StepUp).Post("/reviews/{id}/approve", reviews.Approve)
 		r.With(g.Need(auth.PermAdjust), g.StepUp).Post("/reviews/{id}/reject", reviews.Reject)
+		r.With(g.Need(auth.PermReport)).Get("/test-group", testGroup.Get)
+		r.With(g.Need(auth.PermKillSwitch)).Put("/test-group", testGroup.Put)
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes", cash.Closes)
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes/{month}", cash.Close)
 		r.With(g.Need(auth.PermRead)).Get("/creator-cash/creators/{user_id}", cash.Creator)

@@ -96,6 +96,9 @@ spec:
         # ~1 connection used per pod at peak (measured); 4 keeps a
         # rollout (3 pods) far below the database's max_connections.
         - {name: DB_MAX_CONNS, value: "4"}
+        # Intent 0052: allow unknown ages until the backend has sent user.age_changed for every
+        # user; refuse (Spec §3.3) only after the switch-over in ops/age-check.md.
+        - {name: EARN_AGE_UNKNOWN, value: "allow"}
         # Phase 0b launch Lao date, required by /api (intent 0041 open question 4):
         # [proposal] the planned 2026-12-17, pending the product owner.
         - {name: CREATOR_LAUNCH_DAY, value: "2026-12-17"}

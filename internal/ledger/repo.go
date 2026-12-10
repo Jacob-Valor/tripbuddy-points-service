@@ -78,6 +78,7 @@ type Tx interface {
 	CampaignTx
 	ReviewTx
 	StreakTx
+	LifecycleTx
 	// InsertInboundEvent returns false when event_id was already received.
 	InsertInboundEvent(ctx context.Context, e InboundEvent) (bool, error)
 	// StoredInboundEvent returns the result and payload hash of an already received event.

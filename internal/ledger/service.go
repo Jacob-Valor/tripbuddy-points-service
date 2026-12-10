@@ -30,8 +30,9 @@ const (
 	// CreatorEarnSwitch stops new creator cash earning (intent 0042 req. 21; creatorcash.SwitchKey).
 	CreatorEarnSwitch = "creator.earn"
 
-	// Outcomes of user.banned / user.unbanned / user.earning_changed: applied, or ignored because
-	// the stored version is equal or newer (T37).
+	// Outcomes of the user events (user.banned, user.unbanned, user.earning_changed,
+	// user.age_changed, user.deletion_*): applied, or ignored because the stored version is equal or
+	// newer (T37).
 	OutcomeApplied      = "applied"
 	OutcomeStaleVersion = "stale_version"
 
@@ -134,6 +135,9 @@ var eventTypes = map[string]func(s *Service, ctx context.Context, ev Event) (app
 	EventReviewCreated:             (*Service).prepareReview,
 	EventReviewDeleted:             (*Service).prepareReviewDeleted,
 	EventAppOpened:                 (*Service).prepareAppOpened,
+	EventUserAgeChanged:            (*Service).prepareUserAge,
+	EventUserDeletionRequested:     (*Service).prepareAccountDeletion,
+	EventUserDeletionCancelled:     (*Service).prepareAccountDeletion,
 	EventCreatorViewsQualified:     (*Service).prepareCreatorViews,
 }
 
@@ -366,10 +370,10 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 		return res, s.complete(ctx, tx, res)
 	}
 
-	// A kill switch, a ban or an author who may not earn refuses the post: it is decided now (not
-	// qualified), so it is never paid later, even after the switch is on again, the user unbanned
-	// or eligible again, and it does not use a daily bracket slot.
-	refused, err := refusal(ctx, tx, p.UserID, paused)
+	// A kill switch or the author's state (EarnRefusal) refuses the post: it is decided now (not
+	// qualified), so it is never paid later, even after the switch is on again or the state changes,
+	// and it does not use a daily bracket slot.
+	refused, err := s.EarnRefusal(ctx, tx, EarnCheck{UserID: p.UserID, Paused: paused, Day: day, MinAge: earn.AgePoints, Wallet: w, Now: now})
 	if err != nil {
 		return res, err
 	}
@@ -432,27 +436,6 @@ func (s *Service) applyPost(ctx context.Context, tx Tx, ev Event, p earn.PostCre
 		return res, err
 	}
 	return res, s.complete(ctx, tx, res)
-}
-
-// refusal is the outcome that stops a post before the earn rule, or "" when nothing does: a kill
-// switch first, then a ban of the author (user.banned, T4), then an author who may not earn
-// (user.earning_changed can_earn=false, intent 0018).
-func refusal(ctx context.Context, tx Tx, userID string, paused bool) (string, error) {
-	if paused {
-		return earn.OutcomePaused, nil
-	}
-	banned, err := tx.UserBanned(ctx, userID)
-	if err != nil {
-		return "", err
-	}
-	if banned {
-		return earn.OutcomeUserBanned, nil
-	}
-	canEarn, err := tx.UserCanEarn(ctx, userID)
-	if err != nil || canEarn {
-		return "", err
-	}
-	return earn.OutcomeNotEligible, nil
 }
 
 // complete stores the result replayed for duplicate deliveries of the event.

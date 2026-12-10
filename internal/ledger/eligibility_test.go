@@ -250,6 +250,7 @@ func TestEventOutcomeEnumMatchesConstants(t *testing.T) {
 		earn.OutcomeCampaignEnded, earn.OutcomeOutsideWindow, earn.OutcomeDailyQuotaReached, earn.OutcomeSponsorEmpty,
 		earn.OutcomeOwnVenue, earn.OutcomePlaceReviewLimit, earn.OutcomeDailyReviewLimit, earn.OutcomeHeldForReview,
 		earn.OutcomeNotCounted, earn.OutcomeStaleDay,
+		earn.OutcomeDeletionPending, earn.OutcomeUnderAge, earn.OutcomeAgeUnknown, earn.OutcomeTestGroup,
 	})))
 	want = slices.Compact(want)
 	if !slices.Equal(got, want) {
