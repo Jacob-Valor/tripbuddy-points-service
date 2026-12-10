@@ -18,6 +18,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
 	creatorhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creator/handler"
+	creatorcashhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	issuehttp "github.com/paperplanehq/tripbuddy-points-service/internal/issue/handler"
@@ -68,6 +69,7 @@ type Deps struct {
 	Reports      reporthttp.Reports // stored runs; cmd/report makes them, this API never does
 	Statements   reporthttp.Statements
 	Creators     creatorhttp.Creators
+	CreatorCash  creatorcashhttp.Months
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -83,6 +85,7 @@ func NewRouter(d Deps) http.Handler {
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Log: d.Log}
 	creators := creatorhttp.Staff{Creators: d.Creators, Log: d.Log}
+	cash := creatorcashhttp.Staff{Months: d.CreatorCash, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -118,6 +121,10 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermReport)).Get("/sponsors/{id}/statement", reports.SponsorStatement)
 		r.With(g.Need(auth.PermRead)).Get("/creators", creators.List)
 		r.With(g.Need(auth.PermRead)).Get("/creators/{user_id}", creators.Get)
+		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes", cash.Closes)
+		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes/{month}", cash.Close)
+		r.With(g.Need(auth.PermRead)).Get("/creator-cash/creators/{user_id}", cash.Creator)
+		r.With(g.Need(auth.PermReport)).Get("/creator-cash/holds", cash.Holds)
 	})
 	return r
 }
