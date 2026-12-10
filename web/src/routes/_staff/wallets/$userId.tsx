@@ -14,10 +14,10 @@ import { useWallet } from "../../../features/wallets/api";
 import { ACTIVITY_HEADING, Activity } from "../../../features/wallets/components/Activity";
 import { BalanceCard } from "../../../features/wallets/components/BalanceCard";
 import { MemberRail, PendingCard } from "../../../features/wallets/components/MemberRail";
+import { useWalletI18n as useI18n } from "../../../features/wallets/i18n";
 import { rememberWallet } from "../../../features/wallets/recent";
 import { balancesAfter, needsMorePages, sources, unlockSchedule, waterfall, windowOf } from "../../../features/wallets/statement";
 import { formatVientiane } from "../../../lib/dates";
-import { useI18n } from "../../../lib/i18n";
 import { formatPoints } from "../../../lib/money";
 
 export const Route = createFileRoute("/_staff/wallets/$userId")({ component: Wallet });

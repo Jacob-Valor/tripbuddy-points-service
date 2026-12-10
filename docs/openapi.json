@@ -2200,6 +2200,22 @@
           "sponsor_point_lak": {
             "description": "LAK a sponsor pays per point bought and gets back per point refunded (the server computes lak_paid).",
             "type": "integer"
+          },
+          "vendor_disputes_by_day": {
+            "description": "Vendors report statement mistakes by this day of the next Lao month.",
+            "type": "integer"
+          },
+          "vendor_pay_by_day": {
+            "description": "A vendor statement is paid by this day of the next Lao month.",
+            "type": "integer"
+          },
+          "vendor_payment_expiry_hours": {
+            "description": "A vendor payment request still pending this many hours after created_at expires.",
+            "type": "integer"
+          },
+          "vendor_statement_ready_day": {
+            "description": "A vendor statement is ready on this day of the next Lao month.",
+            "type": "integer"
           }
         },
         "required": [
@@ -2213,6 +2229,10 @@
           "sponsor_point_lak",
           "campaign_max_quota_per_user_day",
           "issue_expiry_hours",
+          "vendor_statement_ready_day",
+          "vendor_disputes_by_day",
+          "vendor_pay_by_day",
+          "vendor_payment_expiry_hours",
           "creator_max_amount_lak"
         ],
         "type": "object"
@@ -2772,6 +2792,375 @@
           "object",
           "null"
         ]
+      },
+      "Vendor": {
+        "description": "A vendor's LAK payable account (intent 0026). balance_lak = owed_lak − paid_lak + refunded_lak.",
+        "properties": {
+          "account_id": {
+            "description": "vendor:{vendor_id}",
+            "type": "string"
+          },
+          "balance_lak": {
+            "description": "What TripBuddy owes the vendor now",
+            "type": "integer"
+          },
+          "held_lak": {
+            "description": "Lines held by open disputes",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_owed_month": {
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": "string"
+          },
+          "open_disputes": {
+            "type": "integer"
+          },
+          "owed_lak": {
+            "type": "integer"
+          },
+          "paid_lak": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pending_lak": {
+            "description": "Pending payment requests (refunds excluded)",
+            "type": "integer"
+          },
+          "pending_payments": {
+            "type": "integer"
+          },
+          "refunded_lak": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "vendor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendor_id",
+          "account_id",
+          "balance_lak",
+          "owed_lak",
+          "paid_lak",
+          "refunded_lak",
+          "held_lak",
+          "open_disputes",
+          "pending_payments",
+          "pending_lak"
+        ],
+        "type": "object"
+      },
+      "VendorDispute": {
+        "properties": {
+          "closed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "closed_by": {
+            "type": "string"
+          },
+          "held_lak": {
+            "description": "What the dispute keeps out of payment: the part of the voucher's owed line still unpaid when it was opened (payments settle the oldest months first, so a line paid before its dispute holds 0); 0 without a voucher",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "late": {
+            "description": "Opened after the statement's disputes_by day",
+            "type": "boolean"
+          },
+          "month": {
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "opened_by": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VendorDisputeStatus"
+          },
+          "vendor_id": {
+            "type": "string"
+          },
+          "voucher_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "vendor_id",
+          "month",
+          "held_lak",
+          "reason",
+          "opened_by",
+          "opened_at",
+          "late",
+          "status"
+        ],
+        "type": "object"
+      },
+      "VendorDisputeStatus": {
+        "description": "open holds its voucher's line from payment; closed released it.",
+        "enum": [
+          "open",
+          "closed"
+        ]
+      },
+      "VendorPaymentKind": {
+        "description": "payment: TripBuddy paid the vendor (a paid line, −). refund: a payment came back (a refunded line, +; owed again).",
+        "enum": [
+          "payment",
+          "refund"
+        ]
+      },
+      "VendorPaymentRequest": {
+        "properties": {
+          "amount_lak": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "bank_reference": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_by": {
+            "description": "approved: the second person (never requested_by)",
+            "type": "string"
+          },
+          "decision_reason": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VendorPaymentKind"
+          },
+          "month": {
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VendorPaymentStatus"
+          },
+          "vendor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "vendor_id",
+          "month",
+          "amount_lak",
+          "bank_reference",
+          "reason",
+          "requested_by",
+          "created_at",
+          "status"
+        ],
+        "type": "object"
+      },
+      "VendorPaymentStatus": {
+        "description": "As the issue log: approved wrote its line; rejected, withdrawn and expired wrote nothing.",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "withdrawn"
+        ]
+      },
+      "VendorStatement": {
+        "description": "A vendor's statement for one Lao month (Spec §5.2, intent 0026).",
+        "properties": {
+          "closing_lak": {
+            "type": "integer"
+          },
+          "difference_lak": {
+            "description": "Must be 0",
+            "type": "integer"
+          },
+          "disputes": {
+            "items": {
+              "$ref": "#/components/schemas/VendorDispute"
+            },
+            "type": "array"
+          },
+          "disputes_by": {
+            "description": "Last Lao day for mistakes ([7th])",
+            "format": "date",
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the Lao month as a UTC instant, included",
+            "format": "date-time",
+            "type": "string"
+          },
+          "held_lak": {
+            "description": "Held by open disputes on this and earlier months, now",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/VendorStatementLine"
+            },
+            "type": "array"
+          },
+          "month": {
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": "string"
+          },
+          "opening_lak": {
+            "type": "integer"
+          },
+          "owed_lak": {
+            "type": "integer"
+          },
+          "owed_lines": {
+            "type": "integer"
+          },
+          "paid_lak": {
+            "description": "Payments approved in the month, negative",
+            "type": "integer"
+          },
+          "pay_by": {
+            "description": "Last Lao day to pay ([10th])",
+            "format": "date",
+            "type": "string"
+          },
+          "payable_now_lak": {
+            "description": "What a payment for this month may take now",
+            "type": "integer"
+          },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/VendorPaymentRequest"
+            },
+            "type": "array"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "ready_on": {
+            "description": "Lao date the statement is ready ([3rd])",
+            "format": "date",
+            "type": "string"
+          },
+          "refunded_lak": {
+            "type": "integer"
+          },
+          "to": {
+            "description": "Start of the next Lao month, excluded",
+            "format": "date-time",
+            "type": "string"
+          },
+          "unposted_lak": {
+            "type": "integer"
+          },
+          "unposted_vouchers": {
+            "description": "Redeemed in the month with no owed line yet (cmd/payables posts them hourly); must be 0 by the 3rd",
+            "type": "integer"
+          },
+          "vendor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendor_id",
+          "month",
+          "from",
+          "to",
+          "ready_on",
+          "disputes_by",
+          "pay_by",
+          "ready",
+          "opening_lak",
+          "owed_lak",
+          "owed_lines",
+          "paid_lak",
+          "refunded_lak",
+          "closing_lak",
+          "difference_lak",
+          "held_lak",
+          "payable_now_lak",
+          "unposted_vouchers",
+          "unposted_lak",
+          "lines",
+          "disputes",
+          "payments"
+        ],
+        "type": "object"
+      },
+      "VendorStatementLine": {
+        "properties": {
+          "bill_amount_lak": {
+            "type": "integer"
+          },
+          "face_value_lak": {
+            "type": "integer"
+          },
+          "funded_by": {
+            "type": "string"
+          },
+          "open_dispute": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reward_id": {
+            "type": "string"
+          },
+          "share_lak": {
+            "description": "tripbuddy_share_lak copied at issue: owed to the vendor",
+            "type": "integer"
+          },
+          "voucher_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "voucher_id",
+          "reward_id",
+          "received_at",
+          "bill_amount_lak",
+          "face_value_lak",
+          "share_lak",
+          "funded_by"
+        ],
+        "type": "object"
       },
       "Voucher": {
         "description": "One voucher (intent 0034). code is the QR content and the backup code (10 Crockford base32 characters). Values are copied at issue and never change.",
@@ -7514,6 +7903,1316 @@
               }
             },
             "description": "NOT_FOUND (points holds no record of this user: no wallet, no user event state, no test group assignment)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-disputes": {
+      "get": {
+        "description": "Needs `bp.read`. Newest first.",
+        "operationId": "listVendorDisputes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "$ref": "#/components/schemas/VendorDisputeStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_id",
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The statement month (YYYY-MM).",
+            "in": "query",
+            "name": "month",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/VendorDispute"
+                          },
+                          "type": "array"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Needs `bp.adjust`. Records a mistake the vendor reported on the statement of a finished `month` (Spec §5.2: by the [7th]; later ones are recorded with late = true). With `voucher_id` (an owed line of that vendor and month) the line's share is held: no payment takes it until the dispute is closed. No money moves.",
+        "operationId": "openVendorDispute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "month": {
+                    "pattern": "^\\d{4}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  },
+                  "vendor_id": {
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                    "type": "string"
+                  },
+                  "voucher_id": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "vendor_id",
+                  "month",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VendorDispute"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND (the vendor has no redeemed voucher)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "DISPUTE_OPEN (the voucher already has an open dispute)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED, VALIDATION_ERROR (also: voucher_id is not a line of that statement), MONTH_NOT_FINISHED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-disputes/{id}/close": {
+      "post": {
+        "description": "Needs `bp.adjust`. Closes an open dispute with its resolution (`reason`); the held line may be paid again. No money moves, so one person may close it.",
+        "operationId": "closeVendorDispute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VendorDispute"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "DISPUTE_CLOSED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-payments": {
+      "get": {
+        "description": "Needs `bp.read`. Newest first. First stores every request pending for settings.vendor_payment_expiry_hours or longer as expired.",
+        "operationId": "listVendorPayments",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "$ref": "#/components/schemas/VendorPaymentStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendor_id",
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The statement month (YYYY-MM).",
+            "in": "query",
+            "name": "month",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/VendorPaymentRequest"
+                          },
+                          "type": "array"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR (status, vendor_id, month or limit)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Needs `bp.adjust`. Records a pending payment (TripBuddy paid the vendor `amount_lak` for the statement of `month`, with the transfer's bank reference) or refund (a payment came back: owed again). Nothing is written to the account until a second person approves it (Spec §6). A payment waits for the statement (from the [3rd] of the next Lao month) and may not take more than the vendor is owed on the statements up to `month`, lines held by open disputes excluded; a refund may not give back more than was paid. The vendor's unposted owed lines are posted first. While the kill switch payout.all is off a payment is refused (PAYOUT_PAUSED); a refund is not.",
+        "operationId": "createVendorPayment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount_lak": {
+                    "maximum": 10000000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "bank_reference": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "$ref": "#/components/schemas/VendorPaymentKind"
+                  },
+                  "month": {
+                    "pattern": "^\\d{4}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  },
+                  "vendor_id": {
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "vendor_id",
+                  "month",
+                  "amount_lak",
+                  "bank_reference",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VendorPaymentRequest"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND (the vendor has no redeemed voucher)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYOUT_PAUSED (a payment while the kill switch payout.all is off; refunds are still recorded)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED, VALIDATION_ERROR, MONTH_NOT_FINISHED, STATEMENT_NOT_READY, INSUFFICIENT_BALANCE"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-payments/{id}": {
+      "get": {
+        "description": "Needs `bp.read`. First stores every stale pending request as expired.",
+        "operationId": "getVendorPayment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VendorPaymentRequest"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-payments/{id}/approve": {
+      "post": {
+        "description": "Needs `bp.approve` and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by its requester (SAME_APPROVER). Writes the paid (−) or refunded (+) line in the same transaction as the decision and its audit row, after posting the vendor's missing owed lines and re-checking the amount; retrying returns the approved request and writes nothing again. A request pending for settings.vendor_payment_expiry_hours or longer is stored as expired and answers VENDOR_PAYMENT_EXPIRED. While the kill switch payout.all is off a payment is not approved (PAYOUT_PAUSED, it stays pending); a refund is.",
+        "operationId": "approveVendorPayment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VendorPaymentRequest"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN, SAME_APPROVER, MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "ALREADY_DECIDED (rejected or withdrawn), VENDOR_PAYMENT_EXPIRED, PAYOUT_PAUSED (a payment while the kill switch payout.all is off; it stays pending)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "INSUFFICIENT_BALANCE (the vendor is owed less now, or a refund exceeds what was paid; the request stays pending)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-payments/{id}/reject": {
+      "post": {
+        "description": "Needs `bp.approve` and a fresh sign-in. Called by the request's requester it withdraws it (status `withdrawn`); by anyone else it rejects it. Neither writes a line.",
+        "operationId": "rejectVendorPayment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VendorPaymentRequest"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN, SAME_APPROVER, MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "ALREADY_DECIDED (approved, rejected or withdrawn), VENDOR_PAYMENT_EXPIRED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendors": {
+      "get": {
+        "description": "Needs `bp.read`. Every vendor payable account (intent 0026): LAK owed to each vendor from its redeemed vouchers, paid, refunded, held by open disputes, and pending payment requests. First stores every stale pending payment request as expired. A vendor appears from its first posted owed line.",
+        "operationId": "listVendors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/Vendor"
+                          },
+                          "type": "array"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/statement": {
+      "get": {
+        "description": "Needs `bp.read`. A finished Lao month only (served from 15 minutes after its end). ready is true from the [3rd] of the next Lao month (Spec §5.2: mistakes by the [7th], paid by the [10th]). LAK integers; closing_lak = opening_lak + owed_lak + paid_lak + refunded_lak (paid is negative).",
+        "operationId": "getVendorStatement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/VendorStatement"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND (the vendor has no account and no redeemed voucher)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR (vendor id or month), MONTH_NOT_FINISHED"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/statement.csv": {
+      "get": {
+        "description": "Needs `bp.report`. The same statement as CSV (`section,line,detail,lak`), for Finance to send the vendor. A finished Lao month only (served from 15 minutes after its end). ready is true from the [3rd] of the next Lao month (Spec §5.2: mistakes by the [7th], paid by the [10th]). LAK integers; closing_lak = opening_lak + owed_lak + paid_lak + refunded_lak (paid is negative).",
+        "operationId": "downloadVendorStatement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "CSV"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR, MONTH_NOT_FINISHED"
           },
           "429": {
             "content": {

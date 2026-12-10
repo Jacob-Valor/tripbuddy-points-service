@@ -75,6 +75,14 @@ sql:
         sql_package: pgx/v5
   - engine: postgresql
     schema: db/migrations
+    queries: db/queries/payable.sql
+    gen:
+      go:
+        package: payabledb
+        out: internal/payable/pgrepo/payabledb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: db/migrations
     queries: db/queries/creator_cash.sql
     gen:
       go:

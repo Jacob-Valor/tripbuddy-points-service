@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { gotoKey, nextGoto } from "./goto";
+import { NAV_ITEMS } from "./nav";
 
 describe("nextGoto", () => {
   test("G then a letter jumps to its page", () => {
@@ -29,6 +30,15 @@ describe("nextGoto", () => {
 
   test("G then L opens Alerts", () => {
     expect(nextGoto({ armedAt: 0 }, "l", 10).to).toBe("/alerts");
+  });
+
+  test("G then P opens Vendor payables (V stays Reviews)", () => {
+    expect(nextGoto({ armedAt: 0 }, "p", 10).to).toBe("/vendors");
+  });
+
+  test("every page has its own letter", () => {
+    const letters = NAV_ITEMS.map((i) => i.goto);
+    expect(new Set(letters).size).toBe(letters.length);
   });
 });
 

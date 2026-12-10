@@ -69,6 +69,12 @@ GRANT SELECT, INSERT ON campaign_decisions TO points_app;
 -- INSERT or DELETE) and appends a gap when they cannot give a move out; cmd/reconcile reads the view.
 GRANT SELECT, INSERT ON end_slice_gaps TO points_app;
 GRANT SELECT ON v_end_account_mismatch TO points_app;
+-- Vendor payable (00061, intent 0026): cmd/payables (and later the voucher redeem) adds a vendor's
+-- account on its first owed line and appends owed lines (append-only); cmd/reconcile reads them and
+-- the payment requests. No UPDATE or DELETE. INSERT on point_accounts is not limited to vendor:
+-- rows (accepted risk, intent 0026 plan.md "Risks").
+GRANT SELECT, INSERT ON point_accounts, vendor_payable_entries TO points_app;
+GRANT SELECT ON vendor_payment_requests TO points_app;
 -- Reviews (00052, intent 0050): review.created / review.deleted record and move the review row and
 -- its media hashes in the event transaction; own-venue reads vendor_staff (granted below). The
 -- monitor reads the queue only through v_review_queue (00053).
@@ -129,6 +135,13 @@ GRANT SELECT, INSERT, UPDATE ON issue_log, account_slices, campaigns TO points_a
 GRANT SELECT ON account_balances TO points_admin;
 GRANT SELECT, INSERT ON campaign_refunds TO points_admin;
 GRANT SELECT, INSERT ON point_accounts TO points_admin;
+-- Vendor payable (00061-00062, intent 0026): staff request and decide payments (UPDATE only moves a
+-- pending row to its decision, trigger), open and close disputes (UPDATE only closes, trigger),
+-- append paid and refunded lines and, before a decision, the vendor's missing owed lines
+-- (point_accounts INSERT just above). Payments read the payout.all kill switch (SELECT above). No
+-- DELETE anywhere.
+GRANT SELECT, INSERT, UPDATE ON vendor_payment_requests, vendor_disputes TO points_admin;
+GRANT SELECT, INSERT ON vendor_payable_entries TO points_admin;
 -- Campaign summaries (intent 0037) read the decisions.
 GRANT SELECT ON campaign_decisions TO points_admin;
 -- Creator eligibility (00029, intent 0041): the staff creators routes read both tables. UPDATE
@@ -177,6 +190,8 @@ GRANT SELECT ON v_points_given_monthly, v_end_totals_monthly, v_sponsor_statemen
 -- Month close (00026, intent 0031): cmd/close reads the ledger and wallets (above) and appends
 -- period_closes; no role may change a stored close (trigger), no other role reads it yet.
 GRANT SELECT, INSERT ON period_closes TO points_report;
+-- Vendor payables line of the monthly report (intent 0026): read only.
+GRANT SELECT ON point_accounts, vendor_payable_entries, vendor_disputes TO points_report;
 
 -- Phase 1a money tables (00014). points_app issues, cancels, expires and redeems vouchers, applies
 -- reward and staff snapshots from backend events, and appends creator post_day rows. A voucher's

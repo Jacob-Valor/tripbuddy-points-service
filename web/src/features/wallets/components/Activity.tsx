@@ -14,10 +14,10 @@ import { Points } from "../../../components/MoneyCell";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { formatDay, formatTimeVientiane, formatVientiane } from "../../../lib/dates";
-import { type Translate, useI18n } from "../../../lib/i18n";
 import { formatPoints, signedPoints } from "../../../lib/money";
 import { BUCKETS, type Bucket, groupByDay, inBucket } from "../activity";
 import type { Entry, EntryType } from "../api";
+import { type WalletTranslate as Translate, useWalletI18n as useI18n } from "../i18n";
 import { entryTitle, typeLabel } from "../labels";
 
 // One icon for each ledger type of the contract: a type it adds fails to compile here.

@@ -202,3 +202,56 @@ func TestReconcile(t *testing.T) {
 		t.Fatalf("creator cash row without a request: err = %v, want errUnapprovedCreatorCash", err)
 	}
 }
+
+// TestReconcileVendors (intent 0026): a redeemed voucher with no owed line long after its redeem
+// fails reconcile with errVendorMismatch; once posted it passes.
+func TestReconcileVendors(t *testing.T) {
+	ownerURL := testpg.ScratchDB(t, "reconcile_vendors")
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	m, err := db.NewMigrator(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApplyRoles(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`ALTER ROLE points_app PASSWORD 'points_app'`)
+	t.Setenv("DATABASE_URL", testpg.WithUser(ownerURL, "points_app", "points_app"))
+	exec(`INSERT INTO reward_snapshots (reward_id, vendor_id, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak, min_age, version, updated_at)
+	      VALUES ('r1', 'v1', 1000, 10000, 10000, 'tripbuddy', 0, 13, 1, '2026-11-01T00:00:00Z')`)
+	exec(`INSERT INTO vouchers (id, user_id, reward_id, vendor_id, code, cost_points, face_value_lak, tripbuddy_share_lak, funded_by, min_bill_lak,
+	      issued_at, expires_at, status) VALUES (1, 'u1', 'r1', 'v1', 'W000000001', 0, 10000, 10000, 'wheel_budget', 0,
+	      '2026-11-20T04:00:00Z', '2026-12-20T04:00:00Z', 'issued')`)
+	exec(`INSERT INTO voucher_scans (scan_id, request_sha256, code, voucher_id, vendor_id, staff_user_id, bill_amount_lak, received_at, result)
+	      VALUES ('00000000-0000-0000-0000-000000000001', decode(repeat('ab', 32), 'hex'), 'W000000001', 1, 'v1', 'staff1', 100000, '2026-11-20T05:00:00Z', 'redeemed')`)
+	exec(`UPDATE vouchers SET status = 'redeemed', closed_at = '2026-11-20T05:00:00Z', scan_id = '00000000-0000-0000-0000-000000000001',
+	      bill_amount_lak = 100000, received_at = '2026-11-20T05:00:00Z' WHERE id = 1`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errVendorMismatch) {
+		t.Fatalf("unposted voucher: err = %v, want errVendorMismatch", err)
+	}
+	exec(`INSERT INTO point_accounts (id, kind, unit) VALUES ('vendor:v1', 'vendor', 'lak')`)
+	exec(`INSERT INTO vendor_payable_entries (account_id, kind, amount_lak, lao_month, idempotency_key, voucher_id, created_at)
+	      VALUES ('vendor:v1', 'owed', 10000, '2026-11-01', 'owed:1', 1, now())`)
+	if err := run(ctx, quiet, nil); err != nil {
+		t.Fatalf("posted: %v", err)
+	}
+	exec(`INSERT INTO vendor_payment_requests (kind, account_id, month, amount_lak, bank_reference, reason, requested_by, created_at, status, decided_by, decided_at)
+	      VALUES ('payment', 'vendor:v1', '2026-11-01', 5000, 'BCEL 1', 'November statement', 'staff_a', now(), 'approved', 'staff_b', now())`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errVendorMismatch) {
+		t.Fatalf("approved payment with no paid line: err = %v, want errVendorMismatch", err)
+	}
+}

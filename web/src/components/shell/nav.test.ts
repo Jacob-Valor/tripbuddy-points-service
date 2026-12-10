@@ -27,6 +27,7 @@ describe("visibleNav", () => {
       "/issues",
       "/accounts",
       "/campaigns",
+      "/vendors",
       "/kill-switches",
     ]);
   });

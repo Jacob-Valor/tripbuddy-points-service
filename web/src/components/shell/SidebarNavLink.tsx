@@ -14,6 +14,7 @@ import {
   Power,
   ShieldAlert,
   ShieldUser,
+  Store,
   Wallet,
 } from "lucide-react";
 import { useId } from "react";
@@ -38,6 +39,7 @@ const icons: Record<NavIcon, LucideIcon> = {
   statements: FileSpreadsheet,
   users: ShieldUser,
   farming: ShieldAlert,
+  vendors: Store,
 };
 
 export function NavLink({

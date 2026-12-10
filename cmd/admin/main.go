@@ -26,6 +26,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
+	payablepg "github.com/paperplanehq/tripbuddy-points-service/internal/payable/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
@@ -95,6 +97,7 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Creators:     creator.NewStaff(creatorpg.New(pool), earn.Lao, nil),
 		Reviews:      review.NewService(led, reviewpg.New(pool, led), nil),
 		Farming:      report.NewFarming(reportpg.New(pool), report.FarmingDefault, nil),
+		Payables:     payable.NewService(payablepg.New(pool), repo, nil),
 		CreatorCash:  creatorcash.NewMonths(creatorcashpg.New(pool), rates),
 		Limits:       limits,
 		Ping:         pool.Ping,

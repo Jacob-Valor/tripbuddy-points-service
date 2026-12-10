@@ -17,6 +17,7 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/contract"
 )
 
@@ -57,6 +58,10 @@ func TestEnumsMatchGo(t *testing.T) {
 		"CreatorCashKind":   adjust.CashKinds,
 		"DisputeStatus":     adjust.DisputeStatuses,
 		"DisputeChannel":    adjust.Channels,
+		// Vendor payable (intent 0026).
+		"VendorPaymentKind":   payable.Kinds,
+		"VendorPaymentStatus": payable.Statuses,
+		"VendorDisputeStatus": payable.DisputeStatuses,
 	}
 	for name, vals := range want {
 		if got := doc.Components.Schemas[name].Enum; !slices.Equal(got, vals) {

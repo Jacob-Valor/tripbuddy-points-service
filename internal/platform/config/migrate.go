@@ -148,3 +148,22 @@ func checkGraceDays(days int) error {
 	}
 	return nil
 }
+
+// Payables is the cmd/payables configuration (intent 0026): the runtime role (points_app) reads
+// redeemed vouchers, adds vendor accounts and appends owed lines.
+type Payables struct {
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	// Batch is how many owed lines one transaction posts.
+	Batch int `env:"PAYABLES_BATCH" envDefault:"1000"`
+}
+
+func LoadPayables() (Payables, error) {
+	c, err := env.ParseAs[Payables]()
+	if err != nil {
+		return Payables{}, fmt.Errorf("config: %w", err)
+	}
+	if c.Batch < 1 || c.Batch > 10_000 {
+		return Payables{}, fmt.Errorf("config: PAYABLES_BATCH must be 1..10000, got %d", c.Batch)
+	}
+	return c, nil
+}

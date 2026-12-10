@@ -20,7 +20,7 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `earn.rule.streak` | **live**, seeded **off** (migration 00056) | daily streak points (`app.opened` → outcome `paused`, intent 0051) |
 | `earn.category.daily` | **live** | every earn rule in the `daily` category (today: the streak) |
 | `earn.category.visit` | stored only | earn rules of that category, when they ship |
-| `payout.all` | stored only | vendor payouts, when they ship |
+| `payout.all` | **live** (intent 0026) | vendor payments: while off, recording a payment answers 409 `PAYOUT_PAUSED` and approving one does too (it stays pending, and still expires after [72 h]); a retried approval of an approved payment and refunds (money that came back) still go through. Not seeded: no row = on. It does not stop the bank transfer itself, which staff make by hand |
 | `game.sponsor.<id>` | **live** | one sponsor's campaign earns (`<id>` is the `sid` of `sponsor:<sid>`); its games, when they ship |
 | `game.wheel` | stored only | lucky wheel, when it ships |
 | `creator.earn` | **live**, seeded **off** (migration 00030) | new creator cash earning: a `creator.views_qualified` that decides a new post day gets `paused`, never paid later (intent 0042). It does not stop revisions of decided days, the month close (`cmd/creatorclose`), hold decisions or payouts. Not a points earn key, so the points playbooks below never turn it off. Turn it on only after Legal answers Decisions #10 and #11 and intent 0041 is live |

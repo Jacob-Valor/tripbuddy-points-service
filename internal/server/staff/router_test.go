@@ -86,6 +86,7 @@ type fake struct {
 	reviews                                              *reviewsFake
 	testGroups                                           testGroupsFake
 	records                                              userRecordsFake
+	payables                                             payablesFake
 }
 
 func (f *fake) Request(_ context.Context, n adjust.NewRequest) (adjust.Request, error) {
@@ -184,8 +185,9 @@ func newRouterAt(f *fake, sa staff.StaffAuth, clock func() time.Time) http.Handl
 		Wallets: f, TestGroups: &f.testGroups, KillSwitches: switches{f},
 		UserStatuses: ledger.NewUserStatuses(&f.records, earn.Default.TestGroup, 30*24*time.Hour, clock), Alerts: f, Reports: reports{err: f.reportErr}, Limits: defaultLimits,
 		Statements: report.NewStatements(statementMoves{}, clock), Reviews: f.reviewsOrNew(),
-		Farming: report.NewFarming(farmingStore{}, report.FarmingDefault, clock),
-		Ping:    func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Farming:  report.NewFarming(farmingStore{}, report.FarmingDefault, clock),
+		Payables: &f.payables,
+		Ping:     func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
 	})
 }
 
@@ -379,7 +381,8 @@ func TestMeShowsPermissionsAndPolicy(t *testing.T) {
 	}
 	want := map[string]any{"approval_threshold": 1000.0, "max_amount": 1000000.0, "min_reason_len": 5.0, "point_value_lak": 10.0, "lock_days": 7.0,
 		"approval_expiry_hours": 72.0, "issue_max_amount": 10_000_000.0, "sponsor_point_lak": 12.0, "campaign_max_quota_per_user_day": 10_000.0,
-		"issue_expiry_hours": 72.0, "creator_max_amount_lak": 2_000_000.0}
+		"issue_expiry_hours": 72.0, "vendor_statement_ready_day": 3.0, "vendor_disputes_by_day": 7.0, "vendor_pay_by_day": 10.0,
+		"vendor_payment_expiry_hours": 72.0, "creator_max_amount_lak": 2_000_000.0}
 	if got := data["settings"].(map[string]any); !maps.Equal(got, want) {
 		t.Errorf("settings = %v, want %v", got, want)
 	}

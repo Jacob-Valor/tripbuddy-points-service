@@ -391,6 +391,61 @@ spec:
               capabilities:
                 drop: [ALL]
 ---
+# Vendor payable owed lines (ops/vendor-payable.md): hourly at :15, idempotent catch-up.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-payables
+  labels: {app: points-payables, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  schedule: "15 * * * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: {app: points-payables, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-payables
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/payables"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
 # Inbound payload retention (ops/retention.md): 04:00 Lao time, after the 03:00 reconcile.
 apiVersion: batch/v1
 kind: CronJob

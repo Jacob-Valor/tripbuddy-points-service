@@ -137,6 +137,18 @@ accounts disagree with their moves`. What to check:
 refund of a spend made before the shadow was on (or before 00027). Not a mismatch; Finance reads
 them as points that finished before the shadow existed.
 
+### Vendor payable (intent 0026)
+
+Every run (switch on or off) also checks the vendors' LAK accounts (`vendor_payable_entries`,
+`ops/vendor-payable.md`): the sum of owed lines equals the sum of redeemed vouchers'
+`tripbuddy_share_lak`, less the vouchers redeemed in the last [2 h] still waiting for `cmd/payables`;
+each owed line matches its voucher (vendor, share, Lao month of `received_at`); each approved payment
+request has exactly its `paid`/`refunded` line and no other request has one; no vendor balance is
+below 0. It logs one `reconcile vendor payable` line (owed total, redeemed share, unposted, each
+count) and on any failure exits 1 `vendor payable disagrees with the redeemed vouchers`. A stale
+unposted voucher means `cmd/payables` is not running (run it, it is safe); anything else is a money
+bug: no vendor is paid until it is explained.
+
 ### Creator cash (intent 0045)
 
 Every run (switch on or off) also reads the view `v_creator_cash_unapproved` (migration 00032):

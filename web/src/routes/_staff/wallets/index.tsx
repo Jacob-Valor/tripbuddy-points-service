@@ -5,8 +5,8 @@ import { PageHeader } from "../../../components/PageHeader";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { Input, Label } from "../../../components/ui/input";
+import { useWalletI18n as useI18n } from "../../../features/wallets/i18n";
 import { useRecentWallets } from "../../../features/wallets/recent";
-import { useI18n } from "../../../lib/i18n";
 
 export const Route = createFileRoute("/_staff/wallets/")({ component: WalletSearch });
 
