@@ -12,6 +12,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/creator"
+	creatorcashhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -50,6 +51,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		"ReviewQueue":      ledger.ReviewQueues,
 		"ReviewFlag":       earn.ReviewFlags,
 		"TestGroupSplit":   earn.TestGroupSplits,
+		"HoldState":        creatorcashhttp.HoldStates,
 	}
 	for name, vals := range want {
 		if got := doc.Components.Schemas[name].Enum; !slices.Equal(got, vals) {

@@ -7,6 +7,7 @@ import { PageHeader } from "../../../components/PageHeader";
 import { QueryState } from "../../../components/QueryState";
 import { Card } from "../../../components/ui/card";
 import { Skeleton } from "../../../components/ui/skeleton";
+import { CreatorCashSection } from "../../../features/creator-cash/components/CreatorCashSection";
 import { type CreatorDetail, useCreator } from "../../../features/creators/api";
 import { BasisPill, PayoutPill, TargetLine } from "../../../features/creators/components/CreatorTable";
 import { foundingWindow } from "../../../features/creators/creators";
@@ -19,7 +20,8 @@ type Snapshot = CreatorDetail["history"][number];
 const col = createColumnHelper<typeof features, Snapshot>();
 
 // Read-only (intent 0041 req. 13): today's status, the Founding window, the last target check,
-// payout readiness and every snapshot identity sent. Intents 0042-0046 add their sections here.
+// payout readiness and every snapshot identity sent; creator cash of a month (intent 0042).
+// Intents 0043-0046 add their sections here.
 function CreatorPage() {
   const { t } = useI18n();
   const { userId } = Route.useParams();
@@ -97,6 +99,7 @@ function CreatorPage() {
             </Card>
             <h2 className="m-0 text-lg font-semibold">{t("creators.history")}</h2>
             <DataTable label={t("creators.history")} columns={history} data={c.history} />
+            <CreatorCashSection userId={c.user_id} />
           </>
         )}
       </QueryState>

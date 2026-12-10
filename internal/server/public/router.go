@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/auth"
+	creatorcashhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/killswitch"
 	killswitchhttp "github.com/paperplanehq/tripbuddy-points-service/internal/killswitch/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
@@ -54,6 +55,7 @@ type Deps struct {
 	AdminSecret  string
 	Nonces       auth.Nonces      // used X-Nonce values, shared by every replica (pgnonces)
 	Now          func() time.Time // nil = time.Now
+	CreatorCash  creatorcashhttp.Months
 }
 
 // Callers, one per secret; a nonce is single-use within its caller (request_nonces.caller).
@@ -89,6 +91,7 @@ func NewRouter(d Deps) http.Handler {
 		})
 	}
 	r.With(auth.RequireUser(d.Tokens)).Get("/api/v1/buddy-points/streak", ledgerRoutes.GetStreak)
+	r.With(auth.RequireUser(d.Tokens)).Get("/api/v1/creator-cash/months/{month}", creatorcashhttp.Public{Months: d.CreatorCash, Log: d.Log}.Month)
 
 	events := auth.NewVerifier(callerEvents, d.EventsSecret, d.Nonces, d.Now)
 	admin := auth.NewVerifier(callerAdmin, d.AdminSecret, d.Nonces, d.Now)

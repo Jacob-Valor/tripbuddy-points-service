@@ -500,6 +500,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/creator-cash/closes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.report`. Every closed month, newest first (intent 0042 req. 20). */
+        get: operations["listCreatorCashCloses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/creator-cash/closes/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.report`. The run row of a closed month and one line per creator. */
+        get: operations["getCreatorCashClose"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/creator-cash/creators/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read`. One creator's month as the app sees it (GET /api/v1/creator-cash/months/{month}), plus their holds. */
+        get: operations["getCreatorCash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/creator-cash/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.report`. Budget holds, newest month first; Finance releases or cancels each once (intent 0045). */
+        get: operations["listCreatorCashHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -926,6 +994,108 @@ export interface components {
             min_per_group: number;
             /** @description How long a test user earns nothing from assignment [90] */
             length_days: number;
+        };
+        CreatorCashDay: {
+            post_id: string;
+            /**
+             * Format: date
+             * @description Lao day the views or clicks qualified
+             */
+            earn_day: string;
+            /** @enum {string} */
+            metric: "reel_views_40s" | "photo_clicks_10s";
+            /** @description The highest revision's count */
+            quantity: number;
+            revision: number;
+            /**
+             * @description The day's decision, taken by its first count and never changed
+             * @enum {string}
+             */
+            outcome: "paused" | "user_banned" | "not_eligible" | "outside_window" | "counted";
+            /** @description The post_day estimate in LAK (0 when none was written) */
+            amount_lak: number;
+        };
+        /** @description One creator's month of creator cash, in LAK only (never points; intent 0042 req. 19). The estimate is the sum of the post_day rows; before the close it is capped at CREATOR_MONTHLY_CAP_LAK, after it at the close's cap. full_lak, final_lak, held_lak and over_cap_lak are null until the month closes, and stay null for a creator with no counted day. */
+        CreatorCashMonth: {
+            month: string;
+            closed: boolean;
+            days: components["schemas"]["CreatorCashDay"][];
+            estimate_lak: number;
+            estimate_capped_lak: number;
+            /** @description A: every counted day at its highest revision and stored rate */
+            full_lak: number | null;
+            /** @description F: owed for the month after the cap, the budget factor and the hold */
+            final_lak: number | null;
+            /** @description H: over the budget, held for Finance */
+            held_lak: number | null;
+            /** @description A − min(A, cap): never owed */
+            over_cap_lak: number | null;
+        };
+        /**
+         * @description Every hold is open until intent 0045 adds the request that releases or cancels it
+         * @enum {string}
+         */
+        HoldState: "open";
+        CreatorCashHold: {
+            id: number;
+            month: string;
+            user_id: string;
+            amount_lak: number;
+            state: components["schemas"]["HoldState"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreatorCashCreator: components["schemas"]["CreatorCashMonth"] & {
+            user_id: string;
+            holds: components["schemas"]["CreatorCashHold"][];
+        };
+        /** @description The run row of a closed Lao month (creator_month_closes; intent 0042 req. 16). factor = factor_num / factor_den (1/1 when the budget held). */
+        CreatorCashClose: {
+            month: string;
+            budget_lak: number;
+            cap_lak: number;
+            /** @description LAK per unit, numeric(12,4) */
+            reel_rate_lak: string;
+            /** @description LAK per unit, numeric(12,4) */
+            reel_floor_lak: string;
+            /** @description LAK per unit, numeric(12,4) */
+            photo_rate_lak: string;
+            /** @description LAK per unit, numeric(12,4) */
+            photo_floor_lak: string;
+            floor_ratio_num: number;
+            floor_ratio_den: number;
+            factor_num: number;
+            factor_den: number;
+            full_lak: number;
+            capped_lak: number;
+            cut_lak: number;
+            held_lak: number;
+            final_lak: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+        };
+        CreatorCashLine: {
+            user_id: string;
+            /** @description A */
+            full_lak: number;
+            /** @description K = min(A, cap) */
+            capped_lak: number;
+            /** @description P = floor(K × factor) */
+            cut_lak: number;
+            /** @description H */
+            held_lak: number;
+            /** @description F = P − H */
+            final_lak: number;
+            /** @description Sum of the month's post_day rows */
+            estimate_lak: number;
+            /** @description F − estimate: the month_close row, any sign */
+            month_close_lak: number;
+            month_close_entry_id: number;
+        };
+        CreatorCashCloseDetail: components["schemas"]["CreatorCashClose"] & {
+            lines: components["schemas"]["CreatorCashLine"][];
         };
     };
     responses: never;
@@ -3177,6 +3347,256 @@ export interface operations {
             };
         };
     };
+    listCreatorCashCloses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorCashClose"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCreatorCashClose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Lao month YYYY-MM */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorCashCloseDetail"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND (the month is not closed) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (month is not YYYY-MM) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCreatorCash: {
+        parameters: {
+            query: {
+                /** @description Lao month YYYY-MM */
+                month: string;
+            };
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorCashCreator"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (user_id is not a valid path segment, month is not YYYY-MM) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listCreatorCashHolds: {
+        parameters: {
+            query?: {
+                state?: components["schemas"]["HoldState"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["CreatorCashHold"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (unknown state) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
 }
 type FlattenedDeepRequired<T> = {
     [K in keyof T]-?: FlattenedDeepRequired<T[K] extends unknown[] | undefined | null ? Extract<T[K], unknown[]>[number] : T[K]>;
@@ -3202,3 +3622,6 @@ export const reviewQueueValues: ReadonlyArray<FlattenedDeepRequired<components>[
 export const reviewStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewStatus"]> = ["refused", "flagged", "approved", "rejected", "deleted"];
 export const reviewFlagValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ReviewFlag"]> = ["duplicate_text", "photo_reused"];
 export const testGroupSplitValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TestGroupSplit"]> = ["standard", "small"];
+export const creatorCashDayMetricValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["metric"]> = ["reel_views_40s", "photo_clicks_10s"];
+export const creatorCashDayOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["outcome"]> = ["paused", "user_banned", "not_eligible", "outside_window", "counted"];
+export const holdStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["HoldState"]> = ["open"];

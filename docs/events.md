@@ -144,6 +144,11 @@ For `app.opened` it is `awarded`, `daily_cap_reached`, `already_processed`, `sta
 `not_counted`, `paused`, `user_banned`, `not_eligible`, `deletion_pending`, `under_age`,
 `age_unknown`, `test_group` or `phone_unverified` (§6), with
 `streak_day`, `freezes_used` and `day7` when the day counted.
+For `creator.views_qualified` it is `already_processed`, `month_closed`, `revised`,
+`stale_revision`, `paused`, `user_banned`, `not_eligible`, `outside_window` or `counted` (§6), with
+`amount` 0 (no points move), no `rule_key`, `entry_id` or `action_day`, and `amount_lak`: the
+creator cash `post_day` amount in LAK, 0 when no row was written. `amount_lak` is absent for every
+other type.
 
 `paused` means a kill switch was off when the event was processed (`earn.rule.post` or
 `earn.category.create` for a post or reel; `earn.rule.review` or `earn.category.create` for a review; `earn.rule.sponsor_activity`, `earn.category.play` or
@@ -436,6 +441,65 @@ Schemas: `contracts/events/user.deletion_requested.v1.schema.json`,
   that entry as `points.expired` with `source_type` `deletion`: a consumer must tell it from a
   real expiry by `source_type` (never word it "your points expired"). A cancel that arrives after
   it changes the state but gives nothing back.
+
+### `creator.views_qualified` — live (points side; the tripbuddy-backend producer is still to build)
+
+One post's count of qualified Reel views (a watch of 40 s or more in one viewing) or photo clicks
+(10 s or more) on one Lao day (intent 0042). tripbuddy-backend sends one event per post per Lao day
+after the day ends, through its outbox and signed relay (`EVENTS_SECRET`). During the check (until
+the end of the 14th of the next month, Lao time) it may send the same post and day again with a
+higher `revision`; a count is corrected that way, never by editing an outbox row. Schema:
+`contracts/events/creator.views_qualified.v1.schema.json`; vectors `creator.views_qualified.*`.
+
+```json
+{
+  "event_id": "9a4e2c71-5b3d-4f8e-a1c6-7d2b8e0f3a95",
+  "type": "creator.views_qualified",
+  "occurred_at": "2027-01-05T17:30:00Z",
+  "data": {
+    "post_id": "p_123",
+    "user_id": "u_42",
+    "metric": "reel_views_40s",
+    "quantity": 412,
+    "earn_day": "2027-01-05",
+    "posted_at": "2026-12-28T04:10:00Z",
+    "revision": 1
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `post_id` | required, 1–128 bytes: the backend's post or Reel id |
+| `user_id` | required, non-empty: the post's creator (JWT `sub`) |
+| `metric` | required: `reel_views_40s` (Reel) or `photo_clicks_10s` (photo post); fixed per post |
+| `quantity` | required integer, 0 to [1,000,000]: this post's views or clicks that qualified on `earn_day` |
+| `earn_day` | required `YYYY-MM-DD`: the Lao day the views qualified; before the Lao date points receives the event (the day is over) and not before the Lao day of `posted_at` |
+| `posted_at` | required, RFC 3339 with offset; opens the 60-day window (day 1 = its Lao day); fixed per post |
+| `revision` | required integer ≥ 1 per (`post_id`, `earn_day`): 1 for the first count, one higher per correction |
+| `occurred_at` | when the backend computed the count; same [5 min] / [7 days] window as `post.created` |
+
+422 `VALIDATION_ERROR`, nothing stored (the relay dead-letters it; fix and re-send): malformed data
+or a field outside its rule; `user_id`, `metric` or `posted_at` different from the post's first
+count; a stored (`post_id`, `earn_day`, `revision`) with a different `quantity`.
+
+Effect (intent 0042), in the event transaction after the `inbound_events` row, `creator.earn` read
+before it:
+
+1. `already_processed`: this revision is stored with the same count. Nothing changes.
+2. `month_closed`: the creator cash close of the Lao month of `earn_day` has run. Nothing is
+   stored; a later fix is a dispute (intent 0045).
+3. The day is already decided: the revision is stored, no money moves; `revised` when it is the
+   highest so far, else `stale_revision`. The month close pays the highest revision.
+4. Otherwise this count decides the day, first that applies: `paused` (`creator.earn` off),
+   `user_banned`, `not_eligible` (the post's creator had no basis on the Lao posting day: decided
+   once per post from intent 0041's snapshot in force that day), `outside_window` (after day 60),
+   `counted`. A day decided other than `counted` is **never paid**, whatever comes later.
+   `counted` with `quantity` > 0 writes one `creator_earnings` `post_day` row of
+   floor(`quantity` × rate) LAK (key `post_day:<post_id>:<earn_day>`).
+
+Creator cash is LAK, never points: nothing in the pull feed (§8). The month close
+(`cmd/creatorclose`, `ops/creator-close.md`) turns the estimate into the final amount.
 
 ### `post.deleted` — live
 

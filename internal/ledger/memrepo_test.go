@@ -47,6 +47,7 @@ type memRepo struct {
 	deletions  map[string]ledger.AccountDeletion
 	runs       []ledger.TestGroupRun // test_group_changes, by id
 	members    map[string]ledger.TestGroupMember
+	cash       ledger.CreatorCashEvents // the creator cash port; nil when a test sends no count
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -677,3 +678,5 @@ func (m *memRepo) TakeSponsorSlices(_ context.Context, account string, take [led
 }
 
 func (m *memRepo) Creators() ledger.CreatorEvents { return m.creators }
+
+func (m *memRepo) CreatorCash() ledger.CreatorCashEvents { return m.cash }
