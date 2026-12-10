@@ -1,6 +1,7 @@
 -- The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
 -- v_review_queue in 00053, written_at since 00063, v_voucher_issues and v_voucher_redemptions in
--- 00060), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+-- 00060, v_payout_batch_mismatch in 00066), plus its own monitor_* tables (checked by
+-- internal/monitor/pgrepo TestQueriesUseViewsOnly).
 
 -- name: MonitorEarnBetween :one
 -- Earn points created in [from_at, to_at).
@@ -166,3 +167,10 @@ SELECT EXISTS (
 
 -- name: ReleaseMonitorLock :one
 SELECT pg_advisory_unlock(sqlc.arg(key)::bigint) AS released;
+
+-- name: MonitorPayoutMismatches :many
+-- Creator payout batches whose file, lines or payout rows disagree with the approved total (intent 0043).
+SELECT batch_id::text AS batch_id, problem::text AS problem, COALESCE(approved_total_lak, 0)::bigint AS approved_total_lak,
+       COALESCE(lines_total_lak, 0)::bigint AS lines_total_lak, COALESCE(recorded_total_lak, 0)::bigint AS recorded_total_lak
+FROM v_payout_batch_mismatch
+ORDER BY batch_id, problem;

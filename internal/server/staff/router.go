@@ -106,7 +106,7 @@ func NewRouter(d Deps) http.Handler {
 	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
 	payables := payablehttp.Staff{Payables: d.Payables, Log: d.Log}
 	cash := creatorcashhttp.Staff{Months: d.CreatorCash, Log: d.Log}
-	payouts := payouthttp.Staff{Payouts: d.Payouts, Log: d.Log}
+	payouts := payouthttp.Staff{Payouts: d.Payouts, Guard: g, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -190,6 +190,10 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermPayout)).Get("/payouts/{id}", payouts.Get)
 		r.With(g.Need(auth.PermPayout), g.Need(auth.PermApprove), g.StepUp).Post("/payouts/{id}/approve", payouts.Approve)
 		r.With(g.Need(auth.PermPayout), g.Need(auth.PermApprove), g.StepUp).Post("/payouts/{id}/reject", payouts.Reject)
+		// The file holds bank account numbers: a fresh sign-in for every download.
+		r.With(g.Need(auth.PermPayout), g.StepUp).Get("/payouts/{id}/export.csv", payouts.Export)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/{id}/lines/{user_id}/paid", payouts.Paid)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/{id}/lines/{user_id}/failed", payouts.Failed)
 	})
 	return r
 }

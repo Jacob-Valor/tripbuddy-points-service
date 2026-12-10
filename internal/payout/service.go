@@ -39,6 +39,16 @@ type Tx interface {
 	CloseDone(ctx context.Context, ids []string, now time.Time) error
 	// ExpireStale stores every batch pending since before cutoff as expired, in id order.
 	ExpireStale(ctx context.Context, cutoff time.Time, reason string) ([]Batch, error)
+	// Line is the creator's line in batch; OpenLine the creator's open line in any batch.
+	Line(ctx context.Context, batchID, userID string) (Line, bool, error)
+	OpenLine(ctx context.Context, userID string) (Line, bool, error)
+	InsertExport(ctx context.Context, e Export) (Export, error)
+	// SetExportID ties the open lines of users in batch to the first matched export.
+	SetExportID(ctx context.Context, batchID string, users []string, exportID string) error
+	// InsertPayout appends the line's payout row to creator_earnings and returns its id.
+	InsertPayout(ctx context.Context, l Line, bankReference, actor string, at time.Time) (int64, error)
+	// RecordLine stores l's status and record columns.
+	RecordLine(ctx context.Context, l Line) (Line, error)
 	Audit(ctx context.Context, e audit.Entry) error
 }
 

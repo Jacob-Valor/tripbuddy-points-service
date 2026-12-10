@@ -1066,6 +1066,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payouts/{id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.payout` and a fresh sign-in (the file holds bank account numbers). One file per batch: the first download fixes its lines (every open line of a creator not held or banned); later downloads return the same rows in the same order, leaving out lines cancelled or recorded failed since, and write rows already recorded paid with no account and the note "already paid: do not transfer again". Every download cancels the open lines of creators held or banned since (cause hold) and of creators whose verified account is gone or ends in other digits (cause bank_changed), checks the bytes it is about to send against the approved total, and stores an export row. Refused while the kill switch payout.all is off. CSV columns: batch_id, period_month, line_no, user_id, bank, account_name, account_number, gross_lak, withholding_lak, net_lak, transfer_note; the bank pays Σ net_lak. */
+        get: operations["exportPayoutBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts/{id}/lines/{user_id}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.payout`. Records the bank transfer of one line: writes the creator's payout row (−gross_lak, key payout:<batch>:<user>) and sets the line paid, in one transaction under the creator's lock. The line must have been in a matched export file. A retry with the same bank_reference returns the recorded line and writes nothing. The plain record takes an open line of a creator neither held nor banned. With confirm_reason it is the confirmed record of a transfer already made (also `bp.approve` and a fresh sign-in): a failed line, a line cancelled by a hold or a bank change after export, or a held creator's line; it is never refused for a hold or a ban. Recording a line that is not open cancels the creator's open line in a later batch (superseded) unless that line is already in an export file. The kill switch payout.all does not block it. */
+        post: operations["recordPayoutPaid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts/{id}/lines/{user_id}/failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.payout`. Marks an open line failed: no money row; the amount stays owed and the creator can join an extra or later batch. */
+        post: operations["recordPayoutFailed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2197,6 +2248,8 @@ export interface components {
             expires_at: string | null;
             /** @description one batch (GET /payouts/{id}, build, approve, reject); absent in the list */
             lines?: components["schemas"]["PayoutLine"][];
+            /** @description every download, oldest first (GET /payouts/{id}); absent elsewhere */
+            exports?: components["schemas"]["PayoutExport"][];
         };
         PayoutLeftOut: {
             user_id: string;
@@ -2213,6 +2266,24 @@ export interface components {
             left_out: components["schemas"]["PayoutLeftOut"][];
             /** @description open creator disputes for the month (intent 0045): a warning, never a block */
             open_disputes: number;
+        };
+        /** @description One download of a batch's file. matched false: the file did not add up to the approved total; it was not sent and cmd/monitor pages payout_total_mismatch. */
+        PayoutExport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            batch_id: string;
+            /** @enum {string} */
+            format: "csv";
+            row_count: number;
+            file_gross_lak: number;
+            /** @description what the bank pays */
+            file_net_lak: number;
+            file_sha256: string;
+            matched: boolean;
+            exported_by: string;
+            /** Format: date-time */
+            exported_at: string;
         };
     };
     responses: never;
@@ -7283,6 +7354,278 @@ export interface operations {
             };
         };
     };
+    exportPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file (text/csv; attachment payout-<YYYY-MM>-<batch short id>.csv) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (no bp.payout), MFA_REQUIRED, STEP_UP_REQUIRED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description PAYOUTS_PAUSED (kill switch payout.all off), BATCH_NOT_APPROVED, EXPORT_TOTAL_MISMATCH (the export row is stored with matched false; no file) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY, IDENTITY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    recordPayoutPaid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    bank_reference: string;
+                    /** @description set: the confirmed record */
+                    confirm_reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutLine"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (no bp.payout; the confirmed record also needs bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED (confirmed record) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ALREADY_RECORDED (paid with another bank reference), LINE_NOT_OPEN (superseded, batch not approved, or not open for the plain record), EXPORT_REQUIRED, CREATOR_HELD (plain record of a held or banned creator), LATER_LINE_EXPORTED (record the later line failed first) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED, VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    recordPayoutFailed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["PayoutLine"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (no bp.payout), MFA_REQUIRED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description LINE_NOT_OPEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED, VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
 }
 type FlattenedDeepRequired<T> = {
     [K in keyof T]-?: FlattenedDeepRequired<T[K] extends unknown[] | undefined | null ? Extract<T[K], unknown[]>[number] : T[K]>;
@@ -7330,3 +7673,4 @@ export const payoutBatchStatusValues: ReadonlyArray<FlattenedDeepRequired<compon
 export const payoutLineStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutLineStatus"]> = ["open", "paid", "failed", "cancelled"];
 export const payoutCancelCauseValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutCancelCause"]> = ["batch_not_approved", "hold", "bank_changed", "superseded"];
 export const payoutLeftOutReasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutLeftOutReason"]> = ["not_payout_ready", "held", "open_line", "nothing_owed", "deleted_below_minimum", "below_minimum", "no_bank_account"];
+export const payoutExportFormatValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["PayoutExport"]["format"]> = ["csv"];

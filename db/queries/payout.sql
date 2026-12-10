@@ -142,3 +142,35 @@ ORDER BY u;
 UPDATE creator_payout_lines SET status = 'cancelled', cancel_cause = @cause
 WHERE batch_id = @batch_id AND status = 'open' AND (@all_lines::boolean OR user_id = ANY(@users::text[]))
 RETURNING *;
+
+-- name: GetLine :one
+SELECT * FROM creator_payout_lines WHERE batch_id = @batch_id AND user_id = @user_id;
+
+-- name: OpenLine :one
+SELECT * FROM creator_payout_lines WHERE user_id = @user_id AND status = 'open';
+
+-- name: BatchExports :many
+SELECT * FROM creator_payout_exports WHERE batch_id = @batch_id ORDER BY exported_at, id;
+
+-- name: InsertExport :one
+INSERT INTO creator_payout_exports (batch_id, format, row_count, file_gross_lak, file_net_lak, file_sha256, matched, exported_by, exported_at)
+VALUES (@batch_id, @format, @row_count, @file_gross_lak, @file_net_lak, @file_sha256, @matched, @exported_by, @exported_at)
+RETURNING *;
+
+-- name: SetExportID :exec
+UPDATE creator_payout_lines SET export_id = @export_id
+WHERE batch_id = @batch_id AND status = 'open' AND export_id IS NULL AND user_id = ANY(@users::text[]);
+
+-- name: InsertPayout :one
+-- The payout row of one line (00014): −gross, the batch as payout_batch_id and approval_id.
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, payout_batch_id, bank_reference, approval_id, created_by, created_at)
+VALUES (@user_id, 'payout', @amount_lak, 'payout:' || @batch_id::text || ':' || @user_id, @batch_id::text, @bank_reference, @batch_id::text,
+        @created_by, @created_at)
+RETURNING id;
+
+-- name: RecordLine :one
+UPDATE creator_payout_lines
+SET status = @status, cancel_cause = @cancel_cause, payout_entry_id = @payout_entry_id, bank_reference = @bank_reference,
+    failed_reason = @failed_reason, confirm_reason = @confirm_reason, recorded_by = @recorded_by, recorded_at = @recorded_at
+WHERE batch_id = @batch_id AND user_id = @user_id
+RETURNING *;

@@ -1,5 +1,5 @@
 # Plan: creator payout batch, second approver, export and transfer record (from spec.md 2026-12-09)
-Status: part a built (PR #109); parts b, c and d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
+Status: part a built (PR #109), part b built (stacked on a); parts c and d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
 merging each PR. Built after 0041, 0042 and 0045 (all on `develop`); 0044 and 0046 are not built.
 
 ## Data shapes
@@ -152,6 +152,14 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
 17. Identity's answer is the shared JSON envelope with the spec's fields in `data`
     (`{"data": {bank, account_name, account_number, verified_at}}`), as every other service
     answers (identity lead).
+18. A row already recorded paid is written in later downloads with no account name or number and
+    the note "already paid: do not transfer again", so nobody can transfer it from the file.
+19. An open line whose verified account is gone at identity (404) is cancelled `bank_changed` at
+    export, like one whose last 4 digits differ.
+20. The failed record needs no export: a line never sent can still be marked failed.
+21. The plain record of a held or banned creator answers `CREATOR_HELD` and writes nothing; the
+    line is cancelled by the next export, or recorded by the confirmed record.
+22. Export rows are listed by `exported_at`; the batch read shows them oldest first.
 
 ## Departures from the spec
 - Batch expiry is the constant 72 h (`payout.BatchTTL`, shown in `/me`), as adjustments, the issue
@@ -181,11 +189,22 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
   defaults to an unreachable host: every creator is `no_bank_account` locally), CI's compose env,
   `k8s` (`IDENTITY_SECRET` from `points-secrets`, `CREATOR_LAUNCH_DAY` on `points-admin`).
 
+## Built in part b
+- `Service.Export` (`GET /payouts/{id}/export.csv`, `bp.payout` + step-up): reads identity's
+  accounts for the open lines before it locks the batch row; under the lock it cancels the open
+  lines of held or banned creators (`hold`) and of changed or missing accounts (`bank_changed`),
+  writes the CSV (`writeCSV`), checks the bytes (`checkFile`: per-row amounts, no repeated or
+  unknown row, file gross + lines left out = approved total), stores the export row and, on the
+  first matched file, ties its lines to it (`export_id`). A mismatch commits the row and answers
+  `EXPORT_TOTAL_MISMATCH`.
+- `Service.RecordPaid` (plain, and confirmed with `confirm_reason`: the handler asks `bp.approve`
+  and a fresh sign-in) and `RecordFailed`: creators row, then the line's batch and the batch of the
+  creator's open line elsewhere in id order; `payout.lineMoves` decides every move; the supersede
+  rule; the `payout` row (`payout:<batch>:<user>`, −gross, approval and batch = the batch id).
+- Monitor rule `payout_total_mismatch` (P1, one alert per batch and problem) on
+  `v_payout_batch_mismatch`; `ops/monitor.md` runbook, `ops/bands.yaml`; `ops/payout.md` (Finance).
+
 ## Still to build
-- Part b: export (`GET /payouts/{id}/export.csv`, step-up, bank re-check, total check from the
-  bytes, `creator_payout_exports` row on every download), record paid / confirmed / failed with the
-  supersede rule and the `payout` row, `payout.lineMoves`, monitor rule `payout_total_mismatch`
-  (P1) on `v_payout_batch_mismatch`, `ops/monitor.md`, `ops/bands.yaml`, `ops/payout.md`.
 - Part c: `ledger.BanHolds` port and its factory from `cmd/api`, the `user.banned` fields
   (proposal 7), `CREATOR_BAN_HOLD_DAYS`, staff holds routes and the "waiting for the identity
   check" list, the record's `CREATOR_HELD`.
@@ -211,6 +230,13 @@ Every item is **[proposal]** until its owner answers; the code follows the defau
   `TestExtraBatchOnPostgres`, `TestFactsOnPostgres`, `TestPayoutGuardsOnPostgres`
   (`internal/payout/pgrepo`); `TestPayoutBatchEndToEnd` (`cmd/admin`, HTTP, signed identity);
   `TestEveryTableHasRuntimeGrants` (`internal/ledger/pgrepo`).
+- Part b, unit: `TestWriteCSV`, `TestCheckFile`, `TestLineMoves` (`internal/payout`);
+  `TestPayoutTotalMismatch`, `TestBandsMatchRules`, `TestRulesListsEveryRule`,
+  `TestEveryRuleHasPlaybook` (`internal/monitor`); the record and export cases of
+  `TestPayoutRoutesNeedPayoutAndApprove` (`internal/server/staff`).
+- Part b, integration: `TestExportAndRecordOnPostgres`, `TestMismatchViewOnPostgres`
+  (`internal/payout/pgrepo`); `TestPayoutBatchEndToEnd` now downloads the file and records the
+  transfer over HTTP (owed goes to 0).
 - Each new test was seen failing against a mutated build (rule order, carry month, deadline
   boundary, UTC build day, no hold cancel at approve, no reject cancel, no close, no extra
   candidates, Owed filters, the batch guard, the route permission, the config bound, the signature,

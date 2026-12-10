@@ -133,8 +133,10 @@ func ban(t *testing.T, u string) {
 	exec(t, `INSERT INTO user_status (user_id, banned, version, event_id, updated_at) VALUES ($1, true, 1, 'ev-' || $1, now())`, u)
 }
 
+func newRepo() *pgrepo.Repo { return pgrepo.New(admin) }
+
 func newService(c *clock, ids accounts, off *atomic.Bool) *payout.Service {
-	return payout.NewService(pgrepo.New(admin), ids, switches{off}, settings, c.now)
+	return payout.NewService(newRepo(), ids, switches{off}, settings, c.now)
 }
 
 func code(err error) string {
