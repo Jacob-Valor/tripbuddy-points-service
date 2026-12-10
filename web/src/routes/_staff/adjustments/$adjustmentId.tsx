@@ -78,6 +78,7 @@ function AdjustmentDetail() {
                         {a.creator_entry_id ? `#${a.creator_entry_id}` : a.user_id}
                         {a.dispute_id ? ` · dispute ${a.dispute_id.slice(0, 8)}` : ""}
                         {a.hold_id !== undefined ? ` · hold #${a.hold_id}` : ""}
+                        {a.corrects_entry_id !== undefined ? ` · corrects #${a.corrects_entry_id}` : ""}
                       </Link>
                     </Fact>
                   )}

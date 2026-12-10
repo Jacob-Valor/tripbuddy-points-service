@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CreatorDispute } from "./api";
-import { byNearerDue, lastClosedMonth, nextDue, parseLak, receivedAt } from "./disputes";
+import { byNearerDue, lastClosedMonth, nextDue, parseEntryId, parseLak, receivedAt } from "./disputes";
 
 const base: CreatorDispute = {
   id: "d1",
@@ -50,6 +50,15 @@ describe("parseLak", () => {
     expect(parseLak("")).toBeNull();
     expect(parseLak("99999999999999999999")).toBeNull();
   });
+});
+
+test("parseEntryId reads the row reconcile reported, blank as none", () => {
+  expect(parseEntryId(" #42 ")).toBe(42);
+  expect(parseEntryId("42")).toBe(42);
+  expect(parseEntryId("")).toBeUndefined();
+  expect(parseEntryId("0")).toBeNull();
+  expect(parseEntryId("-3")).toBeNull();
+  expect(parseEntryId("4.2")).toBeNull();
 });
 
 test("receivedAt turns the local time into an instant, refuses nonsense", () => {

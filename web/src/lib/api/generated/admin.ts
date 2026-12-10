@@ -47,7 +47,7 @@ export interface paths {
         /** @description Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending. */
         get: operations["listAdjustments"];
         put?: never;
-        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. With `target` creator_cash (intent 0045): LAK a creator is owed, always pending for a second person whatever the amount, at most `settings.creator_max_amount_lak` either way; never counted in the points threshold. `creator_kind` adjustment (≠ 0, optional `dispute_id` of an open dispute of the same user with no pending correction), fraud_deduction (< 0), hold_release or cancel_hold (`hold_id` required; the amount is the hold's whole amount_lak, set by the server; a body amount must equal it). The reason of adjustment, fraud_deduction and hold_release is shown to the creator. */
+        /** @description Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. With `target` creator_cash (intent 0045): LAK a creator is owed, always pending for a second person whatever the amount, at most `settings.creator_max_amount_lak` either way; never counted in the points threshold. `creator_kind` adjustment (≠ 0, optional `dispute_id` of an open dispute of the same user with no pending correction), fraud_deduction (< 0), hold_release or cancel_hold (`hold_id` required; the amount is the hold's whole amount_lak, set by the server; a body amount must equal it). Optional `corrects_entry_id` (adjustment and fraud_deduction) names the creator_earnings row reconcile lists as unapproved that this request corrects; once a second person approves it, reconcile stops listing that row (migration 00065). The reason of adjustment, fraud_deduction and hold_release is shown to the creator. */
         post: operations["createAdjustment"];
         delete?: never;
         options?: never;
@@ -1198,6 +1198,8 @@ export interface components {
              * @description The dispute this request is the current correction of
              */
             dispute_id?: string;
+            /** @description The creator_earnings row this adjustment or fraud_deduction corrects: a row reconcile lists as unapproved (v_creator_cash_unapproved). Once approved, reconcile no longer lists that row */
+            corrects_entry_id?: number;
         };
         KillSwitch: {
             key: string;
@@ -2375,6 +2377,8 @@ export interface operations {
                     /** Format: uuid */
                     dispute_id?: string;
                     hold_id?: number;
+                    /** @description adjustment and fraud_deduction only: the creator_earnings id of a row of this user_id that reconcile lists as unapproved (ops/reconcile.md) */
+                    corrects_entry_id?: number;
                 };
             };
         };
@@ -2426,7 +2430,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description REASON_REQUIRED, VALIDATION_ERROR (incl. a creator cash field out of bounds, a dispute or hold of another user_id, an unknown hold), INSUFFICIENT_BALANCE */
+            /** @description REASON_REQUIRED, VALIDATION_ERROR (incl. a creator cash field out of bounds, a dispute or hold of another user_id, an unknown hold, a corrects_entry_id that names no row of this user_id reconcile lists as unapproved or is not for adjustment or fraud_deduction), INSUFFICIENT_BALANCE */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2572,7 +2576,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired), GUARANTEE_PENDING (a hold_release while the month's Founding Creator guarantee line is pending; nothing written) */
+            /** @description ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired), GUARANTEE_PENDING (a hold_release while the month's Founding Creator guarantee line is pending; nothing written), ENTRY_CORRECTED (another approved request already corrected the row corrects_entry_id names; nothing written) */
             409: {
                 headers: {
                     [name: string]: unknown;

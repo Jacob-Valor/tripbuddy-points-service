@@ -87,6 +87,7 @@ func (t tx) Insert(ctx context.Context, r adjust.Request) (adjust.Request, error
 	row, err := t.q.InsertAdjustment(ctx, adjustdb.InsertAdjustmentParams{
 		UserID: r.UserID, Amount: int32(r.Amount), Reason: r.Reason, RequestedBy: r.RequestedBy, //nolint:gosec // adjust.Service caps |amount| at MaxAmount (1,000,000) or MaxCreatorAmount
 		RequestedAt: ts(r.RequestedAt), NeedsApproval: r.NeedsApproval, Target: r.Target, CreatorKind: text(r.CreatorKind), HoldID: nullID(r.HoldID),
+		CorrectsEntryID: nullID(r.CorrectsEntryID),
 	})
 	return toRequest(row), err
 }
@@ -168,7 +169,7 @@ func toRequest(r adjustdb.AdjustmentRequest) adjust.Request {
 		t := r.DecidedAt.Time.UTC()
 		out.DecidedAt = &t
 	}
-	out.EntryID, out.CreatorEntryID, out.HoldID = optInt8(r.EntryID), optInt8(r.CreatorEntryID), optInt8(r.HoldID)
+	out.EntryID, out.CreatorEntryID, out.HoldID, out.CorrectsEntryID = optInt8(r.EntryID), optInt8(r.CreatorEntryID), optInt8(r.HoldID), optInt8(r.CorrectsEntryID)
 	out.Target, out.CreatorKind = r.Target, r.CreatorKind.String
 	return out
 }
