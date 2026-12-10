@@ -308,3 +308,16 @@ func TestVendorPayableVocabularyMatchesTheMigrations(t *testing.T) {
 		}
 	}
 }
+
+// TestCreatorDisputeVocabularyMatchesTheMigration: intent 0045's CHECKs and the adjust vocabularies.
+func TestCreatorDisputeVocabularyMatchesTheMigration(t *testing.T) {
+	m := migration(t, "00032_creator_disputes.sql")
+	sameSet(t, "adjustment_requests.target", adjust.Targets, sqlList(t, m, "target"))
+	sameSet(t, "adjustment_requests.creator_kind", adjust.CashKinds, sqlList(t, m, "creator_kind"))
+	table := m[strings.Index(m, "CREATE TABLE creator_disputes"):]
+	sameSet(t, "creator_disputes.channel", adjust.Channels, sqlList(t, table, "channel"))
+	sameSet(t, "creator_disputes.status", adjust.DisputeStatuses, sqlList(t, table, "status"))
+	if !strings.Contains(m, fmt.Sprintf("BETWEEN %d AND %d", adjust.MinSummary, adjust.MaxSummary)) {
+		t.Error("the summary bounds differ from adjust")
+	}
+}

@@ -113,6 +113,11 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermAdjust)).Post("/adjustments", adjustments.Create)
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/approve", adjustments.Approve)
 		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/adjustments/{id}/reject", adjustments.Reject)
+		r.With(g.Need(auth.PermRead)).Get("/creator-disputes", adjustments.Disputes)
+		r.With(g.Need(auth.PermRead)).Get("/creator-disputes/{id}", adjustments.Dispute)
+		r.With(g.Need(auth.PermAdjust)).Post("/creator-disputes", adjustments.OpenDispute)
+		r.With(g.Need(auth.PermAdjust)).Post("/creator-disputes/{id}/answered", adjustments.AnswerDispute)
+		r.With(g.Need(auth.PermAdjust)).Post("/creator-disputes/{id}/no-change", adjustments.NoChange)
 		r.With(g.Need(auth.PermRead)).Get("/issues", issues.List)
 		r.With(g.Need(auth.PermRead)).Get("/issues/{id}", issues.Get)
 		r.With(g.Need(auth.PermAdjust)).Post("/issues", issues.Create)
@@ -205,6 +210,8 @@ type settingsView struct {
 	VendorDisputesByDay      int `json:"vendor_disputes_by_day"`
 	VendorPayByDay           int `json:"vendor_pay_by_day"`
 	VendorPaymentExpiryHours int `json:"vendor_payment_expiry_hours"`
+	// The creator cash request cap in LAK (intent 0045).
+	CreatorMaxAmountLAK int `json:"creator_max_amount_lak"`
 }
 
 type meView struct {
@@ -236,6 +243,7 @@ func me(p Policy) http.HandlerFunc {
 			VendorDisputesByDay:        payable.DisputesDay,
 			VendorPayByDay:             payable.PayByDay,
 			VendorPaymentExpiryHours:   int(payable.RequestTTL / time.Hour),
+			CreatorMaxAmountLAK:        adjust.MaxCreatorAmount,
 		}}, "Staff session")
 	}
 }
