@@ -15,6 +15,9 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
   `migrated_cash_returns` row.
 - `ledger.ReturnRun`: deadline, apply-from (deadline + 7 days), the due (dry run) or returned
   (apply) list, skip counts by reason, and the record check's mismatches.
+- `ledger.CreatorLock`: the port for intent 0041's `creators` row lock (`EnsureLocked`: insert the
+  row when missing, then `FOR UPDATE`), wired in the command with `creator/pgrepo`, as the
+  ledger's other creator ports (`CreatorEvents`, `CreatorCashEvents`, `BanHolds`) are.
 
 ## Files that change
 - `db/migrations/00067_migrated_cash_returns.sql` (new): table, CHECKs, guard trigger,
@@ -22,11 +25,12 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
 - `db/queries/ledger.sql`: `MigratedCashFacts`, `InsertToPoints`, `InsertCashReturn`,
   `CashReturnStates`; `make sqlc`.
 - `internal/ledger/migrated_cash.go` (new): the shapes above, `Returner.Run`.
-  `internal/ledger/pgrepo/migrated_cash.go` (new): the adapter; the `creators` lock through
-  `creator/pgrepo.WithTx` (`EnsureCreator`, `LockCreator`).
+  `internal/ledger/pgrepo/migrated_cash.go` (new): the adapter and `Repo.WithCreatorLock`;
+  `internal/ledger/pgrepo/repo.go` (the factory field).
+- `internal/creator/pgrepo/repo.go`: `Tx.EnsureLocked` (ensure, then lock);
+  `internal/adjust/pgrepo/dispute.go` calls it instead of its own copy of the two steps.
 - `cmd/return-migrated-cash/main.go` (new); `internal/platform/config/migrate.go`
   (`LoadReturnMigratedCash`); `internal/platform/pgutil/pgutil.go` (`ReturnMigratedCash`).
-- `internal/arch_test.go`: the `ledger → creator` edge (spec "Module edges").
 - Deploy: `Dockerfile` (binary), `.github/workflows/ci.yml` (step name), `docker/compose.yaml`
   (`return-migrated-cash` tool), `.env.example` (`RETURN_APPLY`). No k8s object: the spec makes it
   a hand-run one-off like `/import-wallets`, never scheduled.
@@ -62,6 +66,11 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
   end as `creator.Deadline` does).
 - **[proposal] Build gate (req. 1).** The assignment builds it now, before the production import;
   with no `migration` rows the command finds nobody and writes nothing.
+- **No `ledger → creator` module edge** (the spec's module table adds one). With it,
+  `TestForbiddenEdges` fails: `issue` and `server/public` import the ledger and would reach
+  `creator`, which their rows forbid. The command computes the deadline with `creator.Deadline`
+  and passes it with the launch day; the `creators` lock is the `CreatorLock` port above. The
+  record's CHECK ties the deadline to the launch day, so the two cannot disagree.
 - No reconcile before the run (unlike `/expire` and `/deletion`): the spec does not ask for one and
   the runbook runs `/reconcile` before and after.
 
@@ -72,7 +81,7 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
   deletion request (it takes no creator lock).
 - `CREATOR_LAUNCH_DAY` wrong: every record holds the deadline it used; finance checks the date in
   the dry run before apply (runbook).
-- Departed from the spec: the four decisions above.
+- Departed from the spec: the decisions above.
 
 ## Proof
 `GOFLAGS=-p=2 make check`; `make lint-ci` (Dockerfile, workflow); `go test ./cmd/return-migrated-cash/`

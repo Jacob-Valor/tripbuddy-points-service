@@ -298,3 +298,11 @@ Each lands with its test when its intent is built.
 | Export: one file per batch (first download fixes the lines, later ones repeat them without cancelled or failed lines, paid rows marked, every row keeps its first-file `line_no`); held lines cancelled (`hold`), changed accounts (another bank or other last 4 digits: `bank_changed`); `PAYOUTS_PAUSED` | `TestExportAndRecordOnPostgres`, `TestLineNumbersStayOnPostgres`, `TestWriteCSV` |
 | The file is checked from its own bytes against the approved total; a mismatch stores `matched = false` and pages P1 `payout_total_mismatch` | `TestCheckFile`, `TestMismatchViewOnPostgres`, `TestPayoutTotalMismatch` |
 | Record: `EXPORT_REQUIRED`, one `payout` row (−gross) per line, same reference returns the line, `ALREADY_RECORDED`, `CREATOR_HELD`, the confirmed record is never refused for a hold, supersede or `LATER_LINE_EXPORTED`, batches close | `TestExportAndRecordOnPostgres`, `TestLineMoves`, `TestPayoutBatchEndToEnd` (`cmd/admin`) |
+
+## Migrated creator cash (intent 0046)
+
+| Path / rule | Proven by |
+|---|---|
+| Skip order `already_returned`, `qualified_in_time` (payout-ready before the deadline), `banned`, `deleted`, `held`, `open_payout_line`, `nothing_owed`; min(migration, balance) LAK as points rounded up; points above the ledger's integer refused | `TestDecideReturn` |
+| `cmd/return-migrated-cash` as `points_app` with the shadow on: apply refused before the deadline + 7 days, dry run writes nothing and lists the due users and totals, apply writes one `to_points` row, one `migrated_cash` earn entry and one record per due user (activity, both reconciles clean, not in `v_earn_entries`), a re-run writes nothing | `TestReturnMigratedCash` |
+| The record must name its own `to_points` row and entry, return min(migration, balance) rounded up, carry launch day + 6 months at 00:00 Lao (month end when shorter), never change; `points_app` appends, `points_report` reads | `TestMigratedCashReturnRules`, `TestMigratedCashReturnGrants` (`db`) |
