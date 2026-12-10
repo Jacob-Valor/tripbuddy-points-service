@@ -50,6 +50,42 @@ type UserEvent struct {
 	Version int64  `json:"version"`
 }
 
+// BanEvent is the data of user.banned: UserEvent plus the backend's optional ban kind and end
+// (intent 0043 proposal 7, the names of contracts/http/backend-ban.proposal.md).
+type BanEvent struct {
+	UserEvent
+	Kind  string     `json:"kind,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// Ban kinds of user.banned. No kind, null or a kind points does not know is a ban whose reason
+// points was not told.
+const (
+	BanCheating = "cheating"
+	BanTimed    = "timed"
+)
+
+// normalized validates a timed ban's until against occurred_at and returns the ban the hold port
+// gets. Any other kind still bans (spec req. 15, the safe side, owner 2026-12-10): an unknown kind
+// becomes no kind, and until is dropped.
+func (b BanEvent) normalized(occurredAt time.Time) (BanEvent, error) {
+	switch b.Kind {
+	case BanTimed:
+		if b.Until == nil {
+			return b, apperr.Validation("data.until is required for a timed ban")
+		}
+		if !b.Until.After(occurredAt) {
+			return b, apperr.Validation("data.until must be after occurred_at")
+		}
+		return b, nil
+	case BanCheating:
+	default:
+		b.Kind = ""
+	}
+	b.Until = nil
+	return b, nil
+}
+
 // EarningEvent is the data of user.earning_changed (identity, intent 0018). Version is identity's
 // accounts.status_version, shared with user.banned, so it only goes up per user.
 type EarningEvent struct {
@@ -222,32 +258,50 @@ func (s *Service) preparePost(ctx context.Context, ev Event) (applyFn, error) {
 }
 
 func (s *Service) prepareUserStatus(_ context.Context, ev Event) (applyFn, error) {
-	var u UserEvent
-	if err := json.Unmarshal(ev.Data, &u); err != nil {
+	var b BanEvent
+	var data any = &b.UserEvent // user.unbanned has neither kind nor until
+	if ev.Type == EventUserBanned {
+		data = &b
+	}
+	if err := json.Unmarshal(ev.Data, data); err != nil {
 		return nil, apperr.Validation(fmt.Sprintf("data is not a valid %s payload", ev.Type))
 	}
-	if u.UserID == "" {
+	if b.UserID == "" {
 		return nil, apperr.Validation("data.user_id is required")
 	}
-	if u.Version <= 0 {
+	if b.Version <= 0 {
 		return nil, apperr.Validation("data.version must be > 0")
 	}
-	return func(ctx context.Context, tx Tx) (EventResult, error) { return s.applyUserStatus(ctx, tx, ev, u) }, nil
+	b, err := b.normalized(ev.OccurredAt)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, tx Tx) (EventResult, error) { return s.applyUserStatus(ctx, tx, ev, b) }, nil
 }
 
 // applyUserStatus stores the ban state when its version is newer than the stored one (T37); an
 // equal or older version changes nothing and answers stale_version. No entry is written, so the
-// pull feed shows nothing.
-func (s *Service) applyUserStatus(ctx context.Context, tx Tx, ev Event, u UserEvent) (EventResult, error) {
+// pull feed shows nothing. Only an applied change moves a creator payout ban hold, so a late, older
+// ban never opens one after a newer unban (intent 0043 req. 13).
+func (s *Service) applyUserStatus(ctx context.Context, tx Tx, ev Event, b BanEvent) (EventResult, error) {
 	res := EventResult{EventID: ev.EventID, Type: ev.Type, Outcome: OutcomeApplied}
-	applied, err := tx.ApplyUserStatus(ctx, UserStatus{
-		UserID: u.UserID, Banned: ev.Type == EventUserBanned, Version: u.Version, EventID: ev.EventID,
-	})
+	banned := ev.Type == EventUserBanned
+	applied, err := tx.ApplyUserStatus(ctx, UserStatus{UserID: b.UserID, Banned: banned, Version: b.Version, EventID: ev.EventID})
 	if err != nil {
 		return res, err
 	}
 	if !applied {
 		res.Outcome = OutcomeStaleVersion
+		return res, s.complete(ctx, tx, res)
+	}
+	now := s.now().UTC()
+	if banned {
+		err = tx.BanHolds().Banned(ctx, b.UserID, ev.EventID, b.Kind, b.Until, ev.OccurredAt, now)
+	} else {
+		err = tx.BanHolds().Unbanned(ctx, b.UserID, ev.EventID, now)
+	}
+	if err != nil {
+		return res, err
 	}
 	return res, s.complete(ctx, tx, res)
 }

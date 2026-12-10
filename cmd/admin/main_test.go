@@ -560,3 +560,136 @@ func TestPayoutBatchEndToEnd(t *testing.T) {
 		t.Fatalf("closed batch: %d %v", status, env)
 	}
 }
+
+// Holds through the real router, service and database as points_admin (intent 0043 req. 13): a
+// clerk whose sign-in is old places and releases a fraud hold (no step-up), a points approver
+// without bp.payout cannot; the held list shows the hold and the creators waiting for the identity
+// check; a held creator is left out of the batch and joins it once released; cancelling needs an
+// approved fraud_deduction of the same creator.
+func TestPayoutHoldsEndToEnd(t *testing.T) {
+	key := newStaffKey(t)
+	owner := ownerDB(t)
+	cfg := testAdminConfig(testpg.WithUser(owner, "points_admin", "points_admin"), key.jwks.URL)
+	cfg.Payout.IdentityURL = identityServer(t, "c-held").URL
+	cfg.StaffWriteBurst = 10 // one clerk writes seven times in a row
+	srv, pool, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	seed, err := sql.Open("pgx", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = seed.Close() }()
+	var request string
+	for _, q := range []string{
+		`INSERT INTO creator_month_closes (period_month, budget_lak, cap_lak, reel_rate_lak, reel_floor_lak, photo_rate_lak, photo_floor_lak,
+			floor_ratio_num, floor_ratio_den, full_lak, capped_lak, cut_lak, held_lak, final_lak, factor_num, factor_den, started_at, finished_at)
+			VALUES ('2026-10-01', 1, 1, 5, 3, 1.25, 0.75, 3, 5, 0, 0, 0, 0, 0, 1, 1, now(), now())`,
+		`INSERT INTO creators (user_id, version, payout_ready, payout_ready_first_at, updated_at) VALUES
+			('c-held', 1, true, '2026-10-02T00:00:00Z', now()), ('c-wait', 1, false, NULL, now())`,
+		`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, created_by, created_at) VALUES
+			('c-held', 'month_close', 180000, 'month_close:c-held:2026-10', '2026-10-01', 'system', now()),
+			('c-wait', 'month_close', 120000, 'month_close:c-wait:2026-10', '2026-10-01', 'system', '2026-11-01T02:00:00Z'),
+			('c-norow', 'month_close', 300000, 'month_close:c-norow:2026-10', '2026-10-01', 'system', now())`,
+		`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at) VALUES
+			('c-wait', 'fraud_deduction', -5000, 'fraud_deduction:c-wait', 'r', 'fake views found', 'staff-b', now())`,
+	} {
+		if _, err := seed.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := seed.QueryRow(`INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status,
+		decided_by, decided_at, target, creator_kind, creator_entry_id)
+		SELECT 'c-wait', -5000, 'fake views found', 'staff-c', now(), true, 'approved', 'staff-b', now(), 'creator_cash', 'fraud_deduction', id
+		FROM creator_earnings WHERE idempotency_key = 'fraud_deduction:c-wait' RETURNING id`).Scan(&request); err != nil {
+		t.Fatal(err)
+	}
+
+	clerk := key.token(t, "staff-a", time.Hour, "bp.payout")
+	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/holds", key.token(t, "staff-r", 0, "bp.read", "bp.approve"), ""); status != http.StatusForbidden {
+		t.Fatalf("points approver read holds: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds", clerk, `{"user_id":"c-typo","reason":"fake views"}`); status != http.StatusNotFound ||
+		env["error"].(map[string]any)["code"] != "CREATOR_NOT_FOUND" {
+		t.Fatalf("hold on an unknown user: %d %v", status, env)
+	}
+	status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds", clerk, `{"user_id":"c-held","reason":"fake views from one phone"}`)
+	if status != http.StatusCreated || env["data"].(map[string]any)["kind"] != "fraud_review" {
+		t.Fatalf("place hold: %d %v", status, env)
+	}
+	hold := env["data"].(map[string]any)["id"].(string)
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds", clerk, `{"user_id":"c-wait","reason":"fake views again"}`); status != http.StatusCreated {
+		t.Fatalf("place hold c-wait: %d %v", status, env)
+	}
+
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/holds", clerk, "")
+	list, _ := env["data"].(map[string]any)
+	waiting, _ := list["waiting"].(map[string]any)
+	if status != http.StatusOK || len(list["holds"].([]any)) != 2 || waiting["period_month"] != "2026-10" || waiting["total_lak"] != float64(415000) {
+		t.Fatalf("held list: %d %v", status, env)
+	}
+	got := []string{}
+	for _, c := range waiting["creators"].([]any) {
+		c := c.(map[string]any)
+		got = append(got, fmt.Sprintf("%s %v %v", c["user_id"], c["owed_lak"], c["owed_since"]))
+	}
+	if want := []string{"c-norow 300000 2026-10-01", "c-wait 115000 2026-10-01"}; !slices.Equal(got, want) {
+		t.Errorf("waiting = %q, want %q", got, want)
+	}
+
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/candidates?month=2026-10&kind=monthly", clerk, "")
+	if left := env["data"].(map[string]any)["left_out"].([]any); status != http.StatusOK || !slices.ContainsFunc(left, func(l any) bool {
+		return l.(map[string]any)["user_id"] == "c-held" && l.(map[string]any)["reason"] == "held"
+	}) {
+		t.Fatalf("candidates with the hold: %d %v", status, env)
+	}
+	release := "/api/v1/admin/payouts/holds/" + hold + "/release"
+	if status, env := do(t, ts.URL, http.MethodPost, release, clerk, `{"outcome":"cancelled","reason":"fraud confirmed","request_id":"`+request+`"}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "DEDUCTION_NOT_APPROVED" {
+		t.Fatalf("cancel with another creator's deduction: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, release, clerk, `{"outcome":"released","reason":"views checked, real"}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["outcome"] != "released" || env["data"].(map[string]any)["released_by"] != "staff-a" {
+		t.Fatalf("release: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, release, clerk, `{"outcome":"released","reason":"views checked, real"}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "HOLD_RELEASED" {
+		t.Fatalf("second release: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/candidates?month=2026-10&kind=monthly", clerk, "")
+	if lines := env["data"].(map[string]any)["lines"].([]any); status != http.StatusOK || len(lines) != 1 ||
+		lines[0].(map[string]any)["user_id"] != "c-held" || lines[0].(map[string]any)["released_hold_id"] != hold {
+		t.Fatalf("candidates after the release: %d %v", status, env)
+	}
+
+	var waitHold string
+	if err := seed.QueryRow(`SELECT id FROM creator_payout_holds WHERE user_id = 'c-wait'`).Scan(&waitHold); err != nil {
+		t.Fatal(err)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds/"+waitHold+"/release", clerk,
+		`{"outcome":"cancelled","reason":"fraud confirmed","request_id":"`+request+`"}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["outcome"] != "cancelled" || env["data"].(map[string]any)["request_id"] != request {
+		t.Fatalf("cancel: %d %v", status, env)
+	}
+	rows, err := seed.Query(`SELECT action FROM audit_log WHERE subject_type = 'payout_hold' AND subject_id IN ($1, $2) ORDER BY id`, hold, waitHold)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var actions []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			t.Fatal(err)
+		}
+		actions = append(actions, a)
+	}
+	if want := []string{"payout_hold.placed", "payout_hold.placed", "payout_hold.released", "payout_hold.released"}; !slices.Equal(actions, want) {
+		t.Errorf("audit = %v, want %v", actions, want)
+	}
+}

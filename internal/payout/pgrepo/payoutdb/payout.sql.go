@@ -11,6 +11,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const approvedFraudDeduction = `-- name: ApprovedFraudDeduction :one
+SELECT EXISTS (
+    SELECT FROM adjustment_requests
+    WHERE id = $1 AND user_id = $2 AND target = 'creator_cash' AND creator_kind = 'fraud_deduction'
+      AND status = 'approved'
+)::boolean
+`
+
+type ApprovedFraudDeductionParams struct {
+	ID     pgtype.UUID
+	UserID string
+}
+
+// An approved intent 0045 creator cash request that deducts fraud from this creator.
+func (q *Queries) ApprovedFraudDeduction(ctx context.Context, arg ApprovedFraudDeductionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, approvedFraudDeduction, arg.ID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const batchExports = `-- name: BatchExports :many
 SELECT id, batch_id, format, row_count, file_gross_lak, file_net_lak, file_sha256, matched, exported_by, exported_at FROM creator_payout_exports WHERE batch_id = $1 ORDER BY exported_at, id
 `
@@ -325,6 +346,32 @@ func (q *Queries) GetBatch(ctx context.Context, id pgtype.UUID) (CreatorPayoutBa
 	return i, err
 }
 
+const getHold = `-- name: GetHold :one
+SELECT id, user_id, kind, reason, event_id, placed_by, placed_at, ends_at, review_due_at, released_by, released_at, release_reason, outcome, request_id FROM creator_payout_holds WHERE id = $1
+`
+
+func (q *Queries) GetHold(ctx context.Context, id pgtype.UUID) (CreatorPayoutHold, error) {
+	row := q.db.QueryRow(ctx, getHold, id)
+	var i CreatorPayoutHold
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.Reason,
+		&i.EventID,
+		&i.PlacedBy,
+		&i.PlacedAt,
+		&i.EndsAt,
+		&i.ReviewDueAt,
+		&i.ReleasedBy,
+		&i.ReleasedAt,
+		&i.ReleaseReason,
+		&i.Outcome,
+		&i.RequestID,
+	)
+	return i, err
+}
+
 const getLine = `-- name: GetLine :one
 SELECT batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late, released_hold_id, status, cancel_cause, export_id, payout_entry_id, bank_reference, failed_reason, confirm_reason, recorded_by, recorded_at FROM creator_payout_lines WHERE batch_id = $1 AND user_id = $2
 `
@@ -478,6 +525,46 @@ func (q *Queries) InsertExport(ctx context.Context, arg InsertExportParams) (Cre
 	return i, err
 }
 
+const insertFraudHold = `-- name: InsertFraudHold :one
+INSERT INTO creator_payout_holds (user_id, kind, reason, placed_by, placed_at)
+VALUES ($1, 'fraud_review', $2, $3, $4)
+RETURNING id, user_id, kind, reason, event_id, placed_by, placed_at, ends_at, review_due_at, released_by, released_at, release_reason, outcome, request_id
+`
+
+type InsertFraudHoldParams struct {
+	UserID   string
+	Reason   pgtype.Text
+	PlacedBy string
+	PlacedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertFraudHold(ctx context.Context, arg InsertFraudHoldParams) (CreatorPayoutHold, error) {
+	row := q.db.QueryRow(ctx, insertFraudHold,
+		arg.UserID,
+		arg.Reason,
+		arg.PlacedBy,
+		arg.PlacedAt,
+	)
+	var i CreatorPayoutHold
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.Reason,
+		&i.EventID,
+		&i.PlacedBy,
+		&i.PlacedAt,
+		&i.EndsAt,
+		&i.ReviewDueAt,
+		&i.ReleasedBy,
+		&i.ReleasedAt,
+		&i.ReleaseReason,
+		&i.Outcome,
+		&i.RequestID,
+	)
+	return i, err
+}
+
 const insertLine = `-- name: InsertLine :one
 INSERT INTO creator_payout_lines (
     batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late,
@@ -572,6 +659,29 @@ func (q *Queries) InsertPayout(ctx context.Context, arg InsertPayoutParams) (int
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const knownCreator = `-- name: KnownCreator :one
+SELECT (EXISTS (SELECT FROM creators c WHERE c.user_id = $1::text)
+    OR EXISTS (SELECT FROM creator_earnings e WHERE e.user_id = $1::text))::boolean
+`
+
+func (q *Queries) KnownCreator(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRow(ctx, knownCreator, userID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const latestClosedMonth = `-- name: LatestClosedMonth :one
+SELECT max(period_month)::date FROM creator_month_closes
+`
+
+func (q *Queries) LatestClosedMonth(ctx context.Context) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, latestClosedMonth)
+	var column_1 pgtype.Date
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listBatches = `-- name: ListBatches :many
@@ -670,6 +780,32 @@ func (q *Queries) LockBatches(ctx context.Context, ids []pgtype.UUID) error {
 	return err
 }
 
+const lockHold = `-- name: LockHold :one
+SELECT id, user_id, kind, reason, event_id, placed_by, placed_at, ends_at, review_due_at, released_by, released_at, release_reason, outcome, request_id FROM creator_payout_holds WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockHold(ctx context.Context, id pgtype.UUID) (CreatorPayoutHold, error) {
+	row := q.db.QueryRow(ctx, lockHold, id)
+	var i CreatorPayoutHold
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.Reason,
+		&i.EventID,
+		&i.PlacedBy,
+		&i.PlacedAt,
+		&i.EndsAt,
+		&i.ReviewDueAt,
+		&i.ReleasedBy,
+		&i.ReleasedAt,
+		&i.ReleaseReason,
+		&i.Outcome,
+		&i.RequestID,
+	)
+	return i, err
+}
+
 const monthClosed = `-- name: MonthClosed :one
 
 SELECT EXISTS (SELECT FROM creator_month_closes WHERE period_month = $1)::boolean
@@ -720,6 +856,45 @@ func (q *Queries) OpenDisputes(ctx context.Context, month pgtype.Date) (int32, e
 	return column_1, err
 }
 
+const openHolds = `-- name: OpenHolds :many
+SELECT id, user_id, kind, reason, event_id, placed_by, placed_at, ends_at, review_due_at, released_by, released_at, release_reason, outcome, request_id FROM creator_payout_holds WHERE outcome IS NULL ORDER BY placed_at, id
+`
+
+func (q *Queries) OpenHolds(ctx context.Context) ([]CreatorPayoutHold, error) {
+	rows, err := q.db.Query(ctx, openHolds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CreatorPayoutHold
+	for rows.Next() {
+		var i CreatorPayoutHold
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Kind,
+			&i.Reason,
+			&i.EventID,
+			&i.PlacedBy,
+			&i.PlacedAt,
+			&i.EndsAt,
+			&i.ReviewDueAt,
+			&i.ReleasedBy,
+			&i.ReleasedAt,
+			&i.ReleaseReason,
+			&i.Outcome,
+			&i.RequestID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openLine = `-- name: OpenLine :one
 SELECT batch_id, user_id, gross_lak, withholding_lak, net_lak, bank, account_last4, paid_anyway, deletion, late, released_hold_id, status, cancel_cause, export_id, payout_entry_id, bank_reference, failed_reason, confirm_reason, recorded_by, recorded_at FROM creator_payout_lines WHERE user_id = $1 AND status = 'open'
 `
@@ -764,7 +939,9 @@ WITH ids AS (
            sum(e.amount_lak)::bigint AS owed_lak,
            coalesce(sum(e.amount_lak) FILTER (WHERE e.kind = 'migration'), 0)::bigint AS migration_lak,
            (min(date_trunc('month', coalesce(e.earn_day, e.period_month, (e.created_at AT TIME ZONE 'Asia/Vientiane')::date)))
-               FILTER (WHERE e.id > coalesce(lp.id, 0) AND e.kind NOT IN ('migration', 'to_points')))::date AS oldest_unpaid
+               FILTER (WHERE e.id > coalesce(lp.id, 0) AND e.kind NOT IN ('migration', 'to_points')))::date AS oldest_unpaid,
+           (min(coalesce(e.earn_day, e.period_month, (e.created_at AT TIME ZONE 'Asia/Vientiane')::date))
+               FILTER (WHERE e.id > coalesce(lp.id, 0)))::date AS owed_since
     FROM creator_earnings e
     LEFT JOIN last_payout lp ON lp.user_id = e.user_id
     WHERE e.user_id = ANY($3::text[])
@@ -783,6 +960,7 @@ SELECT i.user_id::text AS user_id,
        coalesce(o.migration_lak, 0)::bigint AS migration_lak,
        EXISTS (SELECT FROM creator_earnings t WHERE t.user_id = i.user_id AND t.kind = 'to_points')::boolean AS to_points,
        o.oldest_unpaid,
+       o.owed_since,
        coalesce(d.pending AND d.requested_at + make_interval(secs => $1::bigint) <= $2::timestamptz, false)::boolean AS deletion_final,
        (SELECT h.id FROM creator_payout_holds h
         WHERE h.user_id = i.user_id AND h.outcome = 'released' AND h.released_at > coalesce(lp.at, '-infinity'::timestamptz)
@@ -815,6 +993,7 @@ type PayoutFactsRow struct {
 	MigrationLak       int64
 	ToPoints           bool
 	OldestUnpaid       pgtype.Date
+	OwedSince          pgtype.Date
 	DeletionFinal      bool
 	ReleasedHoldID     pgtype.UUID
 }
@@ -822,6 +1001,7 @@ type PayoutFactsRow struct {
 // Owed(M) leaves out post_day rows on or after M+1 and rows whose period_month is after M. A row's
 // month for the carry-over is its earn_day, else its period_month, else its Lao creation date;
 // migration and to_points rows never start the carry-over clock (proposal 5, product owner).
+// owed_since is the Lao date of the oldest row after the last payout, any kind (the held list).
 func (q *Queries) PayoutFacts(ctx context.Context, arg PayoutFactsParams) ([]PayoutFactsRow, error) {
 	rows, err := q.db.Query(ctx, payoutFacts,
 		arg.DeletionGraceSeconds,
@@ -848,6 +1028,7 @@ func (q *Queries) PayoutFacts(ctx context.Context, arg PayoutFactsParams) ([]Pay
 			&i.MigrationLak,
 			&i.ToPoints,
 			&i.OldestUnpaid,
+			&i.OwedSince,
 			&i.DeletionFinal,
 			&i.ReleasedHoldID,
 		); err != nil {
@@ -859,6 +1040,43 @@ func (q *Queries) PayoutFacts(ctx context.Context, arg PayoutFactsParams) ([]Pay
 		return nil, err
 	}
 	return items, nil
+}
+
+const putBanHold = `-- name: PutBanHold :execrows
+INSERT INTO creator_payout_holds (user_id, kind, event_id, placed_by, placed_at, ends_at, review_due_at)
+SELECT $1::text, $2::text, $3::text, 'system', $4::timestamptz, $5::timestamptz,
+       $6::timestamptz
+WHERE EXISTS (SELECT FROM creators c WHERE c.user_id = $1::text)
+   OR EXISTS (SELECT FROM creator_earnings e WHERE e.user_id = $1::text)
+ON CONFLICT (user_id) WHERE outcome IS NULL AND kind <> 'fraud_review'
+DO UPDATE SET kind = EXCLUDED.kind, event_id = EXCLUDED.event_id, ends_at = EXCLUDED.ends_at,
+              review_due_at = EXCLUDED.review_due_at
+`
+
+type PutBanHoldParams struct {
+	UserID      string
+	Kind        string
+	EventID     string
+	PlacedAt    pgtype.Timestamptz
+	EndsAt      pgtype.Timestamptz
+	ReviewDueAt pgtype.Timestamptz
+}
+
+// The ban port (spec req. 13), in the event transaction as points_app: a ban of a user with a
+// creators row or creator cash opens a ban hold, or moves the user's open ban hold to the newer ban.
+func (q *Queries) PutBanHold(ctx context.Context, arg PutBanHoldParams) (int64, error) {
+	result, err := q.db.Exec(ctx, putBanHold,
+		arg.UserID,
+		arg.Kind,
+		arg.EventID,
+		arg.PlacedAt,
+		arg.EndsAt,
+		arg.ReviewDueAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const recordLine = `-- name: RecordLine :one
@@ -917,6 +1135,73 @@ func (q *Queries) RecordLine(ctx context.Context, arg RecordLineParams) (Creator
 		&i.ConfirmReason,
 		&i.RecordedBy,
 		&i.RecordedAt,
+	)
+	return i, err
+}
+
+const releaseBanHold = `-- name: ReleaseBanHold :execrows
+UPDATE creator_payout_holds
+SET outcome = 'released', released_by = 'system', released_at = $1, release_reason = $2
+WHERE user_id = $3 AND outcome IS NULL AND kind <> 'fraud_review'
+`
+
+type ReleaseBanHoldParams struct {
+	ReleasedAt    pgtype.Timestamptz
+	ReleaseReason pgtype.Text
+	UserID        string
+}
+
+// The unban: the system releases the user's open ban hold.
+func (q *Queries) ReleaseBanHold(ctx context.Context, arg ReleaseBanHoldParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseBanHold, arg.ReleasedAt, arg.ReleaseReason, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseHold = `-- name: ReleaseHold :one
+UPDATE creator_payout_holds
+SET outcome = $1, released_by = $2, released_at = $3, release_reason = $4,
+    request_id = $5
+WHERE id = $6
+RETURNING id, user_id, kind, reason, event_id, placed_by, placed_at, ends_at, review_due_at, released_by, released_at, release_reason, outcome, request_id
+`
+
+type ReleaseHoldParams struct {
+	Outcome       pgtype.Text
+	ReleasedBy    pgtype.Text
+	ReleasedAt    pgtype.Timestamptz
+	ReleaseReason pgtype.Text
+	RequestID     pgtype.UUID
+	ID            pgtype.UUID
+}
+
+func (q *Queries) ReleaseHold(ctx context.Context, arg ReleaseHoldParams) (CreatorPayoutHold, error) {
+	row := q.db.QueryRow(ctx, releaseHold,
+		arg.Outcome,
+		arg.ReleasedBy,
+		arg.ReleasedAt,
+		arg.ReleaseReason,
+		arg.RequestID,
+		arg.ID,
+	)
+	var i CreatorPayoutHold
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.Reason,
+		&i.EventID,
+		&i.PlacedBy,
+		&i.PlacedAt,
+		&i.EndsAt,
+		&i.ReviewDueAt,
+		&i.ReleasedBy,
+		&i.ReleasedAt,
+		&i.ReleaseReason,
+		&i.Outcome,
+		&i.RequestID,
 	)
 	return i, err
 }

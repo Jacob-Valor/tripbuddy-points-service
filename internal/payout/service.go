@@ -50,6 +50,20 @@ type Tx interface {
 	InsertPayout(ctx context.Context, l Line, bankReference, actor string, at time.Time) (int64, error)
 	// RecordLine stores l's status and record columns.
 	RecordLine(ctx context.Context, l Line) (Line, error)
+	// OpenHolds are the holds with no outcome, oldest first.
+	OpenHolds(ctx context.Context) ([]Hold, error)
+	// Hold reads one hold; LockHold reads it FOR UPDATE.
+	Hold(ctx context.Context, id string) (Hold, bool, error)
+	LockHold(ctx context.Context, id string) (Hold, bool, error)
+	// KnownCreator: the user has a creators row or creator_earnings rows.
+	KnownCreator(ctx context.Context, userID string) (bool, error)
+	InsertHold(ctx context.Context, h Hold) (Hold, error)
+	// ReleaseHold stores h's outcome and release columns.
+	ReleaseHold(ctx context.Context, h Hold) (Hold, error)
+	// ApprovedFraudDeduction: requestID is an approved creator cash fraud_deduction of userID (0045).
+	ApprovedFraudDeduction(ctx context.Context, requestID, userID string) (bool, error)
+	// LatestClosedMonth is the newest month in creator_month_closes; ok is false when none is.
+	LatestClosedMonth(ctx context.Context) (time.Time, bool, error)
 	Audit(ctx context.Context, e audit.Entry) error
 }
 

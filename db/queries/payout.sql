@@ -38,6 +38,7 @@ ORDER BY user_id COLLATE "C";
 -- Owed(M) leaves out post_day rows on or after M+1 and rows whose period_month is after M. A row's
 -- month for the carry-over is its earn_day, else its period_month, else its Lao creation date;
 -- migration and to_points rows never start the carry-over clock (proposal 5, product owner).
+-- owed_since is the Lao date of the oldest row after the last payout, any kind (the held list).
 WITH ids AS (
     SELECT unnest(@user_ids::text[]) AS user_id
 ), last_payout AS (
@@ -49,7 +50,9 @@ WITH ids AS (
            sum(e.amount_lak)::bigint AS owed_lak,
            coalesce(sum(e.amount_lak) FILTER (WHERE e.kind = 'migration'), 0)::bigint AS migration_lak,
            (min(date_trunc('month', coalesce(e.earn_day, e.period_month, (e.created_at AT TIME ZONE 'Asia/Vientiane')::date)))
-               FILTER (WHERE e.id > coalesce(lp.id, 0) AND e.kind NOT IN ('migration', 'to_points')))::date AS oldest_unpaid
+               FILTER (WHERE e.id > coalesce(lp.id, 0) AND e.kind NOT IN ('migration', 'to_points')))::date AS oldest_unpaid,
+           (min(coalesce(e.earn_day, e.period_month, (e.created_at AT TIME ZONE 'Asia/Vientiane')::date))
+               FILTER (WHERE e.id > coalesce(lp.id, 0)))::date AS owed_since
     FROM creator_earnings e
     LEFT JOIN last_payout lp ON lp.user_id = e.user_id
     WHERE e.user_id = ANY(@user_ids::text[])
@@ -68,6 +71,7 @@ SELECT i.user_id::text AS user_id,
        coalesce(o.migration_lak, 0)::bigint AS migration_lak,
        EXISTS (SELECT FROM creator_earnings t WHERE t.user_id = i.user_id AND t.kind = 'to_points')::boolean AS to_points,
        o.oldest_unpaid,
+       o.owed_since,
        coalesce(d.pending AND d.requested_at + make_interval(secs => @deletion_grace_seconds::bigint) <= @now::timestamptz, false)::boolean AS deletion_final,
        (SELECT h.id FROM creator_payout_holds h
         WHERE h.user_id = i.user_id AND h.outcome = 'released' AND h.released_at > coalesce(lp.at, '-infinity'::timestamptz)
@@ -178,3 +182,57 @@ SET status = @status, cancel_cause = @cancel_cause, payout_entry_id = @payout_en
     failed_reason = @failed_reason, confirm_reason = @confirm_reason, recorded_by = @recorded_by, recorded_at = @recorded_at
 WHERE batch_id = @batch_id AND user_id = @user_id
 RETURNING *;
+
+-- name: PutBanHold :execrows
+-- The ban port (spec req. 13), in the event transaction as points_app: a ban of a user with a
+-- creators row or creator cash opens a ban hold, or moves the user's open ban hold to the newer ban.
+INSERT INTO creator_payout_holds (user_id, kind, event_id, placed_by, placed_at, ends_at, review_due_at)
+SELECT @user_id::text, @kind::text, @event_id::text, 'system', @placed_at::timestamptz, sqlc.narg(ends_at)::timestamptz,
+       sqlc.narg(review_due_at)::timestamptz
+WHERE EXISTS (SELECT FROM creators c WHERE c.user_id = @user_id::text)
+   OR EXISTS (SELECT FROM creator_earnings e WHERE e.user_id = @user_id::text)
+ON CONFLICT (user_id) WHERE outcome IS NULL AND kind <> 'fraud_review'
+DO UPDATE SET kind = EXCLUDED.kind, event_id = EXCLUDED.event_id, ends_at = EXCLUDED.ends_at,
+              review_due_at = EXCLUDED.review_due_at;
+
+-- name: ReleaseBanHold :execrows
+-- The unban: the system releases the user's open ban hold.
+UPDATE creator_payout_holds
+SET outcome = 'released', released_by = 'system', released_at = @released_at, release_reason = @release_reason
+WHERE user_id = @user_id AND outcome IS NULL AND kind <> 'fraud_review';
+
+-- name: OpenHolds :many
+SELECT * FROM creator_payout_holds WHERE outcome IS NULL ORDER BY placed_at, id;
+
+-- name: GetHold :one
+SELECT * FROM creator_payout_holds WHERE id = @id;
+
+-- name: LockHold :one
+SELECT * FROM creator_payout_holds WHERE id = @id FOR UPDATE;
+
+-- name: KnownCreator :one
+SELECT (EXISTS (SELECT FROM creators c WHERE c.user_id = @user_id::text)
+    OR EXISTS (SELECT FROM creator_earnings e WHERE e.user_id = @user_id::text))::boolean;
+
+-- name: InsertFraudHold :one
+INSERT INTO creator_payout_holds (user_id, kind, reason, placed_by, placed_at)
+VALUES (@user_id, 'fraud_review', @reason, @placed_by, @placed_at)
+RETURNING *;
+
+-- name: ApprovedFraudDeduction :one
+-- An approved intent 0045 creator cash request that deducts fraud from this creator.
+SELECT EXISTS (
+    SELECT FROM adjustment_requests
+    WHERE id = @id AND user_id = @user_id AND target = 'creator_cash' AND creator_kind = 'fraud_deduction'
+      AND status = 'approved'
+)::boolean;
+
+-- name: ReleaseHold :one
+UPDATE creator_payout_holds
+SET outcome = @outcome, released_by = @released_by, released_at = @released_at, release_reason = @release_reason,
+    request_id = sqlc.narg(request_id)
+WHERE id = @id
+RETURNING *;
+
+-- name: LatestClosedMonth :one
+SELECT max(period_month)::date FROM creator_month_closes;

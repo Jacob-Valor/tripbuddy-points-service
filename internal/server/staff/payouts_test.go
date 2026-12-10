@@ -59,6 +59,20 @@ func (f *payoutsFake) RecordFailed(_ context.Context, batchID, userID, reason, a
 	return payout.Line{BatchID: batchID, UserID: userID, Status: payout.LineFailed}, nil
 }
 
+func (f *payoutsFake) Holds(context.Context) (payout.HeldList, error) {
+	return payout.HeldList{Holds: []payout.Hold{}, Waiting: payout.Waiting{Creators: []payout.WaitingCreator{}}}, nil
+}
+
+func (f *payoutsFake) PlaceHold(_ context.Context, userID, reason, actor string) (payout.Hold, error) {
+	f.id, f.reason, f.actor = userID, reason, actor
+	return payout.Hold{ID: "h-1", UserID: userID, Kind: payout.HoldFraudReview, Reason: &reason, PlacedBy: actor}, nil
+}
+
+func (f *payoutsFake) ReleaseHold(_ context.Context, r payout.Release) (payout.Hold, error) {
+	f.id, f.reason, f.actor, f.kind = r.HoldID+"/"+r.RequestID, r.Reason, r.Actor, r.Outcome
+	return payout.Hold{ID: r.HoldID, Outcome: &r.Outcome}, nil
+}
+
 // A payout clerk (bp.payout without bp.approve) builds but cannot decide; a points approver without
 // bp.payout can do neither (intent 0043 req. 18).
 func TestPayoutRoutesNeedPayoutAndApprove(t *testing.T) {
@@ -87,6 +101,15 @@ func TestPayoutRoutesNeedPayoutAndApprove(t *testing.T) {
 		{"approver", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1","confirm_reason":"landed after all"}`, http.StatusOK},
 		{"stale", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1","confirm_reason":"landed after all"}`, http.StatusForbidden},
 		{"stale", http.MethodPost, "/api/v1/admin/payouts/b-1/lines/u1/paid", `{"bank_reference":"FT-1"}`, http.StatusOK},
+		// Holds: bp.payout alone, and no fresh sign-in (spec req. 13).
+		{"clerk", http.MethodGet, "/api/v1/admin/payouts/holds", "", http.StatusOK},
+		{"clerk", http.MethodPost, "/api/v1/admin/payouts/holds", `{"user_id":"u1","reason":"fake views"}`, http.StatusCreated},
+		{"clerk", http.MethodPost, "/api/v1/admin/payouts/holds/h-1/release", `{"outcome":"released","reason":"views checked"}`, http.StatusOK},
+		{"stale", http.MethodPost, "/api/v1/admin/payouts/holds", `{"user_id":"u1","reason":"fake views"}`, http.StatusCreated},
+		{"stale", http.MethodPost, "/api/v1/admin/payouts/holds/h-1/release", `{"outcome":"released","reason":"views checked"}`, http.StatusOK},
+		{"points-approver", http.MethodGet, "/api/v1/admin/payouts/holds", "", http.StatusForbidden},
+		{"points-approver", http.MethodPost, "/api/v1/admin/payouts/holds", `{"user_id":"u1","reason":"fake views"}`, http.StatusForbidden},
+		{"points-approver", http.MethodPost, "/api/v1/admin/payouts/holds/h-1/release", `{"outcome":"released","reason":"views checked"}`, http.StatusForbidden},
 	} {
 		// A fresh router each time: one token's write burst would refuse the later cases.
 		if status, env := call(t, newRouter(&fake{}), tc.method, tc.path, tc.token, tc.body); status != tc.want {
@@ -126,5 +149,14 @@ func TestPayoutRoutesPassTheTokenSubject(t *testing.T) {
 	}
 	if status, _ := call(t, h, http.MethodPost, "/api/v1/admin/payouts/b-9/approve", "approver", `{"expected_total_lak":1,"extra":true}`); status != http.StatusUnprocessableEntity {
 		t.Errorf("unknown field: %d", status)
+	}
+	status, env = call(t, h, http.MethodPost, "/api/v1/admin/payouts/holds", "full", `{"user_id":"c-7","reason":"fake views"}`)
+	if status != http.StatusCreated || f.payouts.id != "c-7" || f.payouts.reason != "fake views" || f.payouts.actor != "staff-a" {
+		t.Errorf("place hold: %d %v, passed %+v", status, env, f.payouts)
+	}
+	status, env = call(t, h, http.MethodPost, "/api/v1/admin/payouts/holds/h-3/release", "approver",
+		`{"outcome":"cancelled","reason":"fraud confirmed","request_id":"r-1"}`)
+	if status != http.StatusOK || f.payouts.id != "h-3/r-1" || f.payouts.kind != "cancelled" || f.payouts.reason != "fraud confirmed" || f.payouts.actor != "staff-b" {
+		t.Errorf("release hold: %d %v, passed %+v", status, env, f.payouts)
 	}
 }

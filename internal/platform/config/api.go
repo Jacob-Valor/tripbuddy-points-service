@@ -41,7 +41,13 @@ type Config struct {
 	AgeUnknown string `env:"EARN_AGE_UNKNOWN" envDefault:"allow"`
 	// CreatorRates price creator.views_qualified (intent 0042 req. 11).
 	CreatorRates CreatorRates
+	// CreatorBanHoldDays is when a cheating or unknown ban's creator payout hold is due for review
+	// (intent 0043 req. 13, Spec:194): the held list says "review due"; nothing moves by itself.
+	CreatorBanHoldDays int `env:"CREATOR_BAN_HOLD_DAYS" envDefault:"90"`
 }
+
+// MaxBanHoldDays bounds CREATOR_BAN_HOLD_DAYS: a review date more than a year after the ban is a typo.
+const MaxBanHoldDays = 365
 
 // RefuseUnknownAge is EARN_AGE_UNKNOWN=refuse.
 func (c Config) RefuseUnknownAge() bool { return c.AgeUnknown == "refuse" }
@@ -82,6 +88,9 @@ func (c Config) validate() error {
 	var errs []error
 	if c.DBMaxConns < 1 {
 		errs = append(errs, errors.New("DB_MAX_CONNS must be at least 1"))
+	}
+	if c.CreatorBanHoldDays < 1 || c.CreatorBanHoldDays > MaxBanHoldDays {
+		errs = append(errs, fmt.Errorf("CREATOR_BAN_HOLD_DAYS must be 1..%d, got %d", MaxBanHoldDays, c.CreatorBanHoldDays))
 	}
 	if c.AgeUnknown != "refuse" && c.AgeUnknown != "allow" {
 		errs = append(errs, fmt.Errorf("EARN_AGE_UNKNOWN must be refuse or allow, got %q", c.AgeUnknown))

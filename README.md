@@ -108,6 +108,7 @@ The signing rules behind `send-event.sh` are in [docs/events.md](docs/events.md#
 | `PORT` | no | `8080` | HTTP port |
 | `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
 | `SHUTDOWN_TIMEOUT` | no | `10s` | graceful shutdown wait |
+| `CREATOR_BAN_HOLD_DAYS` | no | `90` | a cheating or unknown ban's creator payout hold shows "review due" this many days after the ban (intent 0043; 1..365) |
 
 The API refuses to start if a secret is shorter than 32 characters, still contains `change-me`, or
 if both secrets are equal. Generate one with `openssl rand -hex 32`.

@@ -48,6 +48,7 @@ type memRepo struct {
 	runs       []ledger.TestGroupRun // test_group_changes, by id
 	members    map[string]ledger.TestGroupMember
 	cash       ledger.CreatorCashEvents // the creator cash port; nil when a test sends no count
+	bans       []banCall                // the ban hold port's calls, in order
 	failOn     string
 	onLock     func() // runs inside LockWallet: a writer waiting on the wallet row
 	onRead     func() // runs inside EntriesAfter: a feed read that takes time
@@ -113,8 +114,8 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		moves: slices.Clone(m.moves), budgets: maps.Clone(m.budgets), draws: slices.Clone(m.draws),
 		cdecisions: maps.Clone(m.cdecisions), ends: maps.Clone(m.ends), endGaps: slices.Clone(m.endGaps),
 		reviews: maps.Clone(m.reviews), media: maps.Clone(m.media),
-		streaks: slices.Clone(m.streaks),
-		ages:    maps.Clone(m.ages), deletions: maps.Clone(m.deletions), members: maps.Clone(m.members),
+		streaks: slices.Clone(m.streaks), bans: slices.Clone(m.bans),
+		ages: maps.Clone(m.ages), deletions: maps.Clone(m.deletions), members: maps.Clone(m.members),
 	}
 	for u, accts := range m.funders {
 		saved.funders[u] = slices.Clone(accts)
@@ -127,7 +128,7 @@ func (m *memRepo) InTx(_ context.Context, fn func(ledger.Tx) error) error {
 		m.budgets, m.draws, m.cdecisions = saved.budgets, saved.draws, saved.cdecisions
 		m.ends, m.endGaps = saved.ends, saved.endGaps
 		m.reviews, m.media = saved.reviews, saved.media
-		m.streaks = saved.streaks
+		m.streaks, m.bans = saved.streaks, saved.bans
 		m.ages, m.deletions, m.members = saved.ages, saved.deletions, saved.members
 		return err
 	}
@@ -680,3 +681,25 @@ func (m *memRepo) TakeSponsorSlices(_ context.Context, account string, take [led
 func (m *memRepo) Creators() ledger.CreatorEvents { return m.creators }
 
 func (m *memRepo) CreatorCash() ledger.CreatorCashEvents { return m.cash }
+
+// banCall is one call of the ban hold port: banned (with kind, until and the ban time) or unbanned.
+type banCall struct {
+	op, user, event, kind string
+	until                 *time.Time
+	at                    time.Time
+}
+
+func (m *memRepo) BanHolds() ledger.BanHolds { return m }
+
+func (m *memRepo) Banned(_ context.Context, userID, eventID, kind string, until *time.Time, bannedAt, _ time.Time) error {
+	if err := m.fail("Banned"); err != nil {
+		return err
+	}
+	m.bans = append(m.bans, banCall{op: "banned", user: userID, event: eventID, kind: kind, until: until, at: bannedAt})
+	return nil
+}
+
+func (m *memRepo) Unbanned(_ context.Context, userID, eventID string, at time.Time) error {
+	m.bans = append(m.bans, banCall{op: "unbanned", user: userID, event: eventID, at: at})
+	return nil
+}

@@ -1,6 +1,6 @@
 // Package handler is the creator payout's staff routes (cmd/admin, behind auth.StaffGuard): the
-// candidates of a batch, build, approve, reject or withdraw, the export file, the transfer records
-// and the batch reads. The actor of every write is the staff token's subject.
+// candidates of a batch, build, approve, reject or withdraw, the export file, the transfer records,
+// the batch reads and the holds. The actor of every write is the staff token's subject.
 package handler
 
 import (
@@ -28,6 +28,9 @@ type Payouts interface {
 	Export(ctx context.Context, id, actor string) (payout.File, error)
 	RecordPaid(ctx context.Context, p payout.Paid) (payout.Line, error)
 	RecordFailed(ctx context.Context, batchID, userID, reason, actor string) (payout.Line, error)
+	Holds(ctx context.Context) (payout.HeldList, error)
+	PlaceHold(ctx context.Context, userID, reason, actor string) (payout.Hold, error)
+	ReleaseHold(ctx context.Context, r payout.Release) (payout.Hold, error)
 }
 
 type Staff struct {
@@ -197,4 +200,53 @@ func (h Staff) Failed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, got, "Transfer recorded as failed")
+}
+
+// Holds is the held list: open holds and the creators waiting for the identity check.
+func (h Staff) Holds(w http.ResponseWriter, r *http.Request) {
+	got, err := h.Payouts.Holds(r.Context())
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, got, "Payout holds retrieved successfully")
+}
+
+type holdBody struct {
+	UserID string `json:"user_id"`
+	Reason string `json:"reason"`
+}
+
+// PlaceHold opens a fraud_review hold.
+func (h Staff) PlaceHold(w http.ResponseWriter, r *http.Request) {
+	var b holdBody
+	if !httpx.Decode(w, r, h.Log, &b) {
+		return
+	}
+	got, err := h.Payouts.PlaceHold(r.Context(), b.UserID, b.Reason, auth.Staff(r.Context()).Subject)
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusCreated, got, "Payout hold placed")
+}
+
+type releaseBody struct {
+	Outcome   string `json:"outcome"`
+	Reason    string `json:"reason"`
+	RequestID string `json:"request_id"`
+}
+
+func (h Staff) ReleaseHold(w http.ResponseWriter, r *http.Request) {
+	var b releaseBody
+	if !httpx.Decode(w, r, h.Log, &b) {
+		return
+	}
+	got, err := h.Payouts.ReleaseHold(r.Context(), payout.Release{HoldID: chi.URLParam(r, "id"), Outcome: b.Outcome, Reason: b.Reason,
+		RequestID: b.RequestID, Actor: auth.Staff(r.Context()).Subject})
+	if err != nil {
+		httpx.Fail(w, r, h.Log, err)
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, got, "Payout hold released")
 }
