@@ -240,7 +240,8 @@ func applyRoles(t *testing.T) {
 // period_closes (00026) belongs to points_report (cmd/close, intent 0031).
 var noAccessTables = map[string]bool{"goose_db_version": true, "adjustment_requests": true, "audit_log": true, "report_runs": true,
 	"v_points_given_monthly": true, "v_end_totals_monthly": true, "v_sponsor_statement_monthly": true, "v_wallet_picture": true,
-	"point_accounts": true, "issue_log": true, "account_balances": true, "campaign_refunds": true, "period_closes": true}
+	"point_accounts": true, "issue_log": true, "account_balances": true, "campaign_refunds": true, "period_closes": true,
+	"creator_disputes": true}
 
 // TestEveryTableHasRuntimeGrants: every public table and view is granted to points_app or listed in
 // noAccessTables, so a migration that adds one without a grant fails here, not at runtime.

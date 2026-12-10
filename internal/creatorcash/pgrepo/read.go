@@ -106,18 +106,37 @@ func lineOf(l creatorcashdb.GetMonthLineRow) creatorcash.Line {
 		Estimate: l.EstimateLak, EntryID: l.MonthCloseEntryID}
 }
 
-func (r *Repo) Holds(ctx context.Context, userID string) ([]creatorcash.Hold, error) {
+func (r *Repo) Holds(ctx context.Context, userID string, staleBefore time.Time) ([]creatorcash.Hold, error) {
 	var user pgtype.Text
 	if userID != "" {
 		user = pgtype.Text{String: userID, Valid: true}
 	}
-	rows, err := r.q.ListHolds(ctx, user)
+	rows, err := r.q.ListHolds(ctx, creatorcashdb.ListHoldsParams{StaleBefore: ts(staleBefore), UserID: user})
 	if err != nil {
 		return nil, pgutil.Busy(ctx, err)
 	}
 	out := make([]creatorcash.Hold, 0, len(rows))
 	for _, h := range rows {
-		out = append(out, creatorcash.Hold{ID: h.ID, Month: h.PeriodMonth.Time, UserID: h.UserID, AmountLAK: h.AmountLak, CreatedAt: h.CreatedAt.Time})
+		hold := creatorcash.Hold{ID: h.ID, Month: h.PeriodMonth.Time, UserID: h.UserID, AmountLAK: h.AmountLak, CreatedAt: h.CreatedAt.Time,
+			RequestStatus: h.RequestStatus, RequestKind: h.RequestKind}
+		if h.RequestID.Valid {
+			hold.RequestID = h.RequestID.String()
+		}
+		out = append(out, hold)
+	}
+	return out, nil
+}
+
+// Unapproved lists v_creator_cash_unapproved: manual creator cash rows with no approved two-person
+// request behind them (cmd/reconcile exits 1 on any).
+func (r *Repo) Unapproved(ctx context.Context) ([]creatorcash.Unapproved, error) {
+	rows, err := r.q.UnapprovedCreatorCash(ctx)
+	if err != nil {
+		return nil, pgutil.Busy(ctx, err)
+	}
+	out := make([]creatorcash.Unapproved, 0, len(rows))
+	for _, u := range rows {
+		out = append(out, creatorcash.Unapproved{EntryID: u.EntryID, UserID: u.UserID, Kind: u.Kind, AmountLAK: u.AmountLak})
 	}
 	return out, nil
 }

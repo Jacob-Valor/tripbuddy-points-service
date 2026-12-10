@@ -120,9 +120,29 @@ SELECT period_month, user_id, full_lak, capped_lak, cut_lak, held_lak, final_lak
 FROM creator_month_lines WHERE period_month = @period_month AND user_id = @user_id;
 
 -- name: ListHolds :many
--- Holds, newest month first; user_id narrows to one creator. Every hold is open until 0045 adds
--- the request that decides it.
-SELECT id, period_month, user_id, amount_lak, created_at
-FROM creator_budget_holds
-WHERE sqlc.narg(user_id)::text IS NULL OR user_id = sqlc.narg(user_id)::text
-ORDER BY period_month DESC, user_id COLLATE "C";
+-- Holds, newest month first; user_id narrows to one creator. A hold's request (intent 0045) is its
+-- approved one, else its pending one still inside the 72 h expiry (requested after stale_before).
+SELECT h.id, h.period_month, h.user_id, h.amount_lak, h.created_at,
+    r.id AS request_id, COALESCE(r.status, '')::text AS request_status, COALESCE(r.creator_kind, '')::text AS request_kind
+FROM creator_budget_holds h
+LEFT JOIN LATERAL (
+    SELECT a.id, a.status, a.creator_kind FROM adjustment_requests a
+    WHERE a.hold_id = h.id AND (a.status = 'approved' OR (a.status = 'pending' AND a.requested_at > @stale_before::timestamptz))
+    LIMIT 1
+) r ON true
+WHERE sqlc.narg(user_id)::text IS NULL OR h.user_id = sqlc.narg(user_id)::text
+ORDER BY h.period_month DESC, h.user_id COLLATE "C";
+
+-- name: GuaranteeTopup :one
+-- The creator's approved Founding Creator top-up T for month M (0044 writes it; 0 when none).
+SELECT COALESCE(sum(amount_lak), 0)::bigint AS topup_lak
+FROM creator_earnings WHERE user_id = @user_id AND kind = 'guarantee_topup' AND period_month = @period_month;
+
+-- name: InsertCorrectionEarning :one
+-- An approved creator cash request's row (intent 0045): adjustment, fraud_deduction or hold_release.
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+VALUES (@user_id, @kind, @amount_lak, @idempotency_key, @approval_id, @reason, @created_by, @created_at)
+RETURNING id;
+
+-- name: UnapprovedCreatorCash :many
+SELECT entry_id, user_id, kind, amount_lak FROM v_creator_cash_unapproved ORDER BY entry_id;
