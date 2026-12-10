@@ -231,6 +231,16 @@ func TestPermissionPerRoute(t *testing.T) {
 	}
 }
 
+// Creator cash totals across creators need bp.report (intent 0042 req. 20); the reader has only bp.read.
+func TestCreatorCashReportRoutesNeedReport(t *testing.T) {
+	h := newRouter(&fake{})
+	for _, path := range []string{"/api/v1/admin/creator-cash/closes", "/api/v1/admin/creator-cash/closes/2027-01", "/api/v1/admin/creator-cash/holds"} {
+		if status, env := call(t, h, http.MethodGet, path, "reader", ""); status != http.StatusForbidden || errCode(env) != "FORBIDDEN" {
+			t.Errorf("reader GET %s: %d %s", path, status, errCode(env))
+		}
+	}
+}
+
 func TestWriteWithoutReason422(t *testing.T) {
 	h := newRouter(&fake{})
 	for _, w := range []struct{ method, path, body string }{
