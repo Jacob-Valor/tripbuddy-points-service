@@ -445,3 +445,71 @@ func TestCreatorDisputeGuardsOnPostgres(t *testing.T) {
 		t.Errorf("closed dispute changed: %v", err)
 	}
 }
+
+// TestEntryCorrectionOnPostgres (00065): a creator cash row no approved request wrote stays in the
+// reconcile view while its correction is pending or rejected; the approved correction clears it and
+// its audit rows carry corrects_entry_id; a second correction of the row is refused, by the service
+// and by the index.
+func TestEntryCorrectionOnPostgres(t *testing.T) {
+	testpg.DSN(t)
+	ctx := context.Background()
+	u := user()
+	svc := services()
+	var bad int64
+	if err := owner.QueryRow(ctx, `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+		VALUES ($1, 'adjustment', 5000, $2, 'hand', 'written by hand', 'someone', now()) RETURNING id`, u, "adjustment:hand:"+u).Scan(&bad); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() int { return count(t, `SELECT count(*) FROM v_creator_cash_unapproved WHERE user_id = $1`, u) }
+	fix := adjust.NewRequest{UserID: u, Amount: -5000, Reason: "reverses the row written by hand", RequestedBy: "staff-a",
+		Target: adjust.TargetCreatorCash, CreatorKind: adjust.CashFraudDeduction, CorrectsEntryID: &bad}
+
+	rejected, err := svc.Request(ctx, fix)
+	if err != nil || rejected.Status != adjust.StatusPending || rejected.CorrectsEntryID == nil || *rejected.CorrectsEntryID != bad {
+		t.Fatalf("request = %+v %v", rejected, err)
+	}
+	if _, err := svc.Reject(ctx, rejected.ID, "staff-b", "wrong amount, ask again"); err != nil {
+		t.Fatal(err)
+	}
+	if n := listed(); n != 1 {
+		t.Errorf("after a rejected correction the view lists %d rows, want 1", n)
+	}
+	first, err := svc.Request(ctx, fix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.Request(ctx, fix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := listed(); n != 1 {
+		t.Errorf("with pending corrections the view lists %d rows, want 1", n)
+	}
+
+	got, err := svc.Approve(ctx, first.ID, "staff-b", "")
+	if err != nil || got.Status != adjust.StatusApproved || got.CreatorEntryID == nil || *got.CorrectsEntryID != bad {
+		t.Fatalf("approve = %+v %v", got, err)
+	}
+	if n := listed(); n != 0 {
+		t.Errorf("after the approved correction the view lists %d rows, want 0", n)
+	}
+	if n := count(t, `SELECT count(*) FROM audit_log WHERE subject_id = $1 AND action IN ('adjustment.requested', 'adjustment.approved')
+		AND (after->>'corrects_entry_id')::bigint = $2`, first.ID, bad); n != 2 {
+		t.Errorf("audit rows naming the entry = %d, want 2", n)
+	}
+
+	if _, err := svc.Approve(ctx, second.ID, "staff-b", ""); errCode(err) != "ENTRY_CORRECTED" {
+		t.Errorf("second approval: %v", err)
+	}
+	if n := count(t, `SELECT count(*) FROM creator_earnings WHERE user_id = $1`, u); n != 2 {
+		t.Errorf("creator_earnings rows = %d, want the bad row and one correction", n)
+	}
+	if _, err := svc.Request(ctx, fix); errCode(err) != "VALIDATION_ERROR" {
+		t.Errorf("request after the correction: %v", err)
+	}
+	_, err = owner.Exec(ctx, `UPDATE adjustment_requests SET status = 'approved', decided_by = 'staff-b', decided_at = now(), creator_entry_id = $2
+		WHERE id = $1`, second.ID, *got.CreatorEntryID)
+	if pgCode(err) != "23505" || !strings.Contains(err.Error(), "adjustment_requests_corrects_entry_idx") {
+		t.Errorf("second approved correction written by hand: %v", err)
+	}
+}

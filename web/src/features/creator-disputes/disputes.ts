@@ -34,6 +34,14 @@ export function byNearerDue(a: CreatorDispute, b: CreatorDispute): number {
   return b.received_at.localeCompare(a.received_at);
 }
 
+// The creator cash row a correction names (corrects_entry_id), as reconcile logs it or the
+// adjustment page shows it ("#42"): blank is none, anything but a whole number above 0 is null.
+export function parseEntryId(raw: string): number | undefined | null {
+  const s = raw.trim().replace(/^#/, "");
+  if (s === "") return undefined;
+  return /^[1-9]\d*$/.test(s) && Number.isSafeInteger(Number(s)) ? Number(s) : null;
+}
+
 // A whole LAK amount typed by staff, signed: "-12,000" and "+5000" read as -12000 and 5000.
 export function parseLak(raw: string): number | null {
   const s = raw.replace(/[\s,]/g, "");

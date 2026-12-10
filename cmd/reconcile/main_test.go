@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
@@ -194,12 +195,86 @@ func TestReconcile(t *testing.T) {
 	if err := run(ctx, quiet, nil); !errors.Is(err, errAccountMismatch) {
 		t.Fatalf("awarded decision without its slice draw: err = %v, want errAccountMismatch", err)
 	}
+}
 
-	// Creator cash (intent 0045): a manual row no approved two-person request wrote fails the run.
-	exec(`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+// TestReconcileCreatorCash (intent 0045, migration 00065): a manual creator cash row no approved
+// two-person request wrote fails every run until a second person approves a correction naming it;
+// a pending or expired correction leaves it failing, and a second approved correction is refused.
+func TestReconcileCreatorCash(t *testing.T) {
+	ownerURL := testpg.ScratchDB(t, "reconcile_creator_cash")
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	m, err := db.NewMigrator(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApplyRoles(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string) error {
+		_, err := conn.ExecContext(ctx, q)
+		return err
+	}
+	must := func(q string) {
+		t.Helper()
+		if err := exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	must(`ALTER ROLE points_app PASSWORD 'points_app'`)
+	t.Setenv("DATABASE_URL", testpg.WithUser(ownerURL, "points_app", "points_app"))
+
+	must(`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
 	      VALUES ('c1', 'adjustment', 5000, 'adjustment:hand', 'hand', 'written by hand', 'someone', now())`)
 	if err := run(ctx, quiet, nil); !errors.Is(err, errUnapprovedCreatorCash) {
 		t.Fatalf("creator cash row without a request: err = %v, want errUnapprovedCreatorCash", err)
+	}
+
+	// request inserts a correction of the hand-written row, pending.
+	request := func(id string) {
+		t.Helper()
+		must(`INSERT INTO adjustment_requests (id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, target, creator_kind, corrects_entry_id)
+		      VALUES ('` + id + `', 'c1', -5000, 'reverses the row written by hand', 'staff_a', now(), true, 'pending', 'creator_cash', 'fraud_deduction',
+		      (SELECT id FROM creator_earnings WHERE idempotency_key = 'adjustment:hand'))`)
+	}
+	// approve writes the correction's own row and decides it as a second person, as adjust does, in
+	// the one implicit transaction of a multi-statement query.
+	approve := func(id string) error {
+		return exec(`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+		      VALUES ('c1', 'fraud_deduction', -5000, 'fraud_deduction:` + id + `', '` + id + `', 'reverses the row written by hand', 'staff_b', now());
+		      UPDATE adjustment_requests SET status = 'approved', decided_by = 'staff_b', decided_at = now(),
+		          creator_entry_id = (SELECT id FROM creator_earnings WHERE idempotency_key = 'fraud_deduction:` + id + `')
+		      WHERE id = '` + id + `'`)
+	}
+	const pending, expired, approved, again = "00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000a2",
+		"00000000-0000-0000-0000-0000000000a3", "00000000-0000-0000-0000-0000000000a4"
+	request(pending)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errUnapprovedCreatorCash) {
+		t.Fatalf("pending correction: err = %v, want errUnapprovedCreatorCash", err)
+	}
+	request(expired)
+	must(`UPDATE adjustment_requests SET status = 'expired', decided_by = 'system', decided_at = now(), decision_reason = 'not decided within 72 h'
+	      WHERE id = '` + expired + `'`)
+	if err := run(ctx, quiet, nil); !errors.Is(err, errUnapprovedCreatorCash) {
+		t.Fatalf("expired correction: err = %v, want errUnapprovedCreatorCash", err)
+	}
+	request(approved)
+	if err := approve(approved); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, quiet, nil); err != nil {
+		t.Fatalf("approved correction: %v", err)
+	}
+	request(again)
+	if err := approve(again); err == nil || !strings.Contains(err.Error(), "adjustment_requests_corrects_entry_idx") {
+		t.Fatalf("second approved correction of the row: err = %v, want the unique index to refuse it", err)
 	}
 }
 

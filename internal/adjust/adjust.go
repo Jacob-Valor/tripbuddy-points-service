@@ -73,12 +73,14 @@ type Request struct {
 	EntryID        *int64     `json:"entry_id,omitempty"`
 	// Target is wallet (points) or creator_cash (LAK, intent 0045). A creator cash request has a
 	// CreatorKind; HoldID names the hold of a hold_release or cancel_hold; CreatorEntryID is its
-	// creator_earnings row once approved; DisputeID is the dispute it corrects (read only).
-	Target         string `json:"target"`
-	CreatorKind    string `json:"creator_kind,omitempty"`
-	HoldID         *int64 `json:"hold_id,omitempty"`
-	CreatorEntryID *int64 `json:"creator_entry_id,omitempty"`
-	DisputeID      string `json:"dispute_id,omitempty"`
+	// creator_earnings row once approved; DisputeID is the dispute it corrects (read only);
+	// CorrectsEntryID is the unapproved creator_earnings row it corrects (00065).
+	Target          string `json:"target"`
+	CreatorKind     string `json:"creator_kind,omitempty"`
+	HoldID          *int64 `json:"hold_id,omitempty"`
+	CreatorEntryID  *int64 `json:"creator_entry_id,omitempty"`
+	DisputeID       string `json:"dispute_id,omitempty"`
+	CorrectsEntryID *int64 `json:"corrects_entry_id,omitempty"`
 }
 
 type NewRequest struct {
@@ -90,11 +92,13 @@ type NewRequest struct {
 	// that wallet always waits for a second person. Empty when the pass names none.
 	RequesterAppUser string
 	// Target is empty or TargetWallet for points; TargetCreatorCash takes CreatorKind and, by kind,
-	// DisputeID (adjustment only) or HoldID (hold_release and cancel_hold).
-	Target      string
-	CreatorKind string
-	DisputeID   string
-	HoldID      *int64
+	// DisputeID (adjustment only), CorrectsEntryID (adjustment and fraud_deduction) or HoldID
+	// (hold_release and cancel_hold).
+	Target          string
+	CreatorKind     string
+	DisputeID       string
+	HoldID          *int64
+	CorrectsEntryID *int64
 }
 
 type Filter struct {
@@ -166,8 +170,8 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 		return Request{}, apperr.Validation("target must be wallet or creator_cash")
 	}
 	switch {
-	case n.CreatorKind != "" || n.DisputeID != "" || n.HoldID != nil:
-		return Request{}, apperr.Validation("creator_kind, dispute_id and hold_id are for target creator_cash only")
+	case n.CreatorKind != "" || n.DisputeID != "" || n.HoldID != nil || n.CorrectsEntryID != nil:
+		return Request{}, apperr.Validation("creator_kind, dispute_id, hold_id and corrects_entry_id are for target creator_cash only")
 	case n.Amount == 0:
 		return Request{}, apperr.Validation("amount must not be 0")
 	case n.Amount > MaxAmount || n.Amount < -MaxAmount:

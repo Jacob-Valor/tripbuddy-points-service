@@ -1,6 +1,6 @@
 -- name: InsertAdjustment :one
-INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status, target, creator_kind, hold_id)
-VALUES (@user_id, @amount, @reason, @requested_by, @requested_at, @needs_approval, 'pending', @target, sqlc.narg(creator_kind), sqlc.narg(hold_id))
+INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status, target, creator_kind, hold_id, corrects_entry_id)
+VALUES (@user_id, @amount, @reason, @requested_by, @requested_at, @needs_approval, 'pending', @target, sqlc.narg(creator_kind), sqlc.narg(hold_id), sqlc.narg(corrects_entry_id))
 RETURNING *;
 
 -- name: LockAdjustment :one
@@ -59,6 +59,11 @@ SELECT id, period_month, user_id, amount_lak FROM creator_budget_holds WHERE id 
 -- name: HoldRequestStatus :one
 -- The hold's live request, if any: approved decides it, pending waits.
 SELECT status FROM adjustment_requests WHERE hold_id = $1 AND status IN ('pending', 'approved') LIMIT 1;
+
+-- name: NeedsCorrection :one
+-- The reconcile view still lists this creator cash row of this user: no approved request wrote it
+-- and none corrected it (00065).
+SELECT EXISTS (SELECT 1 FROM v_creator_cash_unapproved WHERE entry_id = @entry_id AND user_id = @user_id) AS listed;
 
 -- Creator disputes (intent 0045).
 

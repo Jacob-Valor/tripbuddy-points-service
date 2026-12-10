@@ -64,6 +64,10 @@ func (t tx) WriteCash(ctx context.Context, c creatorcash.Correction) (*int64, er
 	return creatorcash.ApplyCorrection(ctx, t.cash, c)
 }
 
+func (t tx) NeedsCorrection(ctx context.Context, entryID int64, userID string) (bool, error) {
+	return t.q.NeedsCorrection(ctx, adjustdb.NeedsCorrectionParams{EntryID: entryID, UserID: userID})
+}
+
 // Disputes.
 
 func (t tx) InsertDispute(ctx context.Context, d adjust.Dispute) (adjust.Dispute, error) {

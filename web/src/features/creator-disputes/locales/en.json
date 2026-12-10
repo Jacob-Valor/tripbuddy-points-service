@@ -50,6 +50,8 @@
   "disp.creatorReads": "The creator reads this reason in their history.",
   "disp.proposed": "Correction sent for a second person's approval",
   "disp.badAmount": "Enter a whole LAK amount, not 0, within ±{max}.",
+  "disp.correctsEntry": "Corrects creator cash row # (optional: an entry_id reconcile reported)",
+  "disp.badEntry": "The row number is a whole number above 0, or leave it empty.",
   "disp.waits": "Always approved by a second person.",
   "disp.resolved": "Resolved"
 }
