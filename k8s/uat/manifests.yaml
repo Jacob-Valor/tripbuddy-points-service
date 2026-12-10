@@ -99,6 +99,9 @@ spec:
         # Intent 0052: allow unknown ages until the backend has sent user.age_changed for every
         # user; refuse (Spec §3.3) only after the switch-over in ops/age-check.md (UAT first).
         - {name: EARN_AGE_UNKNOWN, value: "allow"}
+        # Phase 0b launch Lao date, required by /api (intent 0041 open question 4):
+        # [proposal] the planned 2026-12-17, pending the product owner.
+        - {name: CREATOR_LAUNCH_DAY, value: "2026-12-17"}
         ports:
           - containerPort: 8080
         readinessProbe:

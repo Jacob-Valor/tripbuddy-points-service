@@ -1,16 +1,13 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import lo from "../locales/lo.json";
+import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import type en from "../locales/en.json";
 
 export type Lang = "lo" | "en";
-// Both files have the same keys (locales.test.ts), so Lao, the default, gives the key type.
-export type I18nKey = keyof typeof lo;
+export type I18nKey = keyof typeof en;
 type Key = I18nKey;
-type Dict = Record<Key, string>;
+export type Dict = Record<Key, string>;
 
-// English loads on demand: Lao is the default, and the first screen stays inside its budget
-// (AdminDashboard §4.5). Until English arrives the Lao text shows.
 // A failed load (network, or an old tab after a redeploy renamed the chunk) is forgotten, so the
-// next switch to English tries again instead of reusing the rejected promise.
+// next switch tries again instead of reusing the rejected promise.
 export function onceRetrying<T>(load: () => Promise<T>): () => Promise<T> {
   let p: Promise<T> | undefined;
   return () => {
@@ -21,29 +18,44 @@ export function onceRetrying<T>(load: () => Promise<T>): () => Promise<T> {
     return p;
   };
 }
-const loadEnglish = onceRetrying<Dict>(() => import("../locales/en.json").then((m) => m.default));
 
-// Lao until English has arrived.
-export const pickDict = (lang: Lang, en: Dict | undefined): Dict => (lang === "en" && en ? en : lo);
+// One dictionary per chunk: main.tsx awaits the saved language before the first render, the other
+// loads when staff switch. Both stay out of the first-screen budget. locales.test.ts keeps the keys equal.
+const loaders: Record<Lang, () => Promise<Dict>> = {
+  en: onceRetrying(() => import("../locales/en.json").then((m) => m.default)),
+  lo: onceRetrying(() => import("../locales/lo.json").then((m) => m.default)),
+};
+
+export function savedLang(storage: Pick<Storage, "getItem">): Lang {
+  return storage.getItem("lang") === "en" ? "en" : "lo";
+}
+
+export function loadDict(l: Lang): Promise<Dict> {
+  return loaders[l]();
+}
 
 export type Translate = (k: Key, vars?: Record<string, string | number>) => string;
 type I18n = { lang: Lang; setLang: (l: Lang) => void; t: Translate };
 const Ctx = createContext<I18n | null>(null);
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem("lang") === "en" ? "en" : "lo"));
-  const [en, setEn] = useState<Dict | undefined>();
-  useEffect(() => {
-    if (lang === "en" && !en) loadEnglish().then(setEn, () => {}); // Lao stays; switching again retries
-  }, [lang, en]);
+export function I18nProvider({ children, ...initial }: { lang: Lang; dict: Dict; children: ReactNode }) {
+  const [{ lang, dict }, setActive] = useState(initial);
+  // The last language asked for: a slower load of an earlier choice must not win.
+  const wanted = useRef(initial.lang);
   const setLang = (l: Lang) => {
-    localStorage.setItem("lang", l);
-    document.documentElement.lang = l;
-    setLangState(l);
+    wanted.current = l;
+    loadDict(l).then(
+      (d) => {
+        if (wanted.current !== l) return;
+        localStorage.setItem("lang", l);
+        document.documentElement.lang = l;
+        setActive({ lang: l, dict: d });
+      },
+      () => {}, // the current language stays; switching again retries
+    );
   };
-  const dict = pickDict(lang, en);
   const t = (k: Key, vars?: Record<string, string | number>) =>
-    (dict[k] ?? lo[k]).replace(/\{(\w+)\}/g, (_, v: string) => String(vars?.[v] ?? `{${v}}`));
+    dict[k].replace(/\{(\w+)\}/g, (_, v: string) => String(vars?.[v] ?? `{${v}}`));
   return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
 }
 
