@@ -1,5 +1,6 @@
 -- Creator payout (intent 0043): batches, lines and holds of migration 00066. Lock order: creators
--- rows (internal/creator/pgrepo.LockCreator, user_id order), then batch rows (id order), then lines.
+-- rows (internal/creator/pgrepo.LockCreator, user_id COLLATE "C" order, as the month close), then
+-- batch rows (id order), then lines.
 
 -- name: MonthClosed :one
 SELECT EXISTS (SELECT FROM creator_month_closes WHERE period_month = @month)::boolean;
@@ -14,7 +15,7 @@ SELECT EXISTS (
 SELECT count(*)::int FROM creator_disputes WHERE period_month = @month AND status = 'open';
 
 -- name: MonthlyCandidates :many
-SELECT DISTINCT user_id FROM creator_earnings ORDER BY user_id;
+SELECT user_id FROM creator_earnings GROUP BY user_id ORDER BY user_id COLLATE "C";
 
 -- name: ExtraCandidates :many
 -- A creator with a paid line for the month (a late correction) or whose latest line of an approved
@@ -26,14 +27,17 @@ WITH month_lines AS (
 ), latest AS (
     SELECT DISTINCT ON (user_id) user_id, status FROM month_lines ORDER BY user_id, requested_at DESC
 )
-SELECT user_id FROM month_lines WHERE status = 'paid'
-UNION
-SELECT user_id FROM latest WHERE status = 'failed'
-ORDER BY user_id;
+SELECT user_id FROM (
+    SELECT user_id FROM month_lines WHERE status = 'paid'
+    UNION
+    SELECT user_id FROM latest WHERE status = 'failed'
+) c
+ORDER BY user_id COLLATE "C";
 
 -- name: PayoutFacts :many
 -- Owed(M) leaves out post_day rows on or after M+1 and rows whose period_month is after M. A row's
--- month for the carry-over is its earn_day, else its period_month, else its Lao creation date.
+-- month for the carry-over is its earn_day, else its period_month, else its Lao creation date;
+-- migration and to_points rows never start the carry-over clock (proposal 5, product owner).
 WITH ids AS (
     SELECT unnest(@user_ids::text[]) AS user_id
 ), last_payout AS (
@@ -45,7 +49,7 @@ WITH ids AS (
            sum(e.amount_lak)::bigint AS owed_lak,
            coalesce(sum(e.amount_lak) FILTER (WHERE e.kind = 'migration'), 0)::bigint AS migration_lak,
            (min(date_trunc('month', coalesce(e.earn_day, e.period_month, (e.created_at AT TIME ZONE 'Asia/Vientiane')::date)))
-               FILTER (WHERE e.id > coalesce(lp.id, 0)))::date AS oldest_unpaid
+               FILTER (WHERE e.id > coalesce(lp.id, 0) AND e.kind NOT IN ('migration', 'to_points')))::date AS oldest_unpaid
     FROM creator_earnings e
     LEFT JOIN last_payout lp ON lp.user_id = e.user_id
     WHERE e.user_id = ANY(@user_ids::text[])

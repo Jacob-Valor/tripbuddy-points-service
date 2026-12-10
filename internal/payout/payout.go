@@ -6,6 +6,7 @@ package payout
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/audit"
@@ -170,11 +171,19 @@ type Account struct {
 	AccountNumber string
 }
 
+// last4 is the last 4 digits of the number, separators ("-", spaces) left out; "" when it has
+// fewer than 4 digits.
 func (a Account) last4() string {
-	if len(a.AccountNumber) < 4 {
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, a.AccountNumber)
+	if len(digits) < 4 {
 		return ""
 	}
-	return a.AccountNumber[len(a.AccountNumber)-4:]
+	return digits[len(digits)-4:]
 }
 
 // Decision is one creator's answer: a line, or the reason they are left out.
@@ -185,7 +194,7 @@ type Decision struct {
 }
 
 // decide runs the rules, then the account check: acct is nil when identity has no verified account
-// (or one whose number is too short to show its last 4 digits).
+// (or one whose number has fewer than 4 digits).
 func (s Settings) decide(kind string, month time.Time, f Facts, acct *Account, now time.Time) Decision {
 	reason, c := s.gate(kind, month, f, now)
 	if reason == "" && (acct == nil || acct.last4() == "") {

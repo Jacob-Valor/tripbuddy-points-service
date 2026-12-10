@@ -235,10 +235,12 @@ WITH month_lines AS (
 ), latest AS (
     SELECT DISTINCT ON (user_id) user_id, status FROM month_lines ORDER BY user_id, requested_at DESC
 )
-SELECT user_id FROM month_lines WHERE status = 'paid'
-UNION
-SELECT user_id FROM latest WHERE status = 'failed'
-ORDER BY user_id
+SELECT user_id FROM (
+    SELECT user_id FROM month_lines WHERE status = 'paid'
+    UNION
+    SELECT user_id FROM latest WHERE status = 'failed'
+) c
+ORDER BY user_id COLLATE "C"
 `
 
 // A creator with a paid line for the month (a late correction) or whose latest line of an approved
@@ -525,7 +527,8 @@ SELECT EXISTS (SELECT FROM creator_month_closes WHERE period_month = $1)::boolea
 `
 
 // Creator payout (intent 0043): batches, lines and holds of migration 00066. Lock order: creators
-// rows (internal/creator/pgrepo.LockCreator, user_id order), then batch rows (id order), then lines.
+// rows (internal/creator/pgrepo.LockCreator, user_id COLLATE "C" order, as the month close), then
+// batch rows (id order), then lines.
 func (q *Queries) MonthClosed(ctx context.Context, month pgtype.Date) (bool, error) {
 	row := q.db.QueryRow(ctx, monthClosed, month)
 	var column_1 bool
@@ -534,7 +537,7 @@ func (q *Queries) MonthClosed(ctx context.Context, month pgtype.Date) (bool, err
 }
 
 const monthlyCandidates = `-- name: MonthlyCandidates :many
-SELECT DISTINCT user_id FROM creator_earnings ORDER BY user_id
+SELECT user_id FROM creator_earnings GROUP BY user_id ORDER BY user_id COLLATE "C"
 `
 
 func (q *Queries) MonthlyCandidates(ctx context.Context) ([]string, error) {
@@ -580,7 +583,7 @@ WITH ids AS (
            sum(e.amount_lak)::bigint AS owed_lak,
            coalesce(sum(e.amount_lak) FILTER (WHERE e.kind = 'migration'), 0)::bigint AS migration_lak,
            (min(date_trunc('month', coalesce(e.earn_day, e.period_month, (e.created_at AT TIME ZONE 'Asia/Vientiane')::date)))
-               FILTER (WHERE e.id > coalesce(lp.id, 0)))::date AS oldest_unpaid
+               FILTER (WHERE e.id > coalesce(lp.id, 0) AND e.kind NOT IN ('migration', 'to_points')))::date AS oldest_unpaid
     FROM creator_earnings e
     LEFT JOIN last_payout lp ON lp.user_id = e.user_id
     WHERE e.user_id = ANY($3::text[])
@@ -636,7 +639,8 @@ type PayoutFactsRow struct {
 }
 
 // Owed(M) leaves out post_day rows on or after M+1 and rows whose period_month is after M. A row's
-// month for the carry-over is its earn_day, else its period_month, else its Lao creation date.
+// month for the carry-over is its earn_day, else its period_month, else its Lao creation date;
+// migration and to_points rows never start the carry-over clock (proposal 5, product owner).
 func (q *Queries) PayoutFacts(ctx context.Context, arg PayoutFactsParams) ([]PayoutFactsRow, error) {
 	rows, err := q.db.Query(ctx, payoutFacts,
 		arg.DeletionGraceSeconds,
