@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
 import { errorText } from "../../../lib/api/errors";
 import { useI18n } from "../../../lib/i18n";
+import { formatLAK } from "../../../lib/money";
 import { useAuth, useCan } from "../../auth/SessionProvider";
 import type { Session } from "../../auth/session";
 import { type Adjustment, useApprove, useReject } from "../api";
@@ -42,7 +43,15 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
   const own = a.requested_by === session?.subject;
   const summary = (
     <span>
-      <code>{a.user_id}</code>: <Points value={a.amount} /> {t("common.points")} — {a.reason} ({a.requested_by})
+      <code>{a.user_id}</code>:{" "}
+      {a.target === "creator_cash" ? (
+        `${formatLAK(a.amount)} (creator_cash · ${a.creator_kind})`
+      ) : (
+        <>
+          <Points value={a.amount} /> {t("common.points")}
+        </>
+      )}{" "}
+      — {a.reason} ({a.requested_by})
     </span>
   );
   return (

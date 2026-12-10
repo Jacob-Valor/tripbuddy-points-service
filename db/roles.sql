@@ -206,3 +206,12 @@ GRANT SELECT, INSERT ON creator_posts, creator_post_days, creator_view_counts,
 GRANT SELECT ON creator_posts, creator_post_days, creator_view_counts,
     creator_month_closes, creator_month_lines, creator_budget_holds TO points_admin;
 GRANT SELECT ON creator_month_closes, creator_month_lines, creator_budget_holds TO points_report;
+
+-- Creator disputes and creator cash requests (00032, intent 0045). points_admin records and closes
+-- disputes; the identity columns never change after the insert (no column grant), and the trigger
+-- keeps a closed dispute final. points_app reads only the reconcile view (cmd/reconcile), never
+-- adjustment_requests itself.
+GRANT SELECT, INSERT ON creator_disputes TO points_admin;
+GRANT UPDATE (answered_by, answered_at, status, adjustment_request_id, resolved_by, resolved_at, decision_reason, pay_by)
+    ON creator_disputes TO points_admin;
+GRANT SELECT ON v_creator_cash_unapproved TO points_app;

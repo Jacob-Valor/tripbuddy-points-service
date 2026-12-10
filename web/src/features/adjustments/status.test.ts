@@ -8,6 +8,7 @@ import { adjustmentsQuery, expiresAt, filterAdjustments, STATUS_TONES } from "./
 const adj = (id: string, user_id: string, reason: string): Adjustment => ({
   id,
   status: "approved",
+  target: "wallet",
   user_id,
   reason,
   amount: 100,

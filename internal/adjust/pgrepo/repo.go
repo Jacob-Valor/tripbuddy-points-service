@@ -13,6 +13,8 @@ import (
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust/pgrepo/adjustdb"
 	auditpg "github.com/paperplanehq/tripbuddy-points-service/internal/audit/pgrepo"
+	creatorpg "github.com/paperplanehq/tripbuddy-points-service/internal/creator/pgrepo"
+	creatorcashpg "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
@@ -33,27 +35,38 @@ func New(pool *pgxpool.Pool, led *ledger.Service) *Repo {
 }
 
 func (r *Repo) Get(ctx context.Context, id string) (adjust.Request, bool, error) {
-	req, ok, err := get(ctx, id, r.q.GetAdjustment)
-	return req, ok, pgutil.Busy(ctx, err)
+	var uid pgtype.UUID
+	if err := uid.Scan(id); err != nil {
+		return adjust.Request{}, false, nil
+	}
+	row, err := r.q.GetAdjustment(ctx, uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return adjust.Request{}, false, nil
+	}
+	if err != nil {
+		return adjust.Request{}, false, pgutil.Busy(ctx, err)
+	}
+	return withDispute(row.AdjustmentRequest, row.DisputeID), true, nil
 }
 
 func (r *Repo) List(ctx context.Context, f adjust.Filter) ([]adjust.Request, error) {
 	rows, err := r.q.ListAdjustments(ctx, adjustdb.ListAdjustmentsParams{
-		Status: text(f.Status), UserID: text(f.UserID), RowLimit: int32(f.Limit), //nolint:gosec // adjust.Service caps it at 200
+		Status: text(f.Status), UserID: text(f.UserID), Target: text(f.Target), RowLimit: int32(f.Limit), //nolint:gosec // adjust.Service caps it at 200
 	})
 	if err != nil {
 		return nil, pgutil.Busy(ctx, err)
 	}
 	out := make([]adjust.Request, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toRequest(row))
+		out = append(out, withDispute(row.AdjustmentRequest, row.DisputeID))
 	}
 	return out, nil
 }
 
 func (r *Repo) InTx(ctx context.Context, fn func(adjust.Tx) error) error {
 	return pgutil.Busy(ctx, pgx.BeginFunc(ctx, r.pool, func(t pgx.Tx) error {
-		return fn(tx{q: adjustdb.New(t), Writer: auditpg.NewWriter(t), led: r.led, ledgerTx: ledgerpg.WithTx(t)})
+		return fn(tx{q: adjustdb.New(t), Writer: auditpg.NewWriter(t), led: r.led, ledgerTx: ledgerpg.WithTx(t),
+			creator: creatorpg.WithTx(t), cash: creatorcashpg.WithTx(t)})
 	}))
 }
 
@@ -62,6 +75,8 @@ type tx struct {
 	auditpg.Writer
 	led      *ledger.Service
 	ledgerTx ledger.AdjustmentTx
+	creator  creatorpg.Tx
+	cash     creatorcashpg.Tx
 }
 
 func (t tx) Post(ctx context.Context, a ledger.Adjustment) (ledger.Entry, error) {
@@ -70,8 +85,8 @@ func (t tx) Post(ctx context.Context, a ledger.Adjustment) (ledger.Entry, error)
 
 func (t tx) Insert(ctx context.Context, r adjust.Request) (adjust.Request, error) {
 	row, err := t.q.InsertAdjustment(ctx, adjustdb.InsertAdjustmentParams{
-		UserID: r.UserID, Amount: int32(r.Amount), Reason: r.Reason, RequestedBy: r.RequestedBy, //nolint:gosec // adjust.Service caps |amount| at MaxAmount (1,000,000)
-		RequestedAt: ts(r.RequestedAt), NeedsApproval: r.NeedsApproval,
+		UserID: r.UserID, Amount: int32(r.Amount), Reason: r.Reason, RequestedBy: r.RequestedBy, //nolint:gosec // adjust.Service caps |amount| at MaxAmount (1,000,000) or MaxCreatorAmount
+		RequestedAt: ts(r.RequestedAt), NeedsApproval: r.NeedsApproval, Target: r.Target, CreatorKind: text(r.CreatorKind), HoldID: nullID(r.HoldID),
 	})
 	return toRequest(row), err
 }
@@ -90,9 +105,7 @@ func (t tx) Decide(ctx context.Context, r adjust.Request) (adjust.Request, error
 	if r.DecidedAt != nil {
 		p.DecidedAt = ts(*r.DecidedAt)
 	}
-	if r.EntryID != nil {
-		p.EntryID = pgtype.Int8{Int64: *r.EntryID, Valid: true}
-	}
+	p.EntryID, p.CreatorEntryID = nullID(r.EntryID), nullID(r.CreatorEntryID)
 	row, err := t.q.DecideAdjustment(ctx, p)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return adjust.Request{}, errors.New("adjustment was not pending")
@@ -155,11 +168,31 @@ func toRequest(r adjustdb.AdjustmentRequest) adjust.Request {
 		t := r.DecidedAt.Time.UTC()
 		out.DecidedAt = &t
 	}
-	if r.EntryID.Valid {
-		id := r.EntryID.Int64
-		out.EntryID = &id
+	out.EntryID, out.CreatorEntryID, out.HoldID = optInt8(r.EntryID), optInt8(r.CreatorEntryID), optInt8(r.HoldID)
+	out.Target, out.CreatorKind = r.Target, r.CreatorKind.String
+	return out
+}
+
+func withDispute(r adjustdb.AdjustmentRequest, disputeID pgtype.UUID) adjust.Request {
+	out := toRequest(r)
+	if disputeID.Valid {
+		out.DisputeID = disputeID.String()
 	}
 	return out
+}
+
+func optInt8(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Int64
+}
+
+func nullID(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
 }
 
 func text(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
