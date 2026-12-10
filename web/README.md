@@ -30,3 +30,5 @@ money is right-aligned tabular numbers (`MoneyCell`); times shown in Asia/Vienti
 
 Funds pages are lazy routes (`*.lazy.tsx`) and their texts live in `src/features/funds/locales/`,
 loaded with them, so they stay out of the first-screen budget.
+The main dictionaries (`src/locales/`) are one chunk per language: `main.tsx` loads the saved one
+before the first render, the other loads when staff switch. The toaster (sonner) is lazy too.
