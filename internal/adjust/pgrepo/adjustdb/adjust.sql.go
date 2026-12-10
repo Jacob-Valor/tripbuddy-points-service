@@ -16,6 +16,7 @@ SELECT COALESCE(sum(abs(amount::bigint)) FILTER (WHERE user_id = $1 AND requeste
        COALESCE(sum(abs(amount::bigint)) FILTER (WHERE requested_by = $3 AND requested_at >= $4::timestamptz), 0)::bigint AS requester_total
 FROM adjustment_requests
 WHERE status IN ('pending', 'approved')
+  AND target = 'wallet'
   AND (user_id = $1 OR requested_by = $3)
   AND requested_at >= LEAST($2::timestamptz, $4::timestamptz)
 `
@@ -32,6 +33,7 @@ type AdjustTotalsRow struct {
 	RequesterTotal int64
 }
 
+// Points only: creator cash (LAK) never counts towards the points threshold.
 func (q *Queries) AdjustTotals(ctx context.Context, arg AdjustTotalsParams) (AdjustTotalsRow, error) {
 	row := q.db.QueryRow(ctx, adjustTotals,
 		arg.UserID,
@@ -44,11 +46,142 @@ func (q *Queries) AdjustTotals(ctx context.Context, arg AdjustTotalsParams) (Adj
 	return i, err
 }
 
+const answerDispute = `-- name: AnswerDispute :one
+UPDATE creator_disputes SET answered_by = $1, answered_at = $2
+WHERE id = $3 AND status = 'open'
+RETURNING id, user_id, period_month, channel, received_at, summary, claimed_lak, opened_by, opened_at, answered_by, answered_at, status, adjustment_request_id, resolved_by, resolved_at, decision_reason, pay_by
+`
+
+type AnswerDisputeParams struct {
+	AnsweredBy pgtype.Text
+	AnsweredAt pgtype.Timestamptz
+	ID         pgtype.UUID
+}
+
+func (q *Queries) AnswerDispute(ctx context.Context, arg AnswerDisputeParams) (CreatorDispute, error) {
+	row := q.db.QueryRow(ctx, answerDispute, arg.AnsweredBy, arg.AnsweredAt, arg.ID)
+	var i CreatorDispute
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PeriodMonth,
+		&i.Channel,
+		&i.ReceivedAt,
+		&i.Summary,
+		&i.ClaimedLak,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.AnsweredBy,
+		&i.AnsweredAt,
+		&i.Status,
+		&i.AdjustmentRequestID,
+		&i.ResolvedBy,
+		&i.ResolvedAt,
+		&i.DecisionReason,
+		&i.PayBy,
+	)
+	return i, err
+}
+
+const closeDispute = `-- name: CloseDispute :one
+UPDATE creator_disputes
+SET status = $1, resolved_by = $2, resolved_at = $3, decision_reason = $4, pay_by = $5
+WHERE id = $6 AND status = 'open'
+RETURNING id, user_id, period_month, channel, received_at, summary, claimed_lak, opened_by, opened_at, answered_by, answered_at, status, adjustment_request_id, resolved_by, resolved_at, decision_reason, pay_by
+`
+
+type CloseDisputeParams struct {
+	Status         string
+	ResolvedBy     pgtype.Text
+	ResolvedAt     pgtype.Timestamptz
+	DecisionReason pgtype.Text
+	PayBy          pgtype.Timestamptz
+	ID             pgtype.UUID
+}
+
+func (q *Queries) CloseDispute(ctx context.Context, arg CloseDisputeParams) (CreatorDispute, error) {
+	row := q.db.QueryRow(ctx, closeDispute,
+		arg.Status,
+		arg.ResolvedBy,
+		arg.ResolvedAt,
+		arg.DecisionReason,
+		arg.PayBy,
+		arg.ID,
+	)
+	var i CreatorDispute
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PeriodMonth,
+		&i.Channel,
+		&i.ReceivedAt,
+		&i.Summary,
+		&i.ClaimedLak,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.AnsweredBy,
+		&i.AnsweredAt,
+		&i.Status,
+		&i.AdjustmentRequestID,
+		&i.ResolvedBy,
+		&i.ResolvedAt,
+		&i.DecisionReason,
+		&i.PayBy,
+	)
+	return i, err
+}
+
+const creatorStatement = `-- name: CreatorStatement :one
+SELECT
+    COALESCE((SELECT sum(amount_lak) FROM creator_earnings WHERE user_id = $1::text AND kind = 'post_day'
+        AND earn_day >= $2::date AND earn_day < $3::date), 0)::bigint AS estimate_lak,
+    EXISTS (SELECT 1 FROM creator_earnings WHERE user_id = $1::text AND kind = 'month_close' AND period_month = $2::date) AS closed,
+    COALESCE((SELECT sum(amount_lak) FROM creator_earnings WHERE user_id = $1::text AND kind = 'month_close' AND period_month = $2::date), 0)::bigint AS month_close_lak,
+    COALESCE((SELECT sum(amount_lak) FROM creator_earnings WHERE user_id = $1::text AND kind = 'guarantee_topup' AND period_month = $2::date), 0)::bigint AS guarantee_topup_lak,
+    COALESCE((SELECT sum(e.amount_lak) FROM creator_earnings e
+        JOIN adjustment_requests r ON r.creator_entry_id = e.id
+        JOIN creator_disputes d ON d.adjustment_request_id = r.id
+        WHERE d.user_id = $1::text AND d.period_month = $2::date), 0)::bigint AS corrections_lak,
+    COALESCE((SELECT sum(amount_lak) FROM creator_earnings WHERE user_id = $1::text), 0)::bigint AS owed_lak
+`
+
+type CreatorStatementParams struct {
+	UserID       string
+	FirstDay     pgtype.Date
+	NextFirstDay pgtype.Date
+}
+
+type CreatorStatementRow struct {
+	EstimateLak       int64
+	Closed            bool
+	MonthCloseLak     int64
+	GuaranteeTopupLak int64
+	CorrectionsLak    int64
+	OwedLak           int64
+}
+
+// One creator's statement for month M (req. 15): the estimate (post_day rows with earn_day in M),
+// the month_close row, the Founding Creator top-up, the approved corrections linked to M's
+// disputes, and the amount owed now (every row).
+func (q *Queries) CreatorStatement(ctx context.Context, arg CreatorStatementParams) (CreatorStatementRow, error) {
+	row := q.db.QueryRow(ctx, creatorStatement, arg.UserID, arg.FirstDay, arg.NextFirstDay)
+	var i CreatorStatementRow
+	err := row.Scan(
+		&i.EstimateLak,
+		&i.Closed,
+		&i.MonthCloseLak,
+		&i.GuaranteeTopupLak,
+		&i.CorrectionsLak,
+		&i.OwedLak,
+	)
+	return i, err
+}
+
 const decideAdjustment = `-- name: DecideAdjustment :one
 UPDATE adjustment_requests
-SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, entry_id = $6
+SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, entry_id = $6, creator_entry_id = $7
 WHERE id = $1 AND status = 'pending'
-RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id
 `
 
 type DecideAdjustmentParams struct {
@@ -58,6 +191,7 @@ type DecideAdjustmentParams struct {
 	DecidedAt      pgtype.Timestamptz
 	DecisionReason pgtype.Text
 	EntryID        pgtype.Int8
+	CreatorEntryID pgtype.Int8
 }
 
 func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentParams) (AdjustmentRequest, error) {
@@ -68,6 +202,7 @@ func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentPara
 		arg.DecidedAt,
 		arg.DecisionReason,
 		arg.EntryID,
+		arg.CreatorEntryID,
 	)
 	var i AdjustmentRequest
 	err := row.Scan(
@@ -83,6 +218,10 @@ func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentPara
 		&i.DecidedAt,
 		&i.DecisionReason,
 		&i.EntryID,
+		&i.Target,
+		&i.CreatorKind,
+		&i.HoldID,
+		&i.CreatorEntryID,
 	)
 	return i, err
 }
@@ -92,7 +231,7 @@ UPDATE adjustment_requests
 SET status = 'expired', decided_by = 'system', decided_at = requested_at + $1::interval,
     decision_reason = $2::text
 WHERE status = 'pending' AND requested_at <= $3::timestamptz
-RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id
 `
 
 type ExpireAdjustmentsParams struct {
@@ -125,6 +264,10 @@ func (q *Queries) ExpireAdjustments(ctx context.Context, arg ExpireAdjustmentsPa
 			&i.DecidedAt,
 			&i.DecisionReason,
 			&i.EntryID,
+			&i.Target,
+			&i.CreatorKind,
+			&i.HoldID,
+			&i.CreatorEntryID,
 		); err != nil {
 			return nil, err
 		}
@@ -137,33 +280,120 @@ func (q *Queries) ExpireAdjustments(ctx context.Context, arg ExpireAdjustmentsPa
 }
 
 const getAdjustment = `-- name: GetAdjustment :one
-SELECT id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id FROM adjustment_requests WHERE id = $1
+SELECT a.id, a.user_id, a.amount, a.reason, a.requested_by, a.requested_at, a.needs_approval, a.status, a.decided_by, a.decided_at, a.decision_reason, a.entry_id, a.target, a.creator_kind, a.hold_id, a.creator_entry_id, d.id AS dispute_id
+FROM adjustment_requests a
+LEFT JOIN creator_disputes d ON d.adjustment_request_id = a.id
+WHERE a.id = $1
 `
 
-func (q *Queries) GetAdjustment(ctx context.Context, id pgtype.UUID) (AdjustmentRequest, error) {
+type GetAdjustmentRow struct {
+	AdjustmentRequest AdjustmentRequest
+	DisputeID         pgtype.UUID
+}
+
+// dispute_id: the dispute this request corrects, when it is that dispute's current request.
+func (q *Queries) GetAdjustment(ctx context.Context, id pgtype.UUID) (GetAdjustmentRow, error) {
 	row := q.db.QueryRow(ctx, getAdjustment, id)
-	var i AdjustmentRequest
+	var i GetAdjustmentRow
 	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.Amount,
-		&i.Reason,
-		&i.RequestedBy,
-		&i.RequestedAt,
-		&i.NeedsApproval,
-		&i.Status,
-		&i.DecidedBy,
-		&i.DecidedAt,
-		&i.DecisionReason,
-		&i.EntryID,
+		&i.AdjustmentRequest.ID,
+		&i.AdjustmentRequest.UserID,
+		&i.AdjustmentRequest.Amount,
+		&i.AdjustmentRequest.Reason,
+		&i.AdjustmentRequest.RequestedBy,
+		&i.AdjustmentRequest.RequestedAt,
+		&i.AdjustmentRequest.NeedsApproval,
+		&i.AdjustmentRequest.Status,
+		&i.AdjustmentRequest.DecidedBy,
+		&i.AdjustmentRequest.DecidedAt,
+		&i.AdjustmentRequest.DecisionReason,
+		&i.AdjustmentRequest.EntryID,
+		&i.AdjustmentRequest.Target,
+		&i.AdjustmentRequest.CreatorKind,
+		&i.AdjustmentRequest.HoldID,
+		&i.AdjustmentRequest.CreatorEntryID,
+		&i.DisputeID,
 	)
 	return i, err
 }
 
+const getDispute = `-- name: GetDispute :one
+SELECT d.id, d.user_id, d.period_month, d.channel, d.received_at, d.summary, d.claimed_lak, d.opened_by, d.opened_at, d.answered_by, d.answered_at, d.status, d.adjustment_request_id, d.resolved_by, d.resolved_at, d.decision_reason, d.pay_by, r.status AS request_status
+FROM creator_disputes d
+LEFT JOIN adjustment_requests r ON r.id = d.adjustment_request_id
+WHERE d.id = $1
+`
+
+type GetDisputeRow struct {
+	CreatorDispute CreatorDispute
+	RequestStatus  pgtype.Text
+}
+
+func (q *Queries) GetDispute(ctx context.Context, id pgtype.UUID) (GetDisputeRow, error) {
+	row := q.db.QueryRow(ctx, getDispute, id)
+	var i GetDisputeRow
+	err := row.Scan(
+		&i.CreatorDispute.ID,
+		&i.CreatorDispute.UserID,
+		&i.CreatorDispute.PeriodMonth,
+		&i.CreatorDispute.Channel,
+		&i.CreatorDispute.ReceivedAt,
+		&i.CreatorDispute.Summary,
+		&i.CreatorDispute.ClaimedLak,
+		&i.CreatorDispute.OpenedBy,
+		&i.CreatorDispute.OpenedAt,
+		&i.CreatorDispute.AnsweredBy,
+		&i.CreatorDispute.AnsweredAt,
+		&i.CreatorDispute.Status,
+		&i.CreatorDispute.AdjustmentRequestID,
+		&i.CreatorDispute.ResolvedBy,
+		&i.CreatorDispute.ResolvedAt,
+		&i.CreatorDispute.DecisionReason,
+		&i.CreatorDispute.PayBy,
+		&i.RequestStatus,
+	)
+	return i, err
+}
+
+const getHold = `-- name: GetHold :one
+SELECT id, period_month, user_id, amount_lak FROM creator_budget_holds WHERE id = $1
+`
+
+type GetHoldRow struct {
+	ID          int64
+	PeriodMonth pgtype.Date
+	UserID      string
+	AmountLak   int64
+}
+
+func (q *Queries) GetHold(ctx context.Context, id int64) (GetHoldRow, error) {
+	row := q.db.QueryRow(ctx, getHold, id)
+	var i GetHoldRow
+	err := row.Scan(
+		&i.ID,
+		&i.PeriodMonth,
+		&i.UserID,
+		&i.AmountLak,
+	)
+	return i, err
+}
+
+const holdRequestStatus = `-- name: HoldRequestStatus :one
+SELECT status FROM adjustment_requests WHERE hold_id = $1 AND status IN ('pending', 'approved') LIMIT 1
+`
+
+// The hold's live request, if any: approved decides it, pending waits.
+func (q *Queries) HoldRequestStatus(ctx context.Context, holdID pgtype.Int8) (string, error) {
+	row := q.db.QueryRow(ctx, holdRequestStatus, holdID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const insertAdjustment = `-- name: InsertAdjustment :one
-INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status)
-VALUES ($1, $2, $3, $4, $5, $6, 'pending')
-RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id
+INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status, target, creator_kind, hold_id)
+VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9)
+RETURNING id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id
 `
 
 type InsertAdjustmentParams struct {
@@ -173,6 +403,9 @@ type InsertAdjustmentParams struct {
 	RequestedBy   string
 	RequestedAt   pgtype.Timestamptz
 	NeedsApproval bool
+	Target        string
+	CreatorKind   pgtype.Text
+	HoldID        pgtype.Int8
 }
 
 func (q *Queries) InsertAdjustment(ctx context.Context, arg InsertAdjustmentParams) (AdjustmentRequest, error) {
@@ -183,6 +416,9 @@ func (q *Queries) InsertAdjustment(ctx context.Context, arg InsertAdjustmentPara
 		arg.RequestedBy,
 		arg.RequestedAt,
 		arg.NeedsApproval,
+		arg.Target,
+		arg.CreatorKind,
+		arg.HoldID,
 	)
 	var i AdjustmentRequest
 	err := row.Scan(
@@ -198,46 +434,203 @@ func (q *Queries) InsertAdjustment(ctx context.Context, arg InsertAdjustmentPara
 		&i.DecidedAt,
 		&i.DecisionReason,
 		&i.EntryID,
+		&i.Target,
+		&i.CreatorKind,
+		&i.HoldID,
+		&i.CreatorEntryID,
 	)
 	return i, err
 }
 
+const insertDispute = `-- name: InsertDispute :one
+
+INSERT INTO creator_disputes (user_id, period_month, channel, received_at, summary, claimed_lak, opened_by, opened_at, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open')
+RETURNING id, user_id, period_month, channel, received_at, summary, claimed_lak, opened_by, opened_at, answered_by, answered_at, status, adjustment_request_id, resolved_by, resolved_at, decision_reason, pay_by
+`
+
+type InsertDisputeParams struct {
+	UserID      string
+	PeriodMonth pgtype.Date
+	Channel     string
+	ReceivedAt  pgtype.Timestamptz
+	Summary     string
+	ClaimedLak  pgtype.Int8
+	OpenedBy    string
+	OpenedAt    pgtype.Timestamptz
+}
+
+// Creator disputes (intent 0045).
+func (q *Queries) InsertDispute(ctx context.Context, arg InsertDisputeParams) (CreatorDispute, error) {
+	row := q.db.QueryRow(ctx, insertDispute,
+		arg.UserID,
+		arg.PeriodMonth,
+		arg.Channel,
+		arg.ReceivedAt,
+		arg.Summary,
+		arg.ClaimedLak,
+		arg.OpenedBy,
+		arg.OpenedAt,
+	)
+	var i CreatorDispute
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PeriodMonth,
+		&i.Channel,
+		&i.ReceivedAt,
+		&i.Summary,
+		&i.ClaimedLak,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.AnsweredBy,
+		&i.AnsweredAt,
+		&i.Status,
+		&i.AdjustmentRequestID,
+		&i.ResolvedBy,
+		&i.ResolvedAt,
+		&i.DecisionReason,
+		&i.PayBy,
+	)
+	return i, err
+}
+
+const linkDispute = `-- name: LinkDispute :exec
+UPDATE creator_disputes SET adjustment_request_id = $1 WHERE id = $2 AND status = 'open'
+`
+
+type LinkDisputeParams struct {
+	AdjustmentRequestID pgtype.UUID
+	ID                  pgtype.UUID
+}
+
+func (q *Queries) LinkDispute(ctx context.Context, arg LinkDisputeParams) error {
+	_, err := q.db.Exec(ctx, linkDispute, arg.AdjustmentRequestID, arg.ID)
+	return err
+}
+
 const listAdjustments = `-- name: ListAdjustments :many
-SELECT id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id FROM adjustment_requests
-WHERE ($1::text IS NULL OR status = $1)
-  AND ($2::text IS NULL OR user_id = $2)
-ORDER BY requested_at DESC, id
-LIMIT $3::int
+SELECT a.id, a.user_id, a.amount, a.reason, a.requested_by, a.requested_at, a.needs_approval, a.status, a.decided_by, a.decided_at, a.decision_reason, a.entry_id, a.target, a.creator_kind, a.hold_id, a.creator_entry_id, d.id AS dispute_id
+FROM adjustment_requests a
+LEFT JOIN creator_disputes d ON d.adjustment_request_id = a.id
+WHERE ($1::text IS NULL OR a.status = $1)
+  AND ($2::text IS NULL OR a.user_id = $2)
+  AND ($3::text IS NULL OR a.target = $3)
+ORDER BY a.requested_at DESC, a.id
+LIMIT $4::int
 `
 
 type ListAdjustmentsParams struct {
 	Status   pgtype.Text
 	UserID   pgtype.Text
+	Target   pgtype.Text
 	RowLimit int32
 }
 
-func (q *Queries) ListAdjustments(ctx context.Context, arg ListAdjustmentsParams) ([]AdjustmentRequest, error) {
-	rows, err := q.db.Query(ctx, listAdjustments, arg.Status, arg.UserID, arg.RowLimit)
+type ListAdjustmentsRow struct {
+	AdjustmentRequest AdjustmentRequest
+	DisputeID         pgtype.UUID
+}
+
+func (q *Queries) ListAdjustments(ctx context.Context, arg ListAdjustmentsParams) ([]ListAdjustmentsRow, error) {
+	rows, err := q.db.Query(ctx, listAdjustments,
+		arg.Status,
+		arg.UserID,
+		arg.Target,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AdjustmentRequest
+	var items []ListAdjustmentsRow
 	for rows.Next() {
-		var i AdjustmentRequest
+		var i ListAdjustmentsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Amount,
-			&i.Reason,
-			&i.RequestedBy,
-			&i.RequestedAt,
-			&i.NeedsApproval,
-			&i.Status,
-			&i.DecidedBy,
-			&i.DecidedAt,
-			&i.DecisionReason,
-			&i.EntryID,
+			&i.AdjustmentRequest.ID,
+			&i.AdjustmentRequest.UserID,
+			&i.AdjustmentRequest.Amount,
+			&i.AdjustmentRequest.Reason,
+			&i.AdjustmentRequest.RequestedBy,
+			&i.AdjustmentRequest.RequestedAt,
+			&i.AdjustmentRequest.NeedsApproval,
+			&i.AdjustmentRequest.Status,
+			&i.AdjustmentRequest.DecidedBy,
+			&i.AdjustmentRequest.DecidedAt,
+			&i.AdjustmentRequest.DecisionReason,
+			&i.AdjustmentRequest.EntryID,
+			&i.AdjustmentRequest.Target,
+			&i.AdjustmentRequest.CreatorKind,
+			&i.AdjustmentRequest.HoldID,
+			&i.AdjustmentRequest.CreatorEntryID,
+			&i.DisputeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDisputes = `-- name: ListDisputes :many
+SELECT d.id, d.user_id, d.period_month, d.channel, d.received_at, d.summary, d.claimed_lak, d.opened_by, d.opened_at, d.answered_by, d.answered_at, d.status, d.adjustment_request_id, d.resolved_by, d.resolved_at, d.decision_reason, d.pay_by, r.status AS request_status
+FROM creator_disputes d
+LEFT JOIN adjustment_requests r ON r.id = d.adjustment_request_id
+WHERE ($1::text IS NULL OR d.status = $1)
+  AND ($2::date IS NULL OR d.period_month = $2)
+  AND ($3::text IS NULL OR d.user_id = $3)
+ORDER BY d.received_at DESC, d.id
+LIMIT $4::int
+`
+
+type ListDisputesParams struct {
+	Status      pgtype.Text
+	PeriodMonth pgtype.Date
+	UserID      pgtype.Text
+	RowLimit    int32
+}
+
+type ListDisputesRow struct {
+	CreatorDispute CreatorDispute
+	RequestStatus  pgtype.Text
+}
+
+func (q *Queries) ListDisputes(ctx context.Context, arg ListDisputesParams) ([]ListDisputesRow, error) {
+	rows, err := q.db.Query(ctx, listDisputes,
+		arg.Status,
+		arg.PeriodMonth,
+		arg.UserID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDisputesRow
+	for rows.Next() {
+		var i ListDisputesRow
+		if err := rows.Scan(
+			&i.CreatorDispute.ID,
+			&i.CreatorDispute.UserID,
+			&i.CreatorDispute.PeriodMonth,
+			&i.CreatorDispute.Channel,
+			&i.CreatorDispute.ReceivedAt,
+			&i.CreatorDispute.Summary,
+			&i.CreatorDispute.ClaimedLak,
+			&i.CreatorDispute.OpenedBy,
+			&i.CreatorDispute.OpenedAt,
+			&i.CreatorDispute.AnsweredBy,
+			&i.CreatorDispute.AnsweredAt,
+			&i.CreatorDispute.Status,
+			&i.CreatorDispute.AdjustmentRequestID,
+			&i.CreatorDispute.ResolvedBy,
+			&i.CreatorDispute.ResolvedAt,
+			&i.CreatorDispute.DecisionReason,
+			&i.CreatorDispute.PayBy,
+			&i.RequestStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -254,13 +647,14 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
 
 // Serialises threshold checks: one lock per user and one per requester, user first (no lock cycles).
+// Also serialises the requests of one dispute or one hold (keys adjust:dispute:<id>, adjust:hold:<id>).
 func (q *Queries) LockAdjustKey(ctx context.Context, key string) error {
 	_, err := q.db.Exec(ctx, lockAdjustKey, key)
 	return err
 }
 
 const lockAdjustment = `-- name: LockAdjustment :one
-SELECT id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id FROM adjustment_requests WHERE id = $1 FOR UPDATE
+SELECT id, user_id, amount, reason, requested_by, requested_at, needs_approval, status, decided_by, decided_at, decision_reason, entry_id, target, creator_kind, hold_id, creator_entry_id FROM adjustment_requests WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAdjustment(ctx context.Context, id pgtype.UUID) (AdjustmentRequest, error) {
@@ -279,6 +673,111 @@ func (q *Queries) LockAdjustment(ctx context.Context, id pgtype.UUID) (Adjustmen
 		&i.DecidedAt,
 		&i.DecisionReason,
 		&i.EntryID,
+		&i.Target,
+		&i.CreatorKind,
+		&i.HoldID,
+		&i.CreatorEntryID,
 	)
 	return i, err
+}
+
+const lockDispute = `-- name: LockDispute :one
+SELECT id, user_id, period_month, channel, received_at, summary, claimed_lak, opened_by, opened_at, answered_by, answered_at, status, adjustment_request_id, resolved_by, resolved_at, decision_reason, pay_by FROM creator_disputes WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockDispute(ctx context.Context, id pgtype.UUID) (CreatorDispute, error) {
+	row := q.db.QueryRow(ctx, lockDispute, id)
+	var i CreatorDispute
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PeriodMonth,
+		&i.Channel,
+		&i.ReceivedAt,
+		&i.Summary,
+		&i.ClaimedLak,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.AnsweredBy,
+		&i.AnsweredAt,
+		&i.Status,
+		&i.AdjustmentRequestID,
+		&i.ResolvedBy,
+		&i.ResolvedAt,
+		&i.DecisionReason,
+		&i.PayBy,
+	)
+	return i, err
+}
+
+const lockDisputeByRequest = `-- name: LockDisputeByRequest :one
+SELECT id, user_id, period_month, channel, received_at, summary, claimed_lak, opened_by, opened_at, answered_by, answered_at, status, adjustment_request_id, resolved_by, resolved_at, decision_reason, pay_by FROM creator_disputes WHERE adjustment_request_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockDisputeByRequest(ctx context.Context, adjustmentRequestID pgtype.UUID) (CreatorDispute, error) {
+	row := q.db.QueryRow(ctx, lockDisputeByRequest, adjustmentRequestID)
+	var i CreatorDispute
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PeriodMonth,
+		&i.Channel,
+		&i.ReceivedAt,
+		&i.Summary,
+		&i.ClaimedLak,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.AnsweredBy,
+		&i.AnsweredAt,
+		&i.Status,
+		&i.AdjustmentRequestID,
+		&i.ResolvedBy,
+		&i.ResolvedAt,
+		&i.DecisionReason,
+		&i.PayBy,
+	)
+	return i, err
+}
+
+const subjectAudit = `-- name: SubjectAudit :many
+SELECT actor, action, reason, created_at FROM audit_log
+WHERE subject_type = $1 AND subject_id = $2
+ORDER BY created_at, id
+`
+
+type SubjectAuditParams struct {
+	SubjectType string
+	SubjectID   string
+}
+
+type SubjectAuditRow struct {
+	Actor     string
+	Action    string
+	Reason    string
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) SubjectAudit(ctx context.Context, arg SubjectAuditParams) ([]SubjectAuditRow, error) {
+	rows, err := q.db.Query(ctx, subjectAudit, arg.SubjectType, arg.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubjectAuditRow
+	for rows.Next() {
+		var i SubjectAuditRow
+		if err := rows.Scan(
+			&i.Actor,
+			&i.Action,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

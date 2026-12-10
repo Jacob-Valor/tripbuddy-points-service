@@ -19,14 +19,28 @@ type DayView struct {
 	AmountLAK int64
 }
 
-// Hold is a creator_budget_holds row. Every hold is open until intent 0045 adds the request that
-// decides it.
+// Hold is a creator_budget_holds row with its live request (intent 0045): the approved one decides
+// it; a pending one still inside HoldRequestTTL waits. RequestID is empty when there is none.
 type Hold struct {
-	ID        int64
-	Month     time.Time
+	ID            int64
+	Month         time.Time
+	UserID        string
+	AmountLAK     int64
+	CreatedAt     time.Time
+	RequestID     string
+	RequestStatus string // pending or approved
+	RequestKind   string // hold_release or cancel_hold
+}
+
+// Decided: an approved request decided the hold once and for all.
+func (h Hold) Decided() bool { return h.RequestStatus == "approved" }
+
+// Unapproved is a v_creator_cash_unapproved row.
+type Unapproved struct {
+	EntryID   int64
 	UserID    string
+	Kind      string
 	AmountLAK int64
-	CreatedAt time.Time
 }
 
 // CreatorMonth is GET /creator-cash/months/{YYYY-MM} (req. 19): the days, the estimate, the
@@ -47,8 +61,9 @@ type Reader interface {
 	Runs(ctx context.Context) ([]Run, error)
 	Lines(ctx context.Context, month time.Time) ([]Line, error)
 	Line(ctx context.Context, userID string, month time.Time) (Line, bool, error)
-	// Holds lists holds, one creator's when userID is not empty.
-	Holds(ctx context.Context, userID string) ([]Hold, error)
+	// Holds lists holds, one creator's when userID is not empty, each with its approved request or
+	// its pending one requested after staleBefore.
+	Holds(ctx context.Context, userID string, staleBefore time.Time) ([]Hold, error)
 }
 
 // Months serves the read routes. cap is CREATOR_MONTHLY_CAP_LAK, used until the month's run row
@@ -56,9 +71,10 @@ type Reader interface {
 type Months struct {
 	r   Reader
 	cap int64
+	now func() time.Time
 }
 
-func NewMonths(r Reader, rates Rates) *Months { return &Months{r: r, cap: rates.Cap} }
+func NewMonths(r Reader, rates Rates) *Months { return &Months{r: r, cap: rates.Cap, now: time.Now} }
 
 // ParseMonth reads a YYYY-MM path value as the month's first day.
 func ParseMonth(raw string) (time.Time, error) {
@@ -112,5 +128,5 @@ func (m *Months) Close(ctx context.Context, month time.Time) (Run, []Line, bool,
 func (m *Months) Closes(ctx context.Context) ([]Run, error) { return m.r.Runs(ctx) }
 
 func (m *Months) Holds(ctx context.Context, userID string) ([]Hold, error) {
-	return m.r.Holds(ctx, userID)
+	return m.r.Holds(ctx, userID, m.now().Add(-HoldRequestTTL))
 }

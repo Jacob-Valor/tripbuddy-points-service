@@ -152,7 +152,8 @@
           "issue_max_amount",
           "sponsor_point_lak",
           "campaign_max_quota_per_user_day",
-          "issue_expiry_hours"
+          "issue_expiry_hours",
+          "creator_max_amount_lak"
         ],
         "properties": {
           "approval_threshold": {
@@ -194,6 +195,10 @@
           "issue_expiry_hours": {
             "type": "integer",
             "description": "An issue log request still pending this many hours after created_at expires: it can no longer be approved, rejected or withdrawn."
+          },
+          "creator_max_amount_lak": {
+            "type": "integer",
+            "description": "The most one creator cash request moves in LAK, either way"
           }
         }
       },
@@ -234,7 +239,8 @@
           "requested_by",
           "requested_at",
           "needs_approval",
-          "status"
+          "status",
+          "target"
         ],
         "properties": {
           "id": {
@@ -245,7 +251,8 @@
             "type": "string"
           },
           "amount": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Points for target wallet; LAK for target creator_cash"
           },
           "reason": {
             "type": "string"
@@ -275,6 +282,25 @@
           },
           "entry_id": {
             "type": "integer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AdjustmentTarget"
+          },
+          "creator_kind": {
+            "$ref": "#/components/schemas/CreatorCashKind"
+          },
+          "hold_id": {
+            "type": "integer",
+            "description": "The hold of a hold_release or cancel_hold"
+          },
+          "creator_entry_id": {
+            "type": "integer",
+            "description": "The creator_earnings row of an approved creator cash request (none for cancel_hold or a hold_release netted to 0)"
+          },
+          "dispute_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The dispute this request is the current correction of"
           }
         }
       },
@@ -1404,9 +1430,10 @@
       "HoldState": {
         "type": "string",
         "enum": [
-          "open"
+          "open",
+          "decided"
         ],
-        "description": "Every hold is open until intent 0045 adds the request that releases or cancels it"
+        "description": "decided: an approved hold_release or cancel_hold request decided the hold once and for all (intent 0045)."
       },
       "CreatorCashHold": {
         "type": "object",
@@ -1439,6 +1466,25 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The hold's approved request, or its pending one (absent when none)"
+          },
+          "request_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved"
+            ]
+          },
+          "request_kind": {
+            "type": "string",
+            "enum": [
+              "hold_release",
+              "cancel_hold"
+            ]
           }
         }
       },
@@ -1645,6 +1691,243 @@
             }
           }
         ]
+      },
+      "AdjustmentTarget": {
+        "type": "string",
+        "enum": [
+          "wallet",
+          "creator_cash"
+        ],
+        "description": "wallet: points in the user's wallet. creator_cash: LAK the creator is owed (intent 0045), always for a second person."
+      },
+      "CreatorCashKind": {
+        "type": "string",
+        "enum": [
+          "adjustment",
+          "fraud_deduction",
+          "hold_release",
+          "cancel_hold"
+        ],
+        "description": "What an approved creator cash request writes: a creator_earnings row of the same kind, except cancel_hold (none)."
+      },
+      "DisputeStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "no_change",
+          "corrected"
+        ],
+        "description": "Only open changes; no_change and corrected are final."
+      },
+      "DisputeChannel": {
+        "type": "string",
+        "enum": [
+          "whatsapp",
+          "messenger",
+          "in_app",
+          "email",
+          "other"
+        ]
+      },
+      "CreatorDispute": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "period_month",
+          "channel",
+          "received_at",
+          "summary",
+          "opened_by",
+          "opened_at",
+          "status",
+          "late",
+          "first_answer_due",
+          "resolve_due",
+          "overdue"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "period_month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/DisputeChannel"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "claimed_lak": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "opened_by": {
+            "type": "string"
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answered_by": {
+            "type": "string"
+          },
+          "answered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DisputeStatus"
+          },
+          "adjustment_request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The current correction request"
+          },
+          "request_status": {
+            "$ref": "#/components/schemas/AdjustmentStatus"
+          },
+          "resolved_by": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decision_reason": {
+            "type": "string"
+          },
+          "pay_by": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only when corrected: the payment target fixed at approval"
+          },
+          "late": {
+            "type": "boolean",
+            "description": "Received after the 20th of M+1 (Lao date)"
+          },
+          "first_answer_due": {
+            "type": "string",
+            "format": "date-time",
+            "description": "18:00 Lao on the first working day after the Lao date of received_at"
+          },
+          "resolve_due": {
+            "type": "string",
+            "format": "date-time",
+            "description": "00:00 Lao on the 25th of M+1; for a late dispute the 25th of the month after the Lao month of received_at"
+          },
+          "first_answer_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "answered_at, else resolved_at"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreatorStatement": {
+        "type": "object",
+        "required": [
+          "estimate_lak",
+          "month_close_lak",
+          "final_lak",
+          "guarantee_topup_lak",
+          "corrections_lak",
+          "owed_lak"
+        ],
+        "properties": {
+          "estimate_lak": {
+            "type": "integer"
+          },
+          "month_close_lak": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null before the month closed"
+          },
+          "final_lak": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "estimate + month_close; null before the month closed"
+          },
+          "guarantee_topup_lak": {
+            "type": "integer"
+          },
+          "corrections_lak": {
+            "type": "integer",
+            "description": "Approved corrections linked to this month's disputes"
+          },
+          "owed_lak": {
+            "type": "integer",
+            "description": "Every creator_earnings row of the creator now"
+          }
+        }
+      },
+      "AuditLine": {
+        "type": "object",
+        "required": [
+          "actor",
+          "action",
+          "reason",
+          "at"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreatorDisputeDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CreatorDispute"
+          },
+          {
+            "type": "object",
+            "required": [
+              "statement",
+              "audit"
+            ],
+            "properties": {
+              "statement": {
+                "$ref": "#/components/schemas/CreatorStatement"
+              },
+              "request": {
+                "$ref": "#/components/schemas/Adjustment"
+              },
+              "audit": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AuditLine"
+                }
+              }
+            }
+          }
+        ]
       }
     }
   },
@@ -1756,6 +2039,13 @@
             }
           },
           {
+            "name": "target",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/AdjustmentTarget"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused.",
@@ -1834,7 +2124,7 @@
       },
       "post": {
         "operationId": "createAdjustment",
-        "description": "Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction.",
+        "description": "Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. With `target` creator_cash (intent 0045): LAK a creator is owed, always pending for a second person whatever the amount, at most `settings.creator_max_amount_lak` either way; never counted in the points threshold. `creator_kind` adjustment (≠ 0, optional `dispute_id` of an open dispute of the same user with no pending correction), fraud_deduction (< 0), hold_release or cancel_hold (`hold_id` required; the amount is the hold's whole amount_lak, set by the server; a body amount must equal it). The reason of adjustment, fraud_deduction and hold_release is shown to the creator.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1843,7 +2133,6 @@
                 "type": "object",
                 "required": [
                   "user_id",
-                  "amount",
                   "reason"
                 ],
                 "additionalProperties": false,
@@ -1853,13 +2142,24 @@
                   },
                   "amount": {
                     "type": "integer",
-                    "not": {
-                      "const": 0
-                    }
+                    "description": "Required and ≠ 0 except for hold_release and cancel_hold (0 or absent: the hold's amount_lak)"
                   },
                   "reason": {
                     "type": "string",
                     "minLength": 5
+                  },
+                  "target": {
+                    "$ref": "#/components/schemas/AdjustmentTarget"
+                  },
+                  "creator_kind": {
+                    "$ref": "#/components/schemas/CreatorCashKind"
+                  },
+                  "dispute_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "hold_id": {
+                    "type": "integer"
                   }
                 }
               }
@@ -1908,7 +2208,7 @@
             }
           },
           "422": {
-            "description": "REASON_REQUIRED, VALIDATION_ERROR, INSUFFICIENT_BALANCE",
+            "description": "REASON_REQUIRED, VALIDATION_ERROR (incl. a creator cash field out of bounds, a dispute or hold of another user_id, an unknown hold), INSUFFICIENT_BALANCE",
             "content": {
               "application/json": {
                 "schema": {
@@ -1939,6 +2239,26 @@
           },
           "403": {
             "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (dispute_id names no dispute)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DISPUTE_CLOSED, CORRECTION_PENDING (the dispute's correction waits for a decision), HOLD_DECIDED, HOLD_PENDING",
             "content": {
               "application/json": {
                 "schema": {
@@ -2041,7 +2361,7 @@
     "/api/v1/admin/adjustments/{id}/approve": {
       "post": {
         "operationId": "approveAdjustment",
-        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER), nor by the owner of the wallet it moves (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED.",
+        "description": "Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Retrying returns the approved request. Never by the requester of a request that needs a second person (SAME_APPROVER), nor by the owner of the wallet it moves (user_id equal to the token's sub or app_sub; SELF_ADJUSTMENT). A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. A creator_cash request locks the creator first, then writes its creator_earnings row, the decision, the linked dispute's correction (pay_by) and the audit rows in one transaction.",
         "parameters": [
           {
             "name": "id",
@@ -2115,7 +2435,7 @@
             }
           },
           "409": {
-            "description": "ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired)",
+            "description": "ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired), GUARANTEE_PENDING (a hold_release while the month's Founding Creator guarantee line is pending; nothing written)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5283,6 +5603,596 @@
           },
           "422": {
             "description": "VALIDATION_ERROR (unknown state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/creator-disputes": {
+      "get": {
+        "operationId": "listCreatorDisputes",
+        "description": "Needs `bp.read`. Newest received_at first. First stores stale pending requests as expired.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/DisputeStatus"
+            }
+          },
+          {
+            "name": "period_month",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}$"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused.",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/CreatorDispute"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "openCreatorDispute",
+        "description": "Needs `bp.adjust`. Records a creator's statement dispute for a month that has ended. One open dispute per creator and month.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "user_id",
+                  "period_month",
+                  "channel",
+                  "received_at",
+                  "summary"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "user_id": {
+                    "type": "string"
+                  },
+                  "period_month": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}$"
+                  },
+                  "channel": {
+                    "$ref": "#/components/schemas/DisputeChannel"
+                  },
+                  "received_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the creator's message arrived, with an offset; not in the future, not before M ended"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 1000,
+                    "description": "The claim only, never bank or ID numbers"
+                  },
+                  "claimed_lak": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/CreatorDispute"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DISPUTE_OPEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_BUSY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/creator-disputes/{id}": {
+      "get": {
+        "operationId": "getCreatorDispute",
+        "description": "Needs `bp.read`. The dispute, the creator's statement for the month, its current correction request and its audit trail.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/CreatorDisputeDetail"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/creator-disputes/{id}/answered": {
+      "post": {
+        "operationId": "answerCreatorDispute",
+        "description": "Needs `bp.adjust`. Records the first answer; a second call returns the dispute unchanged. No body (or {}).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/CreatorDispute"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DISPUTE_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_ERROR (a body other than {})",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/creator-disputes/{id}/no-change": {
+      "post": {
+        "operationId": "closeCreatorDisputeNoChange",
+        "description": "Needs `bp.adjust`. Closes the dispute with no correction.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/CreatorDispute"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DISPUTE_CLOSED, CORRECTION_PENDING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "REASON_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

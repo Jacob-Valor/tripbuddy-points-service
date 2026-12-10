@@ -257,3 +257,16 @@ testcontainers `postgres:19-alpine` and skip under `-short` or without Docker; `
 
 Not yet built, so no test yet: the spend code (its tables are tested above).
 Each lands with its test when its intent is built.
+
+## Creator disputes and creator cash requests (intent 0045)
+
+| Path / rule | Proven by |
+|---|---|
+| Record, answer (idempotent), correct a dispute as `points_admin`; one open dispute per creator and month (`DISPUTE_OPEN`); closed is final (`DISPUTE_CLOSED`, trigger) | `TestDisputeCorrectionOnPostgres`, `TestCreatorDisputeGuardsOnPostgres`, `TestDisputeLifecycle`, `TestOpenDisputeChecks` |
+| Creator cash request always waits for a second person; never counted in the points threshold; ±2,000,000 LAK; kinds and fields checked | `TestCreatorCashRequestChecks`, `TestDisputeCorrectionOnPostgres`, `TestCreatorDisputeGuardsOnPostgres` |
+| Approval: `SAME_APPROVER`, `SELF_ADJUSTMENT`, step-up; one transaction writes the `creator_earnings` row (`<kind>:<request>`), the decision, the dispute `corrected` with `pay_by`, and the audit; retry writes nothing | `TestDisputeCorrectionOnPostgres`, `TestConcurrentCreatorCashApprovalsWriteOneRow`, `TestCreatorDisputeEndToEnd` (`cmd/admin`) |
+| Lock order: the `creators` row before the request | `TestCreatorCashLockOrderOnPostgres`, `TestApproveCreatorCash` |
+| A key taken while pending is a money bug: 500, nothing written; reconcile exits 1 on any manual row without an approved request | `TestCreatorCashKeyTakenIsAMoneyBug`, `TestReconcile` (`cmd/reconcile`) |
+| Withdraw, reject, expiry leave the dispute open; no-change refused while a correction is pending (`CORRECTION_PENDING`) | `TestDisputeAfterWithdrawAndExpiryOnPostgres`, `TestRejectedCorrectionReopensTheDispute` |
+| Hold release / cancel once and whole (`HOLD_PENDING`, `HOLD_DECIDED`); release `hold_release:<hold>` netted by the month's guarantee top-up; cancel writes no row | `TestHoldDecisionsOnPostgres`, `TestHoldRequests` |
+| Lao working-day clock: late, first answer due, resolve due, `pay_by` | `TestDisputeClock` |

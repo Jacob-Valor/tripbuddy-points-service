@@ -23,7 +23,7 @@
   "cash.notClosed": "ຍັງບໍ່ປິດ: ຈຳນວນເປັນການປະມານ.",
   "cash.holds": "ເງິນທີ່ຖືໄວ້",
   "cash.noHolds": "ບໍ່ມີເງິນຖືໄວ້.",
-  "cash.holdsHelp": "ເກີນງົບປະມານ, ຖືໄວ້ໃຫ້ການເງິນຕັດສິນ. ການປ່ອຍ ຫຼື ຍົກເລີກຈະມາພ້ອມຄຳຮ້ອງເງິນຄຣີເອເຕີ (intent 0045).",
+  "cash.holdsHelp": "ເກີນງົບປະມານ, ກັກໄວ້ໃຫ້ການເງິນປ່ອຍ ຫຼື ຍົກເລີກເທື່ອດຽວ; ຄົນທີສອງອະນຸມັດ.",
   "cash.state.open": "ເປີດ",
   "cash.creator": "ເງິນຄຣີເອເຕີ",
   "cash.days": "ມື້",
@@ -41,5 +41,16 @@
   "cash.outcome.not_eligible": "ບໍ່ມີສິດ",
   "cash.outcome.outside_window": "ຫຼັງມື້ທີ 60",
   "cash.amount": "ຈຳນວນເງິນ",
-  "cash.pickMonth": "ເດືອນ"
+  "cash.pickMonth": "ເດືອນ",
+  "cash.state.decided": "ຕັດສິນແລ້ວ",
+  "cash.release": "ປ່ອຍ",
+  "cash.cancelHold": "ຍົກເລີກ",
+  "cash.releaseTitle": "ປ່ອຍເງິນທີ່ກັກໄວ້",
+  "cash.cancelTitle": "ຍົກເລີກເງິນທີ່ກັກໄວ້",
+  "cash.releaseHelp": "ຈ່າຍເງິນທີ່ກັກໄວ້ທັງໝົດ, ຫັກເງິນເພີ່ມ Founding Creator ຂອງເດືອນ. ຄຣີເອເຕີຈະເຫັນເຫດຜົນນີ້.",
+  "cash.cancelHelp": "ເງິນທີ່ກັກໄວ້ຈະບໍ່ຖືກຈ່າຍ. ຄຣີເອເຕີບໍ່ເຫັນ.",
+  "cash.requestSent": "ສົ່ງໃຫ້ຄົນທີສອງອະນຸມັດແລ້ວ",
+  "cash.request": "ຄຳຂໍ",
+  "cash.request.pending": "ລໍຖ້າອະນຸມັດ",
+  "cash.request.approved": "ອະນຸມັດແລ້ວ"
 }

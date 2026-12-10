@@ -71,6 +71,14 @@ type Request struct {
 	DecidedAt      *time.Time `json:"decided_at,omitempty"`
 	DecisionReason string     `json:"decision_reason,omitempty"`
 	EntryID        *int64     `json:"entry_id,omitempty"`
+	// Target is wallet (points) or creator_cash (LAK, intent 0045). A creator cash request has a
+	// CreatorKind; HoldID names the hold of a hold_release or cancel_hold; CreatorEntryID is its
+	// creator_earnings row once approved; DisputeID is the dispute it corrects (read only).
+	Target         string `json:"target"`
+	CreatorKind    string `json:"creator_kind,omitempty"`
+	HoldID         *int64 `json:"hold_id,omitempty"`
+	CreatorEntryID *int64 `json:"creator_entry_id,omitempty"`
+	DisputeID      string `json:"dispute_id,omitempty"`
 }
 
 type NewRequest struct {
@@ -81,11 +89,18 @@ type NewRequest struct {
 	// RequesterAppUser is the requester's own app account (staff pass claim app_sub); a request for
 	// that wallet always waits for a second person. Empty when the pass names none.
 	RequesterAppUser string
+	// Target is empty or TargetWallet for points; TargetCreatorCash takes CreatorKind and, by kind,
+	// DisputeID (adjustment only) or HoldID (hold_release and cancel_hold).
+	Target      string
+	CreatorKind string
+	DisputeID   string
+	HoldID      *int64
 }
 
 type Filter struct {
 	Status string
 	UserID string
+	Target string
 	Limit  int
 }
 
@@ -105,12 +120,15 @@ type Tx interface {
 	Totals(ctx context.Context, userID, requester string, userSince, requesterSince time.Time) (user, requested int, err error)
 	// Post books the adjustment's ledger entry (ErrAlreadyApplied when it is already there).
 	Post(ctx context.Context, a ledger.Adjustment) (ledger.Entry, error)
+	CashTx
+	DisputeTx
 }
 
 // Repo is the storage port; internal/adjust/pgrepo implements it.
 type Repo interface {
 	Get(ctx context.Context, id string) (Request, bool, error)
 	List(ctx context.Context, f Filter) ([]Request, error)
+	DisputeReader
 	// InTx runs fn in one database transaction; fn's error rolls it back.
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 }
@@ -128,18 +146,28 @@ func NewService(repo Repo, s Settings, now func() time.Time) *Service {
 	return &Service{repo: repo, settings: s, now: now}
 }
 
-// Request records a correction. Up to the threshold it is applied at once by the requester.
+// Request records a correction. Up to the threshold it is applied at once by the requester. A
+// creator cash request always waits for a second person (requestCash).
 func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 	if err := audit.ValidReason(n.Reason); err != nil {
 		return Request{}, err
 	}
-	switch {
-	case n.UserID == "" || n.RequestedBy == "":
+	if n.RequestedBy == "" {
 		return Request{}, apperr.Validation("user and requester are required")
-	// Same bounds as the import's user_id (ledger.PlanMigration): a pasted id with a stray space or a
-	// whole paragraph would otherwise open a wallet nobody owns.
-	case len(n.UserID) > ledger.MaxIDLen || strings.TrimSpace(n.UserID) != n.UserID:
-		return Request{}, apperr.Validation(fmt.Sprintf("user_id must be 1-%d bytes with no surrounding spaces", ledger.MaxIDLen))
+	}
+	if err := validUserID(n.UserID); err != nil {
+		return Request{}, err
+	}
+	switch n.Target {
+	case TargetCreatorCash:
+		return s.requestCash(ctx, n)
+	case "", TargetWallet:
+	default:
+		return Request{}, apperr.Validation("target must be wallet or creator_cash")
+	}
+	switch {
+	case n.CreatorKind != "" || n.DisputeID != "" || n.HoldID != nil:
+		return Request{}, apperr.Validation("creator_kind, dispute_id and hold_id are for target creator_cash only")
 	case n.Amount == 0:
 		return Request{}, apperr.Validation("amount must not be 0")
 	case n.Amount > MaxAmount || n.Amount < -MaxAmount:
@@ -157,7 +185,7 @@ func (s *Service) Request(ctx context.Context, n NewRequest) (Request, error) {
 		needs := size > limit || userSum+size > limit || mine+size > limit || own
 		r, err := tx.Insert(ctx, Request{
 			UserID: n.UserID, Amount: n.Amount, Reason: strings.TrimSpace(n.Reason), RequestedBy: n.RequestedBy,
-			RequestedAt: now, NeedsApproval: needs, Status: StatusPending,
+			RequestedAt: now, NeedsApproval: needs, Status: StatusPending, Target: TargetWallet,
 		})
 		if err != nil {
 			return err
@@ -183,12 +211,22 @@ func (s *Service) Approve(ctx context.Context, id, approver, approverAppUser str
 		return Request{}, errApproverRequired
 	}
 	now := s.now().UTC()
-	return s.decide(ctx, id, now, true, func(tx Tx, r Request) (Request, error) {
+	// A creator cash approval locks the creators row before the request (0041 req. 6); the request's
+	// user_id never changes, so an unlocked read names the row.
+	var creatorID string
+	if r, ok, err := s.repo.Get(ctx, id); err != nil {
+		return Request{}, err
+	} else if ok && r.Target == TargetCreatorCash {
+		creatorID = r.UserID
+	}
+	return s.decide(ctx, id, now, true, creatorID, func(tx Tx, r Request) (Request, error) {
 		switch {
 		case r.NeedsApproval && approver == r.RequestedBy:
 			return Request{}, errSameApprover
 		case approver == r.UserID || (approverAppUser != "" && approverAppUser == r.UserID):
 			return Request{}, errSelfAdjustment
+		case r.Target == TargetCreatorCash:
+			return approveCash(ctx, tx, r, approver, approverAppUser, now)
 		}
 		return approve(ctx, tx, r, approver, approverAppUser, now)
 	})
@@ -204,7 +242,7 @@ func (s *Service) Reject(ctx context.Context, id, actor, reason string) (Request
 		return Request{}, errApproverRequired
 	}
 	now := s.now().UTC()
-	return s.decide(ctx, id, now, false, func(tx Tx, r Request) (Request, error) {
+	return s.decide(ctx, id, now, false, "", func(tx Tx, r Request) (Request, error) {
 		status, action := StatusRejected, "adjustment.rejected"
 		if actor == r.RequestedBy {
 			status, action = StatusWithdrawn, "adjustment.withdrawn"
@@ -232,6 +270,9 @@ func (s *Service) Get(ctx context.Context, id string) (Request, error) {
 }
 
 func (s *Service) List(ctx context.Context, f Filter) ([]Request, error) {
+	if f.Target != "" && f.Target != TargetWallet && f.Target != TargetCreatorCash {
+		return nil, apperr.Validation("target must be wallet or creator_cash")
+	}
 	switch {
 	case f.Limit <= 0:
 		f.Limit = DefaultListLimit
@@ -273,11 +314,17 @@ var (
 
 // decide locks request id and runs fn on it while it is pending. An approved request is returned
 // unchanged when retryApproved (Approve's retry), else refused. A pending request past RequestTTL
-// is expired instead: that commits, and the decision is refused with ADJUSTMENT_EXPIRED.
-func (s *Service) decide(ctx context.Context, id string, now time.Time, retryApproved bool, fn func(Tx, Request) (Request, error)) (Request, error) {
+// is expired instead: that commits, and the decision is refused with ADJUSTMENT_EXPIRED. A
+// non-empty creatorID is the creators row to ensure and lock first.
+func (s *Service) decide(ctx context.Context, id string, now time.Time, retryApproved bool, creatorID string, fn func(Tx, Request) (Request, error)) (Request, error) {
 	var out Request
 	var expired bool
 	err := s.repo.InTx(ctx, func(tx Tx) error {
+		if creatorID != "" {
+			if err := tx.LockCreator(ctx, creatorID, now); err != nil {
+				return err
+			}
+		}
 		r, ok, err := tx.Lock(ctx, id)
 		switch {
 		case err != nil:
@@ -362,6 +409,15 @@ func actedBy(e audit.Entry, r Request, appUser string) audit.Entry {
 		ActorAppUser string `json:"actor_app_user,omitempty"`
 	}{r, appUser}
 	return e
+}
+
+// validUserID: same bounds as the import's user_id (ledger.PlanMigration): a pasted id with a stray
+// space or a whole paragraph would otherwise open a wallet nobody owns.
+func validUserID(id string) error {
+	if id == "" || len(id) > ledger.MaxIDLen || strings.TrimSpace(id) != id {
+		return apperr.Validation(fmt.Sprintf("user_id must be 1-%d bytes with no surrounding spaces", ledger.MaxIDLen))
+	}
+	return nil
 }
 
 func abs(v int) int {
