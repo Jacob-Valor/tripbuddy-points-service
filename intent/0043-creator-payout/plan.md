@@ -116,8 +116,8 @@ exports and the plain record; never the confirmed record.
 - `web/src/features/payouts`, route `_staff/payouts`: build, approve, export, record, held list.
 
 ## Proposals the spec leaves open, and the default built
-Every item is **[proposal]** until its owner answers; the code follows the default. Item 5 is
-decided.
+Every item is **[proposal]** until its owner answers; the code follows the default. Items 5 and 7
+are decided.
 
 1. Permissions: `bp.payout` on every route; approve and reject also `bp.approve` and step-up;
    export step-up; the confirmed record `bp.approve` and step-up (Finance + tech lead).
@@ -133,11 +133,16 @@ decided.
    still `pending` whose `requested_at` + `DELETION_GRACE_DAYS` (30) has passed, the rule
    `cmd/deletion` forfeits points by. Spec req. 14 says another intent's definition wins; this one
    exists, so no `user_status.deleted_at` column and no new event (product owner).
-7. Ban kind on `user.banned` (part c): the backend's ban proposal
-   (`contracts/http/backend-ban.proposal.md`) names the fields `kind` (`cheating` | `timed`) and
-   `until`; part c accepts those names instead of the spec's `ban_kind` / `ends_at`, and only the
-   proposal's two kinds (no `other`: no kind is the unknown ban). `until` is required for `timed`,
-   absent or null otherwise, and after `occurred_at` (backend lead).
+7. **Decided by the owner (2026-12-10).** Ban kind on `user.banned` (part c): the backend's ban
+   proposal (`contracts/http/backend-ban.proposal.md`) names the fields `kind` (`cheating` |
+   `timed`) and `until`; part c accepts those names instead of the spec's `ban_kind` / `ends_at`.
+   Following spec req. 15 (the safe side), an unknown `kind` never refuses the event: absent,
+   `null` or any value other than the two kinds bans the user and is held as `ban_unknown`, like
+   `cheating`; the schema has no closed enum. `until` is required only for `timed`, and then after
+   `occurred_at` (422 otherwise). On any other kind `until` is ignored and the kind kept, not
+   refused: req. 15 only requires it for `timed`, and refusing the event would leave the user
+   unbanned, the unsafe side. Part c first refused unknown kinds and `until` on other kinds (422);
+   the owner's decision replaced that.
 8. Day 90 of a cheating-ban hold: nothing moves; the held list says "review due" (product owner +
    Legal).
 9. Identity lookup: `GET /internal/v1/creators/{user_id}/payout-account`, signed with the internal
@@ -240,8 +245,10 @@ decided.
 ## Built in part c
 - `ledger.BanHolds` (`Banned`, `Unbanned`; builtin types only) on `ledger.Tx`; `applyUserStatus`
   calls it after `user_status` only when the event applied, never on `stale_version`. `user.banned`
-  decodes into `ledger.BanEvent` (`kind`, `until`, proposal 7) and is validated before the
-  transaction; the schema and four new vectors say the same.
+  decodes into `ledger.BanEvent` (`kind`, `until`, proposal 7) and is checked before the
+  transaction (`BanEvent.normalized`: an unknown or `null` kind becomes no kind, `until` is kept
+  for `timed` only); the schema and the `user.banned` vectors (unknown kind, `null` kind, `until`
+  on `cheating`: all accepted) say the same.
 - `payout/pgrepo.BanHoldsIn(tx, days)`: locks the `creators` row when it exists, then one
   `INSERT … ON CONFLICT (user_id) WHERE <open ban hold> DO UPDATE` opens the hold for a user with a
   creators row or creator cash, or moves the open ban hold to the newer ban; the unban releases it.

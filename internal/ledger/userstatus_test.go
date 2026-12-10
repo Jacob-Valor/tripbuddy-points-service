@@ -133,11 +133,8 @@ func TestUserEventRejects(t *testing.T) {
 		"negative version":   `{"user_id":"u1","version":-3}`,
 		"fractional version": `{"user_id":"u1","version":1.5}`,
 		"version as string":  `{"user_id":"u1","version":"2"}`,
-		"unknown ban kind":   `{"user_id":"u1","version":1,"kind":"spam"}`,
 		"timed, no until":    `{"user_id":"u1","version":1,"kind":"timed"}`,
 		"timed, null until":  `{"user_id":"u1","version":1,"kind":"timed","until":null}`,
-		"until on cheating":  `{"user_id":"u1","version":1,"kind":"cheating","until":"2027-01-15T17:00:00Z"}`,
-		"until without kind": `{"user_id":"u1","version":1,"until":"2027-01-15T17:00:00Z"}`,
 		"until at the ban":   `{"user_id":"u1","version":1,"kind":"timed","until":"2026-11-23T03:00:00Z"}`,
 		"until not a time":   `{"user_id":"u1","version":1,"kind":"timed","until":"next week"}`,
 	} {
@@ -187,7 +184,8 @@ func TestUserEventRepoFailureRollsBack(t *testing.T) {
 
 // TestBanHoldPortFollowsAppliedEvents: the ban hold port is called only for a user event that
 // changed user_status, with user.banned's kind and until; a stale ban or unban never reaches it, and
-// user.unbanned ignores the ban fields.
+// user.unbanned ignores the ban fields. A kind points does not know (or null) still bans and reaches
+// the port as no kind, and until reaches it only with a timed ban (owner, proposal 7).
 func TestBanHoldPortFollowsAppliedEvents(t *testing.T) {
 	repo := newMemRepo()
 	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
@@ -201,6 +199,10 @@ func TestBanHoldPortFollowsAppliedEvents(t *testing.T) {
 		{"n5", ledger.EventUserUnbanned, `{"user_id":"u1","version":5}`, ledger.OutcomeStaleVersion},
 		{"n6", ledger.EventUserUnbanned, `{"user_id":"u1","version":6,"kind":"spam","until":"soon"}`, ledger.OutcomeApplied},
 		{"b7", ledger.EventUserBanned, `{"user_id":"u1","version":7,"kind":"cheating","until":null}`, ledger.OutcomeApplied},
+		{"b8", ledger.EventUserBanned, `{"user_id":"u1","version":8,"kind":"suspended","until":"2027-01-15T17:00:00Z"}`, ledger.OutcomeApplied},
+		{"b9", ledger.EventUserBanned, `{"user_id":"u1","version":9,"kind":null,"until":null}`, ledger.OutcomeApplied},
+		{"b10", ledger.EventUserBanned, `{"user_id":"u1","version":10,"kind":"cheating","until":"2027-01-15T17:00:00Z"}`, ledger.OutcomeApplied},
+		{"b11", ledger.EventUserBanned, `{"user_id":"u1","version":11,"until":"2026-01-01T00:00:00Z"}`, ledger.OutcomeApplied},
 	} {
 		raw := fmt.Sprintf(`{"event_id":%q,"type":%q,"occurred_at":%q,"data":%s}`, ev.id, ev.typ, occurred.Format(time.RFC3339), ev.data)
 		res, err := svc.HandleEvent(context.Background(), ledger.Event{EventID: ev.id, Type: ev.typ, OccurredAt: occurred, Data: []byte(ev.data)}, []byte(raw))
@@ -213,6 +215,10 @@ func TestBanHoldPortFollowsAppliedEvents(t *testing.T) {
 		{op: "banned", user: "u1", event: "b5", kind: "timed", until: &until, at: occurred},
 		{op: "unbanned", user: "u1", event: "n6", at: written},
 		{op: "banned", user: "u1", event: "b7", kind: "cheating", at: occurred},
+		{op: "banned", user: "u1", event: "b8", at: occurred},
+		{op: "banned", user: "u1", event: "b9", at: occurred},
+		{op: "banned", user: "u1", event: "b10", kind: "cheating", at: occurred},
+		{op: "banned", user: "u1", event: "b11", at: occurred},
 	}
 	if len(repo.bans) != len(want) {
 		t.Fatalf("port calls = %+v", repo.bans)
@@ -223,5 +229,8 @@ func TestBanHoldPortFollowsAppliedEvents(t *testing.T) {
 			(c.until == nil) != (w.until == nil) || (c.until != nil && !c.until.Equal(*w.until)) {
 			t.Errorf("call %d = %+v, want %+v", i, c, w)
 		}
+	}
+	if s := repo.statuses["u1"]; !s.Banned || s.Version != 11 {
+		t.Errorf("user_status = %+v, want banned at v11", s)
 	}
 }
