@@ -36,7 +36,8 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
   a hand-run one-off like `/import-wallets`, never scheduled.
 - Docs: `ops/migrated-cash.md` (new runbook), `ops/monitor.md` and `ops/wallet-migration.md`
   (the view), `README.md`, `ARCHITECTURE.md` (ledger row, cross-module read), `docs/must-test.md`.
-- Tests: `internal/ledger/migrated_cash_test.go` (`TestDecideReturn`, table),
+- Tests: `internal/ledger/migrated_cash_test.go` (`TestDecideReturn`, table; `TestReturnerRun`,
+  `TestReturnerRefusesStrayRows` over the in-memory repo, for the ledger's own coverage floor),
   `cmd/return-migrated-cash/main_test.go` (`TestReturnMigratedCash`, Postgres as `points_app`
   through the job's `run`), `db/migrated_cash_test.go` (guard, CHECKs, grants),
   `internal/platform/pgutil/pgutil_test.go` (profile).
