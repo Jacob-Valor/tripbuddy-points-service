@@ -1,5 +1,5 @@
 # Plan: creator eligibility, step 0b creator cash (from spec.md 2026-12-09)
-Status: built. Accepted by: <engineer>, <date>.
+Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 ## Files that change
 - `db/migrations/00029_creator_eligibility.sql`: `creators`, `creator_eligibility` exactly as the

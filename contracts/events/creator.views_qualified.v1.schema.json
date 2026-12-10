@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "creator.views_qualified.v1",
+  "title": "creator.views_qualified v1 (tripbuddy-backend → points-service)",
+  "description": "One post's count of qualified Reel views (40 s or more) or photo clicks (10 s or more) on one Lao day (intent 0042). Sent by tripbuddy-backend through its outbox after the day ends; a correction during the check (until the end of the 14th of the next month, Lao time) is a new event with a higher revision, never an edited outbox row. Points decides the day on its first count (counted, paused, user_banned, not_eligible or outside_window) and writes a creator cash post_day row in LAK for a counted day with quantity > 0. No points move.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "creator.views_qualified"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the backend computed this count. RFC 3339 with offset; within 5 min ahead and 7 days behind the receiver"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "post_id",
+        "user_id",
+        "metric",
+        "quantity",
+        "earn_day",
+        "posted_at",
+        "revision"
+      ],
+      "properties": {
+        "post_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The backend's post or Reel id, 1 to 128 bytes"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The post's creator (the JWT sub); fixed per post"
+        },
+        "metric": {
+          "type": "string",
+          "enum": [
+            "reel_views_40s",
+            "photo_clicks_10s"
+          ],
+          "description": "reel_views_40s for a Reel, photo_clicks_10s for a photo post; fixed per post"
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "This post's views or clicks that qualified on earn_day"
+        },
+        "earn_day": {
+          "type": "string",
+          "format": "date",
+          "description": "The Lao day (Asia/Vientiane) the views qualified: before the Lao date points receives the event, and not before the Lao day of posted_at"
+        },
+        "posted_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the post was published, RFC 3339 with offset; opens the 60-day window (day 1 = its Lao day); fixed per post"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per (post_id, earn_day): 1 for the first count, one higher for each correction. A stored revision with another quantity is refused"
+        }
+      }
+    }
+  }
+}

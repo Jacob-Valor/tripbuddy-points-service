@@ -34,6 +34,8 @@ type Admin struct {
 	// DeletionGraceDays is cmd/deletion's grace, read here only to show staff the forfeit due date
 	// (intent 0057); set it to the job's value.
 	DeletionGraceDays int `env:"DELETION_GRACE_DAYS" envDefault:"30"`
+	// CreatorRates: the cap caps a creator's estimate before the month closes (intent 0042 req. 12).
+	CreatorRates CreatorRates
 }
 
 func LoadAdmin() (Admin, error) {
