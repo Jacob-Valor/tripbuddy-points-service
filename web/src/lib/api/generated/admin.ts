@@ -689,6 +689,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/vouchers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. One user's vouchers, newest first, 50 per page. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`. */
+        get: operations["listUserVouchers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vouchers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. One voucher by id, with every scan stored for it, oldest first. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`. */
+        get: operations["getVoucher"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vouchers/by-code/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. One voucher by its backup code (case, spaces, - and O/I/L forgiven as at a scan), with its scans. Codes (voucher and scans) are whole only with `bp.adjust`; with `bp.read` alone all but the last 4 characters are `*`. */
+        get: operations["getVoucherByCode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. Reward snapshots by reward_id, 50 per page. */
+        get: operations["listRewards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{vendorID}/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. The vendor's staff list as the backend last sent it (vendor.staff_changed), active first. */
+        get: operations["listVendorStaff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/voucher-refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending. */
+        get: operations["listVoucherRefunds"];
+        put?: never;
+        /** @description Needs `bp.adjust` in the token's bp claim. Asks to refund a voucher the vendor refused (Spec §4.3). Nothing moves until a different person with bp.approve approves it. */
+        post: operations["createVoucherRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/voucher-refunds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `bp.read` in the token's bp claim. Expires stale requests first, as the list. */
+        get: operations["getVoucherRefund"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/voucher-refunds/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in (auth_time within STEP_UP_MAX_AGE). Never by the requester. In one transaction the voucher becomes refused and its one refund entry (rule_key voucher:{id}:refund:{user}:1) is written, spendable at once; an open fraud write-off is paid down first. Retrying returns the approved request. A request pending for settings.approval_expiry_hours or longer is stored as expired and answers ADJUSTMENT_EXPIRED. */
+        post: operations["approveVoucherRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/voucher-refunds/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `bp.approve` in the token's bp claim and a fresh sign-in. The voucher stays issued. Rejected by its own requester the request is withdrawn (status withdrawn). */
+        post: operations["rejectVoucherRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/creator-cash/closes": {
         parameters: {
             query?: never;
@@ -1553,6 +1707,114 @@ export interface components {
             lines: components["schemas"]["VendorStatementLine"][];
             disputes: components["schemas"]["VendorDispute"][];
             payments: components["schemas"]["VendorPaymentRequest"][];
+        };
+        /** @description One voucher (intent 0034). code is the QR content and the backup code (10 Crockford base32 characters). Values are copied at issue and never change. */
+        Voucher: {
+            id: number;
+            user_id: string;
+            reward_id: string;
+            vendor_id: string;
+            /** @description The whole code for staff with `bp.adjust`; otherwise masked: 6 `*` then the last 4 characters (a live code works like cash at the shop). */
+            code: string;
+            cost_points: number;
+            face_value_lak: number;
+            tripbuddy_share_lak: number;
+            funded_by: string;
+            min_bill_lak: number;
+            spend_entry_id: number;
+            /** Format: date-time */
+            issued_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            status: components["schemas"]["VoucherStatus"];
+            /** Format: date-time */
+            closed_at: string | null;
+            /** @enum {string} */
+            cancel_reason?: "user" | "vendor_closed" | "user_banned" | "user_deleted" | "number_reassigned";
+            refund_entry_id: number | null;
+            bill_amount_lak: number | null;
+            /** Format: date-time */
+            redeemed_at: string | null;
+        };
+        /** @enum {string} */
+        VoucherStatus: "issued" | "redeemed" | "cancelled" | "expired" | "refused";
+        /** @description One stored scan of a voucher (voucher_scans, intent 0034), as staff see it. code is the code as scanned or typed; without `bp.adjust` all but its last 4 characters are `*`. */
+        VoucherScan: {
+            /** Format: uuid */
+            scan_id: string;
+            code: string;
+            voucher_id: number | null;
+            vendor_id: string;
+            staff_user_id: string;
+            device_id?: string;
+            bill_amount_lak: number | null;
+            /**
+             * Format: date-time
+             * @description The phone's clock, recorded only
+             */
+            scanned_at: string | null;
+            /** Format: date-time */
+            received_at: string;
+            /** @enum {string} */
+            result: "redeemed" | "already_redeemed" | "unknown_code" | "wrong_vendor" | "not_staff" | "voucher_closed" | "bill_too_low" | "redeem_off";
+        };
+        VoucherDetail: components["schemas"]["Voucher"] & {
+            scans: components["schemas"]["VoucherScan"][];
+        };
+        StaffVoucherPage: {
+            vouchers: components["schemas"]["Voucher"][];
+            /** @description Set only when older vouchers exist: pass as before */
+            next_before?: number;
+        };
+        /** @description A reward snapshot as tripbuddy-backend last sent it (reward.upserted, T9). */
+        Reward: {
+            reward_id: string;
+            vendor_id: string;
+            cost_points: number;
+            face_value_lak: number;
+            tripbuddy_share_lak: number;
+            funded_by: string;
+            min_bill_lak: number;
+            min_age: number;
+            stock_limit: number | null;
+            /** Format: date-time */
+            hidden_from: string | null;
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        RewardPage: {
+            rewards: components["schemas"]["Reward"][];
+            /** @description Set only when more rewards exist: pass as after */
+            next_after?: string;
+        };
+        VendorStaff: {
+            vendor_id: string;
+            user_id: string;
+            active: boolean;
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description A manual refusal refund request (intent 0056, Spec §4.3). user_id, vendor_id and cost_points are copied from the voucher when requested. */
+        VoucherRefund: {
+            /** Format: uuid */
+            id: string;
+            voucher_id: number;
+            user_id: string;
+            vendor_id: string;
+            cost_points: number;
+            reason: string;
+            requested_by: string;
+            /** Format: date-time */
+            requested_at: string;
+            status: components["schemas"]["AdjustmentStatus"];
+            decided_by?: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decision_reason?: string;
+            /** @description The refund entry; absent after approval when the whole refund paid down an open write-off */
+            refund_entry_id?: number;
         };
         CreatorCashDay: {
             post_id: string;
@@ -4989,6 +5251,721 @@ export interface operations {
             };
         };
     };
+    listUserVouchers: {
+        parameters: {
+            query: {
+                user_id: string;
+                /** @description A voucher id from next_before */
+                before?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["StaffVoucherPage"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (user_id missing or too long, before not an id) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getVoucher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VoucherDetail"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VOUCHER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getVoucherByCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VoucherDetail"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VOUCHER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (not 10 characters) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRewards: {
+        parameters: {
+            query?: {
+                vendor_id?: string;
+                /** @description A reward_id from next_after */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["RewardPage"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listVendorStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VendorStaff"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR (vendor id not 1-64 of A-Z a-z 0-9 _ -) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listVoucherRefunds: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["AdjustmentStatus"];
+                user_id?: string;
+                voucher_id?: number;
+                /** @description Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VoucherRefund"][];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createVoucherRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    voucher_id: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VoucherRefund"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VOUCHER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VOUCHER_CLOSED (the voucher is not issued), REFUND_ALREADY_REQUESTED (it has a pending or approved request) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED, VALIDATION_ERROR */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getVoucherRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VoucherRefund"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approveVoucherRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VoucherRefund"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN, SAME_APPROVER (the requester cannot approve: every voucher refund needs a second person), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND, VOUCHER_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before), VOUCHER_CLOSED (the voucher was redeemed, cancelled or expired meanwhile: reject the request) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SERVICE_BUSY */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rejectVoucherRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Success"] & {
+                        data?: components["schemas"]["VoucherRefund"];
+                    };
+                };
+            };
+            /** @description AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description FORBIDDEN, MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description ALREADY_DECIDED, ADJUSTMENT_EXPIRED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST) */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the next request is allowed; also error.details.retry_after_seconds */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listCreatorCashCloses: {
         parameters: {
             query?: never;
@@ -5658,6 +6635,9 @@ export const eligibilityReasonValues: ReadonlyArray<FlattenedDeepRequired<compon
 export const vendorPaymentKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VendorPaymentKind"]> = ["payment", "refund"];
 export const vendorPaymentStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VendorPaymentStatus"]> = ["pending", "approved", "rejected", "expired", "withdrawn"];
 export const vendorDisputeStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VendorDisputeStatus"]> = ["open", "closed"];
+export const voucherCancel_reasonValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Voucher"]["cancel_reason"]> = ["user", "vendor_closed", "user_banned", "user_deleted", "number_reassigned"];
+export const voucherStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VoucherStatus"]> = ["issued", "redeemed", "cancelled", "expired", "refused"];
+export const voucherScanResultValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VoucherScan"]["result"]> = ["redeemed", "already_redeemed", "unknown_code", "wrong_vendor", "not_staff", "voucher_closed", "bill_too_low", "redeem_off"];
 export const creatorCashDayMetricValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["metric"]> = ["reel_views_40s", "photo_clicks_10s"];
 export const creatorCashDayOutcomeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CreatorCashDay"]["outcome"]> = ["paused", "user_banned", "not_eligible", "outside_window", "counted"];
 export const holdStateValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["HoldState"]> = ["open", "decided"];

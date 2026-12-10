@@ -62,6 +62,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		"VendorPaymentKind":   payable.Kinds,
 		"VendorPaymentStatus": payable.Statuses,
 		"VendorDisputeStatus": payable.DisputeStatuses,
+		"VoucherStatus":       {ledger.VoucherIssued, ledger.VoucherRedeemed, ledger.VoucherCancelled, ledger.VoucherExpired, ledger.VoucherRefused},
 	}
 	for name, vals := range want {
 		if got := doc.Components.Schemas[name].Enum; !slices.Equal(got, vals) {

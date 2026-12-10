@@ -94,6 +94,7 @@
   "vendors.empty": "No vendor is owed anything yet: lines appear from the first redeemed voucher.",
   "vendors.pendingTitle": "Payments waiting for a second person",
   "vendors.back": "Vendor payables",
+  "vendors.staffLink": "Staff and rewards of this vendor",
   "vendors.month": "Lao month",
   "vendors.show": "Show statement",
   "vendors.download": "Download CSV",

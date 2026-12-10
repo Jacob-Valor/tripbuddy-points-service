@@ -74,7 +74,8 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 	earnSettings := earn.Default
 	led := ledger.NewService(ledgerpg.New(pool), repo, earnSettings, nil)
 	settings := adjust.Settings{ApprovalThreshold: cfg.ApprovalThreshold}
-	adj := adjust.NewService(adjustpg.New(pool, led), settings, nil)
+	adjRepo := adjustpg.New(pool, led)
+	adj := adjust.NewService(adjRepo, settings, nil)
 	limits := staff.Limits{
 		Writes: ratelimit.Rule{PerMinute: cfg.StaffWritesPerMinute, Burst: cfg.StaffWriteBurst},
 		Reads:  ratelimit.Rule{PerMinute: cfg.StaffReadsPerMinute, Burst: cfg.StaffReadsPerMinute},
@@ -85,6 +86,8 @@ func newServer(ctx context.Context, cfg config.Admin, log *slog.Logger) (*http.S
 		Staff:        staff.StaffAuth{RequireTOTP: cfg.StaffRequireTOTP, StepUpMaxAge: cfg.StepUpMaxAge},
 		Now:          time.Now,
 		Adjustments:  adj,
+		Refusals:     adjust.NewRefusals(adjRepo, nil),
+		VoucherDesk:  ledger.NewVoucherDesk(ledgerpg.New(pool)),
 		Issues:       issue.NewService(issuepg.New(pool), nil),
 		Policy:       staff.Policy{Adjust: settings, Earn: earnSettings, Report: report.Default},
 		Wallets:      led,

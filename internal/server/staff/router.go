@@ -64,6 +64,8 @@ type Deps struct {
 	Staff        StaffAuth
 	Now          func() time.Time // the clock auth_time is measured against
 	Adjustments  adjusthttp.Adjustments
+	Refusals     adjusthttp.Refusals
+	VoucherDesk  ledgerhttp.VoucherDesk
 	Issues       issuehttp.Issues
 	Policy       Policy
 	Wallets      ledgerhttp.Wallets
@@ -92,6 +94,8 @@ func NewRouter(d Deps) http.Handler {
 	wallets := ledgerhttp.Staff{Wallets: d.Wallets, Log: d.Log}
 	userStatus := ledgerhttp.StaffUserStatus{Statuses: d.UserStatuses, Log: d.Log}
 	testGroup := ledgerhttp.StaffTestGroup{TestGroups: d.TestGroups, Guard: g, Log: d.Log}
+	refunds := adjusthttp.RefusalRoutes{Refusals: d.Refusals, Log: d.Log}
+	vouchers := ledgerhttp.StaffVouchers{Desk: d.VoucherDesk, Log: d.Log}
 	alerts := monitorhttp.Staff{Alerts: d.Alerts, Log: d.Log}
 	creators := creatorhttp.Staff{Creators: d.Creators, Log: d.Log}
 	reports := reporthttp.Staff{Reports: d.Reports, Statements: d.Statements, Farming: d.Farming, Log: d.Log}
@@ -133,6 +137,16 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermKillSwitch)).Put("/kill-switches/{key}", switches.Put)
 		r.With(g.Need(auth.PermRead)).Get("/wallets/{userID}", wallets.GetWallet)
 		r.With(g.Need(auth.PermRead)).Get("/users/{userID}/status", userStatus.Get)
+		r.With(g.Need(auth.PermRead)).Get("/vouchers", vouchers.List)
+		r.With(g.Need(auth.PermRead)).Get("/vouchers/{id}", vouchers.Get)
+		r.With(g.Need(auth.PermRead)).Get("/vouchers/by-code/{code}", vouchers.GetByCode)
+		r.With(g.Need(auth.PermRead)).Get("/rewards", vouchers.Rewards)
+		r.With(g.Need(auth.PermRead)).Get("/vendors/{vendorID}/staff", vouchers.VendorStaff)
+		r.With(g.Need(auth.PermRead)).Get("/voucher-refunds", refunds.List)
+		r.With(g.Need(auth.PermRead)).Get("/voucher-refunds/{id}", refunds.Get)
+		r.With(g.Need(auth.PermAdjust)).Post("/voucher-refunds", refunds.Create)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/voucher-refunds/{id}/approve", refunds.Approve)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/voucher-refunds/{id}/reject", refunds.Reject)
 		r.With(g.Need(auth.PermRead)).Get("/alerts", alerts.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports", reports.List)
 		r.With(g.Need(auth.PermReport)).Get("/reports/farming", reports.FarmingReport)

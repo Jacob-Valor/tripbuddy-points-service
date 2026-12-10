@@ -226,6 +226,50 @@ func (q *Queries) DecideAdjustment(ctx context.Context, arg DecideAdjustmentPara
 	return i, err
 }
 
+const decideVoucherRefusal = `-- name: DecideVoucherRefusal :one
+UPDATE voucher_refusal_requests
+SET status = $2, decided_by = $3, decided_at = $4, decision_reason = $5, refund_entry_id = $6
+WHERE id = $1 AND status = 'pending'
+RETURNING id, voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status, decided_by, decided_at, decision_reason, refund_entry_id
+`
+
+type DecideVoucherRefusalParams struct {
+	ID             pgtype.UUID
+	Status         string
+	DecidedBy      pgtype.Text
+	DecidedAt      pgtype.Timestamptz
+	DecisionReason pgtype.Text
+	RefundEntryID  pgtype.Int8
+}
+
+func (q *Queries) DecideVoucherRefusal(ctx context.Context, arg DecideVoucherRefusalParams) (VoucherRefusalRequest, error) {
+	row := q.db.QueryRow(ctx, decideVoucherRefusal,
+		arg.ID,
+		arg.Status,
+		arg.DecidedBy,
+		arg.DecidedAt,
+		arg.DecisionReason,
+		arg.RefundEntryID,
+	)
+	var i VoucherRefusalRequest
+	err := row.Scan(
+		&i.ID,
+		&i.VoucherID,
+		&i.UserID,
+		&i.VendorID,
+		&i.CostPoints,
+		&i.Reason,
+		&i.RequestedBy,
+		&i.RequestedAt,
+		&i.Status,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.RefundEntryID,
+	)
+	return i, err
+}
+
 const expireAdjustments = `-- name: ExpireAdjustments :many
 UPDATE adjustment_requests
 SET status = 'expired', decided_by = 'system', decided_at = requested_at + $1::interval,
@@ -268,6 +312,55 @@ func (q *Queries) ExpireAdjustments(ctx context.Context, arg ExpireAdjustmentsPa
 			&i.CreatorKind,
 			&i.HoldID,
 			&i.CreatorEntryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const expireVoucherRefusals = `-- name: ExpireVoucherRefusals :many
+UPDATE voucher_refusal_requests
+SET status = 'expired', decided_by = 'system', decided_at = requested_at + $1::interval,
+    decision_reason = $2::text
+WHERE status = 'pending' AND requested_at <= $3::timestamptz
+RETURNING id, voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status, decided_by, decided_at, decision_reason, refund_entry_id
+`
+
+type ExpireVoucherRefusalsParams struct {
+	Ttl    pgtype.Interval
+	Reason string
+	Cutoff pgtype.Timestamptz
+}
+
+// As ExpireAdjustments: a request still pending ttl after requested_at expires at that instant.
+func (q *Queries) ExpireVoucherRefusals(ctx context.Context, arg ExpireVoucherRefusalsParams) ([]VoucherRefusalRequest, error) {
+	rows, err := q.db.Query(ctx, expireVoucherRefusals, arg.Ttl, arg.Reason, arg.Cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VoucherRefusalRequest
+	for rows.Next() {
+		var i VoucherRefusalRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.VoucherID,
+			&i.UserID,
+			&i.VendorID,
+			&i.CostPoints,
+			&i.Reason,
+			&i.RequestedBy,
+			&i.RequestedAt,
+			&i.Status,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DecisionReason,
+			&i.RefundEntryID,
 		); err != nil {
 			return nil, err
 		}
@@ -374,6 +467,31 @@ func (q *Queries) GetHold(ctx context.Context, id int64) (GetHoldRow, error) {
 		&i.PeriodMonth,
 		&i.UserID,
 		&i.AmountLak,
+	)
+	return i, err
+}
+
+const getVoucherRefusal = `-- name: GetVoucherRefusal :one
+SELECT id, voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status, decided_by, decided_at, decision_reason, refund_entry_id FROM voucher_refusal_requests WHERE id = $1
+`
+
+func (q *Queries) GetVoucherRefusal(ctx context.Context, id pgtype.UUID) (VoucherRefusalRequest, error) {
+	row := q.db.QueryRow(ctx, getVoucherRefusal, id)
+	var i VoucherRefusalRequest
+	err := row.Scan(
+		&i.ID,
+		&i.VoucherID,
+		&i.UserID,
+		&i.VendorID,
+		&i.CostPoints,
+		&i.Reason,
+		&i.RequestedBy,
+		&i.RequestedAt,
+		&i.Status,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.RefundEntryID,
 	)
 	return i, err
 }
@@ -491,6 +609,55 @@ func (q *Queries) InsertDispute(ctx context.Context, arg InsertDisputeParams) (C
 		&i.ResolvedAt,
 		&i.DecisionReason,
 		&i.PayBy,
+	)
+	return i, err
+}
+
+const insertVoucherRefusal = `-- name: InsertVoucherRefusal :one
+
+INSERT INTO voucher_refusal_requests (voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+ON CONFLICT (voucher_id) WHERE status IN ('pending', 'approved') DO NOTHING
+RETURNING id, voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status, decided_by, decided_at, decision_reason, refund_entry_id
+`
+
+type InsertVoucherRefusalParams struct {
+	VoucherID   int64
+	UserID      string
+	VendorID    string
+	CostPoints  int32
+	Reason      string
+	RequestedBy string
+	RequestedAt pgtype.Timestamptz
+}
+
+// Manual refusal refunds (intent 0056, migration 00064): same lifecycle as adjustments.
+// Nothing is inserted (no row) when the voucher already has a pending or approved request.
+func (q *Queries) InsertVoucherRefusal(ctx context.Context, arg InsertVoucherRefusalParams) (VoucherRefusalRequest, error) {
+	row := q.db.QueryRow(ctx, insertVoucherRefusal,
+		arg.VoucherID,
+		arg.UserID,
+		arg.VendorID,
+		arg.CostPoints,
+		arg.Reason,
+		arg.RequestedBy,
+		arg.RequestedAt,
+	)
+	var i VoucherRefusalRequest
+	err := row.Scan(
+		&i.ID,
+		&i.VoucherID,
+		&i.UserID,
+		&i.VendorID,
+		&i.CostPoints,
+		&i.Reason,
+		&i.RequestedBy,
+		&i.RequestedAt,
+		&i.Status,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.RefundEntryID,
 	)
 	return i, err
 }
@@ -642,6 +809,61 @@ func (q *Queries) ListDisputes(ctx context.Context, arg ListDisputesParams) ([]L
 	return items, nil
 }
 
+const listVoucherRefusals = `-- name: ListVoucherRefusals :many
+SELECT id, voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status, decided_by, decided_at, decision_reason, refund_entry_id FROM voucher_refusal_requests
+WHERE ($1::text IS NULL OR status = $1)
+  AND ($2::bigint IS NULL OR voucher_id = $2)
+  AND ($3::text IS NULL OR user_id = $3)
+ORDER BY requested_at DESC, id
+LIMIT $4::int
+`
+
+type ListVoucherRefusalsParams struct {
+	Status    pgtype.Text
+	VoucherID pgtype.Int8
+	UserID    pgtype.Text
+	RowLimit  int32
+}
+
+func (q *Queries) ListVoucherRefusals(ctx context.Context, arg ListVoucherRefusalsParams) ([]VoucherRefusalRequest, error) {
+	rows, err := q.db.Query(ctx, listVoucherRefusals,
+		arg.Status,
+		arg.VoucherID,
+		arg.UserID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VoucherRefusalRequest
+	for rows.Next() {
+		var i VoucherRefusalRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.VoucherID,
+			&i.UserID,
+			&i.VendorID,
+			&i.CostPoints,
+			&i.Reason,
+			&i.RequestedBy,
+			&i.RequestedAt,
+			&i.Status,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DecisionReason,
+			&i.RefundEntryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAdjustKey = `-- name: LockAdjustKey :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
@@ -735,6 +957,31 @@ func (q *Queries) LockDisputeByRequest(ctx context.Context, adjustmentRequestID 
 		&i.ResolvedAt,
 		&i.DecisionReason,
 		&i.PayBy,
+	)
+	return i, err
+}
+
+const lockVoucherRefusal = `-- name: LockVoucherRefusal :one
+SELECT id, voucher_id, user_id, vendor_id, cost_points, reason, requested_by, requested_at, status, decided_by, decided_at, decision_reason, refund_entry_id FROM voucher_refusal_requests WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockVoucherRefusal(ctx context.Context, id pgtype.UUID) (VoucherRefusalRequest, error) {
+	row := q.db.QueryRow(ctx, lockVoucherRefusal, id)
+	var i VoucherRefusalRequest
+	err := row.Scan(
+		&i.ID,
+		&i.VoucherID,
+		&i.UserID,
+		&i.VendorID,
+		&i.CostPoints,
+		&i.Reason,
+		&i.RequestedBy,
+		&i.RequestedAt,
+		&i.Status,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.RefundEntryID,
 	)
 	return i, err
 }
