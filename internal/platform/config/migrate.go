@@ -58,6 +58,24 @@ func LoadImportWallets() (ImportWallets, error) {
 	return c, nil
 }
 
+// ReturnMigratedCash is the cmd/return-migrated-cash configuration (intent 0046), run as the
+// runtime role (points_app). Dry run unless RETURN_APPLY=true; LaunchDay is CREATOR_LAUNCH_DAY.
+type ReturnMigratedCash struct {
+	DatabaseURL string    `env:"DATABASE_URL,required,notEmpty"`
+	Apply       bool      `env:"RETURN_APPLY" envDefault:"false"`
+	LaunchDay   time.Time `env:"-"`
+}
+
+func LoadReturnMigratedCash() (ReturnMigratedCash, error) {
+	c, err := env.ParseAs[ReturnMigratedCash]()
+	day, dayErr := LaunchDay()
+	if err := errors.Join(err, dayErr); err != nil {
+		return ReturnMigratedCash{}, fmt.Errorf("config: %w", err)
+	}
+	c.LaunchDay = day
+	return c, nil
+}
+
 // Retention is the cmd/retention configuration, run as the runtime role (points_app): it has UPDATE
 // on inbound_events and DELETE on request_nonces. Payloads received more than PayloadRetention ago are
 // nulled; expired nonces are deleted.
