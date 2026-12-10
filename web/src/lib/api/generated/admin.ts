@@ -7380,14 +7380,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Success"] & {
-                        data?: components["schemas"]["PayoutBatch"][];
+                        data?: components["schemas"]["PayoutBatch"];
                     };
                 };
             };

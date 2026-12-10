@@ -1,6 +1,6 @@
 # Plan: creator payout batch, second approver, export and transfer record (from spec.md 2026-12-09)
-Status: part a built (PR #109), part b built (PR #111, stacked on a), part c built (stacked on b);
-part d to build. Accepted by: Jacob-Valor (product owner and tech lead), by
+Status: part a built (PR #109), part b built (PR #111, stacked on a), part c built (PR #113,
+stacked on b), part d built (stacked on c). Accepted by: Jacob-Valor (product owner and tech lead), by
 merging each PR. Built after 0041, 0042 and 0045 (all on `develop`); 0044 and 0046 are not built.
 
 ## Data shapes
@@ -265,8 +265,29 @@ are decided.
   (spec Design table); contract, `docs/openapi.json`, web generated types; `docs/events.md`,
   `ops/payout.md` §5, `.env.example`, README.
 
+## Built in part d
+- `web/src/features/payouts` (texts in its own `locales/`, `usePayoutsI18n`), lazy routes
+  `/payouts` (screen 1: month and kind, candidates with flags, left-out creators by reason, the
+  open-dispute warning, Build; then every batch), `/payouts/$batchId` (screen 2: Approve sends the
+  total shown, Reject with a reason, the requester sees only Withdraw and "payout batches need a
+  second person"; screen 3: Download, past downloads with `matched`, lines removed by a hold or a
+  bank change, lines already paid; screen 4: Paid with the bank reference, Failed with a reason,
+  "Confirm transfer already made" for an approver, progress counts) and `/payouts/holds` (screen 5:
+  open holds by kind, ban end, review due, Place fraud hold, Release `released` or `cancelled` with
+  the request id; "Waiting for the identity check" with the total). Nav item "Creator payouts"
+  (`bp.payout`, G then Y). Step-up: the points client's own retry, as every screen.
+- `payouts.ts` holds the one permission table (`batchActions`, `lineActions`) and the screen
+  helpers; the buttons read it, the server still checks every call.
+- Review fix found by the screen: `POST /payouts` answers one batch, but the contract said an
+  array; the contract, `docs/openapi.json` and the web types now say one `PayoutBatch`.
+- Review fix (PR #114 review): the batch page reads "held" from the open holds list, which misses a
+  creator still banned after staff released the ban hold (proposal 26). A plain Paid that answers
+  `CREATOR_HELD` now holds the line (`heldAfter`): Paid goes away, the dialog says why, and an
+  approver gets "Confirm transfer already made" on the line, the existing confirmed record.
+
 ## Still to build
-- Part d: dashboard screens; `AGENTS.md` endpoints and env (needs `SDLC_TASK=config`).
+- `AGENTS.md` endpoints (`/payouts…`) and env (`CREATOR_BAN_HOLD_DAYS`): a rule-file change, so
+  its own PR with `SDLC_TASK=config` (the PR checklist keeps `AGENTS.md` edits out of feature PRs).
 
 ## Risks
 - `cmd/admin` now needs `CREATOR_LAUNCH_DAY` and `IDENTITY_SECRET`: the lead seals
@@ -330,6 +351,14 @@ are decided.
   Proposal 7 decision: before it, kind `suspended` answered 422 (`TestHTTPUnknownBanKindStillBans`,
   `TestBanHoldPortFollowsAppliedEvents`, `TestUserEventVectors`), and the old schema refused the
   `null` kind, unknown kind and `until`-on-`cheating` vectors (ajv, draft 2020-12).
+- Part d: `bun test` (`payouts.test.ts`: the requester never sees Approve, the action table per
+  line, progress, left-out order, flags, file name, release body; `nav.test.ts`: `/payouts` with
+  `bp.payout` only; locale key parity); `e2e/payouts.spec.ts` (Playwright against a real cmd/admin
+  with the payout routes stood in for: build, approve sends the total shown, download file name,
+  plain and confirmed records, holds place and release with the request id, Lao without console
+  errors; a plain Paid refused `CREATOR_HELD`, then the confirmed record on the same line).
+  Fail-before: Approve shown to the requester, Paid offered before the file; after `CREATOR_HELD`
+  the line still offered Paid and no Confirm (the e2e test above, exit 1).
 - Commands: `GOFLAGS=-p=3 make check`; `web/` types-diff; `make lint-ci` (k8s);
   `docker compose -f docker/compose.yaml --env-file <docker/.env.example, placeholders filled>
   config`; plan-sync.

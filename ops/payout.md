@@ -2,8 +2,9 @@
 
 Creators are paid their cash by manual bank transfer from a monthly file, BCEL One first. Every
 batch needs two people. Design: `intent/0043-creator-payout/spec.md` and `plan.md`. Staff API routes
-under `/api/v1/admin/payouts` (`contracts/http/admin.openapi.json`); the dashboard screens come with
-part d of the intent.
+under `/api/v1/admin/payouts` (`contracts/http/admin.openapi.json`); in the points dashboard,
+**Creator payouts** (`/payouts`: build and batches; a batch's page: approve, file, records;
+**Holds**: holds and the identity wait list).
 
 | Who | Permission |
 |---|---|
