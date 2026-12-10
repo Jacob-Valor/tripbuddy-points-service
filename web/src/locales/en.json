@@ -184,6 +184,7 @@
   "nav.reviews": "Reviews",
   "nav.userStatus": "User status",
   "nav.vendors": "Vendor payables",
+  "nav.payouts": "Creator payouts",
   "nav.vouchers": "Vouchers",
   "nav.rewards": "Rewards"
 }

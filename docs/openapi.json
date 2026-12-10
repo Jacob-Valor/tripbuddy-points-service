@@ -7881,10 +7881,7 @@
                     {
                       "properties": {
                         "data": {
-                          "items": {
-                            "$ref": "#/components/schemas/PayoutBatch"
-                          },
-                          "type": "array"
+                          "$ref": "#/components/schemas/PayoutBatch"
                         }
                       }
                     }
@@ -7892,7 +7889,7 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "Created"
           },
           "401": {
             "content": {
