@@ -35,19 +35,23 @@ func DeletionRuleKey(userID string, version int64, seq int) string {
 // now. The voucher work (cancel open vouchers after the grace, Spec §3.2) uses the same cutoff.
 func DeletionCutoff(now time.Time, grace time.Duration) time.Time { return now.Add(-grace) }
 
-// DeletionDue is a pending deletion whose grace has ended and whose wallet holds points.
+// DeletionDue is a pending deletion whose grace has ended and whose wallet holds points or who
+// holds an open voucher.
 type DeletionDue struct {
 	UserID      string
 	RequestedAt time.Time
 	Version     int64
 	Balance     int
+	// OpenVoucherPoints is the cost of the user's open vouchers: an applied run refunds them just
+	// before the forfeit, so they are forfeited too (less any open write-off the refund pays down).
+	OpenVoucherPoints int
 }
 
 // DeletionRepo is the storage port of the deletion job; internal/ledger/pgrepo implements it.
 type DeletionRepo interface {
 	Repo
 	// DeletionsDue lists up to limit pending deletions requested before before whose wallet balance
-	// is > 0, with user_id > afterUser, by user_id. One statement, no lock.
+	// is > 0 or who hold an open voucher, with user_id > afterUser, by user_id. One statement, no lock.
 	DeletionsDue(ctx context.Context, before time.Time, afterUser string, limit int) ([]DeletionDue, error)
 	InDeletionTx(ctx context.Context, fn func(DeletionTx) error) error
 }
@@ -66,7 +70,8 @@ type DeletionOptions struct {
 	Apply    bool          // false = dry run
 }
 
-// DeletionRun is the run's summary, as ExpiryRun.
+// DeletionRun is the run's summary, as ExpiryRun. DuePoints counts the balances and the points in
+// open vouchers (refunded, then forfeited): at most what an applied run forfeits.
 type DeletionRun struct {
 	Cutoff          time.Time
 	Due             int
@@ -75,7 +80,10 @@ type DeletionRun struct {
 	ForfeitedPoints int64
 	SkippedChanged  int // cancelled or re-requested since the candidate read
 	SkippedEmpty    int // balance already 0
-	Capped          bool
+	// VouchersCancelled counts open vouchers cancelled and refunded just before their owner's
+	// forfeit, so a deleted account leaves nothing redeemable (Spec §2.2, intent 0034).
+	VouchersCancelled int
+	Capped            bool
 }
 
 // Deleter runs the deletion job (cmd/deletion).
@@ -117,7 +125,7 @@ func (d *Deleter) Run(ctx context.Context, o DeletionOptions) (DeletionRun, erro
 			seen++
 			after = c.UserID
 			run.Due++
-			run.DuePoints += int64(c.Balance)
+			run.DuePoints += int64(c.Balance) + int64(c.OpenVoucherPoints)
 			if !o.Apply {
 				continue
 			}
@@ -134,55 +142,129 @@ func (d *Deleter) Run(ctx context.Context, o DeletionOptions) (DeletionRun, erro
 	return run, err
 }
 
-// forfeitOne locks the wallet, re-reads the deletion under the lock (a cancel or a newer request
-// that committed since the candidate read wins) and posts the balance read under the lock, locked
-// points included: the account is gone, nothing unlocks later.
+// forfeitOne forfeits one user in its own transaction and adds what it did to run.
 func (d *Deleter) forfeitOne(ctx context.Context, c DeletionDue, run *DeletionRun) error {
-	var forfeited int
-	var skip *int
+	var out forfeitOutcome
 	err := d.repo.InDeletionTx(ctx, func(tx DeletionTx) error {
-		w, err := tx.LockWallet(ctx, c.UserID)
-		if err != nil {
-			return err
-		}
-		del, ok, err := tx.AccountDeletion(ctx, c.UserID)
-		if err != nil {
-			return err
-		}
-		switch {
-		case !ok || !del.Pending || del.Version != c.Version || del.RequestedAt.After(run.Cutoff):
-			skip = &run.SkippedChanged
-			return nil
-		case w.Balance <= 0:
-			skip = &run.SkippedEmpty
-			return nil
-		}
-		n, err := tx.DeletionForfeits(ctx, c.UserID, c.Version)
-		if err != nil {
-			return err
-		}
-		key := DeletionRuleKey(c.UserID, c.Version, n+1)
-		p, err := d.svc.PostEntry(ctx, tx, NewEntry{
-			UserID: c.UserID, Type: TypeExpiry, Amount: -w.Balance, RuleKey: key, FundedBy: FundedTripbuddy,
-			Reason: DeletionReason, SourceType: SourceDeletion, SourceID: strconv.FormatInt(c.Version, 10),
-		})
-		if err != nil {
-			return err
-		}
-		if p.Duplicate { // the seq was counted under the same lock: cannot be posted already
-			return fmt.Errorf("deletion forfeit %s already posted", key)
-		}
-		forfeited = -p.Amount
-		return nil
+		var err error
+		out, err = d.forfeitInTx(ctx, tx, c, run)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	if skip != nil {
-		*skip++
+	run.VouchersCancelled += out.cancelled
+	if out.skip != nil {
+		*out.skip++
 		return nil
 	}
 	run.Forfeited++
-	run.ForfeitedPoints += int64(forfeited)
+	run.ForfeitedPoints += int64(out.forfeited)
 	return nil
+}
+
+// forfeitOutcome is what one forfeit transaction did; skip is the run counter it adds to instead
+// of a forfeit.
+type forfeitOutcome struct {
+	forfeited, cancelled int
+	skip                 *int
+}
+
+// forfeitInTx locks the wallet, re-reads the deletion under the lock, cancels the open vouchers
+// and posts the balance read under the lock, locked points included: the account is gone, nothing
+// unlocks later.
+func (d *Deleter) forfeitInTx(ctx context.Context, tx DeletionTx, c DeletionDue, run *DeletionRun) (forfeitOutcome, error) {
+	var out forfeitOutcome
+	w, err := tx.LockWallet(ctx, c.UserID)
+	if err != nil {
+		return out, err
+	}
+	due, err := deletionStillDue(ctx, tx, c, run.Cutoff)
+	if err != nil {
+		return out, err
+	}
+	if !due {
+		out.skip = &run.SkippedChanged
+		return out, nil
+	}
+	if out.cancelled, w, err = d.cancelBeforeForfeit(ctx, tx, c.UserID, w); err != nil {
+		return out, err
+	}
+	if w.Balance <= 0 {
+		out.skip = &run.SkippedEmpty
+		return out, nil
+	}
+	out.forfeited, err = d.postForfeit(ctx, tx, c, w.Balance)
+	return out, err
+}
+
+// deletionStillDue re-reads the deletion under the wallet lock: a cancel or a newer request that
+// committed since the candidate read wins.
+func deletionStillDue(ctx context.Context, tx DeletionTx, c DeletionDue, cutoff time.Time) (bool, error) {
+	del, ok, err := tx.AccountDeletion(ctx, c.UserID)
+	if err != nil {
+		return false, err
+	}
+	return ok && del.Pending && del.Version == c.Version && !del.RequestedAt.After(cutoff), nil
+}
+
+// cancelBeforeForfeit cancels the user's open vouchers; when a refund moved the balance it reads
+// the wallet again under the same lock.
+func (d *Deleter) cancelBeforeForfeit(ctx context.Context, tx DeletionTx, userID string, w Wallet) (int, Wallet, error) {
+	n, err := d.cancelOpenVouchers(ctx, tx, userID)
+	if err != nil || n == 0 {
+		return n, w, err
+	}
+	w, err = tx.LockWallet(ctx, userID)
+	return n, w, err
+}
+
+// postForfeit posts the whole balance as the request's next forfeit and returns the points removed.
+func (d *Deleter) postForfeit(ctx context.Context, tx DeletionTx, c DeletionDue, balance int) (int, error) {
+	n, err := tx.DeletionForfeits(ctx, c.UserID, c.Version)
+	if err != nil {
+		return 0, err
+	}
+	key := DeletionRuleKey(c.UserID, c.Version, n+1)
+	p, err := d.svc.PostEntry(ctx, tx, NewEntry{
+		UserID: c.UserID, Type: TypeExpiry, Amount: -balance, RuleKey: key, FundedBy: FundedTripbuddy,
+		Reason: DeletionReason, SourceType: SourceDeletion, SourceID: strconv.FormatInt(c.Version, 10),
+	})
+	if err != nil {
+		return 0, err
+	}
+	if p.Duplicate { // the seq was counted under the same lock: cannot be posted already
+		return 0, fmt.Errorf("deletion forfeit %s already posted", key)
+	}
+	return -p.Amount, nil
+}
+
+// cancelOpenVouchers cancels and refunds the user's open vouchers in the forfeit's transaction,
+// which already holds the wallet lock (lock order wallet → voucher). The refunds are spendable at
+// once because the forfeit right after takes the whole balance. Storage without vouchers has none.
+func (d *Deleter) cancelOpenVouchers(ctx context.Context, tx DeletionTx, userID string) (int, error) {
+	vt, ok := tx.(VoucherTx)
+	if !ok {
+		return 0, nil
+	}
+	ids, err := vt.OpenVouchersOfUser(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		v, found, err := vt.LockVoucher(ctx, id)
+		if err != nil {
+			return n, err
+		}
+		if !found || v.Status != VoucherIssued {
+			continue
+		}
+		c := VoucherClose{Status: VoucherCancelled, CancelReason: CancelUserDeleted, ClosedAt: d.now().UTC()}
+		if _, err := d.svc.refundVoucher(ctx, vt, v, c, ReasonVoucherUserDeleted, 0); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }

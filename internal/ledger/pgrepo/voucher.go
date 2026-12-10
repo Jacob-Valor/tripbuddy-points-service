@@ -279,6 +279,10 @@ func (t txRepo) OpenVouchersOfVendor(ctx context.Context, vendorID string) ([]in
 	return t.q.OpenVouchersOfVendor(ctx, vendorID)
 }
 
+func (t txRepo) OpenVouchersOfUser(ctx context.Context, userID string) ([]int64, error) {
+	return t.q.OpenVouchersOfUser(ctx, userID)
+}
+
 func oneVoucher(v ledgerdb.Voucher, err error) (ledger.Voucher, bool, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ledger.Voucher{}, false, nil

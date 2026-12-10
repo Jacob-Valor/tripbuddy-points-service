@@ -601,3 +601,97 @@ func TestVoucherRepoFailures(t *testing.T) {
 		})
 	}
 }
+
+// TestVoucherIssueLifecycleRefusals: the account lifecycle (intents 0052-0053) refuses a spend
+// after the wallet lock like a ban: a pending deletion and an age under the reward's min_age.
+func TestVoucherIssueLifecycleRefusals(t *testing.T) {
+	cases := map[string]struct {
+		event, data string
+		code        string
+	}{
+		"deletion pending": {ledger.EventUserDeletionRequested, `{"user_id":"u","version":1}`, ledger.CodeDeletionPending},
+		"under 13 on the Lao day": {ledger.EventUserAgeChanged,
+			fmt.Sprintf(`{"user_id":"u","turns_13_on":%q,"turns_18_on":"2031-01-01","version":1}`, occurred.AddDate(0, 0, 1).Format("2006-01-02")),
+			ledger.CodeUnderAge},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newVoucherFixture(t)
+			f.give(t, "u", 500)
+			f.event(t, c.event, c.data)
+			if _, err := f.vs.Issue(context.Background(), ledger.IssueRequest{UserID: "u", RequestID: reqID(1), RewardID: reward}); codeOf(err) != c.code {
+				t.Fatalf("err = %v, want %s", err, c.code)
+			}
+		})
+	}
+	// Turning 13 on the Lao day of the issue is old enough.
+	f := newVoucherFixture(t)
+	f.give(t, "u", 500)
+	f.event(t, ledger.EventUserAgeChanged, fmt.Sprintf(`{"user_id":"u","turns_13_on":%q,"turns_18_on":"2031-01-01","version":1}`, occurred.Format("2006-01-02")))
+	f.issue(t, "u", 1)
+}
+
+// TestDeletionCancelsOpenVouchers: before a deleted account's forfeit, its open vouchers are
+// cancelled (user_deleted) and refunded, so nothing stays redeemable; a user whose points are all
+// in vouchers (balance 0) is still processed; the forfeit then takes everything.
+func TestDeletionCancelsOpenVouchers(t *testing.T) {
+	f := newVoucherFixture(t)
+	f.give(t, "a", 1000)
+	f.give(t, "b", 500)
+	va, vb := f.issue(t, "a", 1), f.issue(t, "b", 2)
+	if f.m.wallets["b"].Balance != 0 {
+		t.Fatalf("b balance = %d", f.m.wallets["b"].Balance)
+	}
+	asked := deletionNow.Add(-grace - time.Minute)
+	requestDeletion(f.m, "a", asked, 1)
+	requestDeletion(f.m, "b", asked, 1)
+	// The dry run counts the points in open vouchers: the applied run refunds and forfeits them.
+	dry, err := deleter(f.m).Run(context.Background(), ledger.DeletionOptions{Grace: grace, MaxUsers: 10})
+	if err != nil || dry.Due != 2 || dry.DuePoints != 1500 || dry.VouchersCancelled != 0 {
+		t.Fatalf("dry run = %+v, %v", dry, err)
+	}
+	run, err := deleter(f.m).Run(context.Background(), ledger.DeletionOptions{Grace: grace, MaxUsers: 10, Apply: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Forfeited != 2 || run.VouchersCancelled != 2 || run.ForfeitedPoints != 1500 {
+		t.Errorf("run = %+v", run)
+	}
+	for _, v := range []ledger.Voucher{va, vb} {
+		got := f.m.vs.vouchers[v.ID]
+		if got.Status != ledger.VoucherCancelled || got.CancelReason != ledger.CancelUserDeleted || got.RefundEntryID == nil {
+			t.Errorf("voucher %d = %+v", v.ID, got)
+		}
+		if res, _ := f.redeem(v.Code, int(v.ID)+100, 20000); res.Scan.Result != ledger.ScanVoucherClosed {
+			t.Errorf("scan after deletion = %s", res.Scan.Result)
+		}
+	}
+	for _, u := range []string{"a", "b"} {
+		if b := f.m.wallets[u].Balance; b != 0 {
+			t.Errorf("%s balance %d", u, b)
+		}
+	}
+	again, err := deleter(f.m).Run(context.Background(), ledger.DeletionOptions{Grace: grace, MaxUsers: 10, Apply: true})
+	if err != nil || again.Forfeited != 0 || again.VouchersCancelled != 0 {
+		t.Errorf("second run = %+v, %v", again, err)
+	}
+}
+
+// TestDeletionVoucherFailures: a storage failure while cancelling rolls back the whole forfeit.
+func TestDeletionVoucherFailures(t *testing.T) {
+	for _, method := range []string{"OpenVouchersOfUser", "LockVoucher", "CloseVoucher"} {
+		t.Run(method, func(t *testing.T) {
+			f := newVoucherFixture(t)
+			f.give(t, "a", 1000)
+			v := f.issue(t, "a", 1)
+			requestDeletion(f.m, "a", deletionNow.Add(-grace-time.Minute), 1)
+			f.m.failOn = method
+			if _, err := deleter(f.m).Run(context.Background(), ledger.DeletionOptions{Grace: grace, MaxUsers: 10, Apply: true}); !errors.Is(err, errFail) {
+				t.Fatalf("err = %v", err)
+			}
+			if f.m.vs.vouchers[v.ID].Status != ledger.VoucherIssued || f.m.wallets["a"].Balance != 500 {
+				t.Error("a failed forfeit left changes")
+			}
+		})
+	}
+}

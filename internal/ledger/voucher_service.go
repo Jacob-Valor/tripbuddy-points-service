@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
+
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/apperr"
 )
 
@@ -55,6 +57,7 @@ type VoucherTx interface {
 	ApplyRewardSnapshot(ctx context.Context, r RewardSnapshot) (bool, error)
 	ApplyVendorStaff(ctx context.Context, s VendorStaff) (bool, error)
 	OpenVouchersOfVendor(ctx context.Context, vendorID string) ([]int64, error)
+	OpenVouchersOfUser(ctx context.Context, userID string) ([]int64, error)
 }
 
 // VoucherClose closes an issued voucher (cancel, expire, refuse), with its refund entry when one
@@ -245,16 +248,13 @@ func (x *Vouchers) issue(ctx context.Context, tx VoucherTx, r IssueRequest, w Wa
 	})
 }
 
-// issueState reads, under the wallet and reward locks, everything IssueRefusal decides on. The ban
-// and eligibility are read after the wallet lock, so a spend that starts after a ban commits is
-// refused (docs/events.md §6).
+// issueState reads, under the wallet and reward locks, everything IssueRefusal decides on. The
+// user's state (ban, eligibility, deletion, age on the Lao day) is read after the wallet lock, so a
+// spend that starts after a ban commits is refused (docs/events.md §6).
 func (x *Vouchers) issueState(ctx context.Context, tx VoucherTx, userID string, r Reward, w Wallet, now time.Time) (IssueState, error) {
 	var st IssueState
 	var err error
-	if st.Banned, err = tx.UserBanned(ctx, userID); err != nil {
-		return st, err
-	}
-	if st.CanEarn, err = tx.UserCanEarn(ctx, userID); err != nil {
+	if st.UserRefusal, err = x.svc.SpendRefusal(ctx, tx, userID, r.MinAge, earn.LaoDay(now)); err != nil {
 		return st, err
 	}
 	if st.VendorStaff, err = tx.VendorStaffActive(ctx, r.VendorID, userID); err != nil {
@@ -284,6 +284,12 @@ func issueError(code string) error {
 		return apperr.New(apperr.Forbidden, code, "A banned account cannot spend points")
 	case CodeNotEligible:
 		return apperr.New(apperr.Forbidden, code, "This account cannot use Buddy Points")
+	case CodeDeletionPending:
+		return apperr.New(apperr.Forbidden, code, "This account is being deleted")
+	case CodeUnderAge:
+		return apperr.New(apperr.Forbidden, code, "This reward is not available at your age")
+	case CodeAgeUnknown:
+		return apperr.New(apperr.Forbidden, code, "Add your date of birth to get this reward")
 	case CodeOwnVenue:
 		return apperr.New(apperr.Forbidden, code, "Staff cannot redeem rewards at their own venue")
 	case CodeOutOfStock:

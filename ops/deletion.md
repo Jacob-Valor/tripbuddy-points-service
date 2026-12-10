@@ -24,7 +24,14 @@ any mismatch refuses the run (exit 1, `deletion refused`).
 
 Running it again the same day changes nothing (forfeited balances are 0). It logs one `deletion`
 line: `apply`, `cutoff` (requests before it are due), `due_users`, `due_points`,
-`forfeited_users`, `forfeited_points`, `skipped_changed`, `skipped_empty`, `capped`.
+`forfeited_users`, `forfeited_points`, `skipped_changed`, `skipped_empty`, `vouchers_cancelled`, `capped`.
+
+**Open vouchers (intent 0058).** In the same transaction, before the forfeit, every `issued`
+voucher of the user is cancelled (`cancel_reason` `user_deleted`) and refunded, spendable at once,
+so the forfeit takes those points too and nothing stays redeemable. A user whose points are all in
+vouchers (balance 0) is therefore still a candidate. A dry run cancels nothing; its `due_points`
+adds the points in open vouchers to the balances (an upper bound: a refund pays down an open fraud
+write-off first, so the applied run may forfeit less).
 
 ## Command (deployed image)
 

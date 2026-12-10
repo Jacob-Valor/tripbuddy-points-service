@@ -19,7 +19,9 @@ const (
 	EventVendorClosed       = "vendor.closed"
 	OutcomeVouchersRefunded = "vouchers_refunded"
 
-	minRewardAge, maxRewardAge = 13, 99 // the reward_snapshots.min_age CHECK
+	// The reward_snapshots CHECK allows 13-99, but points holds only the 13th and 18th birthdays
+	// (intent 0052), so a higher age could not be checked at spend: refuse it at the snapshot.
+	minRewardAge, maxRewardAge = 13, 18
 	maxRewardCostPoints        = 1_000_000
 	maxRewardFaceValueLAK      = int64(1_000_000_000)
 )
@@ -95,7 +97,7 @@ func ValidateReward(r RewardEvent) error {
 	case r.MinBillLAK == nil || *r.MinBillLAK < 0 || *r.MinBillLAK > MaxBillLAK:
 		return apperr.Validation("data.min_bill_lak is required, between 0 and 1000000000")
 	case r.MinAge < minRewardAge || r.MinAge > maxRewardAge:
-		return apperr.Validation("data.min_age must be between 13 and 99")
+		return apperr.Validation("data.min_age must be between 13 and 18")
 	case r.StockLimit != nil && *r.StockLimit < 0:
 		return apperr.Validation("data.stock_limit must be >= 0 or null")
 	case r.Version <= 0:

@@ -230,3 +230,14 @@ func (m *memRepo) OpenVouchersOfVendor(_ context.Context, vendorID string) ([]in
 	slices.Sort(ids)
 	return ids, m.fail("OpenVouchersOfVendor")
 }
+
+func (m *memRepo) OpenVouchersOfUser(_ context.Context, userID string) ([]int64, error) {
+	var ids []int64
+	for id, v := range m.vs.vouchers {
+		if v.UserID == userID && v.Status == ledger.VoucherIssued {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids, m.fail("OpenVouchersOfUser")
+}

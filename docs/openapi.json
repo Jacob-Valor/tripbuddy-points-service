@@ -10945,7 +10945,7 @@
         ]
       },
       "post": {
-        "description": "Spend spendable points on a reward (Spec §2.1). Refused while the redeem.issue kill switch is off (ISSUE_PAUSED; a replayed request_id still returns its voucher), for banned (USER_BANNED) and not-eligible (NOT_ELIGIBLE) users, the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
+        "description": "Spend spendable points on a reward (Spec §2.1). Refused while the redeem.issue kill switch is off (ISSUE_PAUSED; a replayed request_id still returns its voucher), for banned (USER_BANNED), not-eligible (NOT_ELIGIBLE), deletion-pending (DELETION_PENDING) and too-young users (UNDER_AGE, AGE_UNKNOWN against the reward's min_age on the Lao day), the reward vendor's own staff (OWN_VENUE), hidden rewards, no stock, [2] per vendor per [30 days], and too few spendable points; no points move.",
         "operationId": "issueVoucher",
         "requestBody": {
           "content": {
@@ -11018,7 +11018,7 @@
                 }
               }
             },
-            "description": "USER_BANNED, NOT_ELIGIBLE, OWN_VENUE"
+            "description": "USER_BANNED, NOT_ELIGIBLE, DELETION_PENDING, UNDER_AGE, AGE_UNKNOWN, OWN_VENUE"
           },
           "404": {
             "content": {

@@ -229,6 +229,13 @@ func TestHTTPVoucherIssueRefusals(t *testing.T) {
 		{"not eligible", func(t *testing.T, u string, _ shop) {
 			sendEvent(t, h, ledger.EventUserEarningChanged, fmt.Sprintf(`{"user_id":%q,"can_earn":false,"reason":"vendor_member","version":1}`, u))
 		}, nil, http.StatusForbidden, ledger.CodeNotEligible},
+		{"deletion pending", func(t *testing.T, u string, _ shop) {
+			sendEvent(t, h, ledger.EventUserDeletionRequested, fmt.Sprintf(`{"user_id":%q,"version":1}`, u))
+		}, nil, http.StatusForbidden, ledger.CodeDeletionPending},
+		{"under 13 on the Lao day", func(t *testing.T, u string, _ shop) {
+			tomorrow := earn.LaoDay(time.Now()).AddDate(0, 0, 1).Format("2006-01-02")
+			sendEvent(t, h, ledger.EventUserAgeChanged, fmt.Sprintf(`{"user_id":%q,"turns_13_on":%q,"turns_18_on":"2040-01-01","version":1}`, u, tomorrow))
+		}, nil, http.StatusForbidden, ledger.CodeUnderAge},
 		{"own venue", func(t *testing.T, u string, s shop) { sendStaff(t, h, s.vendor, u, true, 1) }, nil, http.StatusForbidden, ledger.CodeOwnVenue},
 		{"hidden reward", func(t *testing.T, _ string, s shop) {
 			past := time.Now().Add(-time.Minute)
@@ -562,4 +569,65 @@ func errCode(err error) string {
 		return err.Error()
 	}
 	return ""
+}
+
+// TestVoucherDeletionForfeit: the deletion job cancels a deleted account's open vouchers
+// (user_deleted) and refunds them before forfeiting the whole balance, also for a user whose points
+// are all in vouchers; the funder accounts follow and reconcile stays clean.
+func TestVoucherDeletionForfeit(t *testing.T) {
+	requireDB(t)
+	shadowOn(t)
+	h := router(pool)
+	ctx := context.Background()
+	staff := user(t)
+	s := newShop(t, h, staff, nil)
+	some, all := user(t), user(t)
+	giveSpendable(t, some, 700)
+	giveSpendable(t, all, 500)
+	_, v1, _ := issue(t, h, some, newUUID(t), s.reward)
+	_, v2, _ := issue(t, h, all, newUUID(t), s.reward)
+	asked := time.Now().Add(-31 * 24 * time.Hour)
+	for _, u := range []string{some, all} {
+		if _, err := pool.Exec(ctx, `INSERT INTO account_deletions (user_id, pending, requested_at, version, event_id, updated_at)
+		      VALUES ($1, true, $2, 1, $1 || ':del', now())`, u, asked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The candidate read carries the points in open vouchers (a dry run's due_points).
+	due, err := pgrepo.New(pool).DeletionsDue(ctx, time.Now().Add(-30*24*time.Hour), "", 10_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]int{some: {700 - v1.CostPoints, v1.CostPoints}, all: {0, v2.CostPoints}}
+	for _, c := range due {
+		if w, ok := want[c.UserID]; ok {
+			if c.Balance != w[0] || c.OpenVoucherPoints != w[1] {
+				t.Errorf("due %+v, want balance %d, open voucher points %d", c, w[0], w[1])
+			}
+			delete(want, c.UserID)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("not due: %v", want)
+	}
+	run, err := ledger.NewDeleter(pgrepo.New(pool), nil).Run(ctx, ledger.DeletionOptions{Grace: 30 * 24 * time.Hour, MaxUsers: 10_000, Apply: true})
+	if err != nil || run.VouchersCancelled < 2 {
+		t.Fatalf("run = %+v, %v", run, err)
+	}
+	for _, v := range []ledger.Voucher{v1, v2} {
+		var status, reason string
+		if err := pool.QueryRow(ctx, `SELECT status, cancel_reason FROM vouchers WHERE id = $1`, v.ID).Scan(&status, &reason); err != nil ||
+			status != ledger.VoucherCancelled || reason != ledger.CancelUserDeleted {
+			t.Errorf("voucher %d = %s %s, %v", v.ID, status, reason, err)
+		}
+		if res := scan(t, h, staff, newUUID(t), s.vendor, v.Code, 20000); res.Scan.Result != ledger.ScanVoucherClosed {
+			t.Errorf("scan after deletion = %s", res.Scan.Result)
+		}
+	}
+	for _, u := range []string{some, all} {
+		wantWallet(t, u, 0, 0)
+		if m := funderMismatch(t, u); m != nil {
+			t.Errorf("%s funder accounts differ: %+v", u, m)
+		}
+	}
 }

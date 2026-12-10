@@ -162,7 +162,8 @@ func (r *Repo) DeletionsDue(ctx context.Context, before time.Time, afterUser str
 	}
 	out := make([]ledger.DeletionDue, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, ledger.DeletionDue{UserID: row.UserID, RequestedAt: row.RequestedAt.Time, Version: row.Version, Balance: int(row.Balance)})
+		out = append(out, ledger.DeletionDue{UserID: row.UserID, RequestedAt: row.RequestedAt.Time, Version: row.Version,
+			Balance: int(row.Balance), OpenVoucherPoints: int(row.OpenVoucherPoints)})
 	}
 	return out, nil
 }
