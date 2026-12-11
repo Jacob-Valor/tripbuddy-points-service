@@ -70,6 +70,9 @@ var (
 	// CreatorClose is the monthly creator cash close (cmd/creatorclose): one connection, one
 	// transaction for the whole month.
 	CreatorClose = Profile{ApplicationName: "points-creator-close", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
+	// Guarantee is the monthly Founding Creator guarantee lines (cmd/guarantee): one connection, one
+	// transaction per creator.
+	Guarantee = Profile{ApplicationName: "points-guarantee", MaxConns: 1, StatementTimeout: reconcileStatementTimeout}
 )
 
 func (p Profile) Config(dsn string) (*pgxpool.Config, error) {

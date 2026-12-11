@@ -299,6 +299,18 @@ Each lands with its test when its intent is built.
 | The file is checked from its own bytes against the approved total; a mismatch stores `matched = false` and pages P1 `payout_total_mismatch` | `TestCheckFile`, `TestMismatchViewOnPostgres`, `TestPayoutTotalMismatch` |
 | Record: `EXPORT_REQUIRED`, one `payout` row (−gross) per line, same reference returns the line, `ALREADY_RECORDED`, `CREATOR_HELD`, the confirmed record is never refused for a hold, supersede or `LATER_LINE_EXPORTED`, batches close | `TestExportAndRecordOnPostgres`, `TestLineMoves`, `TestPayoutBatchEndToEnd` (`cmd/admin`) |
 
+## Founding Creator guarantee (intent 0044 Part 2)
+
+| Path / rule | Proven by |
+|---|---|
+| Guarantee months: the first 6 full Lao months of the window in force on the month's last day; the half launch month and a revoked month do not count | `TestGuaranteeMonthsOf`, `TestIsGuaranteeMonth`, `TestInForce` and `TestFoundingEveryDay` (`internal/creator`), `TestGuaranteeLinesAsPointsApp` |
+| Outcome order: `guarantee_off`, `not_eligible` (banned, or a day not founding), `too_few_posts` (< 8), `earned_enough` (≥ 150,000), `pending` with top-up 150,000 − earned | `TestDecideGuarantee` |
+| The job refuses before the close and before the launch day, locks creators in `user_id` order, skips a creator without a creators row, counts lines an earlier run wrote, stops on a failure | `TestComputeGuarantee` |
+| `cmd/guarantee` as `points_app`: posts by the Lao day of `posted_at` with a counted day > 0; earned = F + the month's `hold_release` rows; a target-only creator gets no line; re-run writes nothing; a pending line refuses the hold release with `GUARANTEE_PENDING` and writes nothing | `TestGuaranteeLinesAsPointsApp` (`cmd/guarantee`) |
+| Not closed, before launch and an unreachable database write nothing; a run with the switch off writes final `guarantee_off` lines | `TestGuaranteeRefusesAndSwitchOffIsFinal` |
+| Outcomes and the seeded-off `creator.guarantee` match the migrations | `TestGuaranteeVocabularyMatchesTheMigration` |
+| `GUARANTEE_MONTH` and `CREATOR_LAUNCH_DAY` | `TestLoadGuarantee` |
+
 ## Migrated creator cash (intent 0046)
 
 | Path / rule | Proven by |

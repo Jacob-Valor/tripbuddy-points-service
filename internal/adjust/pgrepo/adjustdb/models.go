@@ -367,6 +367,21 @@ type FunderShadowGap struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type GuaranteeLine struct {
+	UserID       string
+	PeriodMonth  pgtype.Date
+	Posts        int32
+	EarnedLak    int64
+	GuaranteeLak int64
+	TopupLak     pgtype.Int8
+	Outcome      string
+	EntryID      pgtype.Int8
+	DecidedBy    pgtype.Text
+	DecidedAt    pgtype.Timestamptz
+	Reason       pgtype.Text
+	CreatedAt    pgtype.Timestamptz
+}
+
 type InboundEvent struct {
 	EventID       string
 	Type          string

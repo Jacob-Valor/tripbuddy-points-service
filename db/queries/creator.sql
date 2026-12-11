@@ -92,3 +92,11 @@ WHERE c.version >= 1
         ELSE 'none' END)
 ORDER BY c.updated_at DESC, c.user_id
 LIMIT @row_limit;
+
+-- name: SnapshotsUpTo :many
+-- Every version effective by day: creator.InForce picks the one in force on each day up to it.
+SELECT user_id, version, effective_on, occurred_at, payout_ready, founding_from, founding_until,
+    target_month, target_met, followers, followers_target, views_30d, views_target, event_id, received_at
+FROM creator_eligibility
+WHERE user_id = @user_id AND effective_on <= @day
+ORDER BY version;

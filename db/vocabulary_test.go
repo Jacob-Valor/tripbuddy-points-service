@@ -335,3 +335,14 @@ func TestPayoutVocabularyMatchesTheMigration(t *testing.T) {
 	sameSet(t, "creator_payout_holds.kind", payout.HoldKinds, sqlList(t, holds, "kind"))
 	sameSet(t, "creator_payout_holds.outcome", payout.HoldOutcomes, sqlList(t, holds, "outcome"))
 }
+
+// Founding Creator guarantee outcomes (00068, intent 0044) are the Go ones; its switch key is seeded
+// off by 00030 within the key grammar.
+func TestGuaranteeVocabularyMatchesTheMigration(t *testing.T) {
+	sql := migration(t, "00068_guarantee_lines.sql")
+	sameSet(t, "guarantee_lines.outcome", creatorcash.GuaranteeOutcomes, sqlList(t, sql, "outcome"))
+	if !regexp.MustCompile(killswitch.KeyPattern).MatchString(creatorcash.GuaranteeSwitchKey) ||
+		!strings.Contains(migration(t, "00030_creator_cash_kinds_and_switches.sql"), "('"+creatorcash.GuaranteeSwitchKey+"', true") {
+		t.Errorf("%s is not seeded off within the key grammar", creatorcash.GuaranteeSwitchKey)
+	}
+}
