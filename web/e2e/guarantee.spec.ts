@@ -228,6 +228,32 @@ test("GUARANTEE_LINE_DECIDED with the decided line on the re-read: the dialog ke
   await expect(page.locator("main tr button")).toHaveCount(0);
 });
 
+test("GUARANTEE_OFF with the switch off on the re-read: the dialog keeps the refusal, then only Exclude is left", async ({
+  page,
+}) => {
+  let switchOn = true;
+  await stand(
+    page,
+    () => view([line("u_g_pending")], switchOn),
+    () => {
+      switchOn = false;
+      return refuse(409, "GUARANTEE_OFF", "the Founding Creator guarantee is switched off (kill switch creator.guarantee)");
+    },
+  );
+  await open(page, "e2e-g-off", ["bp.read", "bp.approve"]);
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Approve" }).click();
+  const approve = page.getByRole("dialog", { name: "Approve this top-up?" });
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("Guarantee off", { exact: true })).toBeVisible();
+  await expect(approve.getByRole("alert")).toHaveText(
+    "GUARANTEE_OFF: the Founding Creator guarantee is switched off (kill switch creator.guarantee) — Turn kill switch creator.guarantee on first, or exclude the line.",
+  );
+  await approve.getByRole("button", { name: "Cancel" }).click();
+  await expect(main.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Exclude" })).toHaveCount(1);
+});
+
 test("switch off: only Exclude, which needs a reason and sends it", async ({ page }) => {
   const sent = await stand(
     page,

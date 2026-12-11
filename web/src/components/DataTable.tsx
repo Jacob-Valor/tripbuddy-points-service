@@ -1,4 +1,5 @@
-import { type ColumnDef, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
+import { type Cell, type ColumnDef, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
+import type { ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { useI18n } from "../lib/i18n";
 import { Skeleton } from "./ui/skeleton";
@@ -57,7 +58,7 @@ export function DataTable<T extends RowData>({
                     key={cell.id}
                     className={cn("h-12 px-4 py-2", cell.column.columnDef.meta?.align === "right" && "num text-right")}
                   >
-                    <table.FlexRender cell={cell} />
+                    {renderCell(cell)}
                   </td>
                 ))}
               </tr>
@@ -67,4 +68,12 @@ export function DataTable<T extends RowData>({
       </table>
     </div>
   );
+}
+
+// A cell's template is called, not mounted as a component as FlexRender does: the columns are
+// rebuilt whenever the values they close over change, and a new component type would remount the
+// cell and drop its state, such as an open decision dialog showing a refusal.
+function renderCell<T extends RowData>(cell: Cell<typeof features, T>): ReactNode {
+  const template = cell.column.columnDef.cell;
+  return typeof template === "function" ? template(cell.getContext()) : template;
 }

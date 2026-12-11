@@ -1,9 +1,11 @@
 import { createLazyFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 import { PageHeader } from "../../../components/PageHeader";
 import { CardTitle } from "../../../components/ui/card";
 import { useSettings } from "../../../features/auth/me";
 import { useFundsI18n as useI18n } from "../../../features/funds/i18n";
 import { useVendorPayments, useVendors } from "../../../features/vendors/api";
+import { PaymentDecisionDialog, type PaymentPick } from "../../../features/vendors/components/PaymentDecisionButtons";
 import { PaymentTable } from "../../../features/vendors/components/PaymentTable";
 import { VendorTable } from "../../../features/vendors/components/VendorTable";
 
@@ -15,6 +17,7 @@ function Vendors() {
   const settings = useSettings();
   const vendors = useVendors();
   const pending = useVendorPayments("pending");
+  const [pick, setPick] = useState<PaymentPick | null>(null);
   return (
     <>
       <PageHeader
@@ -28,9 +31,10 @@ function Vendors() {
       {(pending.data?.length ?? 0) > 0 && (
         <section className="grid gap-3">
           <CardTitle>{t("vendors.pendingTitle")}</CardTitle>
-          <PaymentTable rows={pending.data} loading={pending.isLoading} label={t("vendors.pendingTitle")} />
+          <PaymentTable rows={pending.data} loading={pending.isLoading} label={t("vendors.pendingTitle")} onPick={setPick} />
         </section>
       )}
+      {pick && <PaymentDecisionDialog pick={pick} onClose={() => setPick(null)} />}
       {vendors.data?.length === 0 ? (
         <p className="m-0 text-sm text-muted">{t("vendors.empty")}</p>
       ) : (

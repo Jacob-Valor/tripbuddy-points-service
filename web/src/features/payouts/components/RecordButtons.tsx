@@ -25,7 +25,9 @@ export function RecordButtons({ batch, line, held }: { batch: Pick<Batch, "id">;
   const [open, setOpen] = useState<"paid" | "failed" | "confirm" | null>(null);
   const [ref, setRef] = useState("");
   const [error, setError] = useState<string | null>(null);
-  if (actions.length === 0) return null;
+  // A refusal re-reads the batch before it reaches the dialog (onSettled is awaited): an open dialog
+  // stays, without the buttons, when someone else has recorded the line meanwhile.
+  if (actions.length === 0 && open === null) return null;
   const summary = t("pay.lineSummary", {
     user: line.user_id,
     net: formatLAK(line.net_lak),
