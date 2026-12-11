@@ -20,7 +20,7 @@ const render = async (items: BanChange[], lang: Lang = "en") =>
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 const staffBan: BanChange = {
-  id: 31,
+  id: "3f2c8a10-7b4e-4c1d-9e2a-5d6f00000031",
   banned: true,
   kind: "timed",
   until: "2027-01-15T17:00:00Z",
@@ -32,8 +32,9 @@ const staffBan: BanChange = {
 };
 
 // Written by PATCH /users/{id}/status before the ban API: no version, reason, source or actor.
-const olderBan = (id: number, changed_at: string): BanChange => ({
-  id,
+// `n` names the audit row (its id is a UUID).
+const olderBan = (n: number, changed_at: string): BanChange => ({
+  id: `3f2c8a10-7b4e-4c1d-9e2a-5d6f000000${n}`,
   banned: true,
   kind: null,
   until: null,

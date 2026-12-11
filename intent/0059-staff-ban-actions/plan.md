@@ -56,9 +56,10 @@ Review of tripbuddy-backend #407 (P2): history rows can have null `version`, `re
 and `changed_by` (older admin paths, audit rows from before the ban API), and the panel keyed rows
 on `version`. The contract both sides now build to is in `contracts/http/backend-ban.proposal.md`.
 - `BanChange` is `{id, banned, kind, until, reason, changed_by, changed_at, version, source}` with
-  the nullable fields as the contract says; `action` became `banned`. The history keys on `id` (the
-  audit row) and shows "actor not recorded", "No reason recorded.", "Source not recorded" for a
-  null field and leaves a null version out (English and Lao).
+  the nullable fields as the contract says; `action` became `banned`. `id` is a string: the audit
+  row's UUID (the first draft of the contract said integer; the backend's `audit_logs.id` is text).
+  The history keys on `id` and shows "actor not recorded", "No reason recorded.", "Source not
+  recorded" for a null field and leaves a null version out (English and Lao).
 - Decisions by the tech lead: any admin may not undo a staff ban (the backend's older routes
   answer 403 `BAN_REQUIRES_SUPER_ADMIN`, which has its own text here), and step-up and the burst
   limit are built on the backend, not accepted as gaps.

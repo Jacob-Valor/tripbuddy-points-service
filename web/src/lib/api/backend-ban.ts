@@ -18,11 +18,11 @@ export type BanState = {
   changed_at: string | null;
 };
 
-// One past change, newest first, keyed by `id` (its audit row, unique). Rows written before the
-// ban API, or by the older admin paths (PUT /users/{id}/ban, PATCH /status), can have no version,
-// reason, source or actor, and a ban from those paths has kind null.
+// One past change, newest first, keyed by `id` (its audit row's UUID, unique). Rows written before
+// the ban API, or by the older admin paths (PUT /users/{id}/ban, PATCH /status), can have no
+// version, reason, source or actor, and a ban from those paths has kind null.
 export type BanChange = {
-  id: number;
+  id: string;
   banned: boolean;
   kind: BanKind | null;
   until: string | null;

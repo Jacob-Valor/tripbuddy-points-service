@@ -22,7 +22,7 @@ type BanState = {
   changed_at?: string | null;
 };
 type BanChange = {
-  id: number;
+  id: string;
   banned: boolean;
   kind: BanState["kind"];
   until: string | null;
@@ -54,11 +54,10 @@ type Answer =
 async function backend(page: Page, user: string, answer: (r: Request) => Answer, start: BanRecord = notBanned(user)) {
   const posts: Request[] = [];
   let state = start;
-  let nextId = 500;
   const apply = (s: BanState, reason: string) => {
     const at = s.changed_at ?? new Date().toISOString();
     const row: BanChange = {
-      id: nextId++,
+      id: crypto.randomUUID(),
       banned: s.banned,
       kind: s.kind,
       until: s.until,
@@ -165,8 +164,8 @@ test("unban: older rows without version, reason, source or actor read as not rec
   page,
 }) => {
   const user = `u_e2e_unban${Date.now()}`;
-  const older = (id: number, changed_at: string): BanChange => ({
-    id,
+  const older = (n: number, changed_at: string): BanChange => ({
+    id: `3f2c8a10-7b4e-4c1d-9e2a-5d6f000000${n}`,
     banned: true,
     kind: null,
     until: null,

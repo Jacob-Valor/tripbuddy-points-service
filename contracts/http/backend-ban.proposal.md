@@ -28,12 +28,13 @@ Owner: backend lead; to confirm with the tech lead.
   A ban equal to the current one answers 200 with the current state and sends no event.
 - A caller who is banned gets 403 `ACCOUNT_BANNED`. 422 `VALIDATION_ERROR` names the field in
   `fields[0].field`; 429 has `details.retry_after_seconds`. `reason` is capped at 1,000 characters.
-- `GET` returns `history` (≤ 20, newest first), items `BanChange`: `{id: integer, banned: boolean,
+- `GET` returns `history` (≤ 20, newest first), items `BanChange`: `{id: string, banned: boolean,
   kind: "cheating"|"timed"|null, until: string|null, reason: string|null, changed_by: string|null,
-  changed_at: string, version: integer|null, source: string|null}`. `id` is the audit row id, unique
-  and never null: clients key on it. Rows written before the ban API, or by the older paths
-  (`PUT /users/{id}/ban`, `PATCH /users/{id}/status`, which now also audit and send events), can
-  have null `version`, `reason`, `source` and `changed_by`, and a ban from those paths has kind null;
+  changed_at: string, version: integer|null, source: string|null}`. `id` is the audit row's UUID
+  (`audit_logs.id` is text), unique and never null: clients key on it. Rows written before the ban
+  API, or by the older paths (`PUT /users/{id}/ban`, `PATCH /users/{id}/status`, which now also
+  audit and send events), can have null `version`, `reason`, `source` and `changed_by`, and a ban
+  from those paths has kind null;
   the review-author suspension is a `cheating` ban. Datetimes are UTC ISO-8601 with an offset.
 - Unban has no staff check. A timed ban ends by a cron every minute (actor `system`, source
   `expiry`); the relay sends every minute, so points learns within about two minutes.
