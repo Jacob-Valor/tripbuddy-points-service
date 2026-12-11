@@ -58,6 +58,9 @@ var staffTokens = tokens{
 	"no-sid":   {Subject: "staff-x", Audience: []string{"points-dashboard"}, Permissions: allPerms, AuthTime: now},
 	"user":     {Subject: "u1", Permissions: allPerms, SessionID: "sess-u"},                                            // app user token: no audience
 	"payments": {Subject: "staff-p", Audience: []string{"payments-admin"}, Permissions: allPerms, SessionID: "sess-p"}, // other service's staff token
+	// bp.ban alone, signed in just now: shows the backend ban buttons and opens nothing here.
+	"ban-only": {Subject: "staff-ban", Audience: []string{"points-dashboard"}, Permissions: []string{auth.PermBan},
+		SessionID: "sess-ban", AMR: []string{"pwd", "totp"}, AuthTime: now},
 }
 
 func withAppUser(c auth.Claims, appUser string) auth.Claims {

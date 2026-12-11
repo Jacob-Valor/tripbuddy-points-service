@@ -21,6 +21,9 @@ const (
 	PermKillSwitch = "bp.kill_switch"
 	PermReport     = "bp.report"
 	PermPayout     = "bp.payout" // creator payout batches (intent 0043)
+	// PermBan only tells the dashboard to show ban / unban, which call tripbuddy-backend (intent
+	// 0059); no staff route here accepts it, and the backend allows only its super-admin role.
+	PermBan = "bp.ban"
 )
 
 var (

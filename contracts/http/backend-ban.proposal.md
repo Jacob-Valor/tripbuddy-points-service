@@ -1,11 +1,53 @@
 # Proposal: staff ban, timed ban and unban in tripbuddy-backend
 
-Status: **proposal, not built anywhere** (intent 0057). Owner: backend lead; to confirm with the tech
-lead. Nothing in this repo calls these routes: the points dashboard shows the ban state read only
-(`GET /api/v1/admin/users/{user_id}/status`) and tells staff to ban and unban in the backend admin
-until the backend serves this contract. When it does, the dashboard adds the actions through
-`web/src/lib/api/backend-client.ts` (base `BACKEND_URL`, as the venue QR screens will call the
-backend's `venue_qr` API).
+Status: **built on both sides, not merged** (intents 0057, 0059). Dashboard side: this repo's
+`feature/user-ban` (intent 0059, `web/src/lib/api/backend-ban.ts` through `backend-client.ts`, base
+`BACKEND_URL`; the Ban / Unban actions on User status, shown with `bp.ban`). Backend side:
+tripbuddy-backend `feature/user-ban` (module `app/modules/user_ban`), stacked on
+`feature/points-outbox` (signed outbox and relay). The dashboard must not merge before the backend.
+Owner: backend lead; to confirm with the tech lead.
+
+**As built in the backend (departures from the text below):**
+- Only the `ADMIN_SUPER` role may call the three routes (the backend has roles, not a `users.ban`
+  permission); others get 403 `FORBIDDEN`. Identity should grant `bp.ban` only to super-admins so
+  the dashboard shows the buttons to the same people.
+- Step-up is built for the two POSTs (GET has none): the backend reads `auth_time` from its own
+  access token and answers 403 `STEP_UP_REQUIRED` when it is older than `STEP_UP_MAX_AGE_SECONDS`
+  [300 s] or missing. Only a backend sign-in (`POST /api/v1/auth/login`) stamps it; `/auth/refresh`
+  carries it forward unchanged. The backend has no authenticator-code route and identity's staff
+  step-up does not re-issue the backend pair, so the dashboard cannot clear it with its code prompt:
+  it shows the step-up text with "Sign in again" (a full sign-in) and the staff member repeats.
+- Write limit (burst) is built: one token bucket per staff user (`sub`) shared by ban and unban,
+  10 per minute with a burst of 5 (as the points staff API); over it 429 `RATE_LIMIT_EXCEEDED` with
+  `details.retry_after_seconds`. With Redis down these two writes fail closed: 503
+  `RATE_LIMIT_UNAVAILABLE` (the dashboard shows its outage text; the same request is safe to
+  repeat). GET is not limited. Order: role, step-up, body and idempotency key, limit.
+- The body is inside the backend envelope's `data`; `changed_at` has milliseconds; `version` is the
+  per-user event version (0 when the user never had an event).
+- `Idempotency-Key` is optional; a key reused with a different body → 409 `IDEMPOTENCY_KEY_REUSED`.
+  A ban equal to the current one answers 200 with the current state and sends no event.
+- A caller who is banned gets 403 `ACCOUNT_BANNED`. 422 `VALIDATION_ERROR` names the field in
+  `fields[0].field`; 429 has `details.retry_after_seconds`. `reason` is capped at 1,000 characters.
+- `GET` returns `history` (≤ 20, newest first), items `BanChange`: `{id: string, banned: boolean,
+  kind: "cheating"|"timed"|null, until: string|null, reason: string|null, changed_by: string|null,
+  changed_at: string, version: integer|null, source: string|null}`. `id` is the audit row's UUID
+  (`audit_logs.id` is text), unique and never null: clients key on it. Rows written before the ban
+  API, or by the older paths (`PUT /users/{id}/ban`, `PATCH /users/{id}/status`, which now also
+  audit and send events), can have null `version`, `reason`, `source` and `changed_by`, and a ban
+  from those paths has kind null;
+  the review-author suspension is a `cheating` ban. Datetimes are UTC ISO-8601 with an offset.
+- Unban has no staff check. A timed ban ends by a cron every minute (actor `system`, source
+  `expiry`); the relay sends every minute, so points learns within about two minutes.
+- Events: `user.banned` `{user_id, version, kind?, until?}` (`until` only for `timed`);
+  `user.unbanned` `{user_id, version}`.
+
+**Decisions (tech lead Jacob-Valor, 2026-12-11):**
+1. Any admin may **not** undo a staff ban. The older admin routes (`PUT /users/{id}/ban`,
+   `PATCH /users/{id}/status`, open to every admin role) refuse to lift or change a ban whose
+   `users.ban_kind` is set unless the caller has a `USER_BAN_ADMIN_ROLES` role (`ADMIN_SUPER`):
+   403 `BAN_REQUIRES_SUPER_ADMIN`. The dashboard has a text for it, though it only calls the routes
+   above.
+2. Step-up and the burst limit are built on the backend (above), not accepted as gaps.
 
 Why the backend: it is the source of truth for users and their ban / delete status (TechStack §2).
 Points only consumes `user.banned` / `user.unbanned` (contracts in `../events/`, T4, T37) and
@@ -23,7 +65,7 @@ Product rules this serves (Spec draft 16 §3.2):
 
 Base: the backend admin API. All three take the staff member's **backend access token**
 (`Authorization: Bearer`, the same token the dashboard already holds as `backendAccess` and
-exchanges for its points staff token), never the points staff token.
+sends to identity for its staff pass, ID26), never the points staff pass.
 
 ### `POST /api/v1/admin/users/{user_id}/ban`
 

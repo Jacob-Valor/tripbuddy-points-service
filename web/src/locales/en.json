@@ -147,6 +147,7 @@
   "perm.bp.kill_switch": "Turn kill switches off and on",
   "perm.bp.report": "Download the monthly report",
   "perm.bp.payout": "Build creator payout batches and record transfers",
+  "perm.bp.ban": "Show the ban and unban buttons (the backend allows only its super-admins)",
   "adj.capped": "Showing the latest {n}. The filter only searches these.",
   "auth.showPassword": "Show password",
   "auth.hidePassword": "Hide password",
