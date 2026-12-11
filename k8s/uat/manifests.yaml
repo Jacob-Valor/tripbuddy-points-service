@@ -163,6 +163,14 @@ spec:
             secretKeyRef:
               name: points-secrets
               key: ADMIN_DATABASE_URL
+        # IDENTITY_URL comes from points-config (the dashboard's); the payout-account lookup (intent 0043).
+        - name: IDENTITY_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: points-secrets
+              key: IDENTITY_SECRET
+        # The creator payout's migrated cash deadline (intent 0043): the same day as points-api.
+        - {name: CREATOR_LAUNCH_DAY, value: "2026-12-17"}
         - {name: PORT, value: "8081"}
         - {name: DB_MAX_CONNS, value: "2"}
         # Staff tokens: EdDSA via the backend's JWKS (T4). Only cmd/admin gets JWKS_URL: cmd/api keeps
@@ -848,6 +856,67 @@ spec:
                 secretKeyRef:
                   name: points-secrets
                   key: CREATOR_MONTHLY_BUDGET_LAK
+            resources:
+              requests: {cpu: 100m, memory: 64Mi}
+              limits: {cpu: "1", memory: 256Mi}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+---
+# Founding Creator guarantee lines (intent 0044 Part 2, ops/guarantee.md): the previous Lao month,
+# hourly 03:00-06:00 Lao time on the 15th, after points-creator-close. A run before the close has
+# finished exits 1 ("not yet") and the next hour runs it again; a run after success writes nothing.
+# Suspended with points-creator-close; the guarantee itself stays off until creator.guarantee is on.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: points-guarantee
+  labels: {app: points-guarantee, app.kubernetes.io/part-of: tripbuddy-points}
+spec:
+  suspend: true
+  schedule: "0 3-6 15 * *"
+  timeZone: Asia/Vientiane
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app: points-guarantee, app.kubernetes.io/part-of: tripbuddy-points}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          automountServiceAccountToken: false
+          imagePullSecrets:
+          - name: docr-pull
+          nodeSelector:
+            unit: tripbuddy
+          tolerations:
+          - effect: NoSchedule
+            key: unit
+            operator: Equal
+            value: tripbuddy
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: points-guarantee
+            image: registry.digitalocean.com/paperplane/tripbuddy-points-service:unreleased
+            command: ["/guarantee"]
+            env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: points-secrets
+                  key: DATABASE_URL
+            # Same value as points-api (intent 0041); required.
+            - {name: CREATOR_LAUNCH_DAY, value: "2026-12-17"}
             resources:
               requests: {cpu: 100m, memory: 64Mi}
               limits: {cpu: "1", memory: 256Mi}

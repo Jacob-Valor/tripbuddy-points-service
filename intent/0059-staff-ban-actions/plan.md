@@ -11,8 +11,8 @@ Status: built. Accepted by: Jacob-Valor (product owner and tech lead), by mergin
   `src/lib/api/backend-ban.ts` (new), `src/features/users/ban.ts`, `banApi.ts`,
   `components/BanPanel.tsx` (new), users locales, `src/routes/_staff/users/$userId.lazy.tsx`,
   `src/routes/_staff/profile.tsx` and main locales (`perm.bp.ban`), `generated/admin.ts`.
-- Tests: `web/src/features/users/ban.test.ts`, `web/src/lib/api/backend-ban.test.ts`,
-  `web/e2e/user-ban.spec.ts`.
+- Tests: `web/src/features/users/ban.test.ts`, `web/src/features/users/history.test.tsx`,
+  `web/src/lib/api/backend-ban.test.ts`, `web/e2e/user-ban.spec.ts`.
 - Docs: `ops/dashboard.md`, `docs/must-test.md`.
 
 ## Order of work
@@ -50,3 +50,27 @@ stack and Playwright's Chromium (`bun run e2e`).
   unban gives nothing back. None of that is built: `user.banned` only refuses earning and spending,
   voucher redeem has no ban check, and `user.unbanned` restores both. The texts now say exactly
   that, and that forfeiture and voucher cancel are not built yet (spec req. 4).
+
+## What the code does differently (shared ban contract, 2026-12-11)
+Review of tripbuddy-backend #407 (P2): history rows can have null `version`, `reason`, `source`
+and `changed_by` (older admin paths, audit rows from before the ban API), and the panel keyed rows
+on `version`. The contract both sides now build to is in `contracts/http/backend-ban.proposal.md`.
+- `BanChange` is `{id, banned, kind, until, reason, changed_by, changed_at, version, source}` with
+  the nullable fields as the contract says; `action` became `banned`. `id` is a string: the audit
+  row's UUID (the first draft of the contract said integer; the backend's `audit_logs.id` is text).
+  The history keys on `id` and shows "actor not recorded", "No reason recorded.", "Source not
+  recorded" for a null field and leaves a null version out (English and Lao).
+- Decisions by the tech lead: any admin may not undo a staff ban (the backend's older routes
+  answer 403 `BAN_REQUIRES_SUPER_ADMIN`, which has its own text here), and step-up and the burst
+  limit are built on the backend, not accepted as gaps.
+- `STEP_UP_REQUIRED` is now sent. Departure from the plan to reuse the dashboard's
+  authenticator-code prompt: the backend reads `auth_time` from its own access token, which only a
+  backend sign-in renews (`/auth/refresh` carries it forward, the backend has no code route, and
+  identity's staff step-up does not re-issue the backend pair). The prompt could not clear it, so
+  the dialog shows the step-up text with "Sign in again" and does not retry.
+- #123's lesson: ban and unban re-read the backend ban after a refusal too (`onSettled`), so
+  `ALREADY_BANNED` / `NOT_BANNED` after another staff member's change shows the new state; the
+  dialogs are outside the re-read part of the panel, so the refusal stays visible. The panel has no
+  `DataTable` (the history is a list keyed by `id`).
+- 503 `RATE_LIMIT_UNAVAILABLE` (limit store down, ban writes fail closed) is shown as the outage
+  text: the same request is safe to repeat.

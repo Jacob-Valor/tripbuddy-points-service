@@ -56,6 +56,10 @@
             "description": "Points for target wallet; LAK for target creator_cash",
             "type": "integer"
           },
+          "corrects_entry_id": {
+            "description": "The creator_earnings row this adjustment or fraud_deduction corrects: a row reconcile lists as unapproved (v_creator_cash_unapproved). Once approved, reconcile no longer lists that row",
+            "type": "integer"
+          },
           "creator_entry_id": {
             "description": "The creator_earnings row of an approved creator cash request (none for cancel_hold or a hold_release netted to 0)",
             "type": "integer"
@@ -1577,6 +1581,252 @@
         ],
         "type": "object"
       },
+      "GuaranteeCreator": {
+        "properties": {
+          "approved_count": {
+            "type": "integer"
+          },
+          "founding_from": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "founding_until": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guarantee_months": {
+            "items": {
+              "pattern": "^[0-9]{4}-[0-9]{2}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "properties": {
+                "month": {
+                  "pattern": "^[0-9]{4}-[0-9]{2}$",
+                  "type": "string"
+                },
+                "outcome": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GuaranteeOutcome"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "topup_lak": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "month",
+                "outcome",
+                "topup_lak"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "founding_from",
+          "founding_until",
+          "guarantee_months",
+          "months",
+          "approved_count"
+        ],
+        "type": "object"
+      },
+      "GuaranteeLine": {
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "earned_lak": {
+            "description": "F of the month's close line plus the hold_release rows of its hold",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entry_id": {
+            "description": "The guarantee_topup creator_earnings row, when approved",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "guarantee_lak": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "month": {
+            "pattern": "^[0-9]{4}-[0-9]{2}$",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/GuaranteeOutcome"
+          },
+          "posts": {
+            "description": "Eligible posts of the month",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "description": "The exclusion reason",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topup_lak": {
+            "description": "guarantee_lak - earned_lak (> 0) when pending, approved or excluded; null otherwise",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "month",
+          "posts",
+          "earned_lak",
+          "guarantee_lak",
+          "topup_lak",
+          "outcome",
+          "decided_by",
+          "decided_at",
+          "reason",
+          "entry_id"
+        ],
+        "type": "object"
+      },
+      "GuaranteeMonth": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/GuaranteeLine"
+            },
+            "type": "array"
+          },
+          "month": {
+            "pattern": "^[0-9]{4}-[0-9]{2}$",
+            "type": "string"
+          },
+          "switch_on": {
+            "description": "Kill switch creator.guarantee is on now",
+            "type": "boolean"
+          },
+          "totals": {
+            "properties": {
+              "approved_count": {
+                "type": "integer"
+              },
+              "approved_lak": {
+                "type": "integer"
+              },
+              "max_approved_lines": {
+                "type": "integer"
+              },
+              "month_cap_lak": {
+                "type": "integer"
+              },
+              "pending_count": {
+                "type": "integer"
+              },
+              "pending_lak": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "approved_count",
+              "approved_lak",
+              "pending_count",
+              "pending_lak",
+              "max_approved_lines",
+              "month_cap_lak"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "month",
+          "switch_on",
+          "lines",
+          "totals"
+        ],
+        "type": "object"
+      },
+      "GuaranteeOutcome": {
+        "description": "The first that applies when cmd/guarantee computes the line; only pending moves, once, to approved or excluded.",
+        "enum": [
+          "guarantee_off",
+          "not_eligible",
+          "too_few_posts",
+          "earned_enough",
+          "pending",
+          "approved",
+          "excluded"
+        ],
+        "type": "string"
+      },
+      "GuaranteeSummary": {
+        "properties": {
+          "approved_creators": {
+            "description": "Creators with an approved top-up, ever",
+            "type": "integer"
+          },
+          "approved_lak": {
+            "description": "Approved top-ups, ever",
+            "type": "integer"
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/GuaranteeCreator"
+            },
+            "type": "array"
+          },
+          "max_creators": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "creators",
+          "approved_creators",
+          "max_creators",
+          "approved_lak"
+        ],
+        "type": "object"
+      },
       "HistoryEntry": {
         "properties": {
           "amount": {
@@ -1823,6 +2073,614 @@
         ],
         "type": "object"
       },
+      "PayoutBatch": {
+        "properties": {
+          "approved_total_lak": {
+            "description": "the total the approver saw (approved, closed)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "closed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "description": "pending only: requested_at + settings.payout_batch_expiry_hours",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exports": {
+            "description": "every download, oldest first (GET /payouts/{id}); absent elsewhere",
+            "items": {
+              "$ref": "#/components/schemas/PayoutExport"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PayoutBatchKind"
+          },
+          "line_count": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "lines": {
+            "description": "one batch (GET /payouts/{id}, build, approve, reject); absent in the list",
+            "items": {
+              "$ref": "#/components/schemas/PayoutLine"
+            },
+            "type": "array"
+          },
+          "period_month": {
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PayoutBatchStatus"
+          },
+          "total_lak": {
+            "description": "Σ gross_lak of the lines at build; never changes",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "period_month",
+          "status",
+          "line_count",
+          "total_lak",
+          "approved_total_lak",
+          "requested_by",
+          "requested_at",
+          "decided_by",
+          "decided_at",
+          "decision_reason",
+          "closed_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "PayoutBatchKind": {
+        "description": "monthly: one live batch per month, from settings.payout_build_day of the next Lao month. extra: any day once the month is closed, only for creators with a paid line for the month (a late correction) or whose last line for it failed; the minimum does not apply.",
+        "enum": [
+          "monthly",
+          "extra"
+        ]
+      },
+      "PayoutBatchStatus": {
+        "description": "pending → approved (a second person), rejected (a second person), withdrawn (the requester) or expired (nobody decided within settings.payout_batch_expiry_hours); approved → closed once no line is open.",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "withdrawn",
+          "expired",
+          "closed"
+        ]
+      },
+      "PayoutCancelCause": {
+        "description": "batch_not_approved: the batch was rejected, withdrawn or expired. hold: the creator was held or banned after the build. bank_changed: identity's account changed after approval. superseded: an older line of the creator was recorded paid.",
+        "enum": [
+          "batch_not_approved",
+          "hold",
+          "bank_changed",
+          "superseded"
+        ]
+      },
+      "PayoutCandidates": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PayoutBatchKind"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/PayoutLeftOut"
+            },
+            "type": "array"
+          },
+          "line_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PayoutLine"
+            },
+            "type": "array"
+          },
+          "open_disputes": {
+            "description": "open creator disputes for the month (intent 0045): a warning, never a block",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "period_month": {
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": "string"
+          },
+          "total_lak": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_month",
+          "kind",
+          "line_count",
+          "total_lak",
+          "lines",
+          "left_out",
+          "open_disputes"
+        ],
+        "type": "object"
+      },
+      "PayoutExport": {
+        "description": "One download of a batch's file. matched false: the file did not add up to the approved total; it was not sent and cmd/monitor pages payout_total_mismatch.",
+        "properties": {
+          "batch_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "exported_by": {
+            "type": "string"
+          },
+          "file_gross_lak": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "file_net_lak": {
+            "description": "what the bank pays",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "file_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "csv"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "matched": {
+            "type": "boolean"
+          },
+          "row_count": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "batch_id",
+          "format",
+          "row_count",
+          "file_gross_lak",
+          "file_net_lak",
+          "file_sha256",
+          "matched",
+          "exported_by",
+          "exported_at"
+        ],
+        "type": "object"
+      },
+      "PayoutHeldList": {
+        "properties": {
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/PayoutHold"
+            },
+            "type": "array"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/PayoutWaiting"
+          }
+        },
+        "required": [
+          "holds",
+          "waiting"
+        ],
+        "type": "object"
+      },
+      "PayoutHold": {
+        "properties": {
+          "ends_at": {
+            "description": "ban_timed only: the ban's until",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event_id": {
+            "description": "the user.banned that opened or last moved a ban hold",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PayoutHoldKind"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayoutHoldOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "placed_by": {
+            "description": "staff subject, or system for a ban hold",
+            "type": "string"
+          },
+          "reason": {
+            "description": "fraud_review only",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "description": "the approved fraud_deduction of a cancelled hold",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "review_due": {
+            "description": "review_due_at has passed; nothing moves by itself",
+            "type": "boolean"
+          },
+          "review_due_at": {
+            "description": "ban_cheating and ban_unknown: the ban time + CREATOR_BAN_HOLD_DAYS",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "kind",
+          "reason",
+          "event_id",
+          "placed_by",
+          "placed_at",
+          "ends_at",
+          "review_due_at",
+          "review_due",
+          "released_by",
+          "released_at",
+          "release_reason",
+          "outcome",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "PayoutHoldKind": {
+        "description": "ban_*: from user.banned (kind cheating, timed, or none); fraud_review: placed by staff",
+        "enum": [
+          "ban_cheating",
+          "ban_timed",
+          "ban_unknown",
+          "fraud_review"
+        ],
+        "type": "string"
+      },
+      "PayoutHoldOutcome": {
+        "enum": [
+          "released",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "PayoutLeftOut": {
+        "properties": {
+          "owed_lak": {
+            "description": "Owed(M) after the migrated cash rule; may be ≤ 0",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PayoutLeftOutReason"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "reason",
+          "owed_lak"
+        ],
+        "type": "object"
+      },
+      "PayoutLeftOutReason": {
+        "description": "Why a creator is not in the batch, the first that applies: not_payout_ready (no creators row or payout_ready false: the only identity gate; the cash stays owed), held (an open hold or a ban), open_line (on an open line of another batch), nothing_owed (owed ≤ 0), deleted_below_minimum (final deletion and owed below settings.payout_deletion_minimum_lak), below_minimum (monthly, owed below settings.payout_minimum_lak, not carried settings.payout_carry_months months and not a final deletion), no_bank_account (identity has no verified payout account).",
+        "enum": [
+          "not_payout_ready",
+          "held",
+          "open_line",
+          "nothing_owed",
+          "deleted_below_minimum",
+          "below_minimum",
+          "no_bank_account"
+        ]
+      },
+      "PayoutLine": {
+        "description": "One creator's line. Only bank and the last 4 digits of the account are stored. net_lak = gross_lak − withholding_lak (withholding 0 until Legal and Finance decide).",
+        "properties": {
+          "account_last4": {
+            "pattern": "^[0-9]{4}$",
+            "type": "string"
+          },
+          "bank": {
+            "type": "string"
+          },
+          "bank_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "batch_id": {
+            "description": "empty on a candidate line (not built yet)",
+            "type": "string"
+          },
+          "cancel_cause": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayoutCancelCause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirm_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deletion": {
+            "description": "below the minimum, paid because the account deletion is final",
+            "type": "boolean"
+          },
+          "export_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failed_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gross_lak": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "late": {
+            "description": "on an extra batch",
+            "type": "boolean"
+          },
+          "net_lak": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "paid_anyway": {
+            "description": "below the minimum, paid because the oldest unpaid row is settings.payout_carry_months months old",
+            "type": "boolean"
+          },
+          "payout_entry_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recorded_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released_hold_id": {
+            "description": "the hold released since the creator's last payout, for the approver",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/PayoutLineStatus"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "withholding_lak": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch_id",
+          "user_id",
+          "gross_lak",
+          "withholding_lak",
+          "net_lak",
+          "bank",
+          "account_last4",
+          "paid_anyway",
+          "deletion",
+          "late",
+          "released_hold_id",
+          "status",
+          "cancel_cause",
+          "export_id",
+          "payout_entry_id",
+          "bank_reference",
+          "failed_reason",
+          "confirm_reason",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "type": "object"
+      },
+      "PayoutLineStatus": {
+        "enum": [
+          "open",
+          "paid",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "PayoutWaiting": {
+        "properties": {
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/PayoutWaitingCreator"
+            },
+            "type": "array"
+          },
+          "period_month": {
+            "description": "the latest closed month; null while none is closed",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_lak": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_month",
+          "total_lak",
+          "creators"
+        ],
+        "type": "object"
+      },
+      "PayoutWaitingCreator": {
+        "properties": {
+          "owed_lak": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "owed_since": {
+            "description": "Lao date of the oldest creator cash row after the creator's last payout",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "owed_lak",
+          "owed_since"
+        ],
+        "type": "object"
+      },
       "Permission": {
         "description": "A permission in the staff token's bp claim; the route table in internal/server/staff/router.go. bp.ban opens no route here: it only tells the dashboard to show the tripbuddy-backend ban actions (intent 0059).",
         "enum": [
@@ -1831,6 +2689,7 @@
           "bp.approve",
           "bp.kill_switch",
           "bp.report",
+          "bp.payout",
           "bp.ban"
         ]
       },
@@ -2286,6 +3145,26 @@
             "description": "Shortest reason (trimmed, in characters) a staff action may carry.",
             "type": "integer"
           },
+          "payout_batch_expiry_hours": {
+            "description": "A payout batch still pending this long expires ([72]).",
+            "type": "integer"
+          },
+          "payout_build_day": {
+            "description": "A monthly batch for month M opens on this Lao day of M+1 (PAYOUT_BUILD_DAY, [21]).",
+            "type": "integer"
+          },
+          "payout_carry_months": {
+            "description": "Below the minimum, paid anyway once the oldest unpaid row is this many months old (PAYOUT_CARRY_MONTHS, [6]).",
+            "type": "integer"
+          },
+          "payout_deletion_minimum_lak": {
+            "description": "A final deletion is paid from this owed (PAYOUT_DELETION_MINIMUM_LAK, [20,000]).",
+            "type": "integer"
+          },
+          "payout_minimum_lak": {
+            "description": "A monthly line needs at least this owed (PAYOUT_MINIMUM_LAK, [100,000]).",
+            "type": "integer"
+          },
           "point_value_lak": {
             "description": "LAK value of one point (the monthly report's).",
             "type": "integer"
@@ -2326,7 +3205,12 @@
           "vendor_disputes_by_day",
           "vendor_pay_by_day",
           "vendor_payment_expiry_hours",
-          "creator_max_amount_lak"
+          "creator_max_amount_lak",
+          "payout_minimum_lak",
+          "payout_deletion_minimum_lak",
+          "payout_carry_months",
+          "payout_build_day",
+          "payout_batch_expiry_hours"
         ],
         "type": "object"
       },
@@ -3974,7 +4858,7 @@
         ]
       },
       "post": {
-        "description": "Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. With `target` creator_cash (intent 0045): LAK a creator is owed, always pending for a second person whatever the amount, at most `settings.creator_max_amount_lak` either way; never counted in the points threshold. `creator_kind` adjustment (≠ 0, optional `dispute_id` of an open dispute of the same user with no pending correction), fraud_deduction (< 0), hold_release or cancel_hold (`hold_id` required; the amount is the hold's whole amount_lak, set by the server; a body amount must equal it). The reason of adjustment, fraud_deduction and hold_release is shown to the creator.",
+        "description": "Needs `bp.adjust` in the token's bp claim. Applies at once up to `settings.approval_threshold` points (alone, per user 24 h, per requester Lao day); above, pending for a second person. A request for the requester's own wallet (user_id equal to the token's sub or to its app_sub claim) is always pending for a second person, whatever its size. At most `settings.max_amount` in either direction. With `target` creator_cash (intent 0045): LAK a creator is owed, always pending for a second person whatever the amount, at most `settings.creator_max_amount_lak` either way; never counted in the points threshold. `creator_kind` adjustment (≠ 0, optional `dispute_id` of an open dispute of the same user with no pending correction), fraud_deduction (< 0), hold_release or cancel_hold (`hold_id` required; the amount is the hold's whole amount_lak, set by the server; a body amount must equal it). Optional `corrects_entry_id` (adjustment and fraud_deduction) names the creator_earnings row reconcile lists as unapproved that this request corrects; once a second person approves it, reconcile stops listing that row (migration 00065). The reason of adjustment, fraud_deduction and hold_release is shown to the creator.",
         "operationId": "createAdjustment",
         "requestBody": {
           "content": {
@@ -3984,6 +4868,10 @@
                 "properties": {
                   "amount": {
                     "description": "Required and ≠ 0 except for hold_release and cancel_hold (0 or absent: the hold's amount_lak)",
+                    "type": "integer"
+                  },
+                  "corrects_entry_id": {
+                    "description": "adjustment and fraud_deduction only: the creator_earnings id of a row of this user_id that reconcile lists as unapproved (ops/reconcile.md)",
                     "type": "integer"
                   },
                   "creator_kind": {
@@ -4087,7 +4975,7 @@
                 }
               }
             },
-            "description": "REASON_REQUIRED, VALIDATION_ERROR (incl. a creator cash field out of bounds, a dispute or hold of another user_id, an unknown hold), INSUFFICIENT_BALANCE"
+            "description": "REASON_REQUIRED, VALIDATION_ERROR (incl. a creator cash field out of bounds, a dispute or hold of another user_id, an unknown hold, a corrects_entry_id that names no row of this user_id reconcile lists as unapproved or is not for adjustment or fraud_deduction), INSUFFICIENT_BALANCE"
           },
           "429": {
             "content": {
@@ -4304,7 +5192,7 @@
                 }
               }
             },
-            "description": "ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired), GUARANTEE_PENDING (a hold_release while the month's Founding Creator guarantee line is pending; nothing written)"
+            "description": "ALREADY_DECIDED (rejected or withdrawn), ADJUSTMENT_EXPIRED (expired now or before; the request is stored as expired), GUARANTEE_PENDING (a hold_release while the month's Founding Creator guarantee line is pending; nothing written), ENTRY_CORRECTED (another approved request already corrected the row corrects_entry_id names; nothing written)"
           },
           "422": {
             "content": {
@@ -6231,6 +7119,491 @@
         ]
       }
     },
+    "/api/v1/admin/guarantee/creators": {
+      "get": {
+        "description": "Needs `bp.read`. Every creator whose highest eligibility snapshot has a founding window, or who has a guarantee line (intent 0044 req. 3): the window, its guarantee months (the first 6 full Lao months), each month with its line outcome (null before the line exists) and any other month with a line, the approved count; the totals over the guarantee's whole life against 10 creators.",
+        "operationId": "listGuaranteeCreators",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/GuaranteeSummary"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/guarantee/{month}": {
+      "get": {
+        "description": "Needs `bp.read`. One Lao month's guarantee lines (intent 0044 req. 12): the state of kill switch creator.guarantee, every line, and the approved and pending totals against 10 lines and 1,500,000 LAK.",
+        "operationId": "getGuaranteeMonth",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{4}-[0-9]{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/GuaranteeMonth"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (permission), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND: the month has no guarantee line (cmd/guarantee has not run, or no Founding Creator had it as a guarantee month)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR (month is not YYYY-MM)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/guarantee/{month}/lines/{user_id}/approve": {
+      "post": {
+        "description": "Needs `bp.approve` and a fresh sign-in; no body. A pending line becomes approved and its creator_earnings row guarantee_topup:<user_id>:<YYYY-MM> (topup_lak, owed like any other row, joins the next payout batch) and audit row guarantee.approved are written in one transaction (intent 0044 req. 9, 11). A retry of an approved line answers 409 and writes nothing.",
+        "operationId": "approveGuaranteeLine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{4}-[0-9]{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The creator's user_id, path-escaped",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/GuaranteeLine"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (needs bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED, SELF_ADJUSTMENT (the line is the caller's own: sub or app_sub)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND (no such line)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "GUARANTEE_LINE_DECIDED (not pending), GUARANTEE_OFF (kill switch creator.guarantee is off), GUARANTEE_LIMIT (more than 10 approved lines or 1,500,000 LAK in the month, more than 6 approved top-ups for the creator, or more than 10 creators ever)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR (month is not YYYY-MM)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/guarantee/{month}/lines/{user_id}/exclude": {
+      "post": {
+        "description": "Needs `bp.approve` and a fresh sign-in. A pending line becomes excluded with the reason; nothing is owed; audit row guarantee.excluded (intent 0044 req. 10).",
+        "operationId": "excludeGuaranteeLine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{4}-[0-9]{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The creator's user_id, path-escaped",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/GuaranteeLine"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (needs bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED, SELF_ADJUSTMENT (the line is the caller's own: sub or app_sub)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND (no such line)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "GUARANTEE_LINE_DECIDED (not pending)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED (under 5 characters), VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/issues": {
       "get": {
         "description": "Needs `bp.read` in the token's bp claim. Newest first. First stores every request pending for settings.approval_expiry_hours or longer as expired, so none is listed as pending.",
@@ -7080,6 +8453,1523 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts": {
+      "get": {
+        "description": "Needs `bp.payout`. Payout batches, newest first, without lines. Stale pending batches are stored as expired first.",
+        "operationId": "listPayoutBatches",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "$ref": "#/components/schemas/PayoutBatchStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, newest first. Missing or below 1: the default 50. Above the maximum: clamped to 200, not refused.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "items": {
+                            "$ref": "#/components/schemas/PayoutBatch"
+                          },
+                          "type": "array"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Needs `bp.payout`. Builds a pending batch for a closed creator cash month: one line per creator the rules pay (PayoutLeftOutReason), each decided under the creator's lock; a held creator's open line in another batch is cancelled (cause hold). A second person approves it. Refused while the kill switch payout.all is off.",
+        "operationId": "buildPayoutBatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/PayoutBatchKind"
+                  },
+                  "month": {
+                    "pattern": "^\\d{4}-\\d{2}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "month",
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYOUTS_PAUSED (kill switch payout.all off), MONTH_NOT_CLOSED, PAYOUT_TOO_EARLY, MONTHLY_BATCH_EXISTS, NOTHING_TO_PAY"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY, IDENTITY_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/candidates": {
+      "get": {
+        "description": "Needs `bp.payout`. What POST /payouts would build now for month and kind, and why each other creator with creator cash is left out. Writes nothing except expiring stale batches. Reads identity's payout account of each creator the rules would pay.",
+        "operationId": "payoutCandidates",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PayoutBatchKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutCandidates"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "MONTH_NOT_CLOSED, PAYOUT_TOO_EARLY (monthly before settings.payout_build_day of the next Lao month), MONTHLY_BATCH_EXISTS"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY, IDENTITY_UNAVAILABLE (identity's lookup failed; nothing is read as \"no account\")"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/holds": {
+      "get": {
+        "description": "Needs `bp.payout`. The held list (intent 0043 req. 13): open holds, oldest first, with review_due once review_due_at has passed (nothing moves by itself), and the creators waiting for the identity check: left out of every batch as not_payout_ready while owed cash for the latest closed month, largest first.",
+        "operationId": "listPayoutHolds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutHeldList"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      },
+      "post": {
+        "description": "Needs `bp.payout`, no fresh sign-in: a fraud_review hold moves no money (intent 0043 req. 13). Writes only the hold row and its audit row; the creator's open lines are cancelled by the next build, approve, export or record that meets them.",
+        "operationId": "placePayoutHold",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  },
+                  "user_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "user_id",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutHold"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "CREATOR_NOT_FOUND: the user has no creators row and no creator cash"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED, VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/holds/{id}/release": {
+      "post": {
+        "description": "Needs `bp.payout`, no fresh sign-in. Ends an open hold of any kind. released: the creator joins the next batch, whose line shows released_hold_id to the approver. cancelled: request_id names an approved creator cash fraud_deduction (intent 0045) of the same creator, the confirmation of the fraud.",
+        "operationId": "releasePayoutHold",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "outcome": {
+                    "$ref": "#/components/schemas/PayoutHoldOutcome"
+                  },
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "description": "required for cancelled, refused for released",
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutHold"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "HOLD_RELEASED, DEDUCTION_NOT_APPROVED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED, VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{id}": {
+      "get": {
+        "description": "Needs `bp.payout`. One batch with its lines (by user_id). Stale pending batches are stored as expired first.",
+        "operationId": "getPayoutBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED (STAFF_REQUIRE_TOTP on, no totp in amr)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{id}/approve": {
+      "post": {
+        "description": "Needs `bp.payout`, `bp.approve` and a fresh sign-in. Never by the requester. expected_total_lak must be the batch total the approver saw; it is stored as the approved total. The open lines of creators held or banned since the build are cancelled (cause hold) in the same transaction. Refusals in this order, each writing nothing: PAYOUTS_PAUSED, SAME_APPROVER, PAYOUT_BATCH_EXPIRED (a batch pending for settings.payout_batch_expiry_hours is stored as expired), ALREADY_DECIDED, NOTHING_TO_PAY (every open line is held), BATCH_TOTAL_CHANGED.",
+        "operationId": "approvePayoutBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_total_lak": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "expected_total_lak"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (needs bp.payout and bp.approve), SAME_APPROVER (approve only), MFA_REQUIRED, STEP_UP_REQUIRED (auth_time missing or older than STEP_UP_MAX_AGE)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYOUTS_PAUSED, PAYOUT_BATCH_EXPIRED, ALREADY_DECIDED, NOTHING_TO_PAY, BATCH_TOTAL_CHANGED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{id}/export.csv": {
+      "get": {
+        "description": "Needs `bp.payout` and a fresh sign-in (the file holds bank account numbers). One file per batch: the first download fixes its lines (every open line of a creator not held or banned); later downloads return the same rows in the same order, each with its line_no from the first file, leaving out lines cancelled or recorded failed since, and write rows already recorded paid with no account and the note \"already paid: do not transfer again\". Every download cancels the open lines of creators held or banned since (cause hold) and of creators whose verified account is gone, at another bank or ends in other digits (cause bank_changed), checks the bytes it is about to send against the approved total, and stores an export row. Refused while the kill switch payout.all is off. CSV columns: batch_id, period_month, line_no, user_id, bank, account_name, account_number, gross_lak, withholding_lak, net_lak, transfer_note; the bank pays Σ net_lak.",
+        "operationId": "exportPayoutBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file (text/csv; attachment payout-<YYYY-MM>-<batch short id>.csv)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED, STEP_UP_REQUIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYOUTS_PAUSED (kill switch payout.all off), BATCH_NOT_APPROVED, EXPORT_TOTAL_MISMATCH (the export row is stored with matched false; no file)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's read budget is spent ([120] per minute per pod, STAFF_READS_PER_MINUTE)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY, IDENTITY_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{id}/lines/{user_id}/failed": {
+      "post": {
+        "description": "Needs `bp.payout`. Marks an open line failed: no money row; the amount stays owed and the creator can join an extra or later batch.",
+        "operationId": "recordPayoutFailed",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutLine"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout), MFA_REQUIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "LINE_NOT_OPEN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED, VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{id}/lines/{user_id}/paid": {
+      "post": {
+        "description": "Needs `bp.payout`. Records the bank transfer of one line: writes the creator's payout row (−gross_lak, key payout:<batch>:<user>) and sets the line paid, in one transaction under the creator's lock. The line must have been in a matched export file. A retry with the same bank_reference returns the recorded line and writes nothing. The plain record takes an open line of a creator neither held nor banned. With confirm_reason it is the confirmed record of a transfer already made (also `bp.approve` and a fresh sign-in): a failed line, a line cancelled by a hold or a bank change after export, or a held creator's line; it is never refused for a hold or a ban. Recording a line that is not open cancels the creator's open line in a later batch (superseded) unless that line is already in an export file. The kill switch payout.all does not block it.",
+        "operationId": "recordPayoutPaid",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "bank_reference": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "confirm_reason": {
+                    "description": "set: the confirmed record",
+                    "minLength": 5,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "bank_reference"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutLine"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (no bp.payout; the confirmed record also needs bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED (confirmed record)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "ALREADY_RECORDED (paid with another bank reference), LINE_NOT_OPEN (superseded, batch not approved, or not open for the plain record), EXPORT_REQUIRED, CREATOR_HELD (plain record of a held or banned creator), LATER_LINE_EXPORTED (record the later line failed first)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED, VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
+          }
+        },
+        "security": [
+          {
+            "StaffToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{id}/reject": {
+      "post": {
+        "description": "Needs `bp.payout`, `bp.approve` and a fresh sign-in. A second person rejects a pending batch; its requester withdraws it (status withdrawn). Its open lines are cancelled (cause batch_not_approved). No money moves.",
+        "operationId": "rejectPayoutBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "minLength": 5,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Success"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PayoutBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "AUTHENTICATION_ERROR (no token, bad or expired token, wrong issuer or audience, no sid)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "FORBIDDEN (needs bp.payout and bp.approve), MFA_REQUIRED, STEP_UP_REQUIRED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "PAYOUT_BATCH_EXPIRED, ALREADY_DECIDED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "REASON_REQUIRED, VALIDATION_ERROR"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "RATE_LIMIT_EXCEEDED: this staff user's write budget is spent ([10] per minute, burst [5], per pod; STAFF_WRITES_PER_MINUTE, STAFF_WRITE_BURST)",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed; also error.details.retry_after_seconds",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "SERVICE_BUSY"
           }
         },
         "security": [

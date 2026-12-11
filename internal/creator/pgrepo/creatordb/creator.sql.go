@@ -383,3 +383,53 @@ func (q *Queries) SnapshotInForce(ctx context.Context, arg SnapshotInForceParams
 	)
 	return i, err
 }
+
+const snapshotsUpTo = `-- name: SnapshotsUpTo :many
+SELECT user_id, version, effective_on, occurred_at, payout_ready, founding_from, founding_until,
+    target_month, target_met, followers, followers_target, views_30d, views_target, event_id, received_at
+FROM creator_eligibility
+WHERE user_id = $1 AND effective_on <= $2
+ORDER BY version
+`
+
+type SnapshotsUpToParams struct {
+	UserID string
+	Day    pgtype.Date
+}
+
+// Every version effective by day: creator.InForce picks the one in force on each day up to it.
+func (q *Queries) SnapshotsUpTo(ctx context.Context, arg SnapshotsUpToParams) ([]CreatorEligibility, error) {
+	rows, err := q.db.Query(ctx, snapshotsUpTo, arg.UserID, arg.Day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CreatorEligibility
+	for rows.Next() {
+		var i CreatorEligibility
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Version,
+			&i.EffectiveOn,
+			&i.OccurredAt,
+			&i.PayoutReady,
+			&i.FoundingFrom,
+			&i.FoundingUntil,
+			&i.TargetMonth,
+			&i.TargetMet,
+			&i.Followers,
+			&i.FollowersTarget,
+			&i.Views30d,
+			&i.ViewsTarget,
+			&i.EventID,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

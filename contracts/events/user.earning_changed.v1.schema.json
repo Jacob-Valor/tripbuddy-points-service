@@ -54,7 +54,7 @@
         "version": {
           "type": "integer",
           "minimum": 1,
-          "description": "identity's accounts.status_version, shared with user.banned and bumped in the same transaction as the change; only goes up per user (T37)"
+          "description": "identity's accounts.status_version, bumped in the same transaction as the change; only goes up per user (T37); not shared with user.banned"
         }
       }
     }

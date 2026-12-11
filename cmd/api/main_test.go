@@ -31,14 +31,15 @@ var quiet = slog.New(slog.DiscardHandler)
 
 func testConfig(dsn string) config.Config {
 	return config.Config{ //nolint:gosec // test-only secrets
-		DatabaseURL:     dsn,
-		DBMaxConns:      2,
-		JWTSecret:       "cmd-api-jwt-0123456789abcdef0123456789",
-		EventsSecret:    "cmd-api-events-0123456789abcdef012345",
-		AdminSecret:     "cmd-api-admin-0123456789abcdef0123456",
-		Port:            0,
-		ShutdownTimeout: 2 * time.Second,
-		CreatorRates:    config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000},
+		DatabaseURL:        dsn,
+		DBMaxConns:         2,
+		JWTSecret:          "cmd-api-jwt-0123456789abcdef0123456789",
+		EventsSecret:       "cmd-api-events-0123456789abcdef012345",
+		AdminSecret:        "cmd-api-admin-0123456789abcdef0123456",
+		Port:               0,
+		ShutdownTimeout:    2 * time.Second,
+		CreatorRates:       config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000},
+		CreatorBanHoldDays: 90,
 	}
 }
 
@@ -91,6 +92,41 @@ func TestNewServerServesHealthz(t *testing.T) {
 	srv.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Errorf("healthz with closed pool = %d", w.Code)
+	}
+}
+
+// TestNewServerHoldsABannedCreator: cmd/api wires the ban port, so a signed user.banned of a user
+// with creator cash opens a creator payout hold in the event transaction (intent 0043 req. 13).
+func TestNewServerHoldsABannedCreator(t *testing.T) {
+	cfg := testConfig(migratedDB(t))
+	srv, pool, err := newServer(context.Background(), cfg, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(context.Background(), `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, reason, created_by, created_at)
+		VALUES ('u-ban', 'migration', 50000, 'migration:u-ban', 'old wallet cash', 'system', now())`); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
+	body := fmt.Sprintf(`{"event_id":"ev-ban","type":"user.banned","occurred_at":%q,"data":{"user_id":"u-ban","version":1,"kind":"cheating"}}`,
+		at.Format(time.RFC3339))
+	r := httptest.NewRequest(http.MethodPost, "/internal/v1/events", strings.NewReader(body))
+	r.Header.Set(ledgerhttp.HeaderEventID, "ev-ban")
+	authtest.SignRequest(r, cfg.EventsSecret, time.Now().Unix(), []byte(body))
+	w := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("user.banned = %d %s", w.Code, w.Body)
+	}
+	var kind, eventID string
+	var due time.Time
+	if err := pool.QueryRow(context.Background(), `SELECT kind, event_id, review_due_at FROM creator_payout_holds WHERE user_id = 'u-ban' AND outcome IS NULL`).
+		Scan(&kind, &eventID, &due); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "ban_cheating" || eventID != "ev-ban" || !due.Equal(at.AddDate(0, 0, 90)) {
+		t.Errorf("hold = %s %s %s", kind, eventID, due)
 	}
 }
 

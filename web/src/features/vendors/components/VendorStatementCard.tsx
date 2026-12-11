@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { Card, CardTitle } from "../../../components/ui/card";
 import { formatVientiane } from "../../../lib/dates";
 import { formatLAK } from "../../../lib/money";
 import { type FundsKey, useFundsI18n as useI18n } from "../../funds/i18n";
 import { statementStage, type VendorStatement, vendorStatementGap } from "../vendors";
 import { CloseDisputeButton } from "./DisputeButtons";
+import { PaymentDecisionDialog, type PaymentPick } from "./PaymentDecisionButtons";
 import { PaymentTable } from "./PaymentTable";
 import { DisputeStatusBadge, StageBadge } from "./VendorBadges";
 
@@ -21,6 +23,7 @@ const TOTALS: { k: Total; label: FundsKey }[] = [
 export function VendorStatementCard({ s, now = new Date() }: { s: VendorStatement; now?: Date }) {
   const { t } = useI18n();
   const gap = vendorStatementGap(s);
+  const [pick, setPick] = useState<PaymentPick | null>(null);
   return (
     <div className="grid gap-4">
       <Card className="grid gap-4">
@@ -133,7 +136,8 @@ export function VendorStatementCard({ s, now = new Date() }: { s: VendorStatemen
         </Card>
       )}
 
-      {s.payments.length > 0 && <PaymentTable rows={s.payments} label={t("vendors.payments")} />}
+      {s.payments.length > 0 && <PaymentTable rows={s.payments} label={t("vendors.payments")} onPick={setPick} />}
+      {pick && <PaymentDecisionDialog pick={pick} onClose={() => setPick(null)} />}
     </div>
   );
 }

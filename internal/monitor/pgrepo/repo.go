@@ -126,6 +126,14 @@ func (s *Store) metrics(ctx context.Context, set monitor.Settings, now time.Time
 	if m.VoucherMetrics, err = s.voucherMetrics(ctx, set.VoucherSettings, now); err != nil {
 		return m, err
 	}
+	payouts, err := s.q.MonitorPayoutMismatches(ctx)
+	if err != nil {
+		return m, fmt.Errorf("payout mismatches: %w", err)
+	}
+	for _, p := range payouts {
+		m.PayoutMismatches = append(m.PayoutMismatches, monitor.PayoutMismatch{BatchID: p.BatchID, Problem: p.Problem,
+			Approved: p.ApprovedTotalLak, Lines: p.LinesTotalLak, Recorded: p.RecordedTotalLak})
+	}
 	return m, nil
 }
 

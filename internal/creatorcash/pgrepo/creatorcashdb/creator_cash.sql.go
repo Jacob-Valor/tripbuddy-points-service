@@ -131,6 +131,38 @@ func (q *Queries) DayDecided(ctx context.Context, arg DayDecidedParams) (bool, e
 	return decided, err
 }
 
+const decideGuaranteeLine = `-- name: DecideGuaranteeLine :execrows
+UPDATE guarantee_lines
+SET outcome = $1, entry_id = $2, decided_by = $3, decided_at = $4, reason = $5
+WHERE user_id = $6 AND period_month = $7 AND outcome = 'pending'
+`
+
+type DecideGuaranteeLineParams struct {
+	Outcome     string
+	EntryID     pgtype.Int8
+	DecidedBy   pgtype.Text
+	DecidedAt   pgtype.Timestamptz
+	Reason      pgtype.Text
+	UserID      string
+	PeriodMonth pgtype.Date
+}
+
+func (q *Queries) DecideGuaranteeLine(ctx context.Context, arg DecideGuaranteeLineParams) (int64, error) {
+	result, err := q.db.Exec(ctx, decideGuaranteeLine,
+		arg.Outcome,
+		arg.EntryID,
+		arg.DecidedBy,
+		arg.DecidedAt,
+		arg.Reason,
+		arg.UserID,
+		arg.PeriodMonth,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const estimate = `-- name: Estimate :one
 SELECT COALESCE(sum(amount_lak), 0)::bigint AS estimate_lak
 FROM creator_earnings
@@ -149,6 +181,35 @@ func (q *Queries) Estimate(ctx context.Context, arg EstimateParams) (int64, erro
 	var estimate_lak int64
 	err := row.Scan(&estimate_lak)
 	return estimate_lak, err
+}
+
+const foundingCandidates = `-- name: FoundingCandidates :many
+SELECT user_id FROM creator_eligibility
+WHERE effective_on <= $1 AND founding_from IS NOT NULL
+GROUP BY user_id
+ORDER BY user_id COLLATE "C"
+`
+
+// Every user with a founding window in some snapshot effective by day, in the creators lock order;
+// creatorcash.Founding.IsGuaranteeMonth then keeps those whose window in force covers the month.
+func (q *Queries) FoundingCandidates(ctx context.Context, day pgtype.Date) ([]string, error) {
+	rows, err := q.db.Query(ctx, foundingCandidates, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getMonthClose = `-- name: GetMonthClose :one
@@ -291,9 +352,174 @@ func (q *Queries) GetViewCount(ctx context.Context, arg GetViewCountParams) (int
 	return quantity, err
 }
 
+const guaranteeApprovedCounts = `-- name: GuaranteeApprovedCounts :one
+SELECT count(*) FILTER (WHERE period_month = $1::date)::int AS month_lines,
+    COALESCE(sum(topup_lak) FILTER (WHERE period_month = $1::date), 0)::bigint AS month_lak,
+    count(*) FILTER (WHERE user_id = $2::text)::int AS creator_lines,
+    count(DISTINCT user_id)::int AS creators
+FROM guarantee_lines WHERE outcome = 'approved'
+`
+
+type GuaranteeApprovedCountsParams struct {
+	PeriodMonth pgtype.Date
+	UserID      string
+}
+
+type GuaranteeApprovedCountsRow struct {
+	MonthLines   int32
+	MonthLak     int64
+	CreatorLines int32
+	Creators     int32
+}
+
+// The approved lines the limits of intent 0044 req. 9.6 count, read under the guarantee lock.
+func (q *Queries) GuaranteeApprovedCounts(ctx context.Context, arg GuaranteeApprovedCountsParams) (GuaranteeApprovedCountsRow, error) {
+	row := q.db.QueryRow(ctx, guaranteeApprovedCounts, arg.PeriodMonth, arg.UserID)
+	var i GuaranteeApprovedCountsRow
+	err := row.Scan(
+		&i.MonthLines,
+		&i.MonthLak,
+		&i.CreatorLines,
+		&i.Creators,
+	)
+	return i, err
+}
+
+const guaranteeEarned = `-- name: GuaranteeEarned :one
+SELECT (COALESCE((SELECT l.final_lak FROM creator_month_lines l
+        WHERE l.period_month = $1::date AND l.user_id = $2::text), 0)
+    + COALESCE((SELECT sum(e.amount_lak) FROM creator_budget_holds h
+        JOIN creator_earnings e ON e.user_id = h.user_id AND e.kind = 'hold_release' AND e.idempotency_key = 'hold_release:' || h.id::text
+        WHERE h.period_month = $1::date AND h.user_id = $2::text), 0))::bigint AS earned_lak
+`
+
+type GuaranteeEarnedParams struct {
+	PeriodMonth pgtype.Date
+	UserID      string
+}
+
+// Earned for the guarantee (intent 0044 req. 8): F of the month's line (0 without one) plus the
+// hold_release rows already written for the creator's hold of that month.
+func (q *Queries) GuaranteeEarned(ctx context.Context, arg GuaranteeEarnedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, guaranteeEarned, arg.PeriodMonth, arg.UserID)
+	var earned_lak int64
+	err := row.Scan(&earned_lak)
+	return earned_lak, err
+}
+
+const guaranteeLines = `-- name: GuaranteeLines :many
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines
+ORDER BY user_id COLLATE "C", period_month
+`
+
+func (q *Queries) GuaranteeLines(ctx context.Context) ([]GuaranteeLine, error) {
+	rows, err := q.db.Query(ctx, guaranteeLines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GuaranteeLine
+	for rows.Next() {
+		var i GuaranteeLine
+		if err := rows.Scan(
+			&i.UserID,
+			&i.PeriodMonth,
+			&i.Posts,
+			&i.EarnedLak,
+			&i.GuaranteeLak,
+			&i.TopupLak,
+			&i.Outcome,
+			&i.EntryID,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const guaranteeMonthLines = `-- name: GuaranteeMonthLines :many
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines WHERE period_month = $1
+ORDER BY user_id COLLATE "C"
+`
+
+func (q *Queries) GuaranteeMonthLines(ctx context.Context, periodMonth pgtype.Date) ([]GuaranteeLine, error) {
+	rows, err := q.db.Query(ctx, guaranteeMonthLines, periodMonth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GuaranteeLine
+	for rows.Next() {
+		var i GuaranteeLine
+		if err := rows.Scan(
+			&i.UserID,
+			&i.PeriodMonth,
+			&i.Posts,
+			&i.EarnedLak,
+			&i.GuaranteeLak,
+			&i.TopupLak,
+			&i.Outcome,
+			&i.EntryID,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const guaranteePosts = `-- name: GuaranteePosts :one
+SELECT count(*)::bigint AS posts
+FROM creator_posts p
+WHERE p.user_id = $1 AND p.posted_at >= $2 AND p.posted_at < $3
+  AND EXISTS (
+    SELECT 1 FROM creator_post_days d
+    JOIN LATERAL (
+        SELECT c.quantity FROM creator_view_counts c
+        WHERE c.post_id = d.post_id AND c.earn_day = d.earn_day
+        ORDER BY c.revision DESC LIMIT 1
+    ) v ON true
+    WHERE d.post_id = p.post_id AND d.outcome = 'counted' AND v.quantity > 0
+  )
+`
+
+type GuaranteePostsParams struct {
+	UserID string
+	FromAt pgtype.Timestamptz
+	ToAt   pgtype.Timestamptz
+}
+
+// Eligible posts of the month (intent 0044 req. 7): posted on one of its Lao days, with a counted
+// day whose highest revision's quantity is > 0.
+func (q *Queries) GuaranteePosts(ctx context.Context, arg GuaranteePostsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, guaranteePosts, arg.UserID, arg.FromAt, arg.ToAt)
+	var posts int64
+	err := row.Scan(&posts)
+	return posts, err
+}
+
 const guaranteeTopup = `-- name: GuaranteeTopup :one
-SELECT COALESCE(sum(amount_lak), 0)::bigint AS topup_lak
-FROM creator_earnings WHERE user_id = $1 AND kind = 'guarantee_topup' AND period_month = $2
+SELECT COALESCE((SELECT sum(amount_lak) FROM creator_earnings
+        WHERE user_id = $1::text AND kind = 'guarantee_topup' AND period_month = $2::date), 0)::bigint AS topup_lak,
+    EXISTS (SELECT 1 FROM guarantee_lines
+        WHERE user_id = $1::text AND period_month = $2::date AND outcome = 'pending') AS pending
 `
 
 type GuaranteeTopupParams struct {
@@ -301,12 +527,58 @@ type GuaranteeTopupParams struct {
 	PeriodMonth pgtype.Date
 }
 
-// The creator's approved Founding Creator top-up T for month M (0044 writes it; 0 when none).
-func (q *Queries) GuaranteeTopup(ctx context.Context, arg GuaranteeTopupParams) (int64, error) {
+type GuaranteeTopupRow struct {
+	TopupLak int64
+	Pending  bool
+}
+
+// The creator's approved Founding Creator top-up T for month M (0 when none), and whether M's
+// guarantee line still waits for a decision (intent 0044 req. 13).
+func (q *Queries) GuaranteeTopup(ctx context.Context, arg GuaranteeTopupParams) (GuaranteeTopupRow, error) {
 	row := q.db.QueryRow(ctx, guaranteeTopup, arg.UserID, arg.PeriodMonth)
-	var topup_lak int64
-	err := row.Scan(&topup_lak)
-	return topup_lak, err
+	var i GuaranteeTopupRow
+	err := row.Scan(&i.TopupLak, &i.Pending)
+	return i, err
+}
+
+const guaranteeWindows = `-- name: GuaranteeWindows :many
+WITH latest AS (
+    SELECT DISTINCT ON (e.user_id) e.user_id, e.founding_from, e.founding_until
+    FROM creator_eligibility e
+    ORDER BY e.user_id, e.version DESC
+)
+SELECT u.user_id::text AS user_id, l.founding_from, l.founding_until
+FROM (SELECT user_id FROM latest WHERE founding_from IS NOT NULL UNION SELECT user_id FROM guarantee_lines) u
+LEFT JOIN latest l ON l.user_id = u.user_id
+ORDER BY u.user_id COLLATE "C"
+`
+
+type GuaranteeWindowsRow struct {
+	UserID        string
+	FoundingFrom  pgtype.Date
+	FoundingUntil pgtype.Date
+}
+
+// Every creator whose highest snapshot has a founding window, or who has a guarantee line, with
+// that snapshot's window (intent 0044 req. 3).
+func (q *Queries) GuaranteeWindows(ctx context.Context) ([]GuaranteeWindowsRow, error) {
+	rows, err := q.db.Query(ctx, guaranteeWindows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GuaranteeWindowsRow
+	for rows.Next() {
+		var i GuaranteeWindowsRow
+		if err := rows.Scan(&i.UserID, &i.FoundingFrom, &i.FoundingUntil); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertCorrectionEarning = `-- name: InsertCorrectionEarning :one
@@ -334,6 +606,73 @@ func (q *Queries) InsertCorrectionEarning(ctx context.Context, arg InsertCorrect
 		arg.AmountLak,
 		arg.IdempotencyKey,
 		arg.ApprovalID,
+		arg.Reason,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertGuaranteeLine = `-- name: InsertGuaranteeLine :execrows
+INSERT INTO guarantee_lines (user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (user_id, period_month) DO NOTHING
+`
+
+type InsertGuaranteeLineParams struct {
+	UserID       string
+	PeriodMonth  pgtype.Date
+	Posts        int32
+	EarnedLak    int64
+	GuaranteeLak int64
+	TopupLak     pgtype.Int8
+	Outcome      string
+	CreatedAt    pgtype.Timestamptz
+}
+
+// A re-run of cmd/guarantee inserts nothing for a line an earlier run wrote.
+func (q *Queries) InsertGuaranteeLine(ctx context.Context, arg InsertGuaranteeLineParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertGuaranteeLine,
+		arg.UserID,
+		arg.PeriodMonth,
+		arg.Posts,
+		arg.EarnedLak,
+		arg.GuaranteeLak,
+		arg.TopupLak,
+		arg.Outcome,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertGuaranteeTopup = `-- name: InsertGuaranteeTopup :one
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, approval_id, reason, created_by, created_at)
+VALUES ($1, 'guarantee_topup', $2, $3, $4, $3, $5, $6, $7)
+RETURNING id
+`
+
+type InsertGuaranteeTopupParams struct {
+	UserID         string
+	AmountLak      int64
+	IdempotencyKey string
+	PeriodMonth    pgtype.Date
+	Reason         pgtype.Text
+	CreatedBy      string
+	CreatedAt      pgtype.Timestamptz
+}
+
+// The approved line is the approval record: approval_id is the key (00030's CHECK).
+func (q *Queries) InsertGuaranteeTopup(ctx context.Context, arg InsertGuaranteeTopupParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertGuaranteeTopup,
+		arg.UserID,
+		arg.AmountLak,
+		arg.IdempotencyKey,
+		arg.PeriodMonth,
 		arg.Reason,
 		arg.CreatedBy,
 		arg.CreatedAt,
@@ -729,6 +1068,37 @@ func (q *Queries) ListMonthCloses(ctx context.Context) ([]ListMonthClosesRow, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockGuaranteeLine = `-- name: LockGuaranteeLine :one
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines WHERE user_id = $1 AND period_month = $2
+FOR UPDATE
+`
+
+type LockGuaranteeLineParams struct {
+	UserID      string
+	PeriodMonth pgtype.Date
+}
+
+func (q *Queries) LockGuaranteeLine(ctx context.Context, arg LockGuaranteeLineParams) (GuaranteeLine, error) {
+	row := q.db.QueryRow(ctx, lockGuaranteeLine, arg.UserID, arg.PeriodMonth)
+	var i GuaranteeLine
+	err := row.Scan(
+		&i.UserID,
+		&i.PeriodMonth,
+		&i.Posts,
+		&i.EarnedLak,
+		&i.GuaranteeLak,
+		&i.TopupLak,
+		&i.Outcome,
+		&i.EntryID,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.Reason,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const lockMonthExclusive = `-- name: LockMonthExclusive :exec

@@ -60,10 +60,10 @@ func isPgx(path string) bool {
 // owns them. A module's routes are its handler subpackage; internal/server only mounts them.
 var (
 	domains = []string{"internal/earn", "internal/ledger", "internal/killswitch", "internal/monitor", "internal/adjust", "internal/audit",
-		"internal/report", "internal/issue", "internal/creator", "internal/creatorcash", "internal/review", "internal/payable"}
+		"internal/report", "internal/issue", "internal/creator", "internal/creatorcash", "internal/review", "internal/payable", "internal/payout"}
 	adapters = []string{"internal/ledger/pgrepo", "internal/killswitch/pgrepo", "internal/monitor/pgrepo", "internal/platform/pgutil",
 		"internal/adjust/pgrepo", "internal/audit/pgrepo", "internal/report/pgrepo", "internal/monitor/notify",
-		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/creatorcash/pgrepo", "internal/review/pgrepo", "internal/payable/pgrepo"}
+		"internal/auth/pgnonces", "internal/issue/pgrepo", "internal/creator/pgrepo", "internal/creatorcash/pgrepo", "internal/review/pgrepo", "internal/payable/pgrepo", "internal/payout/pgrepo"}
 )
 
 func isAdapter(path string) bool {
@@ -231,6 +231,37 @@ var forbidden = []struct {
 	{"internal/auth", "internal/creatorcash", "token code knows no module", ""},
 	{"internal/clients", "internal/creatorcash", "a client wraps one outside system", ""},
 	{"internal/dashboard", "internal/creatorcash", "the dashboard server only serves files", ""},
+	// Creator payout (intent 0043) may import creator (the migrated cash deadline) and audit; it
+	// reaches creator_earnings and the creators lock through its adapter, and the ban port (part c)
+	// through a factory cmd/api wires, so no module imports it.
+	{"internal/payout", "internal/earn", "creator payout is its own area", ""},
+	{"internal/payout", "internal/ledger", "creator payout is its own area", ""},
+	{"internal/payout", "internal/killswitch", "creator payout is its own area", ""},
+	{"internal/payout", "internal/monitor", "creator payout is its own area", ""},
+	{"internal/payout", "internal/adjust", "creator payout is its own area", ""},
+	{"internal/payout", "internal/report", "creator payout is its own area", ""},
+	{"internal/payout", "internal/issue", "creator payout is its own area", ""},
+	{"internal/payout", "internal/review", "creator payout is its own area", ""},
+	{"internal/payout", "internal/payable", "creator payout is its own area", ""},
+	{"internal/payout", "internal/creatorcash", "creator payout is its own area", ""},
+	{"internal/payout", "internal/server", "modules do not mount routes", ""},
+	{"internal/earn", "internal/payout", "earn rules are pure", ""},
+	{"internal/ledger", "internal/payout", "the ban port reaches payout through a factory cmd/api wires", ""},
+	{"internal/killswitch", "internal/payout", "kill switches are their own area", ""},
+	{"internal/monitor", "internal/payout", "the monitor reads v_payout_batch_mismatch, not the module", ""},
+	{"internal/audit", "internal/payout", "the audit log records, it knows no area", ""},
+	{"internal/report", "internal/payout", "the report is its own area", ""},
+	{"internal/issue", "internal/payout", "the issue log is its own area", ""},
+	{"internal/creator", "internal/payout", "creator eligibility is pure and imports no module", ""},
+	{"internal/creatorcash", "internal/payout", "creator cash is its own area", ""},
+	{"internal/adjust", "internal/payout", "adjustments are their own area", ""},
+	{"internal/payable", "internal/payout", "the vendor payable is its own area", ""},
+	{"internal/review", "internal/payout", "the review queue is its own area", ""},
+	{"internal/platform", "internal/payout", "platform code knows no module", ""},
+	{"internal/auth", "internal/payout", "token code knows no module", ""},
+	{"internal/clients", "internal/payout", "a client wraps one outside system", ""},
+	{"internal/dashboard", "internal/payout", "the dashboard server only serves files", ""},
+	{"internal/server/public", "internal/payout", "creator payout is staff-only (cmd/admin)", ""},
 	// A module never mounts its own routes: internal/server does.
 	{"internal/earn", "internal/server", "modules do not mount routes", ""},
 	{"internal/ledger", "internal/server", "modules do not mount routes", ""},

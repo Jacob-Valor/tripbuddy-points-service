@@ -21,8 +21,9 @@
         default = import ./nix/shell.nix { inherit pkgs; };
       });
 
-      # `nix fmt` formats the nix files.
-      formatter = forAllSystems (pkgs: pkgs.nixfmt);
+      # `nix fmt` formats every nix file in the repo (treefmt with nixfmt); plain nixfmt with no
+      # arguments reads stdin.
+      formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
 
       # `nix flake check`: the dev shell builds (every tool resolves) and the nix files are formatted.
       checks = forAllSystems (pkgs: {

@@ -1,6 +1,18 @@
 { pkgs }:
 
 let
+  # Go 1.27.5 has the stdlib fixes govulncheck asks for; the locked nixpkgs has 1.27.3, unstable
+  # 1.27.4. Same derivation, newer source. Drop this once the weekly flake update brings 1.27.5.
+  go = pkgs.go_1_27.overrideAttrs (
+    final: prev: {
+      version = "1.27.5";
+      src = pkgs.fetchurl {
+        url = "https://go.dev/dl/go${final.version}.src.tar.gz";
+        hash = "sha256-cri6xmlmaxpycG8HA7q/iTbzFhg6/UzcR5rbKlmzR3k=";
+      };
+    }
+  );
+
   # web/ pins bun 1.4.5 (package.json packageManager); the locked nixpkgs has 1.4.4. Same
   # derivation, newer release zips. Drop this once the weekly flake update brings bun >= 1.4.5.
   bun = pkgs.bun.overrideAttrs (
@@ -30,7 +42,7 @@ in
 pkgs.mkShell {
   packages = with pkgs; [
     # Go toolchain and code generation
-    go_1_27
+    go
     gopls
     golangci-lint
     sqlc

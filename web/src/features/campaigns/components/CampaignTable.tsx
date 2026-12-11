@@ -40,5 +40,5 @@ export function CampaignTable({ rows }: { rows: Campaign[] }) {
     col.accessor("ends_at", { header: t("campaigns.ends"), cell: (c) => formatVientiane(c.getValue()) }),
     col.accessor("status", { header: t("ks.state"), cell: (c) => <CampaignStatusBadge status={c.getValue()} /> }),
   ];
-  return <DataTable label={t("nav.campaigns")} columns={columns} data={rows} />;
+  return <DataTable label={t("nav.campaigns")} columns={columns} data={rows} rowId={(c) => c.id} />;
 }

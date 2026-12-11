@@ -57,5 +57,5 @@ export function RewardTable({ rows }: { rows: Reward[] }) {
       cell: (c) => <span className="num text-ink-2">{c.getValue()}</span>,
     }),
   ];
-  return <DataTable label={t("nav.rewards")} columns={columns} data={rows} />;
+  return <DataTable label={t("nav.rewards")} columns={columns} data={rows} rowId={(r) => r.reward_id} />;
 }

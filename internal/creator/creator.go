@@ -87,6 +87,30 @@ func EligibleOn(s *Snapshot, d time.Time) Eligibility {
 	return e
 }
 
+// InForce is the snapshot in force on day d among snaps: the highest version with EffectiveOn <= d;
+// nil when none is.
+func InForce(snaps []Snapshot, d time.Time) *Snapshot {
+	var s *Snapshot
+	day := dateOf(d)
+	for i := range snaps {
+		if !snaps[i].EffectiveOn.After(day) && (s == nil || snaps[i].Version > s.Version) {
+			s = &snaps[i]
+		}
+	}
+	return s
+}
+
+// FoundingEveryDay: EligibleOn's basis is founding on every day from first to last (dates), each
+// day decided by the snapshot in force on it.
+func FoundingEveryDay(snaps []Snapshot, first, last time.Time) bool {
+	for d := dateOf(first); !d.After(dateOf(last)); d = d.AddDate(0, 0, 1) {
+		if EligibleOn(InForce(snaps, d), d).Basis != BasisFounding {
+			return false
+		}
+	}
+	return true
+}
+
 // Deadline is CREATOR_LAUNCH_DAY + 6 calendar months at 00:00 in loc, clamped to the month's last
 // day when that day does not exist (Business :245, Spec A :421; intents 0043, 0044, 0046).
 func Deadline(launchDay time.Time, loc *time.Location) time.Time {

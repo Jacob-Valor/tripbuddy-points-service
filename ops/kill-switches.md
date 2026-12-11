@@ -1,7 +1,8 @@
 # Kill switches
 
-A kill switch stops one kind of earning (later: redeeming, payouts, games) without a deploy. It
-never moves points: it only stops new ones. Design: `intent/0002-kill-switches-monitor/spec.md`.
+A kill switch stops one kind of earning, redeeming or paying out (later: games) without a deploy.
+It never moves points or cash: it only stops new movements. Design:
+`intent/0002-kill-switches-monitor/spec.md`.
 
 A key with no row in `kill_switches` is **on**. Turning a switch off writes the row and one
 append-only `kill_switch_changes` row (who, when, why) in one transaction.
@@ -20,11 +21,11 @@ append-only `kill_switch_changes` row (who, when, why) in one transaction.
 | `earn.rule.streak` | **live**, seeded **off** (migration 00056) | daily streak points (`app.opened` → outcome `paused`, intent 0051) |
 | `earn.category.daily` | **live** | every earn rule in the `daily` category (today: the streak) |
 | `earn.category.visit` | stored only | earn rules of that category, when they ship |
-| `payout.all` | **live** (intent 0026) | vendor payments: while off, recording a payment answers 409 `PAYOUT_PAUSED` and approving one does too (it stays pending, and still expires after [72 h]); a retried approval of an approved payment and refunds (money that came back) still go through. Not seeded: no row = on. It does not stop the bank transfer itself, which staff make by hand |
+| `payout.all` | **live** (intents 0026, 0043) | vendor payments: while off, recording a payment answers 409 `PAYOUT_PAUSED` and approving one does too (it stays pending, and still expires after [72 h]); a retried approval of an approved payment and refunds (money that came back) still go through. Creator payout batches: building, approving and exporting one answer 409 `PAYOUTS_PAUSED` (a pending batch stays pending and still expires); recording a transfer already made still works, and so do holds and reads. Not seeded: no row = on. It does not stop the bank transfer itself, which staff make by hand |
 | `game.sponsor.<id>` | **live** | one sponsor's campaign earns (`<id>` is the `sid` of `sponsor:<sid>`); its games, when they ship |
 | `game.wheel` | stored only | lucky wheel, when it ships |
 | `creator.earn` | **live**, seeded **off** (migration 00030) | new creator cash earning: a `creator.views_qualified` that decides a new post day gets `paused`, never paid later (intent 0042). It does not stop revisions of decided days, the month close (`cmd/creatorclose`), hold decisions or payouts. Not a points earn key, so the points playbooks below never turn it off. Turn it on only after Legal answers Decisions #10 and #11 and intent 0041 is live |
-| `creator.guarantee` | stored only, seeded **off** (migration 00030) | the Founding guarantee top-up, when intent 0044 ships |
+| `creator.guarantee` | **live**, seeded **off** (migration 00030) | the Founding Creator guarantee (intent 0044): while off, `cmd/guarantee` writes every line of the month it computes as `guarantee_off`, final (that month is never topped up). It is read once per job run. Turn it on after decision #6 and before the run of the first month that should pay (`ops/guarantee.md`) |
 | `ledger.funder_shadow` | **live**, seeded **off** (migration 00021) | the funder-accounts shadow (intents 0028, 0033). Inverted: **on** writes `funder_accounts` and `entry_moves` next to every ledger entry and makes `cmd/reconcile` check them, and each TripBuddy earn draws one slice of its category budget (`budget_draws`, intent 0030; an empty budget is recorded as a gap, never refused), and every entry whose moves reach an end account moves that account's home slice (intent 0036; what the slices cannot give is a gap); off writes nothing. Turning it on again after an off period: the schema owner clears the shadow first (below, "Restarting the funder shadow"); until `funder_accounts` is empty the switch refuses to turn on with 409 `SHADOW_ACCOUNTS_STALE` (migration 00022). Budget draws need nothing: earns while off simply drew nothing |
 
 Any other key is rejected with 422 `VALIDATION_ERROR`.

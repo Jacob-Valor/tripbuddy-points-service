@@ -29,5 +29,10 @@
   "creators.effectiveOn": "Applies from",
   "creators.occurredAt": "Changed in identity",
   "creators.receivedAt": "Received",
-  "creators.eventId": "Event"
+  "creators.eventId": "Event",
+  "founding.help": "Creators who earn as Founding Creators today. Invites are filed and approved in identity, which also lists pending ones.",
+  "founding.count": "{n} of {cap}",
+  "founding.invite": "Invite",
+  "founding.inviteOff": "Identity's invite page is not available yet, so invites cannot be filed here.",
+  "founding.empty": "No Founding Creator yet."
 }

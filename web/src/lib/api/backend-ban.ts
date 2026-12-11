@@ -18,17 +18,19 @@ export type BanState = {
   changed_at: string | null;
 };
 
-// One past change, newest first. `action` tells a ban from an unban: a ban made by the backend's
-// older paths (PUT /users/{id}/ban, PATCH /status, review suspension before this) has kind null.
+// One past change, newest first, keyed by `id` (its audit row's UUID, unique). Rows written before
+// the ban API, or by the older admin paths (PUT /users/{id}/ban, PATCH /status), can have no
+// version, reason, source or actor, and a ban from those paths has kind null.
 export type BanChange = {
-  action: "ban" | "unban";
+  id: string;
+  banned: boolean;
   kind: BanKind | null;
   until: string | null;
-  reason: string;
-  changed_by: string;
+  reason: string | null;
+  changed_by: string | null;
   changed_at: string;
-  version: number;
-  source: string;
+  version: number | null;
+  source: string | null;
 };
 
 // GET answers the current ban plus its last [20] changes under `history` (tripbuddy-backend

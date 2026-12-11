@@ -41,5 +41,5 @@ export function RefundTable({ rows }: { rows: VoucherRefund[] }) {
     }),
     col.accessor("status", { header: t("ks.state"), cell: (c) => <RefundStatusBadge status={c.getValue()} /> }),
   ];
-  return <DataTable label={t("vch.queue")} columns={columns} data={rows} />;
+  return <DataTable label={t("vch.queue")} columns={columns} data={rows} rowId={(r) => r.id} />;
 }

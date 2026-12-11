@@ -29,70 +29,48 @@ export function PaymentSummary({ p }: { p: VendorPayment }) {
   );
 }
 
+export type PaymentPick = { p: VendorPayment; action: "approve" | "reject" };
+
 // The requester never sees Approve on their own request (the server refuses it with SAME_APPROVER
 // and the database has a CHECK) and sees Withdraw instead of Reject.
-export function PaymentDecisionButtons({ p }: { p: VendorPayment }) {
+export function PaymentDecisionButtons({ p, onPick }: { p: VendorPayment; onPick: (pick: PaymentPick) => void }) {
   const { t } = useI18n();
   const { session } = useAuth();
   const mayApprove = useCan("bp.approve");
-  const approve = useApproveVendorPayment();
-  const reject = useRejectVendorPayment();
-  const [approving, setApproving] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   if (p.status !== "pending" || !mayApprove) return null;
   const own = p.requested_by === session?.subject;
   return (
     <div className="flex gap-2">
       {!own && (
-        <Button
-          size="sm"
-          variant="primary"
-          onClick={() => {
-            setError(null);
-            setApproving(true);
-          }}
-        >
+        <Button size="sm" variant="primary" onClick={() => onPick({ p, action: "approve" })}>
           {t("adj.approve")}
         </Button>
       )}
-      <Button size="sm" variant="secondary" onClick={() => setRejecting(true)}>
+      <Button size="sm" variant="secondary" onClick={() => onPick({ p, action: "reject" })}>
         {own ? t("adj.withdraw") : t("adj.reject")}
       </Button>
-      <Dialog open={approving} onOpenChange={setApproving} title={t("vendors.approveTitle")}>
-        <div className="rounded-control border border-line bg-raised p-3 text-sm">
-          <PaymentSummary p={p} />
-        </div>
-        {error && (
-          <p role="alert" className="text-sm text-red">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setApproving(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            variant="primary"
-            disabled={approve.isPending}
-            onClick={async () => {
-              setError(null);
-              try {
-                await approve.mutateAsync(p.id);
-                toast.success(t("vendors.approved"));
-                setApproving(false);
-              } catch (e) {
-                setError(vendorErrorText(e, t));
-              }
-            }}
-          >
-            {t("adj.approve")}
-          </Button>
-        </div>
-      </Dialog>
+    </div>
+  );
+}
+
+// Rendered by the screen that lists the payments, not by their row: a refusal re-reads the payments
+// before it reaches the dialog (onSettled is awaited), and the pending list drops a payment someone
+// else decided meanwhile. The dialog keeps the payment it was opened on until staff close it.
+export function PaymentDecisionDialog({ pick: { p, action }, onClose }: { pick: PaymentPick; onClose: () => void }) {
+  const { t } = useI18n();
+  const { session } = useAuth();
+  const approve = useApproveVendorPayment();
+  const reject = useRejectVendorPayment();
+  const [error, setError] = useState<string | null>(null);
+  const own = p.requested_by === session?.subject;
+  const onOpenChange = (open: boolean) => {
+    if (!open) onClose();
+  };
+  if (action === "reject") {
+    return (
       <ReasonDialog
-        open={rejecting}
-        onOpenChange={setRejecting}
+        open
+        onOpenChange={onOpenChange}
         title={own ? t("adj.withdraw") : t("adj.reject")}
         summary={<PaymentSummary p={p} />}
         confirmLabel={own ? t("adj.withdraw") : t("adj.reject")}
@@ -102,6 +80,39 @@ export function PaymentDecisionButtons({ p }: { p: VendorPayment }) {
           toast.success(own ? t("adj.withdrawn") : t("vendors.rejected"));
         }}
       />
-    </div>
+    );
+  }
+  return (
+    <Dialog open onOpenChange={onOpenChange} title={t("vendors.approveTitle")}>
+      <div className="rounded-control border border-line bg-raised p-3 text-sm">
+        <PaymentSummary p={p} />
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-red">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={approve.isPending}
+          onClick={async () => {
+            setError(null);
+            try {
+              await approve.mutateAsync(p.id);
+              toast.success(t("vendors.approved"));
+              onClose();
+            } catch (e) {
+              setError(vendorErrorText(e, t));
+            }
+          }}
+        >
+          {t("adj.approve")}
+        </Button>
+      </div>
+    </Dialog>
   );
 }

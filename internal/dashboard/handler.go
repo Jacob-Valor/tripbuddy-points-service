@@ -29,6 +29,8 @@ type RuntimeConfig struct {
 	BackendURL  string `json:"backend_url"` // staff sign-in (tripbuddy-backend /api/v1/auth/login and refresh)
 	Environment string `json:"environment"`
 	RunbookURL  string `json:"runbook_url"` // the on-call runbook link the screens show (RUNBOOK_URL, as in the Telegram alerts)
+	// IdentityInviteURL is identity's Founding Creator invite page (IDENTITY_INVITE_URL); empty while identity has none.
+	IdentityInviteURL string `json:"identity_invite_url"`
 }
 
 const (

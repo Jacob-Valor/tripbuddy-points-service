@@ -46,7 +46,7 @@ export function BanPanel({ userId }: { userId: string }) {
                   </Button>
                 )}
               </div>
-              <History items={b.history} t={t} />
+              <BanHistory items={b.history} t={t} />
             </>
           )}
         </QueryState>
@@ -92,22 +92,28 @@ function BanState({ b, t }: { b: BanRecord; t: UserStatusTranslate }) {
   );
 }
 
-function History({ items, t }: { items: BanChange[]; t: UserStatusTranslate }) {
+export function BanHistory({ items, t }: { items: BanChange[]; t: UserStatusTranslate }) {
   if (items.length === 0) return <p className="m-0 text-sm text-muted">{t("ban.noHistory")}</p>;
   return (
     <section aria-label={t("ban.history")} className="grid gap-2">
       <h3 className="m-0 text-sm font-semibold">{t("ban.history")}</h3>
       <ul className="m-0 grid list-none gap-2 p-0">
         {items.map((c) => (
-          <li key={c.version} className="rounded-control border border-line p-2 text-sm">
+          <li key={c.id} className="rounded-control border border-line p-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <Pill tone={c.action === "ban" ? "bad" : "ok"}>{c.action === "ban" ? kindText(c.kind, t) : t("ban.unbanned")}</Pill>
+              <Pill tone={c.banned ? "bad" : "ok"}>
+                {!c.banned ? t("ban.unbanned") : c.kind ? kindText(c.kind, t) : t("userStatus.banned")}
+              </Pill>
               {c.until && <span>{t("ban.untilShort", { time: formatVientiane(c.until) })}</span>}
               <span className="text-muted">
-                {formatVientiane(c.changed_at)} · {c.changed_by}
+                {formatVientiane(c.changed_at)} · {c.changed_by ?? t("ban.history.noActor")}
               </span>
             </div>
-            <p className="m-0 mt-1">{c.reason}</p>
+            <p className={c.reason === null ? "m-0 mt-1 text-muted" : "m-0 mt-1"}>{c.reason ?? t("ban.history.noReason")}</p>
+            <p className="m-0 mt-1 text-xs text-muted">
+              {c.source === null ? t("ban.history.noSource") : t("ban.history.source", { source: c.source })}
+              {c.version !== null && ` · ${t("ban.history.version", { n: c.version })}`}
+            </p>
           </li>
         ))}
       </ul>

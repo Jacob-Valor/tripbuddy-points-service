@@ -16,6 +16,8 @@ export function useBackendBan(userId: string) {
 
 // After a ban or unban: the backend's state at once; the points status too, which changes only when
 // user.banned / user.unbanned arrives, so the screen says "points updates shortly" instead of guessing.
+// A refusal re-reads as well (ALREADY_BANNED, NOT_BANNED: someone else changed the ban meanwhile);
+// the dialogs live outside the re-read part of the panel, so the refusal stays on screen.
 function useRefetch(userId: string) {
   const qc = useQueryClient();
   return () => {
@@ -30,7 +32,7 @@ export function useBan(userId: string) {
   return useMutation({
     mutationFn: ({ body, key }: { body: BanBody; key: string }) =>
       backendBan.ban(session?.backendAccess ?? "", userId, body, key),
-    onSuccess: refetch,
+    onSettled: refetch,
   });
 }
 
@@ -40,6 +42,6 @@ export function useUnban(userId: string) {
   return useMutation({
     mutationFn: ({ reason, key }: { reason: string; key: string }) =>
       backendBan.unban(session?.backendAccess ?? "", userId, reason, key),
-    onSuccess: refetch,
+    onSettled: refetch,
   });
 }

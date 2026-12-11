@@ -125,7 +125,6 @@ func TestPausedBeforeBanned(t *testing.T) {
 }
 
 func TestUserEventRejects(t *testing.T) {
-	svc := ledger.NewService(nil, offSwitches{}, earn.Default, func() time.Time { return written })
 	for name, data := range map[string]string{
 		"data not an object": `[1]`,
 		"no user id":         `{"version":1}`,
@@ -134,19 +133,29 @@ func TestUserEventRejects(t *testing.T) {
 		"negative version":   `{"user_id":"u1","version":-3}`,
 		"fractional version": `{"user_id":"u1","version":1.5}`,
 		"version as string":  `{"user_id":"u1","version":"2"}`,
+		"timed, no until":    `{"user_id":"u1","version":1,"kind":"timed"}`,
+		"timed, null until":  `{"user_id":"u1","version":1,"kind":"timed","until":null}`,
+		"until at the ban":   `{"user_id":"u1","version":1,"kind":"timed","until":"2026-11-23T03:00:00Z"}`,
+		"until not a time":   `{"user_id":"u1","version":1,"kind":"timed","until":"next week"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
+			repo := newMemRepo()
+			svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
 			ev := ledger.Event{EventID: "e", Type: ledger.EventUserBanned, OccurredAt: occurred, Data: []byte(data)}
-			_, err := svc.HandleEvent(context.Background(), ev, nil)
+			raw := fmt.Sprintf(`{"event_id":"e","type":%q,"occurred_at":%q,"data":%s}`, ev.Type, occurred.Format(time.RFC3339), data)
+			_, err := svc.HandleEvent(context.Background(), ev, []byte(raw))
 			if be, ok := apperr.As(err); !ok || be.Code != "VALIDATION_ERROR" {
 				t.Fatalf("err = %v, want VALIDATION_ERROR", err)
+			}
+			if len(repo.statuses) != 0 || len(repo.bans) != 0 {
+				t.Errorf("stored despite the refusal: %+v %+v", repo.statuses, repo.bans)
 			}
 		})
 	}
 }
 
 func TestUserEventRepoFailureRollsBack(t *testing.T) {
-	for _, method := range []string{"ApplyUserStatus", "CompleteInboundEvent"} {
+	for _, method := range []string{"ApplyUserStatus", "Banned", "CompleteInboundEvent"} {
 		t.Run(method, func(t *testing.T) {
 			repo := newMemRepo()
 			repo.failOn = method
@@ -171,4 +180,57 @@ func TestUserEventRepoFailureRollsBack(t *testing.T) {
 			t.Errorf("written despite the failure")
 		}
 	})
+}
+
+// TestBanHoldPortFollowsAppliedEvents: the ban hold port is called only for a user event that
+// changed user_status, with user.banned's kind and until; a stale ban or unban never reaches it, and
+// user.unbanned ignores the ban fields. A kind points does not know (or null) still bans and reaches
+// the port as no kind, and until reaches it only with a timed ban (owner, proposal 7).
+func TestBanHoldPortFollowsAppliedEvents(t *testing.T) {
+	repo := newMemRepo()
+	svc := ledger.NewService(repo, offSwitches{}, earn.Default, func() time.Time { return written })
+	until := time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)
+	for _, ev := range []struct {
+		id, typ, data, outcome string
+	}{
+		{"b3", ledger.EventUserBanned, `{"user_id":"u1","version":3}`, ledger.OutcomeApplied},
+		{"b5", ledger.EventUserBanned, `{"user_id":"u1","version":5,"kind":"timed","until":"2027-01-15T17:00:00Z"}`, ledger.OutcomeApplied},
+		{"b4", ledger.EventUserBanned, `{"user_id":"u1","version":4,"kind":"cheating"}`, ledger.OutcomeStaleVersion},
+		{"n5", ledger.EventUserUnbanned, `{"user_id":"u1","version":5}`, ledger.OutcomeStaleVersion},
+		{"n6", ledger.EventUserUnbanned, `{"user_id":"u1","version":6,"kind":"spam","until":"soon"}`, ledger.OutcomeApplied},
+		{"b7", ledger.EventUserBanned, `{"user_id":"u1","version":7,"kind":"cheating","until":null}`, ledger.OutcomeApplied},
+		{"b8", ledger.EventUserBanned, `{"user_id":"u1","version":8,"kind":"suspended","until":"2027-01-15T17:00:00Z"}`, ledger.OutcomeApplied},
+		{"b9", ledger.EventUserBanned, `{"user_id":"u1","version":9,"kind":null,"until":null}`, ledger.OutcomeApplied},
+		{"b10", ledger.EventUserBanned, `{"user_id":"u1","version":10,"kind":"cheating","until":"2027-01-15T17:00:00Z"}`, ledger.OutcomeApplied},
+		{"b11", ledger.EventUserBanned, `{"user_id":"u1","version":11,"until":"2026-01-01T00:00:00Z"}`, ledger.OutcomeApplied},
+	} {
+		raw := fmt.Sprintf(`{"event_id":%q,"type":%q,"occurred_at":%q,"data":%s}`, ev.id, ev.typ, occurred.Format(time.RFC3339), ev.data)
+		res, err := svc.HandleEvent(context.Background(), ledger.Event{EventID: ev.id, Type: ev.typ, OccurredAt: occurred, Data: []byte(ev.data)}, []byte(raw))
+		if err != nil || res.Outcome != ev.outcome {
+			t.Fatalf("%s = %+v, %v; want %s", ev.id, res, err, ev.outcome)
+		}
+	}
+	want := []banCall{
+		{op: "banned", user: "u1", event: "b3", at: occurred},
+		{op: "banned", user: "u1", event: "b5", kind: "timed", until: &until, at: occurred},
+		{op: "unbanned", user: "u1", event: "n6", at: written},
+		{op: "banned", user: "u1", event: "b7", kind: "cheating", at: occurred},
+		{op: "banned", user: "u1", event: "b8", at: occurred},
+		{op: "banned", user: "u1", event: "b9", at: occurred},
+		{op: "banned", user: "u1", event: "b10", kind: "cheating", at: occurred},
+		{op: "banned", user: "u1", event: "b11", at: occurred},
+	}
+	if len(repo.bans) != len(want) {
+		t.Fatalf("port calls = %+v", repo.bans)
+	}
+	for i, c := range repo.bans {
+		w := want[i]
+		if c.op != w.op || c.user != w.user || c.event != w.event || c.kind != w.kind || !c.at.Equal(w.at) ||
+			(c.until == nil) != (w.until == nil) || (c.until != nil && !c.until.Equal(*w.until)) {
+			t.Errorf("call %d = %+v, want %+v", i, c, w)
+		}
+	}
+	if s := repo.statuses["u1"]; !s.Banned || s.Version != 11 {
+		t.Errorf("user_status = %+v, want banned at v11", s)
+	}
 }

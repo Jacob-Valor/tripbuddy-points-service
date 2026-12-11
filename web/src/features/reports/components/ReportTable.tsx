@@ -54,7 +54,7 @@ export function ReportTable() {
   ];
   return (
     <QueryState query={reports} skeleton={<Skeleton className="h-48 w-full rounded-card" />}>
-      {(rows) => <DataTable label={t("nav.reports")} columns={columns} data={rows} />}
+      {(rows) => <DataTable label={t("nav.reports")} columns={columns} data={rows} rowId={(r) => r.month ?? ""} />}
     </QueryState>
   );
 }

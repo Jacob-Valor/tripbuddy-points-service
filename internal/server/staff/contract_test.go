@@ -12,12 +12,14 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/creator"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
 	creatorcashhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/ledger"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payout"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/contract"
 )
 
@@ -39,7 +41,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"Permission":        {auth.PermRead, auth.PermAdjust, auth.PermApprove, auth.PermKillSwitch, auth.PermReport, auth.PermBan},
+		"Permission":        {auth.PermRead, auth.PermAdjust, auth.PermApprove, auth.PermKillSwitch, auth.PermReport, auth.PermPayout, auth.PermBan},
 		"AdjustmentStatus":  {adjust.StatusPending, adjust.StatusApproved, adjust.StatusRejected, adjust.StatusExpired, adjust.StatusWithdrawn},
 		"EntryType":         ledger.EntryTypes,
 		"EntryCategory":     append(slices.Clone(earn.Categories), ledger.CategoryAdmin),
@@ -54,6 +56,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		"TestGroupSplit":    earn.TestGroupSplits,
 		"EligibilityReason": ledger.EarnReasons,
 		"HoldState":         creatorcashhttp.HoldStates,
+		"GuaranteeOutcome":  creatorcash.GuaranteeOutcomes,
 		"AdjustmentTarget":  adjust.Targets,
 		"CreatorCashKind":   adjust.CashKinds,
 		"DisputeStatus":     adjust.DisputeStatuses,
@@ -62,6 +65,14 @@ func TestEnumsMatchGo(t *testing.T) {
 		"VendorPaymentKind":   payable.Kinds,
 		"VendorPaymentStatus": payable.Statuses,
 		"VendorDisputeStatus": payable.DisputeStatuses,
+		// Creator payout (intent 0043).
+		"PayoutBatchKind":     payout.Kinds,
+		"PayoutBatchStatus":   payout.Statuses,
+		"PayoutLineStatus":    payout.LineStatuses,
+		"PayoutCancelCause":   payout.CancelCauses,
+		"PayoutLeftOutReason": payout.Reasons,
+		"PayoutHoldKind":      payout.HoldKinds,
+		"PayoutHoldOutcome":   payout.HoldOutcomes,
 		"VoucherStatus":       {ledger.VoucherIssued, ledger.VoucherRedeemed, ledger.VoucherCancelled, ledger.VoucherExpired, ledger.VoucherRefused},
 	}
 	for name, vals := range want {

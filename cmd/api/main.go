@@ -24,6 +24,7 @@ import (
 	ledgerpg "github.com/paperplanehq/tripbuddy-points-service/internal/ledger/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/monitor"
 	monitorpg "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/pgrepo"
+	payoutpg "github.com/paperplanehq/tripbuddy-points-service/internal/payout/pgrepo"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/pgutil"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/serve"
@@ -69,7 +70,9 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*http.
 	// creator.views_qualified reaches internal/creatorcash the same way (intent 0042).
 	views := creatorcash.NewViews(rates)
 	cash := func(t pgx.Tx) ledger.CreatorCashEvents { return creatorcashpg.EventsIn(t, views) }
-	ledgerRepo := ledgerpg.New(pool).WithCreators(creators).WithCreatorCash(cash)
+	// user.banned and user.unbanned keep creator payout ban holds the same way (intent 0043).
+	bans := func(t pgx.Tx) ledger.BanHolds { return payoutpg.BanHoldsIn(t, cfg.CreatorBanHoldDays) }
+	ledgerRepo := ledgerpg.New(pool).WithCreators(creators).WithCreatorCash(cash).WithBanHolds(bans)
 	settings := earn.Default
 	settings.RefuseUnknownAge = cfg.RefuseUnknownAge()
 	svc := ledger.NewService(ledgerRepo, repo, settings, nil)

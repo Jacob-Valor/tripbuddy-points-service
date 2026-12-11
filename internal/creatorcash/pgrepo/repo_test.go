@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
 
@@ -427,27 +428,120 @@ func staffReads(t *testing.T, a string) {
 	get("/holds?state=done", http.StatusUnprocessableEntity, nil)
 }
 
-// TestCreatorCashTablesAppendOnly: UPDATE, DELETE and TRUNCATE are refused for the owner (trigger)
-// and points_app has no UPDATE or DELETE grant.
+// TestCreatorCashTablesAppendOnly: on a row of each table, seeded here so a row trigger has a row to
+// fire on, UPDATE, DELETE and TRUNCATE are refused for the owner (trigger, 23001) and points_app has
+// no UPDATE or DELETE grant (42501).
 func TestCreatorCashTablesAppendOnly(t *testing.T) {
 	ctx := context.Background()
-	views := creatorcash.NewViews(rates(t))
-	mustApply(t, views, count{post: id(t, "p"), user: id(t, "u"), metric: creatorcash.MetricReel, earnDay: "2027-01-05", posted: "2027-01-02T04:10:00Z", quantity: 1, revision: 1},
+	post, user := id(t, "p"), id(t, "u")
+	mustApply(t, creatorcash.NewViews(rates(t)), count{post: post, user: user, metric: creatorcash.MetricReel, earnDay: "2027-01-05", posted: "2027-01-02T04:10:00Z", quantity: 1, revision: 1},
 		false, creatorcash.OutcomeNotEligible, 0)
-	for _, table := range []string{"creator_posts", "creator_post_days", "creator_view_counts", "creator_month_closes", "creator_month_lines", "creator_budget_holds"} {
-		for _, q := range []string{"UPDATE " + table + " SET created_at = created_at", "DELETE FROM " + table, "TRUNCATE " + table + " CASCADE"} {
-			if table == "creator_month_closes" {
-				q = strings.Replace(q, "created_at = created_at", "started_at = started_at", 1)
-			}
-			if _, err := owner.Exec(ctx, q); err == nil || !strings.Contains(err.Error(), "append-only") {
-				t.Errorf("owner %s: %v", q, err)
-			}
-			if strings.HasPrefix(q, "TRUNCATE") {
-				continue
-			}
-			if _, err := app.Exec(ctx, q); err == nil || !strings.Contains(err.Error(), "permission denied") {
-				t.Errorf("points_app %s: %v", q, err)
-			}
+	closeRow(t, "2025-04-01")
+	entry := scalar[int64](t, `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, created_by, created_at)
+		VALUES ($1, 'month_close', 0, 'month_close:' || $1 || ':2025-04', '2025-04-01', 'creatorclose', now()) RETURNING id`, user)
+	if _, err := owner.Exec(ctx, `INSERT INTO creator_month_lines (period_month, user_id, full_lak, capped_lak, cut_lak, held_lak, final_lak, estimate_lak,
+		month_close_entry_id, created_at) VALUES ('2025-04-01', $1, 1, 1, 1, 1, 0, 1, $2, now())`, user, entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `INSERT INTO creator_budget_holds (period_month, user_id, amount_lak, created_at) VALUES ('2025-04-01', $1, 1, now())`, user); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(pool *pgxpool.Pool, code, q string, args ...any) {
+		t.Helper()
+		_, err := pool.Exec(ctx, q, args...)
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != code {
+			t.Errorf("%s %v: %v, want %s", q, args, err, code)
+		}
+	}
+	for _, row := range []struct {
+		table, column, key string
+		value              any
+	}{
+		{"creator_posts", "created_at", "post_id", post},
+		{"creator_post_days", "created_at", "post_id", post},
+		{"creator_view_counts", "created_at", "post_id", post},
+		{"creator_month_closes", "started_at", "period_month", "2025-04-01"},
+		{"creator_month_lines", "created_at", "user_id", user},
+		{"creator_budget_holds", "created_at", "user_id", user},
+	} {
+		for _, q := range []string{"UPDATE %[1]s SET %[2]s = %[2]s WHERE %[3]s = $1", "DELETE FROM %[1]s WHERE %[3]s = $1"} {
+			q = fmt.Sprintf(q, row.table, row.column, row.key)
+			refused(owner, "23001", q, row.value)
+			refused(app, "42501", q, row.value)
+		}
+		refused(owner, "23001", "TRUNCATE "+row.table+" CASCADE")
+	}
+}
+
+// TestGuaranteeLinesGuard: as the owner, so no grant refuses first, the 00068 trigger refuses DELETE,
+// TRUNCATE, a decision that also changes an amount or key, and any change to a line that is not
+// pending; a pending line takes one decision, approved or excluded.
+func TestGuaranteeLinesGuard(t *testing.T) {
+	ctx := context.Background()
+	closeRow(t, "2025-06-01")
+	paid, dropped, enough := id(t, "paid"), id(t, "dropped"), id(t, "enough")
+	for _, l := range []struct {
+		user, outcome string
+		earned        int64
+		topup         any
+	}{{paid, "pending", 300_000, 700_000}, {dropped, "pending", 300_000, 700_000}, {enough, "earned_enough", 1_200_000, nil}} {
+		if _, err := owner.Exec(ctx, `INSERT INTO guarantee_lines (user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, created_at)
+			VALUES ($1, '2025-06-01', 20, $2, 1000000, $3, $4, now())`, l.user, l.earned, l.topup, l.outcome); err != nil {
+			t.Fatal(err)
+		}
+	}
+	topup := func(user string) int64 {
+		return scalar[int64](t, `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, period_month, reason, created_by, created_at)
+			VALUES ($1, 'guarantee_topup', 700000, 'guarantee_topup:' || $1 || ':2025-06', 'guarantee_topup:' || $1 || ':2025-06', '2025-06-01',
+			'Founding guarantee top-up', 'staff-a', now()) RETURNING id`, user)
+	}
+	refused := func(q string, args ...any) {
+		t.Helper()
+		_, err := owner.Exec(ctx, q, args...)
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != "23001" {
+			t.Errorf("%s %v: %v, want restrict_violation 23001", q, args, err)
+		}
+	}
+	const (
+		approve = `UPDATE guarantee_lines SET outcome = 'approved', entry_id = $2, decided_by = 'staff-b', decided_at = now()`
+		exclude = `UPDATE guarantee_lines SET outcome = 'excluded', decided_by = 'staff-b', decided_at = now(), reason = 'Posts were reposts'`
+	)
+	paidEntry := topup(paid)
+
+	refused(`DELETE FROM guarantee_lines WHERE user_id = $1`, paid)
+	refused(`TRUNCATE guarantee_lines`)
+	refused(`UPDATE guarantee_lines SET created_at = created_at WHERE user_id = $1`, paid)
+	refused(`UPDATE guarantee_lines SET outcome = 'earned_enough', topup_lak = NULL WHERE user_id = $1`, paid)
+	for _, change := range []string{"user_id = user_id || '-x'", "period_month = '2025-07-01'", "posts = posts + 1", "earned_lak = earned_lak - 1",
+		"guarantee_lak = guarantee_lak + 1", "topup_lak = topup_lak + 1", "created_at = created_at - interval '1 day'"} {
+		refused(approve+", "+change+" WHERE user_id = $1", paid, paidEntry)
+		refused(exclude+", "+change+" WHERE user_id = $1", dropped)
+	}
+
+	if _, err := owner.Exec(ctx, approve+" WHERE user_id = $1", paid, paidEntry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, exclude+" WHERE user_id = $1", dropped); err != nil {
+		t.Fatal(err)
+	}
+
+	refused(`UPDATE guarantee_lines SET outcome = 'excluded', entry_id = NULL, reason = 'Approved by mistake' WHERE user_id = $1`, paid)
+	refused(`UPDATE guarantee_lines SET decided_by = 'staff-c' WHERE user_id = $1`, paid)
+	refused(`UPDATE guarantee_lines SET outcome = 'approved', entry_id = $2, reason = NULL WHERE user_id = $1`, dropped, topup(dropped))
+	refused(`UPDATE guarantee_lines SET reason = 'Another reason' WHERE user_id = $1`, dropped)
+	refused(`UPDATE guarantee_lines SET created_at = created_at WHERE user_id = $1`, enough)
+
+	for user, want := range map[string]string{
+		paid:    fmt.Sprintf("approved 20 300000 1000000 700000 %d staff-b ", paidEntry),
+		dropped: "excluded 20 300000 1000000 700000  staff-b Posts were reposts",
+		enough:  "earned_enough 20 1200000 1000000    ",
+	} {
+		got := scalar[string](t, `SELECT format('%s %s %s %s %s %s %s %s', outcome, posts, earned_lak, guarantee_lak, topup_lak, entry_id, decided_by, reason)
+			FROM guarantee_lines WHERE user_id = $1 AND period_month = '2025-06-01'`, user)
+		if got != want {
+			t.Errorf("%s: line %q, want %q", user, got, want)
 		}
 	}
 }

@@ -52,16 +52,16 @@ func (t tx) Status(ctx context.Context, id string) (string, error) {
 
 // LockCreator is 0041's lock through creator/pgrepo: ensure the creators row, then FOR UPDATE.
 func (t tx) LockCreator(ctx context.Context, userID string, now time.Time) error {
-	if err := t.creator.EnsureCreator(ctx, userID, now); err != nil {
-		return err
-	}
-	_, _, err := t.creator.LockCreator(ctx, userID)
-	return err
+	return t.creator.EnsureLocked(ctx, userID, now)
 }
 
 // WriteCash runs the creatorcash service in this transaction (creatorcash/pgrepo.WithTx).
 func (t tx) WriteCash(ctx context.Context, c creatorcash.Correction) (*int64, error) {
 	return creatorcash.ApplyCorrection(ctx, t.cash, c)
+}
+
+func (t tx) NeedsCorrection(ctx context.Context, entryID int64, userID string) (bool, error) {
+	return t.q.NeedsCorrection(ctx, adjustdb.NeedsCorrectionParams{EntryID: entryID, UserID: userID})
 }
 
 // Disputes.

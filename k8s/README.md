@@ -7,8 +7,8 @@ TechStack draft 13 §6 and §8.2.
 | Object | What | Notes |
 |---|---|---|
 | `points-api` | Deployment, prod 2 / uat 1, `/api` | `points_app`, `DB_MAX_CONNS=4`, `CREATOR_LAUNCH_DAY=2026-12-17` (required; intent 0041 open question 4, a proposal pending the product owner); HS256 (`JWT_SECRET`) until app tokens move to EdDSA (T4) |
-| `points-admin` | Deployment, 1, `/admin` | `points_admin`, `DB_MAX_CONNS=2`, `JWKS_URL` = backend in-cluster JWKS, `JWT_ISSUER`, `STAFF_REQUIRE_TOTP` (off until before 1a) |
-| `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` (`BACKEND_URL` for the staff sign-in); forwards identity's four staff session paths (`/api/v1/auth/staff/…`, reached through the `points-staff` `/` rule) to `IDENTITY_URL` |
+| `points-admin` | Deployment, 1, `/admin` | `points_admin`, `DB_MAX_CONNS=2`, `JWKS_URL` = backend in-cluster JWKS, `JWT_ISSUER`, `STAFF_REQUIRE_TOTP` (off until before 1a); creator payout (intent 0043): `CREATOR_LAUNCH_DAY` (same as `points-api`), `IDENTITY_URL` from `points-config`, `IDENTITY_SECRET` from `points-secrets` (required: seal it before the first deploy) |
+| `points-dashboard` | Deployment, 1, `/dashboard` (image `tripbuddy-points-dashboard`) | no DB, no secret; `/config.json` from `points-config` (`BACKEND_URL` for the staff sign-in; optional `IDENTITY_INVITE_URL`, an absolute `http`/`https` URL to identity's Founding Creator invite page, unset today so **Invite** is disabled); forwards identity's four staff session paths (`/api/v1/auth/staff/…`, reached through the `points-staff` `/` rule) to `IDENTITY_URL` |
 | `points-monitor` | Deployment, 1, `Recreate`, `/monitor` | Telegram + Telbiz secrets |
 | `points-reconcile` | CronJob 03:00 Asia/Vientiane daily | `ops/reconcile.md`; also run after each deploy |
 | `points-payables` | CronJob hourly at :15 (Asia/Vientiane) | `ops/vendor-payable.md`; posts vendor owed lines, idempotent |
@@ -19,6 +19,7 @@ TechStack draft 13 §6 and §8.2.
 | `points-report` | CronJob 02:00 Asia/Vientiane on the 1st | `points_report`; `ops/report.md` |
 | `points-close` | CronJob 02:30 Asia/Vientiane on the 1st, **uat only** until the lead adds it to prod after UAT runs a close | `points_report`; `ops/close.md` |
 | `points-creator-close` | CronJob 02:00 Asia/Vientiane on the 15th, **UAT only, `suspend: true`** until Finance sets budget X | `points_app`; needs `CREATOR_MONTHLY_BUDGET_LAK` in `points-secrets` (required, no default); closes the previous Lao month of creator cash; `ops/creator-close.md` |
+| `points-guarantee` | CronJob hourly 03:00-06:00 Asia/Vientiane on the 15th, **UAT only, `suspend: true`** with `points-creator-close` | `points_app`; `CREATOR_LAUNCH_DAY` (same as `points-api`); writes the previous Lao month's Founding Creator guarantee lines; exit 1 until the creator cash close has run; `ops/guarantee.md` |
 | `points-migrate` | Job per release: `/migrate up` (init) then `/migrate roles` | `points_owner`; removed 10 min after it finishes |
 | `points-public` | Ingress `points[-uat].tripbuddy.co`, only `/api/v1/buddy-points`, 20 rps/IP | cert-manager `letsencrypt-tripbuddy` |
 | `points-staff` | Ingress `points-admin[-uat].tripbuddy.co`: `/api/v1/admin` → admin, `/` → dashboard, 5 rps | **allow-list fails closed (`127.0.0.1/32`) until D2** sets office/VPN ranges or a zero-trust proxy; behind it `cmd/admin` limits each staff user per pod (`STAFF_*`, README) |

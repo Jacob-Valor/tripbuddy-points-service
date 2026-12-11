@@ -134,9 +134,51 @@ WHERE sqlc.narg(user_id)::text IS NULL OR h.user_id = sqlc.narg(user_id)::text
 ORDER BY h.period_month DESC, h.user_id COLLATE "C";
 
 -- name: GuaranteeTopup :one
--- The creator's approved Founding Creator top-up T for month M (0044 writes it; 0 when none).
-SELECT COALESCE(sum(amount_lak), 0)::bigint AS topup_lak
-FROM creator_earnings WHERE user_id = @user_id AND kind = 'guarantee_topup' AND period_month = @period_month;
+-- The creator's approved Founding Creator top-up T for month M (0 when none), and whether M's
+-- guarantee line still waits for a decision (intent 0044 req. 13).
+SELECT COALESCE((SELECT sum(amount_lak) FROM creator_earnings
+        WHERE user_id = sqlc.arg(user_id)::text AND kind = 'guarantee_topup' AND period_month = sqlc.arg(period_month)::date), 0)::bigint AS topup_lak,
+    EXISTS (SELECT 1 FROM guarantee_lines
+        WHERE user_id = sqlc.arg(user_id)::text AND period_month = sqlc.arg(period_month)::date AND outcome = 'pending') AS pending;
+
+-- name: FoundingCandidates :many
+-- Every user with a founding window in some snapshot effective by day, in the creators lock order;
+-- creatorcash.Founding.IsGuaranteeMonth then keeps those whose window in force covers the month.
+SELECT user_id FROM creator_eligibility
+WHERE effective_on <= @day AND founding_from IS NOT NULL
+GROUP BY user_id
+ORDER BY user_id COLLATE "C";
+
+-- name: GuaranteePosts :one
+-- Eligible posts of the month (intent 0044 req. 7): posted on one of its Lao days, with a counted
+-- day whose highest revision's quantity is > 0.
+SELECT count(*)::bigint AS posts
+FROM creator_posts p
+WHERE p.user_id = @user_id AND p.posted_at >= @from_at AND p.posted_at < @to_at
+  AND EXISTS (
+    SELECT 1 FROM creator_post_days d
+    JOIN LATERAL (
+        SELECT c.quantity FROM creator_view_counts c
+        WHERE c.post_id = d.post_id AND c.earn_day = d.earn_day
+        ORDER BY c.revision DESC LIMIT 1
+    ) v ON true
+    WHERE d.post_id = p.post_id AND d.outcome = 'counted' AND v.quantity > 0
+  );
+
+-- name: GuaranteeEarned :one
+-- Earned for the guarantee (intent 0044 req. 8): F of the month's line (0 without one) plus the
+-- hold_release rows already written for the creator's hold of that month.
+SELECT (COALESCE((SELECT l.final_lak FROM creator_month_lines l
+        WHERE l.period_month = sqlc.arg(period_month)::date AND l.user_id = sqlc.arg(user_id)::text), 0)
+    + COALESCE((SELECT sum(e.amount_lak) FROM creator_budget_holds h
+        JOIN creator_earnings e ON e.user_id = h.user_id AND e.kind = 'hold_release' AND e.idempotency_key = 'hold_release:' || h.id::text
+        WHERE h.period_month = sqlc.arg(period_month)::date AND h.user_id = sqlc.arg(user_id)::text), 0))::bigint AS earned_lak;
+
+-- name: InsertGuaranteeLine :execrows
+-- A re-run of cmd/guarantee inserts nothing for a line an earlier run wrote.
+INSERT INTO guarantee_lines (user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, created_at)
+VALUES (@user_id, @period_month, @posts, @earned_lak, @guarantee_lak, sqlc.narg(topup_lak), @outcome, @created_at)
+ON CONFLICT (user_id, period_month) DO NOTHING;
 
 -- name: InsertCorrectionEarning :one
 -- An approved creator cash request's row (intent 0045): adjustment, fraud_deduction or hold_release.
@@ -146,3 +188,50 @@ RETURNING id;
 
 -- name: UnapprovedCreatorCash :many
 SELECT entry_id, user_id, kind, amount_lak FROM v_creator_cash_unapproved ORDER BY entry_id;
+
+-- name: LockGuaranteeLine :one
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines WHERE user_id = @user_id AND period_month = @period_month
+FOR UPDATE;
+
+-- name: GuaranteeApprovedCounts :one
+-- The approved lines the limits of intent 0044 req. 9.6 count, read under the guarantee lock.
+SELECT count(*) FILTER (WHERE period_month = sqlc.arg(period_month)::date)::int AS month_lines,
+    COALESCE(sum(topup_lak) FILTER (WHERE period_month = sqlc.arg(period_month)::date), 0)::bigint AS month_lak,
+    count(*) FILTER (WHERE user_id = sqlc.arg(user_id)::text)::int AS creator_lines,
+    count(DISTINCT user_id)::int AS creators
+FROM guarantee_lines WHERE outcome = 'approved';
+
+-- name: InsertGuaranteeTopup :one
+-- The approved line is the approval record: approval_id is the key (00030's CHECK).
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, approval_id, reason, created_by, created_at)
+VALUES (@user_id, 'guarantee_topup', @amount_lak, @idempotency_key, @period_month, @idempotency_key, @reason, @created_by, @created_at)
+RETURNING id;
+
+-- name: DecideGuaranteeLine :execrows
+UPDATE guarantee_lines
+SET outcome = @outcome, entry_id = sqlc.narg(entry_id), decided_by = @decided_by, decided_at = @decided_at, reason = sqlc.narg(reason)
+WHERE user_id = @user_id AND period_month = @period_month AND outcome = 'pending';
+
+-- name: GuaranteeMonthLines :many
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines WHERE period_month = @period_month
+ORDER BY user_id COLLATE "C";
+
+-- name: GuaranteeLines :many
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines
+ORDER BY user_id COLLATE "C", period_month;
+
+-- name: GuaranteeWindows :many
+-- Every creator whose highest snapshot has a founding window, or who has a guarantee line, with
+-- that snapshot's window (intent 0044 req. 3).
+WITH latest AS (
+    SELECT DISTINCT ON (e.user_id) e.user_id, e.founding_from, e.founding_until
+    FROM creator_eligibility e
+    ORDER BY e.user_id, e.version DESC
+)
+SELECT u.user_id::text AS user_id, l.founding_from, l.founding_until
+FROM (SELECT user_id FROM latest WHERE founding_from IS NOT NULL UNION SELECT user_id FROM guarantee_lines) u
+LEFT JOIN latest l ON l.user_id = u.user_id
+ORDER BY u.user_id COLLATE "C";
