@@ -1,5 +1,5 @@
 # Plan: Points expiry after 12 months without activity (from spec.md 2026-12-08)
-Status: draft. Accepted by: <tech lead>, <date>.
+Status: built (PR #60). Accepted by: Jacob-Valor (product owner and tech lead), by merging PR #60.
 
 ## Files that change
 - `db/queries/ledger.sql` (+ generated `ledgerdb`): `ExpiryCandidates`, `CountUserExpiries`.
