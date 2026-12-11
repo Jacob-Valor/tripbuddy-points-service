@@ -36,7 +36,7 @@ func main() {
 func dist() (fs.FS, error) { return fs.Sub(web.Dist, "dist") }
 
 func newServer(cfg config.Dashboard, files fs.FS) (*http.Server, error) {
-	rc := dashboard.RuntimeConfig{BackendURL: cfg.BackendURL, Environment: cfg.Environment, RunbookURL: cfg.RunbookURL}
+	rc := dashboard.RuntimeConfig{BackendURL: cfg.BackendURL, Environment: cfg.Environment, RunbookURL: cfg.RunbookURL, IdentityInviteURL: cfg.IdentityInviteURL}
 	h, err := dashboard.NewHandler(files, rc, cfg.IdentityURL)
 	if err != nil {
 		return nil, err

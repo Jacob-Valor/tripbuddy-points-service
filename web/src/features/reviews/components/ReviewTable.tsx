@@ -87,5 +87,5 @@ export function ReviewTable({
       cell: (c) => <Points value={c.getValue()} />,
     }),
   ];
-  return <DataTable label={t("nav.reviews")} columns={columns} data={rows} loading={loading} />;
+  return <DataTable label={t("nav.reviews")} columns={columns} data={rows} rowId={(r) => r.review_id} loading={loading} />;
 }

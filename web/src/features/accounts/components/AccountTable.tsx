@@ -44,5 +44,5 @@ export function AccountTable({ rows }: { rows: Account[] }) {
         ),
     }),
   ];
-  return <DataTable label={t("nav.accounts")} columns={columns} data={sortAccounts(rows)} />;
+  return <DataTable label={t("nav.accounts")} columns={columns} data={sortAccounts(rows)} rowId={(a) => a.id} />;
 }

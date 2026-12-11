@@ -56,7 +56,7 @@ export function ClosesTable({ rows, onOpen }: { rows: CreatorCashClose[]; onOpen
     closeCol.accessor("final_lak", { header: t("cash.final"), meta: { align: "right" }, cell: (c) => lak(c.getValue()) }),
     closeCol.accessor("finished_at", { header: t("cash.finished"), cell: (c) => formatVientiane(c.getValue()) }),
   ];
-  return <DataTable label={t("cash.closes")} columns={columns} data={rows} />;
+  return <DataTable label={t("cash.closes")} columns={columns} data={rows} rowId={(c) => c.month} />;
 }
 
 export function LinesTable({ rows }: { rows: CreatorCashLine[] }) {
@@ -75,7 +75,7 @@ export function LinesTable({ rows }: { rows: CreatorCashLine[] }) {
       cell: (c) => lak(c.getValue()),
     }),
   ];
-  return <DataTable label={t("cash.lines")} columns={columns} data={rows} />;
+  return <DataTable label={t("cash.lines")} columns={columns} data={rows} rowId={(l) => l.user_id} />;
 }
 
 export function HoldsTable({ rows, withUser = true }: { rows: CreatorCashHold[]; withUser?: boolean }) {
@@ -93,7 +93,7 @@ export function HoldsTable({ rows, withUser = true }: { rows: CreatorCashHold[];
     holdCol.accessor("created_at", { header: t("cash.finished"), cell: (c) => formatVientiane(c.getValue()) }),
     holdCol.display({ id: "request", header: t("cash.request"), cell: (c) => <HoldActions h={c.row.original} /> }),
   ];
-  return <DataTable label={t("cash.holds")} columns={columns} data={rows} />;
+  return <DataTable label={t("cash.holds")} columns={columns} data={rows} rowId={(h) => String(h.id)} />;
 }
 
 export function DaysTable({ rows }: { rows: CreatorCashDay[] }) {
@@ -118,5 +118,7 @@ export function DaysTable({ rows }: { rows: CreatorCashDay[] }) {
     }),
     dayCol.accessor("amount_lak", { header: t("cash.amount"), meta: { align: "right" }, cell: (c) => lak(c.getValue()) }),
   ];
-  return <DataTable label={t("cash.days")} columns={columns} data={rows} />;
+  return (
+    <DataTable label={t("cash.days")} columns={columns} data={rows} rowId={(d) => `${d.post_id}:${d.earn_day}:${d.metric}`} />
+  );
 }

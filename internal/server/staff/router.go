@@ -27,6 +27,8 @@ import (
 	monitorhttp "github.com/paperplanehq/tripbuddy-points-service/internal/monitor/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/payable"
 	payablehttp "github.com/paperplanehq/tripbuddy-points-service/internal/payable/handler"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/payout"
+	payouthttp "github.com/paperplanehq/tripbuddy-points-service/internal/payout/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/httpx"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/ratelimit"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/report"
@@ -40,6 +42,7 @@ type Policy struct {
 	Adjust adjust.Settings
 	Earn   earn.Settings // what the ledger runs with
 	Report report.Settings
+	Payout payout.Settings
 }
 
 // Limits are the per-staff-user budgets, keyed by the verified token's sub: one for writes
@@ -80,6 +83,8 @@ type Deps struct {
 	Farming      reporthttp.Farming
 	Payables     payablehttp.Payables // vendor payable (intent 0026)
 	CreatorCash  creatorcashhttp.Months
+	Guarantees   creatorcashhttp.Guarantees // Founding Creator guarantee (intent 0044)
+	Payouts      payouthttp.Payouts         // creator payout batches (intent 0043)
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -102,6 +107,8 @@ func NewRouter(d Deps) http.Handler {
 	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
 	payables := payablehttp.Staff{Payables: d.Payables, Log: d.Log}
 	cash := creatorcashhttp.Staff{Months: d.CreatorCash, Log: d.Log}
+	guarantees := creatorcashhttp.GuaranteeStaff{Guarantees: d.Guarantees, Log: d.Log}
+	payouts := payouthttp.Staff{Payouts: d.Payouts, Guard: g, Log: d.Log}
 
 	r := chi.NewRouter()
 	r.Use(httpx.WithRequestID, httpx.LogRequests(d.Log), httpx.RecoverPanics(d.Log))
@@ -177,6 +184,28 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes/{month}", cash.Close)
 		r.With(g.Need(auth.PermRead)).Get("/creator-cash/creators/{user_id}", cash.Creator)
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/holds", cash.Holds)
+		// Founding Creator guarantee (intent 0044): one approver with bp.approve and a fresh sign-in;
+		// the payout batch is the second gate before any transfer.
+		r.With(g.Need(auth.PermRead)).Get("/guarantee/creators", guarantees.Creators)
+		r.With(g.Need(auth.PermRead)).Get("/guarantee/{month}", guarantees.Month)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/guarantee/{month}/lines/{user_id}/approve", guarantees.Approve)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/guarantee/{month}/lines/{user_id}/exclude", guarantees.Exclude)
+		// Creator payout (intent 0043): bp.payout on every route; the decision also needs bp.approve
+		// and a fresh sign-in, so a payout clerk cannot approve and a points approver cannot release cash.
+		r.With(g.Need(auth.PermPayout)).Get("/payouts/candidates", payouts.Candidates)
+		r.With(g.Need(auth.PermPayout)).Get("/payouts", payouts.List)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts", payouts.Build)
+		r.With(g.Need(auth.PermPayout)).Get("/payouts/{id}", payouts.Get)
+		r.With(g.Need(auth.PermPayout), g.Need(auth.PermApprove), g.StepUp).Post("/payouts/{id}/approve", payouts.Approve)
+		r.With(g.Need(auth.PermPayout), g.Need(auth.PermApprove), g.StepUp).Post("/payouts/{id}/reject", payouts.Reject)
+		// The file holds bank account numbers: a fresh sign-in for every download.
+		r.With(g.Need(auth.PermPayout), g.StepUp).Get("/payouts/{id}/export.csv", payouts.Export)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/{id}/lines/{user_id}/paid", payouts.Paid)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/{id}/lines/{user_id}/failed", payouts.Failed)
+		// Holds move no money (spec req. 13): one person with bp.payout, no fresh sign-in.
+		r.With(g.Need(auth.PermPayout)).Get("/payouts/holds", payouts.Holds)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/holds", payouts.PlaceHold)
+		r.With(g.Need(auth.PermPayout)).Post("/payouts/holds/{id}/release", payouts.ReleaseHold)
 	})
 	return r
 }
@@ -226,6 +255,12 @@ type settingsView struct {
 	VendorPaymentExpiryHours int `json:"vendor_payment_expiry_hours"`
 	// The creator cash request cap in LAK (intent 0045).
 	CreatorMaxAmountLAK int `json:"creator_max_amount_lak"`
+	// Creator payout (intent 0043).
+	PayoutMinimumLAK         int64 `json:"payout_minimum_lak"`
+	PayoutDeletionMinimumLAK int64 `json:"payout_deletion_minimum_lak"`
+	PayoutCarryMonths        int   `json:"payout_carry_months"`
+	PayoutBuildDay           int   `json:"payout_build_day"`
+	PayoutBatchExpiryHours   int   `json:"payout_batch_expiry_hours"`
 }
 
 type meView struct {
@@ -258,6 +293,11 @@ func me(p Policy) http.HandlerFunc {
 			VendorPayByDay:             payable.PayByDay,
 			VendorPaymentExpiryHours:   int(payable.RequestTTL / time.Hour),
 			CreatorMaxAmountLAK:        adjust.MaxCreatorAmount,
+			PayoutMinimumLAK:           p.Payout.MinimumLAK,
+			PayoutDeletionMinimumLAK:   p.Payout.DeletionMinimumLAK,
+			PayoutCarryMonths:          p.Payout.CarryMonths,
+			PayoutBuildDay:             p.Payout.BuildDay,
+			PayoutBatchExpiryHours:     int(payout.BatchTTL / time.Hour),
 		}}, "Staff session")
 	}
 }

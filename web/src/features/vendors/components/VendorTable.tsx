@@ -31,5 +31,5 @@ export function VendorTable({ rows, loading }: { rows: Vendor[] | undefined; loa
     col.accessor("pending_payments", { header: t("vendors.pending"), meta: { align: "right" } }),
     col.accessor("last_owed_month", { header: t("vendors.lastMonth"), cell: (c) => c.getValue() ?? "—" }),
   ];
-  return <DataTable columns={columns} data={rows} loading={loading} label={t("nav.vendors")} />;
+  return <DataTable columns={columns} data={rows} rowId={(v) => v.vendor_id} loading={loading} label={t("nav.vendors")} />;
 }

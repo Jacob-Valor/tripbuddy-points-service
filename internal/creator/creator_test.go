@@ -237,3 +237,52 @@ func TestStaffListFilterAndToday(t *testing.T) {
 		t.Errorf("Get of no creator = %v %v", ok, err)
 	}
 }
+
+// TestInForce: the highest version effective by the day, even when a lower version took effect
+// later (a late event); none before the first.
+func TestInForce(t *testing.T) {
+	snaps := []creator.Snapshot{
+		{Version: 1, EffectiveOn: day("2027-01-01")},
+		{Version: 3, EffectiveOn: day("2027-01-10")},
+		{Version: 2, EffectiveOn: day("2027-01-20")},
+	}
+	for d, want := range map[string]int64{"2026-12-31": 0, "2027-01-01": 1, "2027-01-09": 1, "2027-01-10": 3, "2027-01-25": 3} {
+		var got int64
+		if s := creator.InForce(snaps, day(d)); s != nil {
+			got = s.Version
+		}
+		if got != want {
+			t.Errorf("InForce(%s) = version %d, want %d", d, got, want)
+		}
+	}
+}
+
+// TestFoundingEveryDay: each day is decided by the snapshot in force on it; one day without the
+// founding basis (a revoke later undone, a window starting after the first day) fails the range.
+func TestFoundingEveryDay(t *testing.T) {
+	window := func(v int64, effective string, founding bool) creator.Snapshot {
+		s := creator.Snapshot{Version: v, EffectiveOn: day(effective)}
+		if founding {
+			s.FoundingFrom, s.FoundingUntil = new(day("2026-12-17")), new(day("2027-12-16"))
+		}
+		return s
+	}
+	invited := window(1, "2026-12-17", true)
+	for _, c := range []struct {
+		name  string
+		snaps []creator.Snapshot
+		want  bool
+	}{
+		{"founding all month", []creator.Snapshot{invited}, true},
+		{"revoked on the 10th, restored on the 20th", []creator.Snapshot{invited, window(2, "2027-01-10", false), window(3, "2027-01-20", true)}, false},
+		{"revoked after the month", []creator.Snapshot{invited, window(2, "2027-02-01", false)}, true},
+		{"invited on the 5th", []creator.Snapshot{{Version: 1, EffectiveOn: day("2027-01-05"), FoundingFrom: new(day("2027-01-05")), FoundingUntil: new(day("2028-01-04"))}}, false},
+		{"no snapshot", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := creator.FoundingEveryDay(c.snaps, day("2027-01-01"), day("2027-01-31")); got != c.want {
+				t.Errorf("FoundingEveryDay = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

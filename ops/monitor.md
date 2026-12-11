@@ -16,7 +16,7 @@ It reads the ledger and vouchers only through read-only views (migrations 00006,
 
 | View | Columns | Used by |
 |---|---|---|
-| `v_earn_entries` | `user_id`, `category`, `amount`, `action_day`, `created_at` (`type = 'earn'` only; without `source_type = 'migration'` since 00019, Spec §6, so the one-off wallet migration never pages) | `points_spike`, `points_day_high`, `cap_streak` |
+| `v_earn_entries` | `user_id`, `category`, `amount`, `action_day`, `created_at` (`type = 'earn'` only; without `source_type` `migration` since 00019 and `migrated_cash` since 00067, Spec §6, so neither the one-off wallet migration nor the migrated cash return pages) | `points_spike`, `points_day_high`, `cap_streak` |
 | `v_inbound_events` | `received_at` | `events_stalled` |
 | `v_wallet_ledger_mismatch` | `user_id`, `wallet_balance`, `ledger_balance`, `wallet_last_activity_at`, `ledger_last_activity_at` | `wallet_ledger_mismatch` (also `/reconcile`, `ops/reconcile.md`) |
 | `v_admin_entries` | `entry_id`, `user_id`, `amount`, `source_type`, `approval_id`, `created_at`; the adjustment request that applied the entry: `request_id`, `requested_by`, `decided_by`, `needs_approval`; `approval_problem` (NULL when a second person approved it) (`type = 'admin'` only) | `unapproved_admin_change`, `admin_adjust_day_high` |
@@ -47,6 +47,7 @@ are Lao time (Asia/Vientiane, UTC+7).
 | `vendor_spike` | P1 | redemptions at one vendor in the last 60 min ≥ [5] **and** > [5×] its hourly average over the previous [7] days (the 168 hours before that hour) | vendor id (one alert per vendor) |
 | `vendor_day_high` | P2 | redemptions at one vendor so far today ≥ [5] **and** > [3×] its daily average over the previous [30] Lao days | vendor id and Lao date (one alert per vendor and day) |
 | `voucher_user_day_high` | P2 | one user issued > [5] vouchers (any status) in a Lao day, today or the previous [7] Lao days | user id and Lao date (one alert per user and day) |
+| `payout_total_mismatch` | P1 | a creator payout batch in `v_payout_batch_mismatch` (intent 0043): an export refused for its total (`export_total`), lines that no longer add up to the approved total (`lines_total`), payout rows above it (`recorded_total`), a payout row that is not its paid line's −gross (`payout_amount`), or a payout row of no approved batch (`payout_without_batch`) | batch id and problem (one alert per batch and problem) |
 | `dead_letter` (external) | P1 | tripbuddy-backend has an outbox item dead-lettered more than [1 h] ago (Spec §6 P1); reported on `POST /internal/v1/alerts` | caller's optional `subject` |
 
 Both admin rules cover manual adjustments only: write-offs and manual refunds do not go through
@@ -62,7 +63,7 @@ redemptions quiet. A vendor live for fewer days than the history has a lower ave
 sooner. The five count bands can be changed without a release (`MONITOR_VENDOR_*`,
 `MONITOR_VOUCHER_USER_DAY_MAX`, [Environment](#environment)); the windows are `monitor.DefaultVoucher`.
 
-Later, when the data exists: payout total mismatch, vendor new-customer share.
+Later, when the data exists: vendor new-customer share.
 
 ## Playbook per alert (T38)
 
@@ -95,6 +96,7 @@ does not list. A new rule ships with its playbook, or CI stays red.
 | `review_queue_old` | ops/monitor.md review_queue_old |
 | `review_escalated` | ops/monitor.md review_escalated |
 | `review_spotcheck_late` | ops/monitor.md review_spotcheck_late |
+| `payout_total_mismatch` | ops/monitor.md payout_total_mismatch |
 | `/reconcile` exit 1 (`cmd/reconcile`) | §4.4 reconcile exit 1 |
 
 Kill switch on / off is §4.5. `vendor_spike` follows Playbooks §4.7 (vendor redemption spike);
@@ -263,6 +265,22 @@ codes being passed on.
 | Switch back | None (no switch). The alert resolves when that Lao day leaves the [7]-day window |
 | Who to tell | Incident channel; support if the account is suspended; finance if points were taken back |
 | After | Many real users above the band: the product owner reviews the [5] limit (`MONITOR_VOUCHER_USER_DAY_MAX`, P4) |
+
+### payout_total_mismatch
+
+Spec §6 P1 (intent 0043). Playbooks has no section for it yet. The money for a batch leaves the bank
+by hand from the export file, so the first move is to stop new files.
+
+| Step | What |
+|---|---|
+| Trigger | A row of `v_payout_batch_mismatch` for a batch and problem: `export_total` (an export was refused: the file did not add up to the approved total), `lines_total`, `recorded_total`, `payout_amount` or `payout_without_batch`. The Telegram message names the batch; the band-breach dispatch withholds it |
+| Impact | A transfer list or the creator cash ledger disagrees with what a second person approved: creators may be paid too much, twice, or from a file nobody approved |
+| First 5 minutes | Acknowledge. Turn `payout.all` off (`scripts/kill-switch.sh set payout.all off "payout total mismatch"` or the dashboard): no batch is built, approved or exported; recording transfers already made still works. Tell Finance to stop transferring from that batch's file |
+| Diagnose | `SELECT * FROM v_payout_batch_mismatch;` then the batch: `SELECT status, total_lak, approved_total_lak FROM creator_payout_batches WHERE id = '<batch>';`, its lines `SELECT user_id, gross_lak, status, cancel_cause, export_id, payout_entry_id FROM creator_payout_lines WHERE batch_id = '<batch>';`, its exports `SELECT exported_at, row_count, file_gross_lak, matched, file_sha256 FROM creator_payout_exports WHERE batch_id = '<batch>';` and its payout rows `SELECT * FROM creator_earnings WHERE kind = 'payout' AND payout_batch_id = '<batch>';`. Compare with the bank statement |
+| Fix | Never edit `creator_earnings` or the payout tables. A payout row too large or paid twice: a 0045 creator cash request (`adjustment` or `fraud_deduction`) with a second person; the bank's own correction for money sent to the wrong account. A code bug: forward fix with a test, deploy |
+| Switch back | `payout.all` on once the cause is fixed and Finance agrees. The alert stays open while its row is in the view (an `export_total` row stays forever: acknowledge it) |
+| Who to tell | Incident channel, tech lead, Finance (always) |
+| After | A lesson in `docs/lessons.md` |
 
 ## External alerts (POST /internal/v1/alerts)
 

@@ -71,7 +71,7 @@ export function KillSwitchTable() {
   return (
     <div className="grid gap-4">
       <QueryState query={list} skeleton={<Skeleton className="h-64 w-full rounded-card" />}>
-        {(rows) => <DataTable label={t("nav.killSwitches")} columns={columns} data={rows} />}
+        {(rows) => <DataTable label={t("nav.killSwitches")} columns={columns} data={rows} rowId={(s) => s.key} />}
       </QueryState>
       {mayChange && (
         <div>

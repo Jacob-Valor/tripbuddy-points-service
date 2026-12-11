@@ -372,7 +372,8 @@ type MonitorEarnBetweenParams struct {
 
 // The monitor reads the ledger only through v_* views (migration 00006, v_admin_entries in 00018,
 // v_review_queue in 00053, written_at since 00063, v_voucher_issues and v_voucher_redemptions in
-// 00060), plus its own monitor_* tables (checked by internal/monitor/pgrepo TestQueriesUseViewsOnly).
+// 00060, v_payout_batch_mismatch in 00066), plus its own monitor_* tables (checked by
+// internal/monitor/pgrepo TestQueriesUseViewsOnly).
 // Earn points created in [from_at, to_at).
 func (q *Queries) MonitorEarnBetween(ctx context.Context, arg MonitorEarnBetweenParams) (int64, error) {
 	row := q.db.QueryRow(ctx, monitorEarnBetween, arg.FromAt, arg.ToAt)
@@ -419,6 +420,48 @@ func (q *Queries) MonitorMismatchedWallets(ctx context.Context) (int32, error) {
 	var mismatched int32
 	err := row.Scan(&mismatched)
 	return mismatched, err
+}
+
+const monitorPayoutMismatches = `-- name: MonitorPayoutMismatches :many
+SELECT batch_id::text AS batch_id, problem::text AS problem, COALESCE(approved_total_lak, 0)::bigint AS approved_total_lak,
+       COALESCE(lines_total_lak, 0)::bigint AS lines_total_lak, COALESCE(recorded_total_lak, 0)::bigint AS recorded_total_lak
+FROM v_payout_batch_mismatch
+ORDER BY batch_id, problem
+`
+
+type MonitorPayoutMismatchesRow struct {
+	BatchID          string
+	Problem          string
+	ApprovedTotalLak int64
+	LinesTotalLak    int64
+	RecordedTotalLak int64
+}
+
+// Creator payout batches whose file, lines or payout rows disagree with the approved total (intent 0043).
+func (q *Queries) MonitorPayoutMismatches(ctx context.Context) ([]MonitorPayoutMismatchesRow, error) {
+	rows, err := q.db.Query(ctx, monitorPayoutMismatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitorPayoutMismatchesRow
+	for rows.Next() {
+		var i MonitorPayoutMismatchesRow
+		if err := rows.Scan(
+			&i.BatchID,
+			&i.Problem,
+			&i.ApprovedTotalLak,
+			&i.LinesTotalLak,
+			&i.RecordedTotalLak,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const monitorReviewQueue = `-- name: MonitorReviewQueue :one

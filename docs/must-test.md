@@ -276,7 +276,53 @@ Each lands with its test when its intent is built.
 | Creator cash request always waits for a second person; never counted in the points threshold; ±2,000,000 LAK; kinds and fields checked | `TestCreatorCashRequestChecks`, `TestDisputeCorrectionOnPostgres`, `TestCreatorDisputeGuardsOnPostgres` |
 | Approval: `SAME_APPROVER`, `SELF_ADJUSTMENT`, step-up; one transaction writes the `creator_earnings` row (`<kind>:<request>`), the decision, the dispute `corrected` with `pay_by`, and the audit; retry writes nothing | `TestDisputeCorrectionOnPostgres`, `TestConcurrentCreatorCashApprovalsWriteOneRow`, `TestCreatorDisputeEndToEnd` (`cmd/admin`) |
 | Lock order: the `creators` row before the request | `TestCreatorCashLockOrderOnPostgres`, `TestApproveCreatorCash` |
-| A key taken while pending is a money bug: 500, nothing written; reconcile exits 1 on any manual row without an approved request | `TestCreatorCashKeyTakenIsAMoneyBug`, `TestReconcile` (`cmd/reconcile`) |
+| A key taken while pending is a money bug: 500, nothing written; reconcile exits 1 on any manual row without an approved request | `TestCreatorCashKeyTakenIsAMoneyBug`, `TestReconcileCreatorCash` (`cmd/reconcile`) |
+| A correction (`corrects_entry_id`, 00065) names only a row reconcile lists, of the same creator, from an adjustment or fraud deduction (422 otherwise); only its approval clears the row (pending, rejected, expired do not); one approved correction per row (`ENTRY_CORRECTED`, unique index) | `TestReconcileCreatorCash` (`cmd/reconcile`), `TestEntryCorrectionOnPostgres`, `TestCreatorCashRequestChecks`, `TestCreatorDisputeEndToEnd` (`cmd/admin`) |
 | Withdraw, reject, expiry leave the dispute open; no-change refused while a correction is pending (`CORRECTION_PENDING`) | `TestDisputeAfterWithdrawAndExpiryOnPostgres`, `TestRejectedCorrectionReopensTheDispute` |
 | Hold release / cancel once and whole (`HOLD_PENDING`, `HOLD_DECIDED`); release `hold_release:<hold>` netted by the month's guarantee top-up; cancel writes no row | `TestHoldDecisionsOnPostgres`, `TestHoldRequests` |
 | Lao working-day clock: late, first answer due, resolve due, `pay_by` | `TestDisputeClock` |
+
+## Creator payout (intent 0043)
+
+| Path / rule | Proven by |
+|---|---|
+| Build rule table in order: `not_payout_ready` (the only identity gate), `held`, `open_line`, `nothing_owed`, `deleted_below_minimum`, `below_minimum` (carried 6 months, final deletion ≥ 20,000), `no_bank_account`; line flags | `TestDecideRules`, `TestBuildAndApproveOnPostgres` |
+| Owed(M) leaves out `post_day` rows on or after M+1 and rows dated after M; the carry-over clock starts after the last `payout` row; a deletion is final after `DELETION_GRACE_DAYS` | `TestFactsOnPostgres` |
+| Migrated cash: from `CREATOR_LAUNCH_DAY` + 6 months, a creator not payout-ready before it is not paid the `migration` rows unless a `to_points` row exists | `TestOwedMigratedCashRule` |
+| Monthly from the 21st of M+1 (Lao), one live monthly batch per month; a month must be closed; extra batches only for a paid or failed line of M, without the minimum | `TestBuildOpensOnTheLaoBuildDay`, `TestBuildAndApproveOnPostgres`, `TestExtraBatchOnPostgres` |
+| Approve: `PAYOUTS_PAUSED`, `SAME_APPROVER`, `BATCH_TOTAL_CHANGED`, `ALREADY_DECIDED`; stored approved total; lines of creators banned since the build cancelled (`hold`) | `TestBuildAndApproveOnPostgres`, `TestPayoutBatchEndToEnd` (`cmd/admin`) |
+| Withdraw, reject and lazy 72 h expiry cancel the lines (`batch_not_approved`) and free the month | `TestRejectWithdrawAndExpiryOnPostgres` |
+| A held creator's open line in another batch is cancelled at the next build; an approved batch with no open line closes | `TestHeldCreatorLeavesAnOlderBatch` |
+| Guard triggers and CHECKs: second person, approved total = total, no edits of amounts, no delete; `points_app` reads lines only | `TestPayoutGuardsOnPostgres`, `TestPayoutVocabularyMatchesTheMigration` (`db`) |
+| `bp.payout` on every route; approve and reject also `bp.approve` and step-up | `TestPayoutRoutesNeedPayoutAndApprove`, `TestPayoutRoutesPassTheTokenSubject` |
+| Identity lookup signed with `IDENTITY_SECRET`; only 404 is "no account", any other failure is 503 `IDENTITY_UNAVAILABLE` | `TestPayoutAccountAnswers`, `TestPayoutBatchEndToEnd` |
+| Export: one file per batch (first download fixes the lines, later ones repeat them without cancelled or failed lines, paid rows marked, every row keeps its first-file `line_no`); held lines cancelled (`hold`), changed accounts (another bank or other last 4 digits: `bank_changed`); `PAYOUTS_PAUSED` | `TestExportAndRecordOnPostgres`, `TestLineNumbersStayOnPostgres`, `TestWriteCSV` |
+| The file is checked from its own bytes against the approved total; a mismatch stores `matched = false` and pages P1 `payout_total_mismatch` | `TestCheckFile`, `TestMismatchViewOnPostgres`, `TestPayoutTotalMismatch` |
+| Record: `EXPORT_REQUIRED`, one `payout` row (−gross) per line, same reference returns the line, `ALREADY_RECORDED`, `CREATOR_HELD`, the confirmed record is never refused for a hold, supersede or `LATER_LINE_EXPORTED`, batches close | `TestExportAndRecordOnPostgres`, `TestLineMoves`, `TestPayoutBatchEndToEnd` (`cmd/admin`) |
+
+## Founding Creator guarantee (intent 0044 Part 2)
+
+| Path / rule | Proven by |
+|---|---|
+| Guarantee months: the first 6 full Lao months of the window in force on the month's last day; the half launch month and a revoked month do not count | `TestGuaranteeMonthsOf`, `TestIsGuaranteeMonth`, `TestInForce` and `TestFoundingEveryDay` (`internal/creator`), `TestGuaranteeLinesAsPointsApp` |
+| Outcome order: `guarantee_off`, `not_eligible` (banned, or a day not founding), `too_few_posts` (< 8), `earned_enough` (≥ 150,000), `pending` with top-up 150,000 − earned | `TestDecideGuarantee` |
+| The job refuses before the close and before the launch day, locks creators in `user_id` order, skips a creator without a creators row, counts lines an earlier run wrote, stops on a failure | `TestComputeGuarantee` |
+| `cmd/guarantee` as `points_app`: posts by the Lao day of `posted_at` with a counted day > 0; earned = F + the month's `hold_release` rows; a target-only creator gets no line; re-run writes nothing; a pending line refuses the hold release with `GUARANTEE_PENDING` and writes nothing | `TestGuaranteeLinesAsPointsApp` (`cmd/guarantee`) |
+| Not closed, before launch and an unreachable database write nothing; a run with the switch off writes final `guarantee_off` lines | `TestGuaranteeRefusesAndSwitchOffIsFinal` |
+| Outcomes and the seeded-off `creator.guarantee` match the migrations | `TestGuaranteeVocabularyMatchesTheMigration` |
+| `GUARANTEE_MONTH` and `CREATOR_LAUNCH_DAY` | `TestLoadGuarantee` |
+| Review routes: reads need `bp.read`; approve and exclude need `bp.approve` and a fresh sign-in; the token's `sub` and `app_sub` reach the service | `TestGuaranteeRoutes` (`internal/server/staff`) |
+| Approve locks the creators row, the guarantee lock, then the line; refuses in order `NOT_FOUND`, `GUARANTEE_LINE_DECIDED`, `SELF_ADJUSTMENT` (sub or app_sub), `GUARANTEE_OFF`, `GUARANTEE_LIMIT`; writes one `guarantee_topup` row, the line and one audit row | `TestApproveGuarantee`, `TestGuaranteeReviewEndToEnd` (`cmd/admin`, Postgres) |
+| Limits: 10 lines and 1,500,000 LAK a month, 6 top-ups a creator, 10 creators ever, also under concurrent approvals | `TestGuaranteeLimits`, `TestGuaranteeLimitHoldsConcurrentApprovals` (`cmd/admin`) |
+| Exclude: reason of 5 characters or more, no money row; a retry answers 409 and writes nothing; an approved line nets the month's hold release (H − min(H, T)) | `TestExcludeGuarantee`, `TestGuaranteeReviewEndToEnd` |
+| Summary: the window's months with their outcomes, lines from an earlier window, lifetime totals | `TestSummarize` |
+| Dashboard: Approve and Exclude only on someone else's pending line with `bp.approve`, Approve only while the switch is on; each refusal shown with the server's words and its meaning; a stale sign-in asks for the code and the approval reaches cmd/admin again | `guarantee.test.ts` (`web/src/features/guarantee`), `e2e/guarantee.spec.ts`, `e2e/founding-creators.spec.ts` (`web/`) |
+
+## Migrated creator cash (intent 0046)
+
+| Path / rule | Proven by |
+|---|---|
+| Skip order `already_returned`, `qualified_in_time` (payout-ready before the deadline), `banned`, `deleted`, `held`, `open_payout_line`, `nothing_owed`; min(migration, balance) LAK as points rounded up; points above the ledger's integer refused | `TestDecideReturn` |
+| Dry run writes nothing; apply waits for the deadline + 7 days, locks the creators row first and decides again under it (a ban since the list skips); an entry key without its `to_points` row and a record that disagrees with its rows stop the run; so does a stray `migrated_cash` entry with no record (Postgres) | `TestReturnerRun`, `TestReturnMigratedCash`, `TestReturnerRefusesStrayRows` |
+| `cmd/return-migrated-cash` as `points_app` with the shadow on: apply refused before the deadline + 7 days, dry run writes nothing and lists the due users and totals, apply writes one `to_points` row, one `migrated_cash` earn entry and one record per due user (activity, both reconciles clean, not in `v_earn_entries`), a re-run writes nothing | `TestReturnMigratedCash` |
+| The record must name its own `to_points` row and entry, return min(migration, balance) rounded up, carry launch day + 6 months at 00:00 Lao (month end when shorter), never change; `points_app` appends, `points_report` reads | `TestMigratedCashReturnRules`, `TestMigratedCashReturnGrants` (`db`) |

@@ -33,7 +33,7 @@ for (const lang of ["en", "lo"] as const) {
     const list = page.waitForResponse((r) => r.url().includes("/api/v1/admin/creator-disputes?") && r.status() === 200);
     await page
       .locator("#sidebar")
-      .getByRole("link", { name: lang === "en" ? "Creators" : "ຄຣີເອເຕີ" })
+      .getByRole("link", { name: lang === "en" ? "Creators" : "ຄຣີເອເຕີ", exact: true })
       .click();
     await list;
     await expect(page.getByRole("heading", { level: 2, name: lang === "en" ? "Disputes" : "ຄຳຮ້ອງ" })).toBeVisible();

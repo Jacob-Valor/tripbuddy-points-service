@@ -109,6 +109,7 @@ func TestRulesListsEveryRule(t *testing.T) {
 			UserDays: []VoucherUserDay{{UserID: "u", Day: date(2026, 11, 23), Issued: 9}}},
 		ReviewFlaggedOldest: monday10.Add(-50 * time.Hour), ReviewEscalated: 1,
 		ReviewSpotCheckOldest: monday10.AddDate(0, 0, -6), ReviewSpotCheckLate: 1,
+		PayoutMismatches: []PayoutMismatch{{BatchID: "b-1", Problem: "export_total", Approved: 100, Lines: 100}},
 	}
 	var raised []string
 	for _, b := range Default.Evaluate(monday10, all).Breaches {
@@ -177,6 +178,7 @@ func bandThresholds(s Settings) map[string]string {
 		RuleReviewEscalated: fmt.Sprintf("a flagged review waited more than %d h since it was queued", int(s.ReviewEscalateAfter.Hours())),
 		RuleReviewSpotCheckLate: fmt.Sprintf("a spot-check item undecided more than %d days after the review was written",
 			int(s.ReviewSpotCheckLateAfter.Hours()/24)),
+		RulePayoutTotalMismatch: "any row: one alert per batch and problem",
 		// Detected by tripbuddy-backend (Spec §6 P1, Appendix A "P1 dead-letter age"), not a Settings value.
 		RuleDeadLetter: "any item dead-lettered more than 1 h ago",
 	}

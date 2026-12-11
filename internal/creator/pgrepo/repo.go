@@ -52,6 +52,16 @@ func (t Tx) LockCreator(ctx context.Context, userID string) (Row, bool, error) {
 		PayoutReadyFirstAt: optTime(c.PayoutReadyFirstAt), UpdatedAt: c.UpdatedAt.Time}, true, nil
 }
 
+// EnsureLocked inserts the user's row when missing, then locks it: the lock of writers that must
+// not skip a user with no row (intent 0045's approval, intent 0046's return).
+func (t Tx) EnsureLocked(ctx context.Context, userID string, now time.Time) error {
+	if err := t.EnsureCreator(ctx, userID, now); err != nil {
+		return err
+	}
+	_, _, err := t.LockCreator(ctx, userID)
+	return err
+}
+
 // InForce is the snapshot in force on day (the highest version with effective_on <= day), the one
 // creator.EligibleOn decides on; nil when there is none (intent 0042 req. 7).
 func (t Tx) InForce(ctx context.Context, userID string, day time.Time) (*creator.Snapshot, error) {
@@ -64,6 +74,19 @@ func (t Tx) InForce(ctx context.Context, userID string, day time.Time) (*creator
 	}
 	s := snapshot(e)
 	return &s, nil
+}
+
+// Snapshots is every version effective by day, lowest first (creator.InForce picks per day).
+func (t Tx) Snapshots(ctx context.Context, userID string, day time.Time) ([]creator.Snapshot, error) {
+	rows, err := t.q.SnapshotsUpTo(ctx, creatordb.SnapshotsUpToParams{UserID: userID, Day: date(day)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]creator.Snapshot, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, snapshot(row))
+	}
+	return out, nil
 }
 
 // Events is the ledger's CreatorEvents port bound to one event transaction.

@@ -26,7 +26,10 @@ export function DecisionButtons({ r }: { r: Review }) {
   const reject = useRejectReview();
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
-  if (!isDecidable(r) || !mayDecide) return null;
+  const decidable = isDecidable(r) && mayDecide;
+  // A refusal re-reads the review before it reaches the dialog (onError is awaited): an open dialog
+  // stays, without the buttons, when someone else has decided it meanwhile.
+  if (!decidable && !approving && !rejecting) return null;
   if (ownReview(r, session)) return <p className="text-sm text-muted">{t("rev.ownReview")}</p>;
   const summary = (effect: ReviewsKey) => (
     <span className="grid gap-1">
@@ -38,12 +41,16 @@ export function DecisionButtons({ r }: { r: Review }) {
   );
   return (
     <div className="flex gap-2">
-      <Button variant="primary" onClick={() => setApproving(true)}>
-        {t("adj.approve")}
-      </Button>
-      <Button variant="secondary" onClick={() => setRejecting(true)}>
-        {t("adj.reject")}
-      </Button>
+      {decidable && (
+        <>
+          <Button variant="primary" onClick={() => setApproving(true)}>
+            {t("adj.approve")}
+          </Button>
+          <Button variant="secondary" onClick={() => setRejecting(true)}>
+            {t("adj.reject")}
+          </Button>
+        </>
+      )}
       <ApproveDialog r={r} open={approving} onOpenChange={setApproving} summary={summary(approveEffect(r))} />
       <ReasonDialog
         open={rejecting}

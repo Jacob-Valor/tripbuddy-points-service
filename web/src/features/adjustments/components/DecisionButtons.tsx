@@ -35,7 +35,10 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (a.status !== "pending") return null;
+  const pending = a.status === "pending";
+  // A refusal re-reads the request before it reaches the dialog (onError is awaited): an open dialog
+  // stays, without the buttons, when someone else has decided it meanwhile.
+  if (!pending && !approving && !rejecting) return null;
   // Why it waits, for everyone who can see it (a requester may lack bp.approve).
   if (!mayApprove) {
     return ownWallet(a, session) ? <p className="text-sm text-muted">{t("adj.ownWalletWaits")}</p> : null;
@@ -56,18 +59,22 @@ export function DecisionButtons({ a }: { a: Adjustment }) {
   );
   return (
     <div className="flex gap-2">
-      {offersApprove(a, session) && (
-        <Button variant="primary" onClick={() => setApproving(true)}>
-          {t("adj.approve")}
-        </Button>
-      )}
-      <Button variant="secondary" onClick={() => setRejecting(true)}>
-        {own ? t("adj.withdraw") : t("adj.reject")}
-      </Button>
-      {(own || ownWallet(a, session)) && (
-        <span className="self-center text-sm text-muted">
-          {ownWallet(a, session) ? t("adj.ownWalletWaits") : t("adj.waitingOther")}
-        </span>
+      {pending && (
+        <>
+          {offersApprove(a, session) && (
+            <Button variant="primary" onClick={() => setApproving(true)}>
+              {t("adj.approve")}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => setRejecting(true)}>
+            {own ? t("adj.withdraw") : t("adj.reject")}
+          </Button>
+          {(own || ownWallet(a, session)) && (
+            <span className="self-center text-sm text-muted">
+              {ownWallet(a, session) ? t("adj.ownWalletWaits") : t("adj.waitingOther")}
+            </span>
+          )}
+        </>
       )}
       <Dialog open={approving} onOpenChange={setApproving} title={t("adj.approveTitle")}>
         <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>

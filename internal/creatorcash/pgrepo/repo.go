@@ -1,7 +1,7 @@
 // Package pgrepo is internal/creatorcash's Postgres adapter (creatorcashdb, from
 // db/queries/creator_cash.sql): the creator.views_qualified write inside the ledger's event
-// transaction, the month close transaction and the read side. It inserts only the creator_earnings
-// kinds its module owns (here post_day and month_close).
+// transaction, the month close transaction, the guarantee lines (cmd/guarantee) and the read side.
+// It inserts only the creator_earnings kinds its module owns.
 package pgrepo
 
 import (
@@ -210,11 +210,11 @@ func date(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 
 var _ creatorcash.CorrectionTx = Tx{}
 
-// GuaranteeTopup reads the month's guarantee_topup row (0044). 0044's pending guarantee lines do not
-// exist yet, so pending is always false until it adds them.
+// GuaranteeTopup reads the month's guarantee_topup row and whether its guarantee line is pending
+// (intent 0044 req. 13). The caller holds the creators lock cmd/guarantee takes before it writes a line.
 func (t Tx) GuaranteeTopup(ctx context.Context, userID string, month time.Time) (int64, bool, error) {
-	topup, err := t.q.GuaranteeTopup(ctx, creatorcashdb.GuaranteeTopupParams{UserID: userID, PeriodMonth: date(month)})
-	return topup, false, err
+	r, err := t.q.GuaranteeTopup(ctx, creatorcashdb.GuaranteeTopupParams{UserID: userID, PeriodMonth: date(month)})
+	return r.TopupLak, r.Pending, err
 }
 
 // InsertCorrection appends an approved creator cash request's row (intent 0045), created_by the approver.

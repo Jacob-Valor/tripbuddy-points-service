@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // "pgx" database/sql driver for goose
 
 	"github.com/paperplanehq/tripbuddy-points-service/db"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/auth/authtest"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/config"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/platform/testpg"
 )
@@ -29,6 +32,12 @@ import (
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, nil)) }
 
 func adminDB(t *testing.T) string {
+	t.Helper()
+	return testpg.WithUser(ownerDB(t), "points_admin", "points_admin")
+}
+
+// ownerDB is a migrated scratch database with the roles applied; the DSN is the schema owner's.
+func ownerDB(t *testing.T) string {
 	t.Helper()
 	dsn := testpg.ScratchDB(t, "cmd_admin")
 	conn, err := sql.Open("pgx", dsn)
@@ -50,7 +59,7 @@ func adminDB(t *testing.T) string {
 	if _, err := conn.ExecContext(ctx, `ALTER ROLE points_admin PASSWORD 'points_admin'`); err != nil {
 		t.Fatal(err)
 	}
-	return testpg.WithUser(dsn, "points_admin", "points_admin")
+	return dsn
 }
 
 type staffKey struct {
@@ -91,8 +100,13 @@ func testAdminConfig(dsn, jwksURL string) config.Admin {
 		JWKS:              config.JWKS{Issuer: testIssuer, StaleIfError: 24 * time.Hour},
 		ApprovalThreshold: 1000, StaffRequireTOTP: true, StepUpMaxAge: 5 * time.Minute, ShutdownTimeout: 2 * time.Second,
 		StaffWritesPerMinute: 10, StaffWriteBurst: 5, StaffReadsPerMinute: 120,
-		CreatorRates: config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000}}
+		CreatorRates:      config.CreatorRates{ReelRatePer1000: "5000", ReelFloorPer1000: "3000", PhotoRate: "1.25", PhotoFloor: "0.75", MonthlyCap: 2_000_000},
+		DeletionGraceDays: 30, CreatorLaunchDay: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		Payout: config.Payout{MinimumLAK: 100_000, DeletionMinimumLAK: 20_000, CarryMonths: 6, BuildDay: 21,
+			IdentityURL: "http://127.0.0.1:1", IdentitySecret: identitySecret}}
 }
+
+const identitySecret = "identity-secret-for-tests-0123456789"
 
 func do(t *testing.T, base, method, path, token, body string) (int, map[string]any) {
 	t.Helper()
@@ -399,5 +413,283 @@ func TestCreatorDisputeEndToEnd(t *testing.T) {
 	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/creator-disputes/"+id+"/no-change", a, `{"reason":"statement is right"}`); status != http.StatusConflict ||
 		env["error"].(map[string]any)["code"] != "DISPUTE_CLOSED" {
 		t.Fatalf("no change on a corrected dispute: %d %v", status, env)
+	}
+
+	// Corrections of a creator cash row written around the staff API (migration 00065). A wallet
+	// entry is not a creator cash row reconcile lists, so naming it is refused. staff-c has its own
+	// write budget (STAFF_WRITE_BURST).
+	c := key.token(t, "staff-c", 0, "bp.read", "bp.adjust")
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", c, `{"user_id":"c-e2e","amount":5,"reason":"event prize"}`)
+	if status != http.StatusCreated || env["data"].(map[string]any)["entry_id"] == nil {
+		t.Fatalf("wallet adjustment: %d %v", status, env)
+	}
+	walletEntry := strconv.Itoa(int(env["data"].(map[string]any)["entry_id"].(float64)))
+	fix := func(entry string) (int, map[string]any) {
+		return do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments", c,
+			`{"user_id":"c-e2e","amount":-9000,"reason":"reverses the row written by hand","target":"creator_cash","creator_kind":"fraud_deduction","corrects_entry_id":`+entry+`}`)
+	}
+	if status, env := fix(walletEntry); status != http.StatusUnprocessableEntity || env["error"].(map[string]any)["code"] != "VALIDATION_ERROR" {
+		t.Fatalf("correction naming a wallet entry: %d %v", status, env)
+	}
+	var bad int64
+	if err := pool.QueryRow(context.Background(), `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at)
+		VALUES ('c-e2e', 'adjustment', 9000, 'adjustment:hand', 'hand', 'written by hand', 'someone', now()) RETURNING id`).Scan(&bad); err != nil {
+		t.Fatal(err)
+	}
+	status, env = fix(strconv.FormatInt(bad, 10))
+	if status != http.StatusCreated || env["data"].(map[string]any)["corrects_entry_id"] != float64(bad) {
+		t.Fatalf("correction: %d %v", status, env)
+	}
+	req = env["data"].(map[string]any)["id"].(string)
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/adjustments/"+req+"/approve", b, `{}`)
+	if data, _ := env["data"].(map[string]any); status != http.StatusOK || data["status"] != "approved" || data["corrects_entry_id"] != float64(bad) {
+		t.Fatalf("approve the correction: %d %v", status, env)
+	}
+	if status, env := fix(strconv.FormatInt(bad, 10)); status != http.StatusUnprocessableEntity {
+		t.Fatalf("correction of a corrected row: %d %v", status, env)
+	}
+}
+
+// identityServer is identity's payout-account lookup: it checks the signature with
+// IDENTITY_SECRET (the recipe re-implemented by authtest) and answers an account for accounts.
+func identityServer(t *testing.T, accounts ...string) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ts, _ := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
+		if r.Header.Get("X-Signature") != authtest.Sign(identitySecret, r.Method, r.URL.RequestURI(), ts, r.Header.Get("X-Nonce"), nil) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		user := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/internal/v1/creators/"), "/payout-account")
+		if !slices.Contains(accounts, user) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"success":true,"data":{"bank":"BCEL","account_name":"Noy","account_number":"010000987654","verified_at":"2026-12-01T00:00:00Z"}}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// Through the real router, service, identity client and database (intent 0043): a payout clerk
+// builds the monthly batch, the clerk cannot approve it, a second person with bp.approve does; the
+// clerk downloads the file and records the transfer, which pays the creator's owed cash to 0.
+func TestPayoutBatchEndToEnd(t *testing.T) {
+	key := newStaffKey(t)
+	owner := ownerDB(t)
+	cfg := testAdminConfig(testpg.WithUser(owner, "points_admin", "points_admin"), key.jwks.URL)
+	cfg.Payout.IdentityURL = identityServer(t, "c-paid").URL
+	srv, pool, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	seed, err := sql.Open("pgx", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = seed.Close() }()
+	for _, q := range []string{
+		`INSERT INTO creator_month_closes (period_month, budget_lak, cap_lak, reel_rate_lak, reel_floor_lak, photo_rate_lak, photo_floor_lak,
+			floor_ratio_num, floor_ratio_den, full_lak, capped_lak, cut_lak, held_lak, final_lak, factor_num, factor_den, started_at, finished_at)
+			VALUES ('2026-10-01', 1, 1, 5, 3, 1.25, 0.75, 3, 5, 0, 0, 0, 0, 0, 1, 1, now(), now())`,
+		`INSERT INTO creators (user_id, version, payout_ready, payout_ready_first_at, updated_at) VALUES
+			('c-paid', 1, true, '2026-10-02T00:00:00Z', now()), ('c-noacct', 1, true, '2026-10-02T00:00:00Z', now())`,
+		`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, created_by, created_at) VALUES
+			('c-paid', 'month_close', 180000, 'month_close:c-paid:2026-10', '2026-10-01', 'system', now()),
+			('c-noacct', 'month_close', 250000, 'month_close:c-noacct:2026-10', '2026-10-01', 'system', now())`,
+	} {
+		if _, err := seed.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	clerk := key.token(t, "staff-a", 0, "bp.payout")
+	approver := key.token(t, "staff-b", 0, "bp.payout", "bp.approve")
+	status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/candidates?month=2026-10&kind=monthly", clerk, "")
+	data, _ := env["data"].(map[string]any)
+	if status != http.StatusOK || data["total_lak"] != float64(180000) || len(data["left_out"].([]any)) != 1 ||
+		data["left_out"].([]any)[0].(map[string]any)["reason"] != "no_bank_account" {
+		t.Fatalf("candidates: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts", clerk, `{"month":"2026-10","kind":"monthly"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("build: %d %v", status, env)
+	}
+	batch := env["data"].(map[string]any)
+	id := batch["id"].(string)
+	line := batch["lines"].([]any)[0].(map[string]any)
+	if line["user_id"] != "c-paid" || line["account_last4"] != "7654" || line["gross_lak"] != float64(180000) {
+		t.Fatalf("line: %v", line)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/"+id+"/approve", clerk, `{"expected_total_lak":180000}`); status != http.StatusForbidden {
+		t.Fatalf("clerk approved: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/"+id+"/approve", approver, `{"expected_total_lak":180000}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["approved_total_lak"] != float64(180000) {
+		t.Fatalf("approve: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts?status=approved", clerk, "")
+	if list, _ := env["data"].([]any); status != http.StatusOK || len(list) != 1 {
+		t.Fatalf("list: %d %v", status, env)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/admin/payouts/"+id+"/export.csv", nil)
+	req.Header.Set("Authorization", "Bearer "+clerk)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(file), ",c-paid,BCEL,Noy,010000987654,180000,0,180000,") {
+		t.Fatalf("export: %d %s", res.StatusCode, file)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/"+id+"/lines/c-paid/paid", clerk, `{"bank_reference":"BCEL-FT-001"}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["status"] != "paid" {
+		t.Fatalf("record: %d %v", status, env)
+	}
+	var owed int64
+	if err := seed.QueryRow(`SELECT sum(amount_lak) FROM creator_earnings WHERE user_id = 'c-paid'`).Scan(&owed); err != nil || owed != 0 {
+		t.Fatalf("owed after the payout row: %d %v", owed, err)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/"+id, clerk, "")
+	if b, _ := env["data"].(map[string]any); status != http.StatusOK || b["status"] != "closed" || len(b["exports"].([]any)) != 1 {
+		t.Fatalf("closed batch: %d %v", status, env)
+	}
+}
+
+// Holds through the real router, service and database as points_admin (intent 0043 req. 13): a
+// clerk whose sign-in is old places and releases a fraud hold (no step-up), a points approver
+// without bp.payout cannot; the held list shows the hold and the creators waiting for the identity
+// check; a held creator is left out of the batch and joins it once released; cancelling needs an
+// approved fraud_deduction of the same creator.
+func TestPayoutHoldsEndToEnd(t *testing.T) {
+	key := newStaffKey(t)
+	owner := ownerDB(t)
+	cfg := testAdminConfig(testpg.WithUser(owner, "points_admin", "points_admin"), key.jwks.URL)
+	cfg.Payout.IdentityURL = identityServer(t, "c-held").URL
+	cfg.StaffWriteBurst = 10 // one clerk writes seven times in a row
+	srv, pool, err := newServer(context.Background(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	seed, err := sql.Open("pgx", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = seed.Close() }()
+	var request string
+	for _, q := range []string{
+		`INSERT INTO creator_month_closes (period_month, budget_lak, cap_lak, reel_rate_lak, reel_floor_lak, photo_rate_lak, photo_floor_lak,
+			floor_ratio_num, floor_ratio_den, full_lak, capped_lak, cut_lak, held_lak, final_lak, factor_num, factor_den, started_at, finished_at)
+			VALUES ('2026-10-01', 1, 1, 5, 3, 1.25, 0.75, 3, 5, 0, 0, 0, 0, 0, 1, 1, now(), now())`,
+		`INSERT INTO creators (user_id, version, payout_ready, payout_ready_first_at, updated_at) VALUES
+			('c-held', 1, true, '2026-10-02T00:00:00Z', now()), ('c-wait', 1, false, NULL, now())`,
+		`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, created_by, created_at) VALUES
+			('c-held', 'month_close', 180000, 'month_close:c-held:2026-10', '2026-10-01', 'system', now()),
+			('c-wait', 'month_close', 120000, 'month_close:c-wait:2026-10', '2026-10-01', 'system', '2026-11-01T02:00:00Z'),
+			('c-norow', 'month_close', 300000, 'month_close:c-norow:2026-10', '2026-10-01', 'system', now())`,
+		`INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, approval_id, reason, created_by, created_at) VALUES
+			('c-wait', 'fraud_deduction', -5000, 'fraud_deduction:c-wait', 'r', 'fake views found', 'staff-b', now())`,
+	} {
+		if _, err := seed.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := seed.QueryRow(`INSERT INTO adjustment_requests (user_id, amount, reason, requested_by, requested_at, needs_approval, status,
+		decided_by, decided_at, target, creator_kind, creator_entry_id)
+		SELECT 'c-wait', -5000, 'fake views found', 'staff-c', now(), true, 'approved', 'staff-b', now(), 'creator_cash', 'fraud_deduction', id
+		FROM creator_earnings WHERE idempotency_key = 'fraud_deduction:c-wait' RETURNING id`).Scan(&request); err != nil {
+		t.Fatal(err)
+	}
+
+	clerk := key.token(t, "staff-a", time.Hour, "bp.payout")
+	if status, env := do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/holds", key.token(t, "staff-r", 0, "bp.read", "bp.approve"), ""); status != http.StatusForbidden {
+		t.Fatalf("points approver read holds: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds", clerk, `{"user_id":"c-typo","reason":"fake views"}`); status != http.StatusNotFound ||
+		env["error"].(map[string]any)["code"] != "CREATOR_NOT_FOUND" {
+		t.Fatalf("hold on an unknown user: %d %v", status, env)
+	}
+	status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds", clerk, `{"user_id":"c-held","reason":"fake views from one phone"}`)
+	if status != http.StatusCreated || env["data"].(map[string]any)["kind"] != "fraud_review" {
+		t.Fatalf("place hold: %d %v", status, env)
+	}
+	hold := env["data"].(map[string]any)["id"].(string)
+	if status, env := do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds", clerk, `{"user_id":"c-wait","reason":"fake views again"}`); status != http.StatusCreated {
+		t.Fatalf("place hold c-wait: %d %v", status, env)
+	}
+
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/holds", clerk, "")
+	list, _ := env["data"].(map[string]any)
+	waiting, _ := list["waiting"].(map[string]any)
+	if status != http.StatusOK || len(list["holds"].([]any)) != 2 || waiting["period_month"] != "2026-10" || waiting["total_lak"] != float64(415000) {
+		t.Fatalf("held list: %d %v", status, env)
+	}
+	got := []string{}
+	for _, c := range waiting["creators"].([]any) {
+		c := c.(map[string]any)
+		got = append(got, fmt.Sprintf("%s %v %v", c["user_id"], c["owed_lak"], c["owed_since"]))
+	}
+	if want := []string{"c-norow 300000 2026-10-01", "c-wait 115000 2026-10-01"}; !slices.Equal(got, want) {
+		t.Errorf("waiting = %q, want %q", got, want)
+	}
+
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/candidates?month=2026-10&kind=monthly", clerk, "")
+	if left := env["data"].(map[string]any)["left_out"].([]any); status != http.StatusOK || !slices.ContainsFunc(left, func(l any) bool {
+		return l.(map[string]any)["user_id"] == "c-held" && l.(map[string]any)["reason"] == "held"
+	}) {
+		t.Fatalf("candidates with the hold: %d %v", status, env)
+	}
+	release := "/api/v1/admin/payouts/holds/" + hold + "/release"
+	if status, env := do(t, ts.URL, http.MethodPost, release, clerk, `{"outcome":"cancelled","reason":"fraud confirmed","request_id":"`+request+`"}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "DEDUCTION_NOT_APPROVED" {
+		t.Fatalf("cancel with another creator's deduction: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, release, clerk, `{"outcome":"released","reason":"views checked, real"}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["outcome"] != "released" || env["data"].(map[string]any)["released_by"] != "staff-a" {
+		t.Fatalf("release: %d %v", status, env)
+	}
+	if status, env := do(t, ts.URL, http.MethodPost, release, clerk, `{"outcome":"released","reason":"views checked, real"}`); status != http.StatusConflict ||
+		env["error"].(map[string]any)["code"] != "HOLD_RELEASED" {
+		t.Fatalf("second release: %d %v", status, env)
+	}
+	status, env = do(t, ts.URL, http.MethodGet, "/api/v1/admin/payouts/candidates?month=2026-10&kind=monthly", clerk, "")
+	if lines := env["data"].(map[string]any)["lines"].([]any); status != http.StatusOK || len(lines) != 1 ||
+		lines[0].(map[string]any)["user_id"] != "c-held" || lines[0].(map[string]any)["released_hold_id"] != hold {
+		t.Fatalf("candidates after the release: %d %v", status, env)
+	}
+
+	var waitHold string
+	if err := seed.QueryRow(`SELECT id FROM creator_payout_holds WHERE user_id = 'c-wait'`).Scan(&waitHold); err != nil {
+		t.Fatal(err)
+	}
+	status, env = do(t, ts.URL, http.MethodPost, "/api/v1/admin/payouts/holds/"+waitHold+"/release", clerk,
+		`{"outcome":"cancelled","reason":"fraud confirmed","request_id":"`+request+`"}`)
+	if status != http.StatusOK || env["data"].(map[string]any)["outcome"] != "cancelled" || env["data"].(map[string]any)["request_id"] != request {
+		t.Fatalf("cancel: %d %v", status, env)
+	}
+	rows, err := seed.Query(`SELECT action FROM audit_log WHERE subject_type = 'payout_hold' AND subject_id IN ($1, $2) ORDER BY id`, hold, waitHold)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var actions []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			t.Fatal(err)
+		}
+		actions = append(actions, a)
+	}
+	if want := []string{"payout_hold.placed", "payout_hold.placed", "payout_hold.released", "payout_hold.released"}; !slices.Equal(actions, want) {
+		t.Errorf("audit = %v, want %v", actions, want)
 	}
 }

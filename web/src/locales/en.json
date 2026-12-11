@@ -3,6 +3,8 @@
   "nav.overview": "Overview",
   "nav.adjustments": "Adjustments",
   "nav.creators": "Creators",
+  "nav.foundingCreators": "Founding Creators",
+  "nav.guarantee": "Guarantee",
   "nav.wallets": "Wallets",
   "nav.killSwitches": "Kill switches",
   "nav.alerts": "Alerts",
@@ -144,6 +146,7 @@
   "perm.bp.approve": "Approve or reject other people's adjustments",
   "perm.bp.kill_switch": "Turn kill switches off and on",
   "perm.bp.report": "Download the monthly report",
+  "perm.bp.payout": "Build creator payout batches and record transfers",
   "perm.bp.ban": "Show the ban and unban buttons (the backend checks users.ban)",
   "adj.capped": "Showing the latest {n}. The filter only searches these.",
   "auth.showPassword": "Show password",
@@ -184,6 +187,7 @@
   "nav.reviews": "Reviews",
   "nav.userStatus": "User status",
   "nav.vendors": "Vendor payables",
+  "nav.payouts": "Creator payouts",
   "nav.vouchers": "Vouchers",
   "nav.rewards": "Rewards"
 }

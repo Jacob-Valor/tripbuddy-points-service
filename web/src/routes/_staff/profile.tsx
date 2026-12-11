@@ -19,6 +19,7 @@ const PERM_TEXT: Record<Permission, I18nKey> = {
   "bp.approve": "perm.bp.approve",
   "bp.kill_switch": "perm.bp.kill_switch",
   "bp.report": "perm.bp.report",
+  "bp.payout": "perm.bp.payout",
   "bp.ban": "perm.bp.ban",
 };
 

@@ -110,6 +110,19 @@ type Tx interface {
 	Creators() CreatorEvents
 	// CreatorCash is the creator cash module's event port bound to this transaction (intent 0042).
 	CreatorCash() CreatorCashEvents
+	// BanHolds is the creator payout module's ban port bound to this transaction (intent 0043).
+	BanHolds() BanHolds
+}
+
+// BanHolds keeps creator payout ban holds in step with user.banned and user.unbanned, in the event
+// transaction after user_status (intent 0043 req. 13); cmd/api wires internal/payout's adapter, so
+// the ledger imports no payout code.
+type BanHolds interface {
+	// Banned opens the user's ban hold, or moves the open one to this ban, when the user has creator
+	// cash. kind is "", BanCheating or BanTimed; until is set for a timed ban only.
+	Banned(ctx context.Context, userID, eventID, kind string, until *time.Time, bannedAt, receivedAt time.Time) error
+	// Unbanned releases the user's open ban hold, if any.
+	Unbanned(ctx context.Context, userID, eventID string, at time.Time) error
 }
 
 // CreatorEvents stores creator events in the event transaction; cmd/api wires internal/creator's

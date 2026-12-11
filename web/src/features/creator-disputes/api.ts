@@ -95,6 +95,7 @@ export type CashRequest = {
   creator_kind: CreatorCashKind;
   dispute_id?: string;
   hold_id?: number;
+  corrects_entry_id?: number;
 };
 
 export function useCashRequest() {

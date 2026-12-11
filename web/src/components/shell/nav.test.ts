@@ -23,6 +23,8 @@ describe("visibleNav", () => {
       "/reviews",
       "/wallets",
       "/creators",
+      "/founding-creators",
+      "/guarantee",
       "/users",
       "/vouchers",
       "/rewards",
@@ -32,6 +34,11 @@ describe("visibleNav", () => {
       "/vendors",
       "/kill-switches",
     ]);
+  });
+
+  test("creator payouts appear with bp.payout only", () => {
+    expect(paths(as(["bp.payout"]))).toEqual(["/payouts"]);
+    expect(paths(as(["bp.read", "bp.approve"]))).not.toContain("/payouts");
   });
 
   test("the monthly report appears with bp.report", () => {

@@ -72,12 +72,17 @@ export function CloseDisputeButton({ d }: { d: VendorDispute }) {
   const mayWrite = useCan("bp.adjust");
   const close = useCloseVendorDispute();
   const [show, setShow] = useState(false);
-  if (d.status !== "open" || !mayWrite) return null;
+  const closable = d.status === "open" && mayWrite;
+  // A refusal re-reads the statement before it reaches the dialog (onSettled is awaited): an open
+  // dialog stays, without the button, when someone else has closed the dispute meanwhile.
+  if (!closable && !show) return null;
   return (
     <>
-      <Button size="sm" variant="secondary" onClick={() => setShow(true)}>
-        {t("vendors.closeDispute")}
-      </Button>
+      {closable && (
+        <Button size="sm" variant="secondary" onClick={() => setShow(true)}>
+          {t("vendors.closeDispute")}
+        </Button>
+      )}
       <ReasonDialog
         open={show}
         onOpenChange={setShow}

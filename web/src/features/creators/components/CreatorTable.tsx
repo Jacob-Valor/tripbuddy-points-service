@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { createColumnHelper } from "@tanstack/react-table";
+import { createColumnHelper, type DisplayColumnDef } from "@tanstack/react-table";
 import { DataTable, type features } from "../../../components/DataTable";
 import { Pill } from "../../../components/ui/pill";
 import { formatVientiane } from "../../../lib/dates";
@@ -36,7 +36,10 @@ export function TargetLine({ target }: { target?: CreatorTarget | null }) {
   );
 }
 
-export function CreatorTable({ rows }: { rows: Creator[] }) {
+// A column another page adds after 0041's (the guarantee's on Founding Creators).
+export type CreatorColumn = DisplayColumnDef<typeof features, Creator, unknown>;
+
+export function CreatorTable({ rows, extra = [] }: { rows: Creator[]; extra?: CreatorColumn[] }) {
   const { t } = useI18n();
   const columns = [
     col.accessor("user_id", {
@@ -61,5 +64,5 @@ export function CreatorTable({ rows }: { rows: Creator[] }) {
     col.accessor("target", { header: t("creators.target"), cell: (c) => <TargetLine target={c.getValue()} /> }),
     col.accessor("updated_at", { header: t("creators.updated"), cell: (c) => formatVientiane(c.getValue()) }),
   ];
-  return <DataTable label={t("nav.creators")} columns={columns} data={rows} />;
+  return <DataTable label={t("nav.creators")} columns={[...columns, ...extra]} data={rows} rowId={(c) => c.user_id} />;
 }

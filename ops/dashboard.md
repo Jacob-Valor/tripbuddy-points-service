@@ -1,7 +1,9 @@
 # Points dashboard
 
 Staff screens at `points-admin.<domain>` (AdminDashboard draft 1): kill switches, adjustments with a
-second approver, wallet lookup, monitor alerts and the monthly report. Two processes behind one host:
+second approver, wallet lookup, monitor alerts and the monthly report; later intents added more,
+among them vendor payables (`ops/vendor-payable.md`), creator cash (`ops/creator-close.md`) and
+creator payouts (`ops/payout.md`). Two processes behind one host:
 `cmd/dashboard` (the app, no database; it also forwards identity's four staff session calls to
 `IDENTITY_URL`) and `cmd/admin` (the staff API, role `points_admin`).
 
@@ -17,6 +19,7 @@ in identity (two super-admins per grant, ID16); the backend role grants nothing:
 | `bp.approve` | approve another person's request; reject it, or withdraw your own (status `withdrawn`, intent 0022) |
 | `bp.kill_switch` | turn kill switches off and on (reason required) |
 | `bp.report` | list and download monthly reports |
+| `bp.payout` | creator payouts: candidates, build, batches, the transfer file (fresh sign-in), transfer records and holds; approving or rejecting a batch, and a confirmed record of a transfer already made (also a fresh sign-in), also need `bp.approve` (`ops/payout.md`) |
 | `bp.ban` | show Ban / Unban on User status (intent 0059); they call tripbuddy-backend, which checks its own `users.ban` and step-up. Opens no points route |
 
 Removing a grant in identity takes effect within 15 minutes (the next pass renewal).
@@ -90,6 +93,7 @@ undo, set it back to `"false"` (no data changes either way).
 ## Release
 
 Image `tripbuddy-points-dashboard` (target `dashboard`) with the app embedded; config only from env
-(`BACKEND_URL`, `IDENTITY_URL`, `ENVIRONMENT`, `RUNBOOK_URL`). Headers (CSP, HSTS, framing) and the
-identity forwarding are tested in
+(`BACKEND_URL`, `IDENTITY_URL`, `ENVIRONMENT`, `RUNBOOK_URL`, and optional `IDENTITY_INVITE_URL`:
+identity's Founding Creator invite page, intent 0044, an absolute `http`/`https` URL; unset today,
+so **Invite** shows disabled). Headers (CSP, HSTS, framing) and the identity forwarding are tested in
 `internal/dashboard`; the end-to-end run (`web/e2e`) uses the compose stack in CI.
