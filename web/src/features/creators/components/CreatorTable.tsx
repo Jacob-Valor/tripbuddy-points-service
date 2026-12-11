@@ -64,5 +64,5 @@ export function CreatorTable({ rows, extra = [] }: { rows: Creator[]; extra?: Cr
     col.accessor("target", { header: t("creators.target"), cell: (c) => <TargetLine target={c.getValue()} /> }),
     col.accessor("updated_at", { header: t("creators.updated"), cell: (c) => formatVientiane(c.getValue()) }),
   ];
-  return <DataTable label={t("nav.creators")} columns={[...columns, ...extra]} data={rows} />;
+  return <DataTable label={t("nav.creators")} columns={[...columns, ...extra]} data={rows} rowId={(c) => c.user_id} />;
 }

@@ -14,32 +14,40 @@ import { useViewer } from "./viewer";
 // and why (the server refuses SAME_APPROVER, and the database too).
 export function BatchDecision({ batch }: { batch: Batch }) {
   const { t } = useI18n();
-  const actions = batchActions(batch, useViewer());
+  const viewer = useViewer();
+  const actions = batchActions(batch, viewer);
   const approve = useApprove();
   const reject = useReject();
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const own = actions.includes("withdraw");
-  if (!own && !actions.includes("approve")) return null;
+  const own = batch.requested_by === viewer.subject;
+  const decidable = actions.includes("approve") || actions.includes("withdraw");
+  // A refusal re-reads the batch before it reaches the dialog (onSettled is awaited): an open dialog
+  // stays, without the buttons, when someone else has decided it meanwhile.
+  if (!decidable && !approving && !rejecting) return null;
   const summary = t("pay.approveSummary", { n: batch.line_count, month: batch.period_month, total: formatLAK(batch.total_lak) });
   return (
     <div className="grid gap-2">
-      {own && <p className="m-0 text-sm text-muted">{t("pay.secondPerson")}</p>}
-      <div className="flex gap-2">
-        {actions.includes("approve") && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              setError(null);
-              setApproving(true);
-            }}
-          >
-            {t("adj.approve")}
-          </Button>
-        )}
-        <Button onClick={() => setRejecting(true)}>{own ? t("adj.withdraw") : t("adj.reject")}</Button>
-      </div>
+      {decidable && (
+        <>
+          {own && <p className="m-0 text-sm text-muted">{t("pay.secondPerson")}</p>}
+          <div className="flex gap-2">
+            {actions.includes("approve") && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setError(null);
+                  setApproving(true);
+                }}
+              >
+                {t("adj.approve")}
+              </Button>
+            )}
+            <Button onClick={() => setRejecting(true)}>{own ? t("adj.withdraw") : t("adj.reject")}</Button>
+          </div>
+        </>
+      )}
       <Dialog open={approving} onOpenChange={setApproving} title={t("pay.approveTitle")}>
         <div className="rounded-control border border-line bg-raised p-3 text-sm">{summary}</div>
         {error && (

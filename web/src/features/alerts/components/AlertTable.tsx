@@ -36,7 +36,7 @@ export function AlertTable() {
   ];
   return (
     <QueryState query={alerts} skeleton={<Skeleton className="h-64 w-full rounded-card" />}>
-      {(rows) => <DataTable label={t("nav.alerts")} columns={columns} data={rows} />}
+      {(rows) => <DataTable label={t("nav.alerts")} columns={columns} data={rows} rowId={(a) => String(a.id)} />}
     </QueryState>
   );
 }

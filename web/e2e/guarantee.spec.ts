@@ -228,6 +228,94 @@ test("GUARANTEE_LINE_DECIDED with the decided line on the re-read: the dialog ke
   await expect(page.locator("main tr button")).toHaveCount(0);
 });
 
+test("GUARANTEE_OFF with the switch off on the re-read: the dialog keeps the refusal, then only Exclude is left", async ({
+  page,
+}) => {
+  let switchOn = true;
+  await stand(
+    page,
+    () => view([line("u_g_pending")], switchOn),
+    () => {
+      switchOn = false;
+      return refuse(409, "GUARANTEE_OFF", "the Founding Creator guarantee is switched off (kill switch creator.guarantee)");
+    },
+  );
+  await open(page, "e2e-g-off", ["bp.read", "bp.approve"]);
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Approve" }).click();
+  const approve = page.getByRole("dialog", { name: "Approve this top-up?" });
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("Guarantee off", { exact: true })).toBeVisible();
+  await expect(approve.getByRole("alert")).toHaveText(
+    "GUARANTEE_OFF: the Founding Creator guarantee is switched off (kill switch creator.guarantee) — Turn kill switch creator.guarantee on first, or exclude the line.",
+  );
+  await approve.getByRole("button", { name: "Cancel" }).click();
+  await expect(main.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Exclude" })).toHaveCount(1);
+});
+
+// Any refetch can move rows: the guarantee job adds a line that sorts before the open one while
+// the Approve dialog is open. The dialog keeps its line and approves that line.
+test("a line added before the open one on a refetch: the Approve dialog keeps its line", async ({ page }) => {
+  let added = false;
+  const sent = await stand(
+    page,
+    () => view([...(added ? [line("u_g_a")] : []), line("u_g_b")]),
+    () => ok(line("u_g_b", { outcome: "approved", decided_by: "e2e-g-add", decided_at: "2027-02-15T03:00:00Z", entry_id: 79 })),
+  );
+  await page.clock.install();
+  await open(page, "e2e-g-add", ["bp.read", "bp.approve"]);
+  const row = (user: string) => page.locator("main tr").filter({ hasText: user });
+  await row("u_g_b").getByRole("button", { name: "Approve" }).click();
+  const approve = page.getByRole("dialog", { name: "Approve this top-up?" });
+  await expect(approve).toContainText("u_g_b, 2027-01");
+
+  added = true;
+  const refetch = page.waitForResponse((r) => r.url().endsWith(`/api/v1/admin/guarantee/${month}`));
+  await page.clock.fastForward("00:30");
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await refetch;
+  await expect(row("u_g_a")).toHaveCount(1);
+  await expect(approve).toContainText("u_g_b, 2027-01");
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await expect(approve).toHaveCount(0);
+  expect(Object.keys(sent)).toEqual([`/api/v1/admin/guarantee/${month}/lines/u_g_b/approve`]);
+});
+
+// A line is its user in its month: browser Back while the Approve dialog is open shows another
+// month with a pending line of the same user. That other month's line is never approved.
+test("Back to another month with the same user's pending line: the open Approve never approves that month", async ({ page }) => {
+  const months: Record<string, unknown> = {
+    "2027-01": { ...view([line("u_g_same", { topup_lak: 40_000 })]), month: "2027-01" },
+    "2027-02": { ...view([line("u_g_same", { month: "2027-02" })]), month: "2027-02" },
+  };
+  const sent: string[] = [];
+  await page.route(/\/api\/v1\/admin\/guarantee\/2027-0[12]$/, (r) =>
+    r.fulfill(ok(months[new URL(r.request().url()).pathname.slice(-7)])),
+  );
+  await page.route(/\/api\/v1\/admin\/guarantee\/[0-9-]+\/lines\/u_g_same\/approve$/, (r) => {
+    sent.push(new URL(r.request().url()).pathname);
+    return r.fulfill(refuse(409, "GUARANTEE_LINE_DECIDED", "this guarantee line is already decided"));
+  });
+  await open(page, "e2e-g-back", ["bp.read", "bp.approve"]);
+  const main = page.getByRole("main");
+  await expect(main.getByText("40,000 LAK", { exact: true })).toBeVisible();
+  await main.getByLabel("Month").fill("2027-02");
+  await main.getByRole("button", { name: "Show" }).click();
+  await expect(main.getByText("50,000 LAK", { exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "Approve" }).click();
+  const approve = page.getByRole("dialog", { name: "Approve this top-up?" });
+  await expect(approve).toContainText("u_g_same, 2027-02");
+
+  await page.goBack();
+  await expect(page.locator("main").getByText("40,000 LAK", { exact: true })).toBeVisible();
+  if ((await approve.count()) > 0) {
+    await approve.getByRole("button", { name: "Approve" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+  }
+  expect(sent.filter((p) => !p.includes("/2027-02/"))).toEqual([]);
+});
+
 test("switch off: only Exclude, which needs a reason and sends it", async ({ page }) => {
   const sent = await stand(
     page,

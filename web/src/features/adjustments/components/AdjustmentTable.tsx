@@ -49,7 +49,7 @@ export function AdjustmentTable({ rows, loading }: { rows: Adjustment[] | undefi
     }),
     col.accessor("status", { header: t("ks.state"), cell: (c) => <StatusBadge status={c.getValue()} /> }),
   ];
-  return <DataTable label={t("nav.adjustments")} columns={columns} data={rows} loading={loading} />;
+  return <DataTable label={t("nav.adjustments")} columns={columns} data={rows} rowId={(a) => a.id} loading={loading} />;
 }
 
 // Points for a wallet request; LAK for a creator cash request (intent 0045), labelled with its kind

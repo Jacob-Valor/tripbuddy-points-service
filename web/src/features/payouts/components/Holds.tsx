@@ -23,6 +23,8 @@ const wcol = createColumnHelper<typeof features, Waiting>();
 // the approved 0045 fraud deduction).
 export function HoldTable({ holds }: { holds: Hold[] }) {
   const { t } = useI18n();
+  const may = useViewer().can("bp.payout");
+  const [releasing, setReleasing] = useState<Hold | null>(null);
   const columns = [
     col.accessor("user_id", { header: t("pay.creator"), cell: (c) => <code>{c.getValue()}</code> }),
     col.accessor("kind", { header: t("pay.hold.kind"), cell: (c) => t(`pay.hold.kind.${c.getValue()}`) }),
@@ -44,59 +46,70 @@ export function HoldTable({ holds }: { holds: Hold[] }) {
         ),
     }),
     col.accessor("reason", { header: t("pay.hold.reason"), cell: (c) => c.getValue() ?? c.row.original.event_id ?? "" }),
-    col.display({ id: "release", header: "", cell: (c) => <ReleaseButton hold={c.row.original} /> }),
+    col.display({
+      id: "release",
+      header: "",
+      cell: (c) =>
+        may && (
+          <Button size="sm" onClick={() => setReleasing(c.row.original)}>
+            {t("pay.hold.release")}
+          </Button>
+        ),
+    }),
   ];
-  return <DataTable columns={columns} data={holds} label={t("pay.holds.title")} />;
-}
-
-function ReleaseButton({ hold }: { hold: Hold }) {
-  const { t } = useI18n();
-  const release = useReleaseHold();
-  const may = useViewer().can("bp.payout");
-  const [open, setOpen] = useState(false);
-  const [outcome, setOutcome] = useState<HoldOutcome>("released");
-  const [request, setRequest] = useState("");
-  if (!may) return null;
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>
-        {t("pay.hold.release")}
-      </Button>
-      <ReasonDialog
-        open={open}
-        onOpenChange={setOpen}
-        title={t("pay.hold.releaseTitle")}
-        summary={
-          <span>
-            <code>{hold.user_id}</code> · {t(`pay.hold.kind.${hold.kind}`)}
-          </span>
-        }
-        confirmLabel={t("pay.hold.release")}
-        extra={
-          <div className="grid gap-3">
-            <Segmented
-              label={t("pay.hold.outcome")}
-              value={outcome}
-              options={(["released", "cancelled"] as const).map((o) => ({ value: o, label: t(`pay.hold.outcome.${o}`) }))}
-              onChange={setOutcome}
-            />
-            {outcome === "cancelled" && (
-              <Label>
-                {t("pay.hold.requestId")}
-                <Input className="mono" value={request} onChange={(e) => setRequest(e.target.value)} />
-              </Label>
-            )}
-          </div>
-        }
-        checkExtra={() => (releaseBody(outcome, "", request) ? null : t("pay.hold.requestIdBad"))}
-        onConfirm={async (reason) => {
-          const body = releaseBody(outcome, reason, request);
-          if (!body) return;
-          await release.mutateAsync({ id: hold.id, body });
-          toast.success(t("pay.hold.releasedDone"));
-        }}
-      />
+      <DataTable columns={columns} data={holds} rowId={(h) => h.id} label={t("pay.holds.title")} />
+      {releasing && <ReleaseDialog hold={releasing} onClose={() => setReleasing(null)} />}
     </>
+  );
+}
+
+// Rendered by the table, not by the hold's row: a refusal re-reads the holds before it reaches the
+// dialog (onSettled is awaited), and the list drops a hold someone else released meanwhile. The
+// dialog keeps the hold it was opened on until staff close it.
+function ReleaseDialog({ hold, onClose }: { hold: Hold; onClose: () => void }) {
+  const { t } = useI18n();
+  const release = useReleaseHold();
+  const [outcome, setOutcome] = useState<HoldOutcome>("released");
+  const [request, setRequest] = useState("");
+  return (
+    <ReasonDialog
+      open
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title={t("pay.hold.releaseTitle")}
+      summary={
+        <span>
+          <code>{hold.user_id}</code> · {t(`pay.hold.kind.${hold.kind}`)}
+        </span>
+      }
+      confirmLabel={t("pay.hold.release")}
+      extra={
+        <div className="grid gap-3">
+          <Segmented
+            label={t("pay.hold.outcome")}
+            value={outcome}
+            options={(["released", "cancelled"] as const).map((o) => ({ value: o, label: t(`pay.hold.outcome.${o}`) }))}
+            onChange={setOutcome}
+          />
+          {outcome === "cancelled" && (
+            <Label>
+              {t("pay.hold.requestId")}
+              <Input className="mono" value={request} onChange={(e) => setRequest(e.target.value)} />
+            </Label>
+          )}
+        </div>
+      }
+      checkExtra={() => (releaseBody(outcome, "", request) ? null : t("pay.hold.requestIdBad"))}
+      onConfirm={async (reason) => {
+        const body = releaseBody(outcome, reason, request);
+        if (!body) return;
+        await release.mutateAsync({ id: hold.id, body });
+        toast.success(t("pay.hold.releasedDone"));
+      }}
+    />
   );
 }
 
@@ -162,7 +175,7 @@ export function WaitingCard({ waiting }: { waiting: HeldList["waiting"] }) {
           <p className="m-0 text-sm font-semibold">
             {t("pay.wait.total", { n: waiting.creators.length, total: formatLAK(waiting.total_lak) })}
           </p>
-          <DataTable columns={columns} data={waiting.creators} label={t("pay.wait.title")} />
+          <DataTable columns={columns} data={waiting.creators} rowId={(w) => w.user_id} label={t("pay.wait.title")} />
         </>
       ) : (
         <p className="m-0 text-sm text-muted">{t("pay.wait.noMonth")}</p>

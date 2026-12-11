@@ -67,5 +67,5 @@ export function IssueTable({ rows }: { rows: Issue[] }) {
     }),
     col.accessor("status", { header: t("ks.state"), cell: (c) => <IssueStatusBadge status={c.getValue()} /> }),
   ];
-  return <DataTable label={t("nav.issues")} columns={columns} data={rows} />;
+  return <DataTable label={t("nav.issues")} columns={columns} data={rows} rowId={(i) => i.id} />;
 }

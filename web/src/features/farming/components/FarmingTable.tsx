@@ -69,7 +69,7 @@ export function FarmingTable({ report }: { report: FarmingReport }) {
       {report.rows.length === 0 ? (
         <p className="m-0 text-base">{t("farming.empty")}</p>
       ) : (
-        <DataTable label={t("nav.farming")} columns={columns} data={report.rows} />
+        <DataTable label={t("nav.farming")} columns={columns} data={report.rows} rowId={(r) => `${r.vendor_id}:${r.user_id}`} />
       )}
       <p className="m-0 text-sm text-muted">{t("farming.linkNote")}</p>
     </Card>

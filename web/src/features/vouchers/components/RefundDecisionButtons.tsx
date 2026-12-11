@@ -30,28 +30,35 @@ export function RefundDecisionButtons({ r }: { r: VoucherRefund }) {
   const [approving, setApproving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (r.status !== "pending" || !mayApprove) return null;
+  const decidable = r.status === "pending" && mayApprove;
+  // A refusal re-reads the request before it reaches the dialog (onSettled is awaited): an open
+  // dialog stays, without the buttons, when someone else has decided it meanwhile.
+  if (!decidable && !approving && !rejecting) return null;
   const own = r.requested_by === session?.subject;
   return (
     <div className="flex flex-wrap gap-2">
-      {offersRefundApprove(r, session) && (
-        <Button
-          variant="primary"
-          onClick={() => {
-            setError(null);
-            setApproving(true);
-          }}
-        >
-          {t("adj.approve")}
-        </Button>
-      )}
-      <Button variant="secondary" onClick={() => setRejecting(true)}>
-        {own ? t("adj.withdraw") : t("adj.reject")}
-      </Button>
-      {(own || ownVoucher(r, session)) && (
-        <span className="self-center text-sm text-muted">
-          {ownVoucher(r, session) ? t("vch.refund.ownVoucher") : t("adj.waitingOther")}
-        </span>
+      {decidable && (
+        <>
+          {offersRefundApprove(r, session) && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setError(null);
+                setApproving(true);
+              }}
+            >
+              {t("adj.approve")}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => setRejecting(true)}>
+            {own ? t("adj.withdraw") : t("adj.reject")}
+          </Button>
+          {(own || ownVoucher(r, session)) && (
+            <span className="self-center text-sm text-muted">
+              {ownVoucher(r, session) ? t("vch.refund.ownVoucher") : t("adj.waitingOther")}
+            </span>
+          )}
+        </>
       )}
       <Dialog open={approving} onOpenChange={setApproving} title={t("vch.refund.approveTitle")}>
         <div className="rounded-control border border-line bg-raised p-3 text-sm">

@@ -17,12 +17,17 @@ export function EndCampaignDialog({ c, maxAmount }: { c: CampaignDetail; maxAmou
   const { t } = useI18n();
   const end = useEndCampaign();
   const [open, setOpen] = useState(false);
-  if (c.status !== "active") return null;
+  const active = c.status === "active";
+  // A refusal re-reads the campaign before it reaches the dialog (onSettled is awaited): an open
+  // dialog stays, without the button, when someone else has ended it meanwhile.
+  if (!active && !open) return null;
   return (
     <>
-      <Button variant="danger" onClick={() => setOpen(true)}>
-        {t("campaigns.end")}
-      </Button>
+      {active && (
+        <Button variant="danger" onClick={() => setOpen(true)}>
+          {t("campaigns.end")}
+        </Button>
+      )}
       <ReasonDialog
         open={open}
         onOpenChange={setOpen}
