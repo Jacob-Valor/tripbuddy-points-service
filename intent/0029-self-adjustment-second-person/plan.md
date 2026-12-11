@@ -1,5 +1,5 @@
 # Plan: own-wallet adjustments need a second person (from spec.md 2026-12-09)
-Status: draft. Accepted by: <tech lead>, <date>.
+Status: built (PR #68). Accepted by: Jacob-Valor (product owner and tech lead), by merging PR #68.
 
 ## Files that change
 - `internal/auth/jwks.go`: `Claims.AppUser` from claim `app_sub`.
