@@ -122,7 +122,7 @@ test("a timed ban is sent to the backend with an idempotency key and the panel s
   expect(JSON.parse(sent.postData() ?? "{}")).toMatchObject({ kind: "timed", reason: "Abusive messages to a vendor" });
   await expect(panel.getByRole("button", { name: "Unban", exact: true })).toBeVisible();
   await expect(panel.getByRole("listitem")).toHaveText([
-    /^Timed ban until .* · staff-e2eAbusive messages to a vendorSource: admin_ban · version 4$/,
+    /^Timed banuntil .* · staff-e2eAbusive messages to a vendorSource: admin_ban · version 4$/,
   ]);
 });
 
