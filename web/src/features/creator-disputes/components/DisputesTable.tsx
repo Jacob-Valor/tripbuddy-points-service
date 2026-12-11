@@ -45,5 +45,5 @@ export function DisputesTable({ rows, onOpen }: { rows: CreatorDispute[]; onOpen
     col.accessor("resolve_due", { header: t("disp.resolveDue"), cell: (c) => formatVientiane(c.getValue()) }),
     col.display({ id: "status", header: t("disp.status"), cell: (c) => <DisputeStatusPill d={c.row.original} /> }),
   ];
-  return <DataTable label={t("disp.list")} columns={columns} data={rows} />;
+  return <DataTable label={t("disp.list")} columns={columns} data={rows} rowId={(d) => d.id} />;
 }

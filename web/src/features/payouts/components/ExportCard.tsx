@@ -64,7 +64,7 @@ export function ExportCard({ batch }: { batch: Batch }) {
       <p className="m-0 text-sm text-muted">{t("pay.export.help")}</p>
       {notes.removed > 0 && <p className="m-0 text-sm text-orange">{t("pay.removed", { n: notes.removed })}</p>}
       {notes.paid > 0 && <p className="m-0 text-sm">{t("pay.alreadyPaid", { n: notes.paid })}</p>}
-      <DataTable columns={columns} data={batch.exports ?? []} label={t("pay.export.title")} />
+      <DataTable columns={columns} data={batch.exports ?? []} rowId={(e) => e.id} label={t("pay.export.title")} />
     </Card>
   );
 }

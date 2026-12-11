@@ -39,5 +39,5 @@ export function PaymentTable({
     col.accessor("status", { header: "", cell: (c) => <PaymentStatusBadge status={c.getValue()} /> }),
     col.display({ id: "decide", header: "", cell: (c) => <PaymentDecisionButtons p={c.row.original} onPick={onPick} /> }),
   ];
-  return <DataTable columns={columns} data={rows} loading={loading} label={label} />;
+  return <DataTable columns={columns} data={rows} rowId={(p) => p.id} loading={loading} label={label} />;
 }

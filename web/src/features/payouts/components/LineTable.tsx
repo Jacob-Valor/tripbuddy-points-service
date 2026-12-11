@@ -45,5 +45,5 @@ export function LineTable({ lines, batch, held }: { lines: Line[]; batch?: Batch
         ]
       : []),
   ];
-  return <DataTable columns={columns} data={lines} label={t("pay.lines")} />;
+  return <DataTable columns={columns} data={lines} rowId={(l) => l.user_id} label={t("pay.lines")} />;
 }

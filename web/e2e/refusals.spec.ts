@@ -457,3 +457,60 @@ for (const [n, c] of cases.entries()) {
     await expect(buttons).toHaveCount(before - 1);
   });
 }
+
+// Any refetch can move rows, not only a refusal's re-read: here the window regains focus after the
+// list went stale, hold 1 has left the open holds and hold 3 has joined. A Release dialog opened on
+// hold 1 must never switch to another hold, nor send another hold's id.
+test("creator cash open holds: a refetch that moves the rows never hands the open Release dialog another hold", async ({
+  page,
+}) => {
+  const hold = (id: number, user_id: string) => ({
+    id,
+    month: "2026-10",
+    user_id,
+    amount_lak: 430_770,
+    state: "open",
+    created_at: "2026-11-14T19:00:01Z",
+  });
+  let moved = false;
+  const posted: { hold_id?: number }[] = [];
+  await page.route(/\/api\/v1\/admin\/creators\?/, (r) => r.fulfill(ok([])));
+  await page.route(/\/api\/v1\/admin\/creator-cash\/closes$/, (r) => r.fulfill(ok([])));
+  await page.route(/\/api\/v1\/admin\/creator-cash\/holds\?/, (r) =>
+    r.fulfill(
+      ok(moved ? [hold(2, "u_cash_second"), hold(3, "u_cash_third")] : [hold(1, "u_cash_first"), hold(2, "u_cash_second")]),
+    ),
+  );
+  await page.route(/\/api\/v1\/admin\/adjustments$/, (r) => {
+    posted.push(r.request().postDataJSON());
+    return r.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: { id: "adj-1", status: "pending", target: "creator_cash" } }),
+    });
+  });
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("lang", "en"));
+  await signIn(page, "e2e-refusal-cash-holds", ["bp.read", "bp.adjust", "bp.report"]);
+  await expect(page.locator("#sidebar")).toBeVisible();
+  await page.goto("/creators");
+  const table = page.getByRole("table", { name: "Open holds" });
+  await table.getByRole("row").filter({ hasText: "u_cash_first" }).getByRole("button", { name: "Release" }).click();
+  const dialog = page.getByRole("dialog", { name: "Release the hold", exact: true });
+  await expect(dialog).toContainText("u_cash_first");
+
+  moved = true;
+  const refetch = page.waitForResponse((r) => r.url().includes("/api/v1/admin/creator-cash/holds?"));
+  await page.clock.fastForward("00:30");
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await refetch;
+  await expect(page.locator("main table").filter({ hasText: "u_cash_third" })).toHaveCount(1);
+  await expect(page.getByRole("dialog").filter({ hasText: "u_cash_second" })).toHaveCount(0);
+  if ((await dialog.count()) > 0) {
+    await expect(dialog).toContainText("u_cash_first");
+    await dialog.getByRole("textbox").last().fill("budget allows it now");
+    await dialog.getByRole("button", { name: "Release" }).click();
+    await expect.poll(() => posted.length).toBe(1);
+  }
+  expect(posted.map((p) => p.hold_id).filter((id) => id !== 1)).toEqual([]);
+});

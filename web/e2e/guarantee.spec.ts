@@ -254,6 +254,34 @@ test("GUARANTEE_OFF with the switch off on the re-read: the dialog keeps the ref
   await expect(main.getByRole("button", { name: "Exclude" })).toHaveCount(1);
 });
 
+// Any refetch can move rows: the guarantee job adds a line that sorts before the open one while
+// the Approve dialog is open. The dialog keeps its line and approves that line.
+test("a line added before the open one on a refetch: the Approve dialog keeps its line", async ({ page }) => {
+  let added = false;
+  const sent = await stand(
+    page,
+    () => view([...(added ? [line("u_g_a")] : []), line("u_g_b")]),
+    () => ok(line("u_g_b", { outcome: "approved", decided_by: "e2e-g-add", decided_at: "2027-02-15T03:00:00Z", entry_id: 79 })),
+  );
+  await page.clock.install();
+  await open(page, "e2e-g-add", ["bp.read", "bp.approve"]);
+  const row = (user: string) => page.locator("main tr").filter({ hasText: user });
+  await row("u_g_b").getByRole("button", { name: "Approve" }).click();
+  const approve = page.getByRole("dialog", { name: "Approve this top-up?" });
+  await expect(approve).toContainText("u_g_b, 2027-01");
+
+  added = true;
+  const refetch = page.waitForResponse((r) => r.url().endsWith(`/api/v1/admin/guarantee/${month}`));
+  await page.clock.fastForward("00:30");
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await refetch;
+  await expect(row("u_g_a")).toHaveCount(1);
+  await expect(approve).toContainText("u_g_b, 2027-01");
+  await approve.getByRole("button", { name: "Approve" }).click();
+  await expect(approve).toHaveCount(0);
+  expect(Object.keys(sent)).toEqual([`/api/v1/admin/guarantee/${month}/lines/u_g_b/approve`]);
+});
+
 test("switch off: only Exclude, which needs a reason and sends it", async ({ page }) => {
   const sent = await stand(
     page,

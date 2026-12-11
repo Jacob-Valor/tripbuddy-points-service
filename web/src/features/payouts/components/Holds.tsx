@@ -59,7 +59,7 @@ export function HoldTable({ holds }: { holds: Hold[] }) {
   ];
   return (
     <>
-      <DataTable columns={columns} data={holds} label={t("pay.holds.title")} />
+      <DataTable columns={columns} data={holds} rowId={(h) => h.id} label={t("pay.holds.title")} />
       {releasing && <ReleaseDialog hold={releasing} onClose={() => setReleasing(null)} />}
     </>
   );
@@ -175,7 +175,7 @@ export function WaitingCard({ waiting }: { waiting: HeldList["waiting"] }) {
           <p className="m-0 text-sm font-semibold">
             {t("pay.wait.total", { n: waiting.creators.length, total: formatLAK(waiting.total_lak) })}
           </p>
-          <DataTable columns={columns} data={waiting.creators} label={t("pay.wait.title")} />
+          <DataTable columns={columns} data={waiting.creators} rowId={(w) => w.user_id} label={t("pay.wait.title")} />
         </>
       ) : (
         <p className="m-0 text-sm text-muted">{t("pay.wait.noMonth")}</p>

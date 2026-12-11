@@ -39,5 +39,5 @@ export function BatchTable({ rows, loading }: { rows: Batch[] | undefined; loadi
       ),
     }),
   ];
-  return <DataTable columns={columns} data={rows} loading={loading} label={t("pay.batches")} />;
+  return <DataTable columns={columns} data={rows} rowId={(b) => b.id} loading={loading} label={t("pay.batches")} />;
 }

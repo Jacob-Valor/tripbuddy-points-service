@@ -99,7 +99,7 @@ function CreatorPage() {
               </dl>
             </Card>
             <h2 className="m-0 text-lg font-semibold">{t("creators.history")}</h2>
-            <DataTable label={t("creators.history")} columns={history} data={c.history} />
+            <DataTable label={t("creators.history")} columns={history} data={c.history} rowId={(s) => String(s.version)} />
             <CreatorCashSection userId={c.user_id} />
             <CreatorDisputes userId={c.user_id} />
           </>

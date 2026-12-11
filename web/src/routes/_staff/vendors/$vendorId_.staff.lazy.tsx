@@ -59,7 +59,7 @@ function VendorPage() {
             rows.length === 0 ? (
               <p className="m-0 text-sm text-muted">{t("vch.noStaff")}</p>
             ) : (
-              <DataTable label={t("vch.staff")} columns={columns} data={rows} />
+              <DataTable label={t("vch.staff")} columns={columns} data={rows} rowId={(s) => s.user_id} />
             )
           }
         </QueryState>

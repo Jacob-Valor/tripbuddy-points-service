@@ -23,5 +23,5 @@ export function VoucherTable({ rows }: { rows: Voucher[] }) {
     }),
     col.accessor("status", { header: t("ks.state"), cell: (c) => <VoucherStatusBadge status={c.getValue()} /> }),
   ];
-  return <DataTable label={t("nav.vouchers")} columns={columns} data={rows} />;
+  return <DataTable label={t("nav.vouchers")} columns={columns} data={rows} rowId={(v) => String(v.id)} />;
 }

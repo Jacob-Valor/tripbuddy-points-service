@@ -29,5 +29,5 @@ export function ScanTable({ rows }: { rows: VoucherScan[] }) {
       cell: (c) => <span className="mono text-ink-2">{c.getValue() || "—"}</span>,
     }),
   ];
-  return <DataTable label={t("vch.scans")} columns={columns} data={rows} />;
+  return <DataTable label={t("vch.scans")} columns={columns} data={rows} rowId={(s) => String(s.scan_id)} />;
 }

@@ -84,7 +84,7 @@ export function MonthView({ m }: { m: Month }) {
         </p>
         <p className="m-0 num text-sm">{t("gua.pendingTotal", { n: s.pending_count, lak: formatLAK(s.pending_lak) })}</p>
       </Card>
-      <DataTable label={t("nav.guarantee")} columns={columns} data={m.lines} />
+      <DataTable label={t("nav.guarantee")} columns={columns} data={m.lines} rowId={(l) => l.user_id} />
     </>
   );
 }
