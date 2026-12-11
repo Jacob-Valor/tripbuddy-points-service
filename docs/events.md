@@ -341,7 +341,7 @@ of a vendor or sponsor earns nothing while the membership is active). Delivered 
 | `user_id` | required, non-empty; same value as the JWT `sub` |
 | `can_earn` | required, boolean |
 | `reason` | required, one of `vendor_member`, `sponsor_member`, `staff_account`, `none` |
-| `version` | required, integer ≥ 1: identity's `accounts.status_version`, shared with `user.banned`, so it only goes up per user (T37) |
+| `version` | required, integer ≥ 1: identity's `accounts.status_version`, so it only goes up per user (T37); not shared with `user.banned`, whose sender keeps its own counter (points orders each in its own table: `earn_eligibility`, `user_status`) |
 | `occurred_at` | RFC 3339 with offset; same [5 min] / [7 days] window as `post.created`, otherwise 422 |
 
 Effect (intent 0018):

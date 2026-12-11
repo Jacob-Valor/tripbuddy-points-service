@@ -87,7 +87,8 @@ func (b BanEvent) normalized(occurredAt time.Time) (BanEvent, error) {
 }
 
 // EarningEvent is the data of user.earning_changed (identity, intent 0018). Version is identity's
-// accounts.status_version, shared with user.banned, so it only goes up per user.
+// accounts.status_version, so it only goes up per user. user.banned and user.unbanned carry their
+// sender's own counter: points orders each in its own table (earn_eligibility, user_status).
 type EarningEvent struct {
 	UserID  string `json:"user_id"`
 	CanEarn *bool  `json:"can_earn"`
