@@ -428,28 +428,49 @@ func staffReads(t *testing.T, a string) {
 	get("/holds?state=done", http.StatusUnprocessableEntity, nil)
 }
 
-// TestCreatorCashTablesAppendOnly: UPDATE, DELETE and TRUNCATE are refused for the owner (trigger)
-// and points_app has no UPDATE or DELETE grant.
+// TestCreatorCashTablesAppendOnly: on a row of each table, seeded here so a row trigger has a row to
+// fire on, UPDATE, DELETE and TRUNCATE are refused for the owner (trigger, 23001) and points_app has
+// no UPDATE or DELETE grant (42501).
 func TestCreatorCashTablesAppendOnly(t *testing.T) {
 	ctx := context.Background()
-	views := creatorcash.NewViews(rates(t))
-	mustApply(t, views, count{post: id(t, "p"), user: id(t, "u"), metric: creatorcash.MetricReel, earnDay: "2027-01-05", posted: "2027-01-02T04:10:00Z", quantity: 1, revision: 1},
+	post, user := id(t, "p"), id(t, "u")
+	mustApply(t, creatorcash.NewViews(rates(t)), count{post: post, user: user, metric: creatorcash.MetricReel, earnDay: "2027-01-05", posted: "2027-01-02T04:10:00Z", quantity: 1, revision: 1},
 		false, creatorcash.OutcomeNotEligible, 0)
-	for _, table := range []string{"creator_posts", "creator_post_days", "creator_view_counts", "creator_month_closes", "creator_month_lines", "creator_budget_holds"} {
-		for _, q := range []string{"UPDATE " + table + " SET created_at = created_at", "DELETE FROM " + table, "TRUNCATE " + table + " CASCADE"} {
-			if table == "creator_month_closes" {
-				q = strings.Replace(q, "created_at = created_at", "started_at = started_at", 1)
-			}
-			if _, err := owner.Exec(ctx, q); err == nil || !strings.Contains(err.Error(), "append-only") {
-				t.Errorf("owner %s: %v", q, err)
-			}
-			if strings.HasPrefix(q, "TRUNCATE") {
-				continue
-			}
-			if _, err := app.Exec(ctx, q); err == nil || !strings.Contains(err.Error(), "permission denied") {
-				t.Errorf("points_app %s: %v", q, err)
-			}
+	closeRow(t, "2025-04-01")
+	entry := scalar[int64](t, `INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, created_by, created_at)
+		VALUES ($1, 'month_close', 0, 'month_close:' || $1 || ':2025-04', '2025-04-01', 'creatorclose', now()) RETURNING id`, user)
+	if _, err := owner.Exec(ctx, `INSERT INTO creator_month_lines (period_month, user_id, full_lak, capped_lak, cut_lak, held_lak, final_lak, estimate_lak,
+		month_close_entry_id, created_at) VALUES ('2025-04-01', $1, 1, 1, 1, 1, 0, 1, $2, now())`, user, entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `INSERT INTO creator_budget_holds (period_month, user_id, amount_lak, created_at) VALUES ('2025-04-01', $1, 1, now())`, user); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(pool *pgxpool.Pool, code, q string, args ...any) {
+		t.Helper()
+		_, err := pool.Exec(ctx, q, args...)
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != code {
+			t.Errorf("%s %v: %v, want %s", q, args, err, code)
 		}
+	}
+	for _, row := range []struct {
+		table, column, key string
+		value              any
+	}{
+		{"creator_posts", "created_at", "post_id", post},
+		{"creator_post_days", "created_at", "post_id", post},
+		{"creator_view_counts", "created_at", "post_id", post},
+		{"creator_month_closes", "started_at", "period_month", "2025-04-01"},
+		{"creator_month_lines", "created_at", "user_id", user},
+		{"creator_budget_holds", "created_at", "user_id", user},
+	} {
+		for _, q := range []string{"UPDATE %[1]s SET %[2]s = %[2]s WHERE %[3]s = $1", "DELETE FROM %[1]s WHERE %[3]s = $1"} {
+			q = fmt.Sprintf(q, row.table, row.column, row.key)
+			refused(owner, "23001", q, row.value)
+			refused(app, "42501", q, row.value)
+		}
+		refused(owner, "23001", "TRUNCATE "+row.table+" CASCADE")
 	}
 }
 
