@@ -76,14 +76,16 @@ body yourself):
 
 ## This repo
 
-Go 1.27, chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issued by
+Go 1.27.5 (`go.mod` pins the patch level: `setup-go` reads it, and a bare `1.27` took the runner's
+cached older patch), chi v5, pgx v5 + sqlc, goose migrations, golang-jwt (HS256 tokens issued by
 `tripbuddy-backend`, EdDSA tokens from identity's JWKS), Postgres. Python sends events through an
 outbox (`docs/events.md`).
 
 ### Commands
 - Dev shell: `direnv allow` (or `nix develop`) — pins go, sqlc, goose, golangci-lint, actionlint,
   hadolint, shellcheck, kustomize, kubeconform, postgres, python3, openssl, curl, jq, Node and bun
-  (`web/`) (`flake.lock`, nixpkgs-unstable, weekly update PR; `nix/shell.nix`).
+  (`web/`) (`flake.lock`, nixpkgs-unstable, weekly update PR; `nix/shell.nix`, which overrides go
+  to the 1.27.5 source until the locked nixpkgs has it; drop the override then).
   `GOTOOLCHAIN=local`: never let Go fetch another toolchain. `make vulncheck` runs a
   pinned govulncheck via `go run`. After editing nix files: `nix fmt`, then `nix flake check`.
 - Run locally: `make up` (compose stack in `docker/`, needs `docker/.env`), `make smoke`, `make down`.
@@ -97,9 +99,11 @@ outbox (`docs/events.md`).
   `EXPIRY_APPLY=true`; runbook `ops/expiry.md`). The same pattern (`go run ./cmd/<name>`,
   `/<name>` in the image) for the creator cash month close `creatorclose` (`ops/creator-close.md`),
   the account deletion forfeit `deletion` (dry run unless `DELETION_APPLY=true`;
-  `ops/deletion.md`), voucher expiry `expire-vouchers` (`ops/voucher-expiry.md`) and the vendor
-  payable catch-up `payables` (`ops/vendor-payable.md`). Funder shadow in UAT and its 14-night
-  proof: `ops/funder-shadow.md`. Creator payout: `ops/payout.md`.
+  `ops/deletion.md`), voucher expiry `expire-vouchers` (`ops/voucher-expiry.md`), the vendor
+  payable catch-up `payables` (`ops/vendor-payable.md`), the Founding Creator guarantee lines
+  `guarantee` (`ops/guarantee.md`) and the one-off migrated creator cash return
+  `return-migrated-cash` (dry run unless `RETURN_APPLY=true`; `ops/migrated-cash.md`). Funder shadow
+  in UAT and its 14-night proof: `ops/funder-shadow.md`. Creator payout: `ops/payout.md`.
 - Try it: `scripts/send-event.sh <post_id> <user_id>` (signed event), `scripts/mint-jwt.sh <user_id>`
   (dev token), `scripts/kill-switch.sh` (list / turn a switch off or on, `ops/kill-switches.md`),
   `scripts/feed.sh [after] [limit]` (one feed page), `scripts/sign.sh <METHOD> <path?query> [body]`
@@ -161,22 +165,27 @@ outbox (`docs/events.md`).
   reports/{YYYY-MM}.csv, sponsors/{id}/statement, creators[/{user_id}], reviews[/{id}[/approve|
   /reject]], test-group, vendors[/{id}/statement[.csv]], vendor-payments[/{id}[/approve|/reject]],
   vendor-disputes[/{id}/close], creator-cash/{closes[/{month}],creators/{user_id},holds},
+  guarantee/{creators,{month}[/lines/{user_id}/{approve,exclude}]},
   payouts[/candidates|/{id}[/approve|/reject|/export.csv|/lines/{user_id}/{paid,failed}]],
   payouts/holds[/{id}/release]}`; `creators` carries each creator's Founding window, which the
-  dashboard's Founding Creators page lists (intent 0044). Intent 0022: a request still pending 72 h
-  after it was made expires (`decided_by = system`; approve/reject → 409 `ADJUSTMENT_EXPIRED`);
-  reject by its own requester is a withdrawal (status `withdrawn`, T23 option (a)).
+  dashboard's Founding Creators page lists (intent 0044). The four `guarantee` routes are the
+  Founding Creator guarantee review (intent 0044, `ops/guarantee.md`): the two reads need `bp.read`,
+  approve and exclude need `bp.approve` and step-up (one approver, never on their own line; the
+  payout batch is the second gate). Intent 0022: a request still pending 72 h after it was made
+  expires (`decided_by = system`; approve/reject → 409 `ADJUSTMENT_EXPIRED`); reject by its own
+  requester is a withdrawal (status `withdrawn`, T23 option (a)).
   EdDSA staff token only (`iss` = `JWT_ISSUER`, `kid` `YYYY-MM-<n>`, 30 s leeway, `sid` required;
   `aud` has `points-dashboard`, permissions in `bp`: `bp.read`, `bp.adjust`,
   `bp.approve`, `bp.kill_switch`, `bp.report`, `bp.payout` (every `payouts` route; approve, reject
   and a confirmed transfer record also need `bp.approve`, intent 0043, `ops/payout.md`)); actor =
   `sub`. Staff MFA (intent 0016): with `STAFF_REQUIRE_TOTP` (false) every call needs `totp` in `amr`
   (403 `MFA_REQUIRED`);
-  approve, reject, the payout export, a confirmed payout transfer record, starting the test group
-  and turning a kill switch on need `auth_time` within `STEP_UP_MAX_AGE` (5m) (403
-  `STEP_UP_REQUIRED`); turning one off never does. Per staff user (`sub`, per pod, intent 0021),
-  checked after the token and before permissions and step-up: writes `STAFF_WRITES_PER_MINUTE`
-  [10] with burst `STAFF_WRITE_BURST` [5], reads `STAFF_READS_PER_MINUTE` [120]; over it → 429
+  approve, reject, the payout export, a confirmed payout transfer record, a guarantee approve or
+  exclude, starting the test group and turning a kill switch on need `auth_time` within
+  `STEP_UP_MAX_AGE` (5m) (403 `STEP_UP_REQUIRED`); turning one off never does. Per staff user
+  (`sub`, per pod, intent 0021), checked after the token and before permissions and step-up: writes
+  `STAFF_WRITES_PER_MINUTE` [10] with burst `STAFF_WRITE_BURST` [5], reads
+  `STAFF_READS_PER_MINUTE` [120]; over it → 429
   `RATE_LIMIT_EXCEEDED` + `Retry-After`. Env: `ADMIN_DATABASE_URL` (role `points_admin`),
   `JWKS_URL`, `JWT_ISSUER`, `CREATOR_LAUNCH_DAY`, `IDENTITY_URL` and `IDENTITY_SECRET` (identity's
   signed payout-account lookup, `internal/clients/identity`) (all required), `JWKS_STALE_IF_ERROR`
@@ -207,6 +216,13 @@ outbox (`docs/events.md`).
   `DATABASE_URL` (role `points_app`), `CREATOR_CLOSE_MONTH=YYYY-MM` (default: previous Lao month;
   refused before 02:00 Lao on the 15th of the next month), `CREATOR_MONTHLY_BUDGET_LAK` (required,
   whole LAK > 0), the `CREATOR_*` rates and cap; a month already closed writes nothing.
+- Founding Creator guarantee lines (`cmd/guarantee`, intent 0044, runbook `ops/guarantee.md`):
+  `DATABASE_URL` (role `points_app`), `CREATOR_LAUNCH_DAY` (required), `GUARANTEE_MONTH=YYYY-MM`
+  (default: previous Lao month). One `guarantee_lines` row per creator for whom the month is a
+  guarantee month; no money: a `pending` line pays only when staff approve it. Exit 1 until
+  `cmd/creatorclose` has closed the month; a re-run writes only the missing lines. CronJob
+  `points-guarantee` (hourly 03:00-06:00 Lao on the 15th) is UAT only and `suspend: true` with
+  `points-creator-close`.
 - Account deletion forfeit (`cmd/deletion`, intent 0053, runbook `ops/deletion.md`): `DATABASE_URL`
   (role `points_app`), `DELETION_APPLY` (false: dry run), `DELETION_GRACE_DAYS` (30, 1..365),
   `DELETION_MAX_USERS` (5000 per run, > 0).
@@ -216,6 +232,12 @@ outbox (`docs/events.md`).
 - Vendor payable catch-up (`cmd/payables`, intent 0026, runbook `ops/vendor-payable.md`):
   `DATABASE_URL` (role `points_app`), `PAYABLES_BATCH` (1000 owed lines per transaction,
   1..10000); safe to run twice or concurrently.
+- Migrated creator cash return (`cmd/return-migrated-cash`, intent 0046, one-off run by hand, runbook
+  `ops/migrated-cash.md`): `DATABASE_URL` (role `points_app`), `CREATOR_LAUNCH_DAY` (required),
+  `RETURN_APPLY` (false: dry run; true is refused before `CREATOR_LAUNCH_DAY` + 6 months + 7 days).
+  Users not payout-ready before the deadline get their migrated creator cash back as points, one
+  transaction and one append-only `migrated_cash_returns` row per user; every run checks the
+  records and exits 1 on a difference.
 
 ### Architecture
 Module first, then layer (Paper Plane `architecture.md`; folder map and departures in
@@ -226,7 +248,9 @@ Postgres adapter.
   check, `cmd/retention` inbound payload retention, `cmd/close` month close, `cmd/expire` points
   expiry, `cmd/expire-vouchers` voucher expiry, `cmd/deletion` account deletion forfeit,
   `cmd/payables` vendor payable catch-up, `cmd/creatorclose` creator cash month close,
-  `cmd/import-wallets` one-off old wallet migration (`ops/wallet-migration.md`),
+  `cmd/guarantee` Founding Creator guarantee lines, `cmd/import-wallets` one-off old wallet
+  migration (`ops/wallet-migration.md`), `cmd/return-migrated-cash` one-off migrated creator cash
+  return (`ops/migrated-cash.md`),
   `cmd/dashboard` points dashboard static server
   (`internal/dashboard`; the app is `web/`, embedded from `web/dist` by `web/embed.go`; only
   `cmd/dashboard` may import `web`). Wiring only:
@@ -237,7 +261,9 @@ Postgres adapter.
   `earn` (rules only); `ledger` (posting, wallet, history, `Reconcile`, `Feed`, `ApplyAdjustment`,
   funder accounts and entry moves, end slices, month close and earn trail, expiry, post take-back,
   vouchers and their expiry, streak, review rows (`DecideReview`), account deletion forfeit, test
-  group, user status, wallet import; routes: events, feed, streak reminders, wallet, history,
+  group, user status, wallet import and its migrated creator cash returned to points (`Returner`,
+  the `creators` row lock through its `CreatorLock` port, wired in `cmd/return-migrated-cash`);
+  routes: events, feed, streak reminders, wallet, history,
   vouchers, streak, staff wallet, user status, test group, vouchers, rewards, vendor staff);
   `killswitch` (keys, validation, List/Set; routes: signed internal and staff); `monitor` (rules,
   alert lifecycle, message texts; `notify` delivers through the clients; routes: staff alerts,
@@ -247,8 +273,9 @@ Postgres adapter.
   CSV, statement, farming); `issue` (issue log with second approver, budgets, campaigns; routes:
   staff issues, accounts, campaigns); `creator` (creator eligibility from identity's
   `creator.eligibility_changed`, the launch-day deadline; imports no module; routes: staff
-  creators); `creatorcash` (creator pay in LAK from qualified views, rates, month close math;
-  routes: the creator's own month, staff creator cash); `payout` (creator payout batches with a
+  creators); `creatorcash` (creator pay in LAK from qualified views, rates, month close math, the
+  Founding Creator guarantee lines and their review; routes: the creator's own month, staff creator
+  cash, staff guarantee); `payout` (creator payout batches with a
   second approver, holds; identity's payout accounts through a port; routes: staff payouts);
   `payable` (vendor payable in LAK: owed lines, statements, payments with a second person,
   disputes; never points; routes: staff vendors, vendor payments and disputes); `review` (staff
@@ -266,15 +293,16 @@ Postgres adapter.
   config's env defaults, identity's is `IDENTITY_URL`).
 - `internal/platform`: `config` (`api.go` `Load` and `LaunchDay`, `admin.go` `LoadAdmin`,
   `report.go` `LoadReport`, `dashboard.go` `LoadDashboard`, `close.go` `LoadClose`,
-  `creator_close.go` `LoadCreatorClose` and the creator rates; `migrate.go` `LoadMigrate`,
-  `LoadReconcile`, `LoadRetention`, `LoadExpiry`, `LoadVoucherExpiry`, `LoadDeletion`,
-  `LoadPayables`, `LoadImportWallets`;
+  `creator_close.go` `LoadCreatorClose` and the creator rates, `guarantee.go` `LoadGuarantee`;
+  `migrate.go` `LoadMigrate`, `LoadReconcile`, `LoadRetention`, `LoadExpiry`, `LoadVoucherExpiry`,
+  `LoadDeletion`, `LoadPayables`, `LoadImportWallets`, `LoadReturnMigratedCash`;
   `monitor.go` `LoadMonitor` and its validation), `apperr` (a Kind: Invalid 422, NotFound 404,
   Forbidden 403, Conflict 409, Busy 503), `httpx` (envelope, request log, panic recovery, `Fail`
   answers every business error for both APIs, `TooManyRequests`, `Healthz`, request helpers
   `FieldErr`, `QueryInt`, `Decode`), `ratelimit` (in-memory token bucket per key, idle keys
   dropped), `pgutil` (named pool profiles `API`/`Report`/`Monitor`/`Reconcile`/`Retention`/`Expire`/
-  `ExpireVouchers`/`Deletion`/`Payables`/`ImportWallets`/`CreatorClose`; adapters turn a
+  `ExpireVouchers`/`Deletion`/`Payables`/`ImportWallets`/`ReturnMigratedCash`/`CreatorClose`/
+  `Guarantee`; adapters turn a
   retryable database error into Busy with `pgutil.Busy`; adapters and `cmd/*` only), `serve` (HTTP
   server timeouts, listen and graceful shutdown), `contract`, `testpg` (tests only).
 - Adapters, the only database code: `internal/ledger/pgrepo`, `internal/killswitch/pgrepo`,
@@ -289,7 +317,8 @@ Postgres adapter.
   import an adapter: `adjust/pgrepo` owns the staff transaction and writes requests, audit rows and
   the ledger entry in it (`ledger/pgrepo.WithTx` + `ledger.Service.ApplyAdjustment`);
   `review/pgrepo` does the same with `ledger.Service.DecideReview`; `payout/pgrepo` locks creators
-  rows through `creator/pgrepo`.
+  rows through `creator/pgrepo`, and `cmd/return-migrated-cash` hands `ledger/pgrepo` the same lock
+  (`WithCreatorLock`).
 - The monitor reads the ledger only through the views `v_earn_entries`, `v_inbound_events`,
   `v_wallet_ledger_mismatch` (migration 00006), `v_admin_entries` (00018), `v_review_queue` (00053),
   `v_voucher_issues` and `v_voucher_redemptions` (00060), `v_payout_batch_mismatch` (00066) plus its
@@ -297,9 +326,9 @@ Postgres adapter.
   else.
 - `internal/arch_test.go` holds the table of forbidden import edges (`TestForbiddenEdges`): modules
   are siblings and reach one another only through the edges the code needs (adjust → audit,
-  creator, creatorcash, earn, ledger; creatorcash → creator, earn; issue → audit, ledger; killswitch
-  → audit, earn; ledger → earn; monitor → earn; payable → audit, earn; payout → audit, creator;
-  report → earn; review → audit, ledger); no module imports
+  creator, creatorcash, earn, ledger; creatorcash → audit, creator, earn; issue → audit, ledger;
+  killswitch → audit, earn; ledger → earn; monitor → earn; payable → audit, earn; payout → audit,
+  creator; report → earn; review → audit, ledger); no module imports
   `internal/server`; `platform`, `auth` and `clients` import no module (one listed departure:
   `platform/config` checks values with `monitor.Default`, `auth.KeySetMaxAge` and two client
   validators); public ↛ staff and back. Also: modules stay pure, only `cmd/*` and adapters wire
@@ -331,6 +360,10 @@ Postgres adapter.
 - Using the UTC date for daily limits instead of the Lao date.
 - Treating a unique-violation on `rule_key` as an error: it means "already applied", return the
   original result.
+- Running Go or `make` checks outside the dev shell. The host Go is older than `go.mod`'s
+  `go 1.27.5`, and with `GOTOOLCHAIN=local` it refuses (`go: go.mod requires go >= 1.27.5 (running
+  go 1.27.3; GOTOOLCHAIN=local)`) instead of fetching a toolchain. Run them as `nix develop
+  --command make …` (or inside `direnv`). Agents did this twice while preparing #119.
 
 ### Verifying your work
 - `make check` must finish with no errors. Paste the output before reporting a task done.
