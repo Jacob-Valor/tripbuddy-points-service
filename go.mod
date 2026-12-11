@@ -1,6 +1,7 @@
 module github.com/paperplanehq/tripbuddy-points-service
 
-go 1.27
+// The patch level is the CI pin: setup-go reads it, and a bare 1.27 takes the runner's cached 1.27.x.
+go 1.27.5
 
 // web/node_modules holds npm packages; some ship .go files that `go ./...` must not see.
 ignore ./web/node_modules
