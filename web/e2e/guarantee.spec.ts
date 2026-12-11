@@ -282,6 +282,40 @@ test("a line added before the open one on a refetch: the Approve dialog keeps it
   expect(Object.keys(sent)).toEqual([`/api/v1/admin/guarantee/${month}/lines/u_g_b/approve`]);
 });
 
+// A line is its user in its month: browser Back while the Approve dialog is open shows another
+// month with a pending line of the same user. That other month's line is never approved.
+test("Back to another month with the same user's pending line: the open Approve never approves that month", async ({ page }) => {
+  const months: Record<string, unknown> = {
+    "2027-01": { ...view([line("u_g_same", { topup_lak: 40_000 })]), month: "2027-01" },
+    "2027-02": { ...view([line("u_g_same", { month: "2027-02" })]), month: "2027-02" },
+  };
+  const sent: string[] = [];
+  await page.route(/\/api\/v1\/admin\/guarantee\/2027-0[12]$/, (r) =>
+    r.fulfill(ok(months[new URL(r.request().url()).pathname.slice(-7)])),
+  );
+  await page.route(/\/api\/v1\/admin\/guarantee\/[0-9-]+\/lines\/u_g_same\/approve$/, (r) => {
+    sent.push(new URL(r.request().url()).pathname);
+    return r.fulfill(refuse(409, "GUARANTEE_LINE_DECIDED", "this guarantee line is already decided"));
+  });
+  await open(page, "e2e-g-back", ["bp.read", "bp.approve"]);
+  const main = page.getByRole("main");
+  await expect(main.getByText("40,000 LAK", { exact: true })).toBeVisible();
+  await main.getByLabel("Month").fill("2027-02");
+  await main.getByRole("button", { name: "Show" }).click();
+  await expect(main.getByText("50,000 LAK", { exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "Approve" }).click();
+  const approve = page.getByRole("dialog", { name: "Approve this top-up?" });
+  await expect(approve).toContainText("u_g_same, 2027-02");
+
+  await page.goBack();
+  await expect(page.locator("main").getByText("40,000 LAK", { exact: true })).toBeVisible();
+  if ((await approve.count()) > 0) {
+    await approve.getByRole("button", { name: "Approve" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+  }
+  expect(sent.filter((p) => !p.includes("/2027-02/"))).toEqual([]);
+});
+
 test("switch off: only Exclude, which needs a reason and sends it", async ({ page }) => {
   const sent = await stand(
     page,

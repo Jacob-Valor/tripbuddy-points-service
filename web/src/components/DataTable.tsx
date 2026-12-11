@@ -7,8 +7,9 @@ import { Skeleton } from "./ui/skeleton";
 export const features = tableFeatures({ columnMeta: {} as { align?: "left" | "right" } });
 
 // Rows come from the server one page at a time (no client paging, sorting or filtering). Rows are
-// keyed by rowId, never by position: any refetch can add, drop or reorder rows, and a cell's state
-// (an open dialog) must stay with its item.
+// keyed by rowId, never by position: any refetch or a change of month or batch can add, drop or
+// reorder rows, and a cell's state (an open dialog) must stay with its item. rowId names the item
+// itself, with its parent (month, batch, vendor) when the row carries one.
 export function DataTable<T extends RowData>({
   columns,
   data,
