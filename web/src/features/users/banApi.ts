@@ -3,7 +3,7 @@ import { type BanBody, backendBan } from "../../lib/api/backend-ban";
 import { useAuth, useCan } from "../auth/SessionProvider";
 
 // The backend's ban of one user, read with the staff member's backend access token. Only asked
-// for by staff holding bp.ban (the backend's GET is assumed to need users.ban too).
+// for by staff holding bp.ban (the backend's GET, too, is for its super-admin role only).
 export function useBackendBan(userId: string) {
   const { session } = useAuth();
   const mayBan = useCan("bp.ban");

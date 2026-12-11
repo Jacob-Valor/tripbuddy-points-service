@@ -74,3 +74,13 @@ on `version`. The contract both sides now build to is in `contracts/http/backend
   `DataTable` (the history is a list keyed by `id`).
 - 503 `RATE_LIMIT_UNAVAILABLE` (limit store down, ban writes fail closed) is shown as the outage
   text: the same request is safe to repeat.
+
+## What the code does differently (verdict notes on #92, 2026-12-11)
+- The backend has no `users.ban` permission; it allows only its super-admin role
+  (`USER_BAN_ADMIN_ROLES` = `ADMIN_SUPER`). `ban.error.FORBIDDEN`, `perm.bp.ban` (English and Lao),
+  `ops/dashboard.md` and the code comments now say so.
+- The `id` key is proven by the e2e unban case, not `history.test.tsx`: `renderToString` never
+  reconciles keys. With `key={c.version}` that case shows the older 10/11 row twice after the
+  re-read. `docs/must-test.md` credits it.
+- `docs/events.md` §2: 12 attempts dead-letter after about an hour (waits capped at 15 minutes),
+  not "≈ a day", and re-queueing a dead row is the backend's job (backend #406 review, P3).

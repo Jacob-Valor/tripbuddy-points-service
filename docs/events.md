@@ -41,10 +41,18 @@ post insert). If the post commits, the event exists; if it rolls back, there is 
   `next_attempt_at = now() + min(2^attempts × 1 s, 15 min) × random(0.5, 1.5)` (exponential
   backoff with jitter).
 - **Not retryable** (any 4xx except 429) → dead-letter at once; it is a bug on one side.
-- After [12] attempts (≈ a day) → dead-letter.
-- **Dead-letter** lives in Python (`dead_at` set, row kept). The admin portal lists and re-queues
-  dead items (clear `dead_at`, reset `attempts`). This service keeps no dead-letter; the backend
-  reports dead items older than [1 h] to it as an alert (§9).
+- The [12]th failed attempt → dead-letter. The waits between attempts double up to the 15-minute
+  cap: 2 s + 4 s + … + 512 s + 900 s + 900 s ≈ 47 min (about 24 to 71 min with the jitter, plus up
+  to a minute of cron delay per step). So a points outage longer than **about an hour**
+  dead-letters every event sent in it.
+- **Dead-letter** lives in the backend (`dead_at` set, row kept); this service keeps none. The
+  backend reports dead items older than [1 h] to it as an alert (§9).
+- **Re-queueing is the backend's job**; points cannot re-queue. A dead row is re-queued in the
+  backend by clearing `dead_at`, resetting `attempts` and setting `next_attempt_at = now()`. The
+  relay then sends the same `event_id` and body, so an event points already applied answers 200
+  as a duplicate. Re-queue within [7 days] of `occurred_at`, or points refuses it as too old (§4).
+  Backend #406 lists a re-queue route or runbook as not done; until one exists, the backend team
+  re-queues by hand.
 
 Ordering is not guaranteed; the service handles events in any order.
 

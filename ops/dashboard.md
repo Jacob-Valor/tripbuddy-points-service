@@ -20,7 +20,7 @@ in identity (two super-admins per grant, ID16); the backend role grants nothing:
 | `bp.kill_switch` | turn kill switches off and on (reason required) |
 | `bp.report` | list and download monthly reports |
 | `bp.payout` | creator payouts: candidates, build, batches, the transfer file (fresh sign-in), transfer records and holds; approving or rejecting a batch, and a confirmed record of a transfer already made (also a fresh sign-in), also need `bp.approve` (`ops/payout.md`) |
-| `bp.ban` | show Ban / Unban on User status (intent 0059); they call tripbuddy-backend, which checks its own `users.ban` and step-up. Opens no points route |
+| `bp.ban` | show Ban / Unban on User status (intent 0059); they call tripbuddy-backend, which allows only its super-admins (the backend's super-admin role, `ADMIN_SUPER`) and checks step-up. Opens no points route |
 
 Removing a grant in identity takes effect within 15 minutes (the next pass renewal).
 

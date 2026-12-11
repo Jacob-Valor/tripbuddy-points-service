@@ -97,7 +97,7 @@
   "ban.problem.untilTooFar": "The end can be at most {days} days ahead.",
   "ban.problem.reasonShort": "Write a reason of at least {n} characters.",
   "ban.error.AUTHENTICATION_ERROR": "Your backend sign-in has expired. Sign in again, then repeat.",
-  "ban.error.FORBIDDEN": "Your backend account may not ban users (users.ban). Ask your team lead.",
+  "ban.error.FORBIDDEN": "Only a backend super-admin may ban users. Ask your team lead.",
   "ban.error.STEP_UP_REQUIRED": "Ban and unban need a sign-in from the last 5 minutes; your authenticator code alone does not renew it. Sign in again, then repeat.",
   "ban.error.CANNOT_BAN_STAFF": "This is a staff account. Staff are disabled through identity, not banned here.",
   "ban.error.USER_NOT_FOUND": "The backend has no user with this id.",

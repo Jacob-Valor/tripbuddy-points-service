@@ -16,7 +16,8 @@ import { useBackendBan, useBan, useUnban } from "../banApi";
 import { type UserStatusKey, type UserStatusTranslate, useUserStatusI18n } from "../i18n";
 
 // Ban, timed ban and unban (intent 0059) call tripbuddy-backend, the owner of bans, with the staff
-// member's backend token. Shown only with bp.ban; the backend checks its own users.ban and step-up.
+// member's backend token. Shown only with bp.ban; the backend allows only its super-admin role and
+// checks step-up.
 export function BanPanel({ userId }: { userId: string }) {
   const { t } = useUserStatusI18n();
   const mayBan = useCan("bp.ban");

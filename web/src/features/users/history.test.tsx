@@ -60,7 +60,9 @@ test("an older ban with a null version, reason, source and actor says what was n
   );
 });
 
-test("two changes with the same null version are both listed, newest first, and an unban reads as one", async () => {
+// Rendering only: renderToString never reconciles keys, so the `id` key is proven by the e2e unban
+// case (with `version` as the key, the re-read list shows an older row twice).
+test("two rows with the same null version each say what was not recorded, and an unban reads as one", async () => {
   const unban: BanChange = { ...olderBan(14, "2026-11-20T01:00:00Z"), banned: false, reason: "Appeal accepted" };
   const html = await render([unban, olderBan(13, "2026-11-10T01:00:00Z"), olderBan(12, "2026-11-02T01:00:00Z")]);
   expect(html.match(/<li/g)).toHaveLength(3);

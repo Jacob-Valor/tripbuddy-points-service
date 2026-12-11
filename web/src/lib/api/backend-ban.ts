@@ -1,9 +1,9 @@
 import { backendCall } from "./backend-client";
 
 // tripbuddy-backend's staff ban routes (contracts/http/backend-ban.proposal.md, intent 0059). They
-// take the staff member's backend access token, never the points staff token; the backend checks
-// its own users.ban permission and step-up. Imported only by the lazy user status route, so none of
-// this is in the first screen.
+// take the staff member's backend access token, never the points staff token; the backend allows
+// only its super-admin role (USER_BAN_ADMIN_ROLES) and checks step-up. Imported only by the lazy
+// user status route, so none of this is in the first screen.
 
 export type BanKind = "cheating" | "timed";
 
