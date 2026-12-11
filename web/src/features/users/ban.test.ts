@@ -73,6 +73,7 @@ describe("banError", () => {
       "NOT_BANNED",
       "VALIDATION_ERROR",
       "RATE_LIMIT_EXCEEDED",
+      "BAN_REQUIRES_SUPER_ADMIN",
     ];
     expect(Object.keys(BAN_ERRORS).sort()).toEqual(codes.sort());
     for (const code of codes) {
@@ -89,6 +90,17 @@ describe("banError", () => {
     expect(banError(refusal(401, "AUTHENTICATION_ERROR")).signIn).toBe(true);
     expect(banError(refusal(409, "ALREADY_BANNED")).signIn).toBe(false);
     expect(banError(refusal(403, "FORBIDDEN")).signIn).toBe(false);
+  });
+  test("a staff ban only a super-admin may change is our own text, with no sign-in offer", () => {
+    expect(banError(refusal(403, "BAN_REQUIRES_SUPER_ADMIN"))).toEqual({
+      key: "ban.error.BAN_REQUIRES_SUPER_ADMIN",
+      signIn: false,
+      detail: null,
+    });
+  });
+  test("step-up offers a new sign-in, the only thing that renews the backend token's auth_time", () => {
+    expect(banError(refusal(403, "STEP_UP_REQUIRED"))).toEqual({ key: "ban.error.STEP_UP_REQUIRED", signIn: true, detail: null });
+    expect(en["ban.error.STEP_UP_REQUIRED"]).toContain("Sign in again");
   });
   test("our words replace the server's, except a validation detail and an unknown code", () => {
     expect(banError(refusal(409, "ALREADY_BANNED")).detail).toBeNull();

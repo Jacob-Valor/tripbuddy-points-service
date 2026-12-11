@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { setReauthPrompt } from "../../features/auth/reauth";
 import { loadConfig } from "../config";
 import { backendBan } from "./backend-ban";
 import { ApiError } from "./errors";
@@ -58,10 +59,18 @@ describe("backendBan", () => {
     expect(s.url).toEndWith("/api/v1/admin/users/u_1/ban");
   });
 
-  test("a refusal surfaces as an ApiError with the backend's code", async () => {
+  // The authenticator-code prompt renews only the points staff pass; the backend reads auth_time from
+  // its own access token, which a new backend sign-in alone renews, so the prompt would not help.
+  test("STEP_UP_REQUIRED surfaces as an ApiError once, without the authenticator-code prompt", async () => {
+    let prompts = 0;
+    setReauthPrompt(async () => {
+      prompts++;
+      return true;
+    });
     reply = Response.json({ success: false, error: { code: "STEP_UP_REQUIRED", message: "fresh sign-in" } }, { status: 403 });
     const e = await backendBan.ban("t", "u_1", { kind: "cheating", until: null, reason: "Fake reviews" }, "k").catch((x) => x);
+    setReauthPrompt(null);
     expect(e).toBeInstanceOf(ApiError);
-    expect([e.status, e.code]).toEqual([403, "STEP_UP_REQUIRED"]);
+    expect([e.status, e.code, calls.length, prompts]).toEqual([403, "STEP_UP_REQUIRED", 1, 0]);
   });
 });

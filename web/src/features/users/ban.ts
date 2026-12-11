@@ -53,7 +53,9 @@ export function attemptFor(prev: Attempt | null, body: unknown, newKey: () => st
 }
 
 // Every error code the backend's ban routes answer, in this screen's words (clients branch on
-// error.code). STEP_UP_REQUIRED is not sent until backend tokens carry auth_time; kept for then.
+// error.code). STEP_UP_REQUIRED: the backend reads auth_time from its own access token, which only
+// a new backend sign-in renews, so the dashboard's authenticator-code prompt cannot clear it.
+// BAN_REQUIRES_SUPER_ADMIN is the older admin routes' refusal to change a staff ban.
 export const BAN_ERRORS = {
   AUTHENTICATION_ERROR: "ban.error.AUTHENTICATION_ERROR",
   ACCOUNT_BANNED: "ban.error.ACCOUNT_BANNED",
@@ -66,6 +68,7 @@ export const BAN_ERRORS = {
   NOT_BANNED: "ban.error.NOT_BANNED",
   VALIDATION_ERROR: "ban.error.VALIDATION_ERROR",
   RATE_LIMIT_EXCEEDED: "ban.error.RATE_LIMIT_EXCEEDED",
+  BAN_REQUIRES_SUPER_ADMIN: "ban.error.BAN_REQUIRES_SUPER_ADMIN",
 } as const;
 
 export type BanErrorKey = (typeof BAN_ERRORS)[keyof typeof BAN_ERRORS] | "ban.error.outage";
