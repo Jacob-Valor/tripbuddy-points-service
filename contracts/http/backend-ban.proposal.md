@@ -11,21 +11,42 @@ Owner: backend lead; to confirm with the tech lead.
 - Only the `ADMIN_SUPER` role may call the three routes (the backend has roles, not a `users.ban`
   permission); others get 403 `FORBIDDEN`. Identity should grant `bp.ban` only to super-admins so
   the dashboard shows the buttons to the same people.
-- No step-up: backend tokens carry no `auth_time`, so `STEP_UP_REQUIRED` is never sent yet.
+- Step-up is built for the two POSTs (GET has none): the backend reads `auth_time` from its own
+  access token and answers 403 `STEP_UP_REQUIRED` when it is older than `STEP_UP_MAX_AGE_SECONDS`
+  [300 s] or missing. Only a backend sign-in (`POST /api/v1/auth/login`) stamps it; `/auth/refresh`
+  carries it forward unchanged. The backend has no authenticator-code route and identity's staff
+  step-up does not re-issue the backend pair, so the dashboard cannot clear it with its code prompt:
+  it shows the step-up text with "Sign in again" (a full sign-in) and the staff member repeats.
+- Write limit (burst) is built: one token bucket per staff user (`sub`) shared by ban and unban,
+  10 per minute with a burst of 5 (as the points staff API); over it 429 `RATE_LIMIT_EXCEEDED` with
+  `details.retry_after_seconds`. With Redis down these two writes fail closed: 503
+  `RATE_LIMIT_UNAVAILABLE` (the dashboard shows its outage text; the same request is safe to
+  repeat). GET is not limited. Order: role, step-up, body and idempotency key, limit.
 - The body is inside the backend envelope's `data`; `changed_at` has milliseconds; `version` is the
   per-user event version (0 when the user never had an event).
 - `Idempotency-Key` is optional; a key reused with a different body → 409 `IDEMPOTENCY_KEY_REUSED`.
   A ban equal to the current one answers 200 with the current state and sends no event.
 - A caller who is banned gets 403 `ACCOUNT_BANNED`. 422 `VALIDATION_ERROR` names the field in
   `fields[0].field`; 429 has `details.retry_after_seconds`. `reason` is capped at 1,000 characters.
-- `GET` returns `history` (≤ 20, newest first): `{action: "ban"|"unban", kind, until, reason,
-  changed_by, changed_at, version, source}`. `kind` may be null on a ban made by the older paths
-  (`PUT /users/{id}/ban`, `PATCH /users/{id}/status`), which now also audit and send events; the
-  review-author suspension is a `cheating` ban.
+- `GET` returns `history` (≤ 20, newest first), items `BanChange`: `{id: integer, banned: boolean,
+  kind: "cheating"|"timed"|null, until: string|null, reason: string|null, changed_by: string|null,
+  changed_at: string, version: integer|null, source: string|null}`. `id` is the audit row id, unique
+  and never null: clients key on it. Rows written before the ban API, or by the older paths
+  (`PUT /users/{id}/ban`, `PATCH /users/{id}/status`, which now also audit and send events), can
+  have null `version`, `reason`, `source` and `changed_by`, and a ban from those paths has kind null;
+  the review-author suspension is a `cheating` ban. Datetimes are UTC ISO-8601 with an offset.
 - Unban has no staff check. A timed ban ends by a cron every minute (actor `system`, source
   `expiry`); the relay sends every minute, so points learns within about two minutes.
 - Events: `user.banned` `{user_id, version, kind?, until?}` (`until` only for `timed`);
   `user.unbanned` `{user_id, version}`.
+
+**Decisions (tech lead Jacob-Valor, 2026-12-11):**
+1. Any admin may **not** undo a staff ban. The older admin routes (`PUT /users/{id}/ban`,
+   `PATCH /users/{id}/status`, open to every admin role) refuse to lift or change a ban whose
+   `users.ban_kind` is set unless the caller has a `USER_BAN_ADMIN_ROLES` role (`ADMIN_SUPER`):
+   403 `BAN_REQUIRES_SUPER_ADMIN`. The dashboard has a text for it, though it only calls the routes
+   above.
+2. Step-up and the burst limit are built on the backend (above), not accepted as gaps.
 
 Why the backend: it is the source of truth for users and their ban / delete status (TechStack §2).
 Points only consumes `user.banned` / `user.unbanned` (contracts in `../events/`, T4, T37) and
