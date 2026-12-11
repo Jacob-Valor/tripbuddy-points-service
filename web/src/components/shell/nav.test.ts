@@ -24,6 +24,7 @@ describe("visibleNav", () => {
       "/wallets",
       "/creators",
       "/founding-creators",
+      "/guarantee",
       "/users",
       "/vouchers",
       "/rewards",

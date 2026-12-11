@@ -1,5 +1,5 @@
 # Plan: Founding Creators (Part 1) and the 150,000 LAK guarantee (Part 2) (from spec.md 2026-12-10)
-Status: Part 1 built (#112). Part 2a built (job, rules, table); Part 2b planned (routes, page).
+Status: Part 1 built (#112). Part 2a built (job, rules, table, #118); Part 2b built (routes, page, #119).
 Accepted by: Jacob-Valor (product owner and tech lead), by merging this PR.
 
 Scope of Part 1: spec requirements 1–2, the dashboard page **Founding Creators**. Part 2 (the
@@ -120,14 +120,37 @@ routes and the **Guarantee** page. Reason: one PR would be about 1,500 changed l
   key, reason "Founding Creator guarantee", `created_by` = `sub`), the line and the audit row
   `guarantee.approved`; exclude writes the line and `guarantee.excluded`.
 - Contract in `contracts/http/admin.openapi.json`, `make openapi`, generated web types.
-- Web: page **Guarantee** (lazy route, en/lo texts loaded with it), one month at a time, Approve and
-  Exclude on pending lines, hidden on the caller's own line; the guarantee columns on the Founding
-  Creators page.
+
+### Web (2b)
+- Page **Guarantee**: `web/src/routes/_staff/guarantee.tsx` (search check only: `?month=YYYY-MM`,
+  default the previous Lao month, the one the job computes on the 15th) and `guarantee.lazy.tsx`.
+  Texts in `web/src/features/guarantee/locales/{en,lo}.json`, loaded with the lazy chunks; the nav
+  label `nav.guarantee` in the main dictionaries. Nav entry after Founding Creators, `bp.read`,
+  "G then T".
+- `features/guarantee/guarantee.ts` (pure): `OUTCOME_TONES` (a `Record` over the contract's
+  outcomes, so a new outcome fails to compile); `lineActions(line, switchOn, session)`: Approve and
+  Exclude only on a `pending` line, only with `bp.approve`, never on the caller's own line (sub or
+  app_sub, adjustments' `ownWallet`), Approve only while the switch is on **[proposal]**: the server
+  would refuse it with `GUARANTEE_OFF`, so the page shows the switch state and Exclude only.
+  `refusalText`: the server's "CODE: message" plus what it means here for `GUARANTEE_LINE_DECIDED`,
+  `SELF_ADJUSTMENT`, `GUARANTEE_OFF` and `GUARANTEE_LIMIT` (the reviews pattern);
+  `STEP_UP_REQUIRED` keeps `errorText`'s own text, after the points client has asked for the code
+  and sent the call again.
+- The month view (`components/MonthView.tsx`): switch state, the totals against 10 lines and
+  1,500,000 LAK, every line with its decision; a 404 is the page's own text (the job has not run,
+  or nobody had the month). Approve is a confirm dialog with the line's numbers; Exclude is the
+  shared `ReasonDialog` (minimum length from `/me`). Every decision or refusal reads the month and
+  the summary again.
+- Founding Creators: `CreatorTable` takes extra columns; the page reads the summary and adds
+  guarantee months, each month's outcome (linking to `/guarantee?month=`) and approved top-ups, and
+  the lifetime totals against 10 creators. A creator the summary lists but today's list does not
+  (a revoked window with lines) shows only in those totals and on the Guarantee page **[proposal]**.
 
 ### Not done
-- `v_creator_cash_unapproved` does not list `guarantee_topup` rows: the parallel intent 0046 PR may
-  replace that view in 00067, and two replacements would race. Every `guarantee_topup` row is tied
-  to its approved line by `guarantee_lines.entry_id` (UNIQUE) and by the key CHECK of 00030.
+- `v_creator_cash_unapproved` does not list `guarantee_topup` rows **[proposal]**: the line is the
+  approval record. Every `guarantee_topup` row is tied to its approved line by
+  `guarantee_lines.entry_id` (UNIQUE) and by the key CHECK of 00030. (The parallel intent 0046 PR's
+  00067 replaces only `v_earn_entries`, so this is a choice, not a race.)
 - No monitor rule (spec: the approve checks hold the limits; the payout batch has its own check).
 - Production CronJob: the lead adds it after UAT has run a month, as for `points-creator-close`.
 
@@ -142,4 +165,8 @@ arrives after a higher one was applied).
   seen failing with its guarded code broken; `GOFLAGS=-p=2 make check`; `make lint-ci`; CI.
 - 2b: route tests through the staff router (permissions, step-up, every refusal, approve writes one
   row on a double click, limits under concurrent approvals), the netted release after an approval,
-  `bun test`, lint, typecheck, build, budget, types-diff, the Playwright smoke (en + lo).
+  `bun test` (`features/guarantee/guarantee.test.ts`, its locales test, the nav test), lint,
+  typecheck, build, budget, types-diff, and `bun run e2e`: `e2e/guarantee.spec.ts` (the real 404
+  month in en and lo; stood-in lines for the own line, the approval, the four refusals, the switch
+  off and Exclude's reason; a stale sign-in whose approval reaches the real cmd/admin after the
+  code) and `e2e/founding-creators.spec.ts` (real summary totals in en and lo; stood-in columns).

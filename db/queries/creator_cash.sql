@@ -188,3 +188,50 @@ RETURNING id;
 
 -- name: UnapprovedCreatorCash :many
 SELECT entry_id, user_id, kind, amount_lak FROM v_creator_cash_unapproved ORDER BY entry_id;
+
+-- name: LockGuaranteeLine :one
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines WHERE user_id = @user_id AND period_month = @period_month
+FOR UPDATE;
+
+-- name: GuaranteeApprovedCounts :one
+-- The approved lines the limits of intent 0044 req. 9.6 count, read under the guarantee lock.
+SELECT count(*) FILTER (WHERE period_month = sqlc.arg(period_month)::date)::int AS month_lines,
+    COALESCE(sum(topup_lak) FILTER (WHERE period_month = sqlc.arg(period_month)::date), 0)::bigint AS month_lak,
+    count(*) FILTER (WHERE user_id = sqlc.arg(user_id)::text)::int AS creator_lines,
+    count(DISTINCT user_id)::int AS creators
+FROM guarantee_lines WHERE outcome = 'approved';
+
+-- name: InsertGuaranteeTopup :one
+-- The approved line is the approval record: approval_id is the key (00030's CHECK).
+INSERT INTO creator_earnings (user_id, kind, amount_lak, idempotency_key, period_month, approval_id, reason, created_by, created_at)
+VALUES (@user_id, 'guarantee_topup', @amount_lak, @idempotency_key, @period_month, @idempotency_key, @reason, @created_by, @created_at)
+RETURNING id;
+
+-- name: DecideGuaranteeLine :execrows
+UPDATE guarantee_lines
+SET outcome = @outcome, entry_id = sqlc.narg(entry_id), decided_by = @decided_by, decided_at = @decided_at, reason = sqlc.narg(reason)
+WHERE user_id = @user_id AND period_month = @period_month AND outcome = 'pending';
+
+-- name: GuaranteeMonthLines :many
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines WHERE period_month = @period_month
+ORDER BY user_id COLLATE "C";
+
+-- name: GuaranteeLines :many
+SELECT user_id, period_month, posts, earned_lak, guarantee_lak, topup_lak, outcome, entry_id, decided_by, decided_at, reason, created_at
+FROM guarantee_lines
+ORDER BY user_id COLLATE "C", period_month;
+
+-- name: GuaranteeWindows :many
+-- Every creator whose highest snapshot has a founding window, or who has a guarantee line, with
+-- that snapshot's window (intent 0044 req. 3).
+WITH latest AS (
+    SELECT DISTINCT ON (e.user_id) e.user_id, e.founding_from, e.founding_until
+    FROM creator_eligibility e
+    ORDER BY e.user_id, e.version DESC
+)
+SELECT u.user_id::text AS user_id, l.founding_from, l.founding_until
+FROM (SELECT user_id FROM latest WHERE founding_from IS NOT NULL UNION SELECT user_id FROM guarantee_lines) u
+LEFT JOIN latest l ON l.user_id = u.user_id
+ORDER BY u.user_id COLLATE "C";

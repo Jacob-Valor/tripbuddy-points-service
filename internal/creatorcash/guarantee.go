@@ -37,21 +37,21 @@ const (
 var GuaranteeOutcomes = []string{GuaranteeOff, GuaranteeNotEligible, GuaranteeTooFewPosts, GuaranteeEarnedEnough,
 	GuaranteePending, GuaranteeApproved, GuaranteeExcluded}
 
-// GuaranteeLine is one guarantee_lines row. TopupLAK is GuaranteeLAK − EarnedLAK (> 0) when the
-// outcome is pending, approved or excluded, else 0.
+// GuaranteeLine is one guarantee_lines row (the JSON shape is the audit snapshot). TopupLAK is
+// GuaranteeLAK − EarnedLAK (> 0) when the outcome is pending, approved or excluded, else 0.
 type GuaranteeLine struct {
-	UserID       string
-	Month        time.Time
-	Posts        int64
-	EarnedLAK    int64
-	GuaranteeLAK int64
-	TopupLAK     int64
-	Outcome      string
-	EntryID      *int64
-	DecidedBy    string
-	DecidedAt    *time.Time
-	Reason       string
-	CreatedAt    time.Time
+	UserID       string     `json:"user_id"`
+	Month        time.Time  `json:"period_month"`
+	Posts        int64      `json:"posts"`
+	EarnedLAK    int64      `json:"earned_lak"`
+	GuaranteeLAK int64      `json:"guarantee_lak"`
+	TopupLAK     int64      `json:"topup_lak"`
+	Outcome      string     `json:"outcome"`
+	EntryID      *int64     `json:"entry_id"`
+	DecidedBy    string     `json:"decided_by,omitempty"`
+	DecidedAt    *time.Time `json:"decided_at"`
+	Reason       string     `json:"reason,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
 }
 
 // Founding is a creator's founding facts for a month, read from 0041's snapshots by the adapter

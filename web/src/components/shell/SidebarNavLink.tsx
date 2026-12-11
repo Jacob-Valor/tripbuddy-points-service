@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   FileText,
   Gift,
+  HandCoins,
   Landmark,
   LayoutGrid,
   type LucideIcon,
@@ -46,6 +47,7 @@ const icons: Record<NavIcon, LucideIcon> = {
   vouchers: Ticket,
   rewards: Gift,
   payouts: Banknote,
+  guarantee: HandCoins,
 };
 
 export function NavLink({

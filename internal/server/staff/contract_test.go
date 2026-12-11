@@ -12,6 +12,7 @@ import (
 
 	"github.com/paperplanehq/tripbuddy-points-service/internal/adjust"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/creator"
+	"github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash"
 	creatorcashhttp "github.com/paperplanehq/tripbuddy-points-service/internal/creatorcash/handler"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/earn"
 	"github.com/paperplanehq/tripbuddy-points-service/internal/issue"
@@ -55,6 +56,7 @@ func TestEnumsMatchGo(t *testing.T) {
 		"TestGroupSplit":    earn.TestGroupSplits,
 		"EligibilityReason": ledger.EarnReasons,
 		"HoldState":         creatorcashhttp.HoldStates,
+		"GuaranteeOutcome":  creatorcash.GuaranteeOutcomes,
 		"AdjustmentTarget":  adjust.Targets,
 		"CreatorCashKind":   adjust.CashKinds,
 		"DisputeStatus":     adjust.DisputeStatuses,

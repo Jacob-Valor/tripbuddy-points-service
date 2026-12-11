@@ -83,7 +83,8 @@ type Deps struct {
 	Farming      reporthttp.Farming
 	Payables     payablehttp.Payables // vendor payable (intent 0026)
 	CreatorCash  creatorcashhttp.Months
-	Payouts      payouthttp.Payouts // creator payout batches (intent 0043)
+	Guarantees   creatorcashhttp.Guarantees // Founding Creator guarantee (intent 0044)
+	Payouts      payouthttp.Payouts         // creator payout batches (intent 0043)
 	Limits       Limits
 	Ping         func(ctx context.Context) error
 	Log          *slog.Logger
@@ -106,6 +107,7 @@ func NewRouter(d Deps) http.Handler {
 	reviews := reviewhttp.Staff{Reviews: d.Reviews, Log: d.Log}
 	payables := payablehttp.Staff{Payables: d.Payables, Log: d.Log}
 	cash := creatorcashhttp.Staff{Months: d.CreatorCash, Log: d.Log}
+	guarantees := creatorcashhttp.GuaranteeStaff{Guarantees: d.Guarantees, Log: d.Log}
 	payouts := payouthttp.Staff{Payouts: d.Payouts, Guard: g, Log: d.Log}
 
 	r := chi.NewRouter()
@@ -182,6 +184,12 @@ func NewRouter(d Deps) http.Handler {
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/closes/{month}", cash.Close)
 		r.With(g.Need(auth.PermRead)).Get("/creator-cash/creators/{user_id}", cash.Creator)
 		r.With(g.Need(auth.PermReport)).Get("/creator-cash/holds", cash.Holds)
+		// Founding Creator guarantee (intent 0044): one approver with bp.approve and a fresh sign-in;
+		// the payout batch is the second gate before any transfer.
+		r.With(g.Need(auth.PermRead)).Get("/guarantee/creators", guarantees.Creators)
+		r.With(g.Need(auth.PermRead)).Get("/guarantee/{month}", guarantees.Month)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/guarantee/{month}/lines/{user_id}/approve", guarantees.Approve)
+		r.With(g.Need(auth.PermApprove), g.StepUp).Post("/guarantee/{month}/lines/{user_id}/exclude", guarantees.Exclude)
 		// Creator payout (intent 0043): bp.payout on every route; the decision also needs bp.approve
 		// and a fresh sign-in, so a payout clerk cannot approve and a points approver cannot release cash.
 		r.With(g.Need(auth.PermPayout)).Get("/payouts/candidates", payouts.Candidates)

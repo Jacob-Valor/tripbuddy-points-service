@@ -24,7 +24,8 @@ export type NavIcon =
   | "vendors"
   | "vouchers"
   | "rewards"
-  | "payouts";
+  | "payouts"
+  | "guarantee";
 export type NavCount = "alerts" | "pending" | "off" | "issues";
 // `goto` is the letter of "G then <letter>" (AppShell); the hint in the sidebar derives from it.
 export type NavItem = { to: NavPath; key: I18nKey; icon: NavIcon; perm: Permission; goto: string; count?: NavCount };
@@ -48,6 +49,7 @@ const NAV: NavGroup[] = [
       { to: "/wallets", key: "nav.wallets", icon: "wallets", perm: "bp.read", goto: "w" },
       { to: "/creators", key: "nav.creators", icon: "creators", perm: "bp.read", goto: "e" },
       { to: "/founding-creators", key: "nav.foundingCreators", icon: "creators", perm: "bp.read", goto: "n" },
+      { to: "/guarantee", key: "nav.guarantee", icon: "guarantee", perm: "bp.read", goto: "t" },
       { to: "/users", key: "nav.userStatus", icon: "users", perm: "bp.read", goto: "u" },
       { to: "/vouchers", key: "nav.vouchers", icon: "vouchers", perm: "bp.read", goto: "h" },
       { to: "/rewards", key: "nav.rewards", icon: "rewards", perm: "bp.read", goto: "d" },
